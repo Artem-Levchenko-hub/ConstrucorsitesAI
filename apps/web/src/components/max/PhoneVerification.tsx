@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
+import { PhoneField } from "@/components/auth/PhoneField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -72,8 +73,8 @@ export function PhoneVerification({ email, initialPhone = "", available, onVerif
     {!available && <p role="status" className="text-sm text-warning">SMS временно недоступны. Аккаунт сохранён. Попробуйте позже или обновите статус.</p>}
     <form data-phone-request className="space-y-3" onSubmit={event => { event.preventDefault(); void send(); }}>
       <Label htmlFor="verification-phone">Телефон с кодом страны</Label>
-      <Input id="verification-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" required value={phone}
-        disabled={pending !== null} onChange={event => { setPhone(event.target.value); setError(""); }} className="h-12" />
+      <PhoneField id="verification-phone" value={phone} disabled={pending !== null}
+        onValueChange={value => { setPhone(value); setError(""); }} className="h-12" />
       <Button type="submit" variant="outline" disabled={pending !== null || !available || remaining > 0} className="min-h-12 w-full sm:w-auto">
         {pending === "send" && <Loader2 className="mr-2 size-4 animate-spin" />}
         {remaining > 0 ? `Повторить через ${remaining} с` : sentPhone ? "Отправить SMS ещё раз" : "Получить код по SMS"}

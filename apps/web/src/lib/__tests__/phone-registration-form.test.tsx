@@ -19,6 +19,26 @@ vi.mock("@/lib/max-staff-path", async importOriginal => ({
 beforeEach(() => { mocks.action.mockResolvedValue({ error: "Телефон уже зарегистрирован" }); });
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
+it("starts the registration phone field with +7 and requires the rest of the number", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement("div"); document.body.append(container); const root = createRoot(container);
+  try {
+    await act(async () => root.render(<MaxRegisterForm />));
+    const phone = container.querySelector<HTMLInputElement>("#max-phone")!;
+    expect(phone.value).toBe("+7");
+    expect(phone.checkValidity()).toBe(false);
+    phone.setSelectionRange(0, 2);
+    await act(async () => phone.focus());
+    expect([phone.selectionStart, phone.selectionEnd]).toEqual([2, 2]);
+    phone.setSelectionRange(1, 1);
+    await act(async () => phone.click());
+    expect(phone.selectionStart).toBe(2);
+    phone.select();
+    await act(async () => phone.click());
+    expect([phone.selectionStart, phone.selectionEnd]).toEqual([0, 2]);
+  } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
 it("preserves credentials, phone and chosen legal consents when signup is rejected", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.createElement("div"); document.body.append(container); const root = createRoot(container);

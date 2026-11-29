@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { recoverAuthAction } from "@/lib/auth-action-recovery";
 import { AuthPageRefresh } from "@/components/auth/AuthPageRefresh";
 import { PasswordField } from "@/components/auth/PasswordField";
+import { PhoneField } from "@/components/auth/PhoneField";
 import { ArrowRight } from "lucide-react";
 import { RequiredCheckboxMessage, useRequiredCheckboxValidation } from "@/components/forms/required-checkbox-validation";
 
@@ -77,8 +78,8 @@ export function MaxRegisterForm({ next = "/max", children, existingSession = fal
         </div>
         <div className="space-y-2 sm:col-span-2">
           <Label htmlFor="max-phone">Телефон с кодом страны <RequiredMark /></Label>
-          <Input id="max-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" required value={fields.phone}
-            onChange={event => update("phone", event.target.value)} className="h-12 border-border-default bg-surface" />
+          <PhoneField id="max-phone" value={fields.phone} onValueChange={value => update("phone", value)}
+            className="h-12 border-border-default bg-surface" />
           <p className="text-xs leading-5 text-fg-tertiary">Подтверждение по SMS нужно один раз. Затем — вход по email и паролю.</p>
         </div>
         <div className="space-y-2">

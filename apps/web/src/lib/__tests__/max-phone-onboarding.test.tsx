@@ -64,9 +64,26 @@ async function submit(selector: string) {
   await act(async () => { container.querySelector(selector)!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
 }
 
+it.each(["+7 (999) 123-45-67", "8 999 123-45-67", "9991234567"])("sends a pasted phone %s with one +7 prefix", async (pasted) => {
+  await render();
+  const phone = container.querySelector<HTMLInputElement>("#verification-phone")!;
+  const form = container.querySelector<HTMLFormElement>("form[data-phone-request]")!;
+  expect(phone.value).toBe("+7");
+  await act(async () => form.requestSubmit());
+  expect(requests).toEqual([]);
+  phone.setSelectionRange(2, 2);
+  const paste = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, "clipboardData", { value: { getData: () => pasted } });
+  await act(async () => { phone.dispatchEvent(paste); });
+  expect(phone.value).toBe("+79991234567");
+  await act(async () => form.requestSubmit());
+  expect(requests).toEqual([{ path: "/api/auth/phone/request", body: { phone: "+79991234567" } }]);
+});
+
 it("confirms a phone once and enters studio without requiring email confirmation", async () => {
   await render();
-  await change("input[type=tel]", "+7 999 123-45-67");
+  await change("input[type=tel]", " +7 999 123-45-67\u00a0");
+  expect(container.querySelector<HTMLInputElement>("input[type=tel]")?.checkValidity()).toBe(true);
   expect(requests).toHaveLength(0);
   await submit("form[data-phone-request]");
   expect(requests[0]).toEqual({ path: "/api/auth/phone/request", body: { phone: "+7 999 123-45-67" } });
@@ -108,9 +125,9 @@ it("verifies an existing code after ambiguous SMS delivery failure without anoth
   expect(replace).toHaveBeenCalledWith("/max");
 });
 
-it("verifies an existing SMS code on a fresh mount without a phone value or a new SMS request", async () => {
+it("verifies an existing SMS code on a fresh mount without entering a number or requesting another SMS", async () => {
   available = false; await render();
-  expect(container.querySelector<HTMLInputElement>("input[type=tel]")?.value).toBe("");
+  expect(container.querySelector<HTMLInputElement>("input[type=tel]")?.checkValidity()).toBe(false);
   expect(container.textContent).not.toContain("Запрос на SMS принят");
   await change("#phone-verification-code", "123456");
   await submit("form[data-phone-verify]");
