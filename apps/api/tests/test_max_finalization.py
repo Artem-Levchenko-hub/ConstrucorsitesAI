@@ -1872,6 +1872,45 @@ async def test_page_export_repair_rebuilds_only_changed_source(db_session, test_
     assert len(harness.runtime_probes) == (1 if changed else 0)
 
 
+@pytest.mark.parametrize("repair_result", ["unchanged", "still-red", "fixed"])
+async def test_preview_promotion_bounds_product_test_repair(db_session, test_engine, repair_result):
+    from yleum_api.services.max_finalization import preview_product_test_failed
+
+    harness = await _new_harness(db_session, test_engine)
+    coordinator = harness.coordinator
+    test_failed = True
+    seen = []
+
+    async def preview_build(operation_id):
+        observation = await coordinator.executor.run_role(
+            ProjectCellCommandRole.FULL_BUILD, operation_id,
+        )
+        return replace(
+            observation, product_test_failed=test_failed,
+            redacted_detail="Booking assertion failed" if test_failed else "Tests passed",
+        )
+
+    async def repair(detail):
+        nonlocal test_failed
+        seen.append(detail)
+        if repair_result != "unchanged":
+            harness.files["src/app/page.tsx"] += "\n// updated by the repair"
+        if repair_result == "fixed":
+            test_failed = False
+
+    coordinator.executor = replace(coordinator.executor, run_preview_build=preview_build)
+    outcome = await coordinator.finalize_with_repair(
+        prompt="Build tracker", repair=repair, autonomous_source_repair=True, preview_build=True,
+    )
+    assert len(seen) == 1 and "Booking assertion failed" in seen[0]
+    assert outcome.status is MaxFinalizationStatus.COMPLETE
+    assert outcome.proof.permit is not None
+    assert preview_product_test_failed(outcome.proof.full_build) is (repair_result != "fixed")
+    attempts = 1 if repair_result == "unchanged" else 2
+    assert harness.roles.count(ProjectCellCommandRole.FULL_BUILD) == attempts
+    assert len(harness.runtime_probes) == attempts
+
+
 @pytest.mark.parametrize("green", [False, True])
 async def test_pending_repair_current_probe_never_accepts_or_promotes(
     db_session, test_engine, green, monkeypatch,

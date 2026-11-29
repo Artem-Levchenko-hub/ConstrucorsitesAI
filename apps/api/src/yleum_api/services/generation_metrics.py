@@ -36,13 +36,19 @@ def record_phase_started(
     current_ms = _to_epoch_millis(now)
     state = _copy_finalization_state(run.agent_state)
     overall_started_ms = _read_int(state.get("started_at_ms"))
+    active_phase = state.get("current_phase")
+    active_started_ms = _read_int(state.get("current_phase_started_at_ms"))
+    if now is None:
+        # A host clock adjustment must not abort the build to protect telemetry.
+        current_ms = max(
+            current_ms, overall_started_ms or 0, active_started_ms or 0,
+            _read_int(state.get("finished_at_ms")) or 0,
+        )
     if overall_started_ms is None:
         state["started_at_ms"] = current_ms
     elif current_ms < overall_started_ms:
         raise ValueError("max finalization clock cannot move backwards")
 
-    active_phase = state.get("current_phase")
-    active_started_ms = _read_int(state.get("current_phase_started_at_ms"))
     if active_phase == phase.value and active_started_ms is not None:
         if current_ms < active_started_ms:
             raise ValueError("phase start cannot move backwards")
@@ -62,6 +68,8 @@ def record_phase_finished(
     active_started_ms = _read_int(state.get("current_phase_started_at_ms"))
     if state.get("current_phase") != phase.value or active_started_ms is None:
         raise ValueError(f"phase {phase.value} was not started")
+    if now is None:
+        current_ms = max(current_ms, active_started_ms)
     if current_ms < active_started_ms:
         raise ValueError(f"phase {phase.value} cannot finish before it started")
 

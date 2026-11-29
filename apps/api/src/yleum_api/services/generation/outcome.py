@@ -10,7 +10,7 @@ from yleum_api.services.generation.recovery_acceptance import (
     AcceptanceSealV2,
     MealAcceptanceSeal,
 )
-from yleum_api.services.max_finalization import ProofBundle
+from yleum_api.services.max_finalization import ProofBundle, preview_product_test_failed
 from yleum_api.services.project_cell_proofs import ProofOutcome
 
 _SNAPSHOT_SAVED = "Версия приложения сохранена."
@@ -66,16 +66,20 @@ def snapshot_outcome(
     owner_commitment = _original_commitment(details.get("owner_request_quote", ""), owner_message)
     build_passed = proof.full_build is not None and proof.full_build.outcome == ProofOutcome.GREEN
     preview_started = proof.runtime is not None and proof.runtime.outcome == ProofOutcome.GREEN
+    test_unconfirmed = preview_product_test_failed(proof.full_build) and acceptance is None
+    preview_ready = test_unconfirmed and preview_started
     checks = []
-    if build_passed:
+    if build_passed and not preview_ready:
         checks.append(_BUILD_PASSED)
-    if preview_started:
+    if preview_started and not preview_ready:
         checks.append(_PREVIEW_STARTED)
     if changes is None:
-        paragraphs = [_SNAPSHOT_SAVED, *checks]
+        paragraphs = ["Превью готово." if preview_ready else _SNAPSHOT_SAVED, *checks]
     else:
         title = "Версия сохранена."
-        if build_passed and preview_started and not saw_failed_actions:
+        if preview_ready:
+            title = "Превью готово."
+        elif build_passed and preview_started and not saw_failed_actions:
             more_work = action_to_check or next_change or owner_commitment
             title = "Версия собрана." if more_work else "Приложение готово."
         change_text = "Подробное описание изменений этой версии недоступно."
@@ -101,6 +105,9 @@ def snapshot_outcome(
         )
     elif acceptance is not None:
         paragraphs.append("В превью выполнен проверочный сценарий этой версии.")
+    elif test_unconfirmed:
+        action = f"«{action_to_check.rstrip('.')}»" if action_to_check else "основное действие"
+        paragraphs.append(f"Автопроверка сценария не прошла. В превью можно проверить {action}.")
     elif action_to_check:
         paragraphs.append(f"Осталось проверить в превью действие «{action_to_check.rstrip('.')}».")
     elif changes is None:

@@ -3861,8 +3861,8 @@ async def test_v2_write_ack_loss_reconciles_receipt_before_checkpoint_without_re
 
 @pytest.mark.parametrize("damage", [
     None, "exit_126", "pending", "foreign", "request", "incarnation", "cancel",
-    "driver", "role", "coordinator", "coordinator_tool", "starter_undispatched",
-    "starter_conflicting_intent",
+    "driver", "role", "coordinator", "coordinator_preview", "coordinator_tool",
+    "starter_undispatched", "starter_conflicting_intent",
     "role_foreign", "role_proof", "role_cancel", "role_expired", "role_cold_proof",
     "role_legacy_bootstrap_phase", "role_wrong_bootstrap_phase"])
 async def test_v2_command_ack_loss_reads_terminal_receipt_without_dispatch(
@@ -3963,7 +3963,7 @@ async def test_v2_command_ack_loss_reads_terminal_receipt_without_dispatch(
                     GenerationRecoveryEffect.operation_id == kw["operation_id"],
                 ))
                 assert intent is not None and intent.state == "inflight"
-        sent.append(dict(kw))
+        sent.append({**kw, "cmd": cmd})
         track = kw.pop("track_receipt", False)
         response = await original(workspace, cmd, **kw)
         request = {**kw, "cmd": cmd, "task_role": kw.get("task_role"), "track_receipt": True}
@@ -4020,7 +4020,11 @@ async def test_v2_command_ack_loss_reads_terminal_receipt_without_dispatch(
         token = ex._SESSION_OWNER.set(ex.SessionOwnership(run.id, owner))
         try:
             action = Action("bash", {"cmd": "synthetic-write"}, "")
-            if damage in {"driver", "coordinator", "coordinator_tool"} or starter_undispatched:
+            coordinator_command = damage in {"coordinator", "coordinator_preview"}
+            if (
+                coordinator_command or damage in {"driver", "coordinator_tool"}
+                or starter_undispatched
+            ):
                 from copy import deepcopy
 
                 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -4035,7 +4039,7 @@ async def test_v2_command_ack_loss_reads_terminal_receipt_without_dispatch(
                 ref = CheckpointRef(object_key="synthetic/pre-tool", sha256="b" * 64)
                 stage, substep = (
                     ("bootstrap", "starter_apply") if starter_undispatched
-                    else ("finalization", "checkpoint_ready") if damage == "coordinator"
+                    else ("finalization", "checkpoint_ready") if coordinator_command
                     else ("agent", "response_validated")
                 )
                 initial = initial.model_copy(
@@ -4138,7 +4142,7 @@ async def test_v2_command_ack_loss_reads_terminal_receipt_without_dispatch(
                     assert cold.state.execution.next_tool_index == 1
                     assert snapshots[-1]["src/a.ts"] == "completed command"
                     return
-                if damage == "coordinator" or starter_undispatched:
+                if coordinator_command or starter_undispatched:
                     from yleum_api.models.project_cell import ProjectCellActivityLease
                     from yleum_api.services import max_finalization as final
                     from yleum_api.services.generation.recovery_pipeline import (
@@ -4159,6 +4163,13 @@ async def test_v2_command_ack_loss_reads_terminal_receipt_without_dispatch(
                     kwargs = dict(identity=identity, dimension=final.ProofDimension.FAST_CHECK,
                                   role=project_cell_executor.ProjectCellCommandRole.FAST_CHECK,
                                   phase=final.GenerationPhase.FAST_CHECK)
+                    if damage == "coordinator_preview":
+                        kwargs.update(
+                            dimension=final.ProofDimension.FULL_BUILD,
+                            role=project_cell_executor.ProjectCellCommandRole.FULL_BUILD,
+                            phase=final.GenerationPhase.FINAL_BUILD,
+                            preview_build=True,
+                        )
                     if starter_undispatched:
                         class ProcessLost(BaseException):
                             pass
@@ -4220,6 +4231,9 @@ async def test_v2_command_ack_loss_reads_terminal_receipt_without_dispatch(
                     await reconcile_pending_role(cold, harness.handle)
                     assert "pending_role" not in cold.context["completed"]
                     assert len(sent) == 1 and len(reads) >= 2
+                    if damage == "coordinator_preview":
+                        assert sent[0]["cmd"] == "omnia:full_build:preview"
+                        return
                     saved["acknowledge"] = True
                     command_changes.clear()  # The fresh compiler does not mutate source.
                     coordinator.continuation = cold

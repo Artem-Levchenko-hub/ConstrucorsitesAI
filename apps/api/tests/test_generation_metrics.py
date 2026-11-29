@@ -46,6 +46,24 @@ def test_phase_finish_rejects_backwards_time() -> None:
         )
 
 
+def test_implicit_wall_clock_adjustment_does_not_abort_finalization(monkeypatch) -> None:
+    from yleum_api.services import generation_metrics
+
+    run = GenerationRun(agent_state={})
+    start_ms = int(datetime(2026, 9, 4, tzinfo=UTC).timestamp() * 1000)
+    values = iter((start_ms, start_ms + 500, start_ms - 100, start_ms - 50))
+    monkeypatch.setattr(generation_metrics, "_to_epoch_millis", lambda _: next(values))
+    record_phase_started(run, GenerationPhase.PREPARE)
+    record_phase_finished(run, GenerationPhase.PREPARE)
+    record_phase_started(run, GenerationPhase.FINAL_BUILD)
+    record_phase_finished(run, GenerationPhase.FINAL_BUILD)
+
+    state = run.agent_state["max_finalization"]
+    assert state["phase_ms"]["prepare"] == 500
+    assert state["phase_ms"]["final_build"] == 0
+    assert state["finished_at_ms"] == start_ms + 500
+
+
 def test_unsupported_counter_rejected() -> None:
     run = GenerationRun(agent_state={})
 

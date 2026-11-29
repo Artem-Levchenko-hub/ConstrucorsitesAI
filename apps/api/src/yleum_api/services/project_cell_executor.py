@@ -377,6 +377,7 @@ class ProjectCellCommandObservation:
     invalidated_dimensions: frozenset[ProofDimension]
     full_build_startup_transition: FullBuildStartupTransition | None = None
     failed_full_build_environment_transition: FailedFullBuildEnvironmentTransition | None = None
+    product_test_failed: bool = False
 
 
 @dataclass(slots=True)
@@ -869,6 +870,7 @@ class ProjectCellExecutorHandle:
     ) = None
     # Inspect the existing fenced runtime without syncing files, waking or building.
     existing_preview_session: Callable[[], Awaitable[ProjectCellPreviewSession]] | None = None
+    run_preview_build: Callable[[UUID], Awaitable[ProjectCellCommandObservation]] | None = None
 
 
 # Оркестратор отвечает этой фразой из трёх мест (routers/workspace.py), с кодом
@@ -2043,10 +2045,12 @@ async def maybe_create_project_cell_executor(
                 source=workspace_files["drizzle/0003_owner_management.sql"],
             )
         )
+        compilation = getattr(result, "compiled_asset_receipt", None)
+        ok = result.ok and migration_ok and compilation_ok and bootstrap_ok
         return ProjectCellCommandObservation(
             operation_id=result.operation_id,
             role=role,
-            ok=result.ok and migration_ok and compilation_ok and bootstrap_ok,
+            ok=ok,
             timed_out=result.timed_out,
             redacted_detail=(
                 "Platform bootstrap migration receipt is missing or stale; model launch rejected"
@@ -2074,6 +2078,10 @@ async def maybe_create_project_cell_executor(
                     before, after, operation_id=result.operation_id,
                     ok=result.ok, timed_out=result.timed_out, exit_code=result.exit_code,
                 ) if role is ProjectCellCommandRole.FULL_BUILD else None
+            ),
+            product_test_failed=(
+                role is ProjectCellCommandRole.FULL_BUILD and ok and not result.timed_out
+                and isinstance(compilation, dict) and compilation.get("product_test_failed") is True
             ),
         )
 
@@ -2119,7 +2127,7 @@ async def maybe_create_project_cell_executor(
     async def _run_role(
         role: ProjectCellCommandRole,
         operation_id: UUID,
-        *, activity_owned: bool = True,
+        *, activity_owned: bool = True, preview_build: bool = False,
     ) -> ProjectCellCommandObservation:
         _require_catalog_contract()
         timeout = {
@@ -2129,13 +2137,16 @@ async def maybe_create_project_cell_executor(
             ProjectCellCommandRole.RESTORE_RUNTIME: 900,
         }[role]
         result, _ = await _execute_command(
-            f"omnia:{role.value}",
+            "omnia:full_build:preview" if preview_build else f"omnia:{role.value}",
             timeout_seconds=timeout,
             task_role=role.value,
             operation_id=operation_id,
             activity_operation_id=operation_id if activity_owned else None,
         )
         return await _accept_role_response(role, result)
+
+    async def _run_preview_build(operation_id: UUID) -> ProjectCellCommandObservation:
+        return await _run_role(ProjectCellCommandRole.FULL_BUILD, operation_id, preview_build=True)
 
     async def _accept_role_response(
         role: ProjectCellCommandRole,
@@ -3020,6 +3031,7 @@ async def maybe_create_project_cell_executor(
             _prove_environment_recovery if not restoration_adaptation else None
         ),
         run_role=_run_role,
+        run_preview_build=_run_preview_build,
         replay_role_response=_replay_role_response,
         runtime_probe=_runtime_probe,
         operation_status=_operation_status,

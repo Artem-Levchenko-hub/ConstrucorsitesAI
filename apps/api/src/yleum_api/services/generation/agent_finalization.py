@@ -159,6 +159,7 @@ class _FinalizationOptions(TypedDict, total=False):
     max_source_repairs: int
     interrupted_source_reason: str
     autonomous_source_repair: bool
+    preview_build: bool
 
 
 def source_change_allows_partial_save(verdict: EditSourceChangeVerdict) -> bool:
@@ -766,6 +767,11 @@ async def finalize_max_candidate(
                 options["continuation"] = continuation
             if autonomous_repair:
                 options["autonomous_source_repair"] = True
+                if (
+                    not read_only_candidate and retired_plan is None
+                    and getattr(runtime.handle, "run_preview_build", None) is not None
+                ):
+                    options["preview_build"] = True
             if read_only_candidate:
                 options["max_source_repairs"] = 0
             elif retired_plan is not None:

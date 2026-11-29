@@ -152,6 +152,11 @@ _MAX_REPAIR_STRATEGIES_WITHOUT_PROGRESS = 3
 # How often the watchdog looks again while a sealed hand-off runs under its own ceiling.
 _SEALED_RECHECK_SECONDS = 15.0
 _FULL_BUILD_DETAIL_PREFIX = f"[build-contract:{MAX_FULL_BUILD_CONTRACT_VERSION}]"
+_PRODUCT_TEST_FAILURE_MARKER = "[source-repair:product-test]"
+_PRODUCT_TEST_REPAIR_INSTRUCTION = (
+    "Product test failed after compilation. Verify the actual primary action and repair its "
+    "implementation or the test assumption. Keep meaningful assertions."
+)
 _FAST_CHECK_DEPENDENCY = "[fast-check-dependency]"
 _RUNTIME_SOURCE_FAILURE = "[runtime-source-failure]\n"
 _VERIFICATION_RETRY_DELAYS = (0.0, 1.0, 3.0)
@@ -183,6 +188,8 @@ _FAILED_FULL_BUILD_ENVIRONMENT_TRANSITION = FAILED_FULL_BUILD_ENVIRONMENT_TRANSI
 class _SourceCheckOptions(TypedDict, total=False):
     source_preflight: Callable[[], Awaitable[str | None]]
     interrupted_source_reason: str
+    preview_build: bool
+    accept_failed_product_test: bool
 
 
 async def _discard_event(
@@ -344,12 +351,23 @@ def _repairable_build_failure(failure: SourceFailure) -> bool:
     return bool(failure.allowed_paths) or failure.kind == "test_assertion"
 
 
-def _versioned_build_detail(detail: str, *, source_repair: bool = False) -> str:
+def _versioned_build_detail(
+    detail: str, *, source_repair: bool = False, product_test_failed: bool = False,
+) -> str:
     # Always prepend the decision: raw command text cannot forge this first line.
     decision = "confirmed" if source_repair else "unconfirmed"
+    prefix = (
+        _FULL_BUILD_DETAIL_PREFIX + "\n" + _PRODUCT_TEST_FAILURE_MARKER if product_test_failed
+        else _FULL_BUILD_DETAIL_PREFIX + f"\n[source-repair:{decision}]"
+    )
+    return prefix + ("\n" + detail if detail else "")
+
+
+def preview_product_test_failed(result: ProjectCellProofResult | None) -> bool:
     return (
-        _FULL_BUILD_DETAIL_PREFIX + f"\n[source-repair:{decision}]"
-        + ("\n" + detail if detail else "")
+        result is not None and result.outcome == ProofOutcome.GREEN.value
+        and result.redacted_detail.startswith("[build-contract:")
+        and result.redacted_detail.split("\n", 2)[1:2] == [_PRODUCT_TEST_FAILURE_MARKER]
     )
 
 
@@ -648,6 +666,8 @@ class MaxFinalizationCoordinator:
         prompt: str,
         source_preflight: Callable[[], Awaitable[str | None]] | None = None,
         interrupted_source_reason: str | None = None,
+        preview_build: bool = False,
+        accept_failed_product_test: bool = False,
     ) -> MaxFinalizationOutcome:
         await self._raise_persisted_infrastructure_failure()
         try:
@@ -668,6 +688,9 @@ class MaxFinalizationCoordinator:
             )
         if self.executor.prove_restoration_adaptation is not None:
             return await self._finalize_adaptation(files=files, prompt=prompt)
+        preview_build = (
+            preview_build and behavior_contract is None and not is_api_only_request(prompt)
+        )
         self._last_files = dict(files)
         self._last_prompt = prompt
         identity = await self._identity()
@@ -776,7 +799,9 @@ class MaxFinalizationCoordinator:
                 self._last_files = current_files
         if build is None:
             before_build = identity
-            build, identity, proof = await self._run_full_build_result(proof, identity)
+            build, identity, proof = await self._run_full_build_result(
+                proof, identity, preview_build=preview_build,
+            )
             refresh_dependents = refresh_dependents or identity != before_build
         else:
             await self._counter("proof_hit")
@@ -796,7 +821,10 @@ class MaxFinalizationCoordinator:
                 bundle=bundle,
             )
 
-        transition_prefix = _versioned_build_detail(_FULL_BUILD_STARTUP_TRANSITION)
+        product_test_failed = preview_product_test_failed(build)
+        transition_prefix = _versioned_build_detail(
+            _FULL_BUILD_STARTUP_TRANSITION, product_test_failed=product_test_failed,
+        )
         if build.redacted_detail.startswith(transition_prefix):
             bootstrap, rejected = await self._revalidate_full_build_startup(proof, identity, build)
             bundle = ProofBundle(identity=proof, bootstrap=bootstrap, full_build=build)
@@ -846,6 +874,13 @@ class MaxFinalizationCoordinator:
                 runtime,
                 runtime.redacted_detail,
                 bundle=bundle,
+            )
+        if product_test_failed and not (preview_build and accept_failed_product_test):
+            return await self._outcome(
+                MaxFinalizationStatus.NEEDS_EDIT if preview_build else MaxFinalizationStatus.FAILED,
+                self._checkpoint(identity, GenerationPhase.FINAL_BUILD, build.operation_id),
+                bundle,
+                _PRODUCT_TEST_REPAIR_INSTRUCTION + "\n" + build.redacted_detail,
             )
 
         release = None
@@ -935,6 +970,7 @@ class MaxFinalizationCoordinator:
         max_source_repairs: int | None = None,
         interrupted_source_reason: str | None = None,
         autonomous_source_repair: bool = False,
+        preview_build: bool = False,
     ) -> MaxFinalizationOutcome:
         """Verify the current draft and give a source failure a bounded change of strategy."""
         if continuation is not None and not autonomous_source_repair and (
@@ -959,6 +995,7 @@ class MaxFinalizationCoordinator:
         durable = None
         repairs = 0
         no_progress_passes = 0
+        product_test_repaired = False
         interrupted_product = (
             _product_source_fingerprint(files) if interrupted_source_reason is not None else None
         )
@@ -1027,6 +1064,9 @@ class MaxFinalizationCoordinator:
                     elif not retained_repair:
                         fresh_failure = await self.revalidate_pending_repair(
                             targeted=durable.pending_targeted,
+                            preview_build=preview_build and durable.pending_detail.startswith(
+                                _PRODUCT_TEST_REPAIR_INSTRUCTION + "\n",
+                            ),
                         )
                     repair_completed = await self._invoke_source_repair(
                         detail=durable.pending_detail,
@@ -1062,11 +1102,19 @@ class MaxFinalizationCoordinator:
                 await save_finalization_progress(continuation, durable, consume_repair=True)
                 if durable.no_progress:
                     raise MaxFinalizationConflict("source repair made no new progress")
+            product_test_repaired = any(
+                detail.startswith(_PRODUCT_TEST_REPAIR_INSTRUCTION + "\n")
+                for detail in durable.feedback
+            )
         options: _SourceCheckOptions = {}
         if source_preflight is not None:
             options["source_preflight"] = source_preflight
+        if preview_build:
+            options["preview_build"] = True
         outcome: MaxFinalizationOutcome | None = None
         while True:
+            if preview_build and product_test_repaired:
+                options["accept_failed_product_test"] = True
             if interrupted_source_reason is not None:
                 if not autonomous_source_repair or completed_repair != source_fingerprint(files):
                     if source_preflight is not None:
@@ -1082,6 +1130,23 @@ class MaxFinalizationCoordinator:
                 if continuation is not None:
                     await continuation.account_work()
                 return outcome
+            failed_product_test = preview_build and outcome.redacted_detail.startswith(
+                _PRODUCT_TEST_REPAIR_INSTRUCTION + "\n",
+            )
+            if failed_product_test:
+                deadline = await self.source_edit_deadline(repair=True)
+                minimum = (
+                    MIN_PROVIDER_WINDOW_SECONDS
+                    if continuation is not None and isinstance(continuation.state, RecoveryStateV3)
+                    else MIN_SOURCE_REPAIR_SECONDS
+                )
+                if (max_source_repairs is not None and repairs >= max_source_repairs) or (
+                    deadline is not None
+                    and (deadline - datetime.now(UTC)).total_seconds() < minimum
+                ) or no_progress_passes >= _MAX_REPAIR_STRATEGIES_WITHOUT_PROGRESS:
+                    options["accept_failed_product_test"] = True
+                    outcome = None
+                    continue
             if max_source_repairs is not None and repairs >= max_source_repairs:
                 return outcome
             if no_progress_passes >= _MAX_REPAIR_STRATEGIES_WITHOUT_PROGRESS:
@@ -1135,6 +1200,8 @@ class MaxFinalizationCoordinator:
                 failure=failure,
             )
             repairs += 1
+            if failed_product_test:
+                product_test_repaired = True
             updated = await self.executor.snapshot_files()
             previous_completion = completed_repair
             if autonomous_source_repair and interrupted_product is not None:
@@ -1165,7 +1232,10 @@ class MaxFinalizationCoordinator:
                 await save_finalization_progress(continuation, durable, consume_repair=True)
             if not novel and not autonomous_source_repair:
                 return outcome
-            if updated != files or novel or completed_repair != previous_completion:
+            if (
+                failed_product_test or updated != files or novel
+                or completed_repair != previous_completion
+            ):
                 # A cached result describes only the current source, not an ABA
                 # candidate or a tree that was edited during a repair.
                 outcome = None
@@ -1359,7 +1429,9 @@ class MaxFinalizationCoordinator:
                 operation_id=operation_id,
             ) from exc
 
-    async def revalidate_pending_repair(self, *, targeted: bool) -> SourceFailure | None:
+    async def revalidate_pending_repair(
+        self, *, targeted: bool, preview_build: bool = False,
+    ) -> SourceFailure | None:
         """Obtain current compiler authority without acceptance or promotion."""
         bootstrap = await self.fast_check()
         if bootstrap.dimension == ProofDimension.BOOTSTRAP.value and bootstrap.outcome != "green":
@@ -1376,7 +1448,11 @@ class MaxFinalizationCoordinator:
         else:
             proof = await self._proof(identity)
             found = await self._find(proof, ProofDimension.FULL_BUILD)
-            if found is None:
+            if found is None and preview_build:
+                found, identity, proof = await self._run_full_build_result(
+                    proof, identity, preview_build=True,
+                )
+            elif found is None:
                 found = await self._run_role_result(
                     proof=proof,
                     identity=identity,
@@ -1386,6 +1462,8 @@ class MaxFinalizationCoordinator:
                 )
             result = found
         if result.outcome == ProofOutcome.GREEN.value:
+            if preview_build and not targeted and preview_product_test_failed(result):
+                return None
             return SourceFailure()  # Consume retained answer, but grant no source edits.
         failure = await self.source_failure(result)
         if failure is None:
@@ -2682,13 +2760,13 @@ class MaxFinalizationCoordinator:
         phase: GenerationPhase,
         retry_after: UUID | None = None,
     ) -> ProjectCellProofResult:
-        kwargs = {"operation_id": uuid5(retry_after, "retry-fast-check")} if retry_after else {}
+        operation_id = uuid5(retry_after, "retry-fast-check") if retry_after else None
         observation = await self._execute_role(
             identity=identity,
             dimension=dimension,
             role=role,
             phase=phase,
-            **kwargs,
+            operation_id=operation_id,
         )
         result, _identity, _proof = await self._record_role_observation(
             proof=proof, identity=identity, dimension=dimension, observation=observation,
@@ -2697,11 +2775,12 @@ class MaxFinalizationCoordinator:
         return result
 
     async def _run_full_build_result(
-        self, proof: ProjectCellProof, identity: ProofIdentity,
+        self, proof: ProjectCellProof, identity: ProofIdentity, *, preview_build: bool = False,
     ) -> tuple[ProjectCellProofResult, ProofIdentity, ProjectCellProof]:
         observation = await self._execute_role(
             identity=identity, dimension=ProofDimension.FULL_BUILD,
             role=ProjectCellCommandRole.FULL_BUILD, phase=GenerationPhase.FINAL_BUILD,
+            preview_build=preview_build,
         )
         return await self._record_role_observation(
             proof=proof, identity=identity, dimension=ProofDimension.FULL_BUILD,
@@ -2791,6 +2870,9 @@ class MaxFinalizationCoordinator:
                 source_repair = _repairable_build_failure(source_failure)
             detail = _versioned_build_detail(
                 detail, source_repair=source_repair,
+                product_test_failed=(
+                    outcome is ProofOutcome.GREEN and observation.product_test_failed
+                ),
             )
             if source_failure is not None and source_failure.tap_evidence is not None:
                 detail = failure_detail_excerpt(detail, verified_tap=source_failure.tap_evidence)
@@ -2893,24 +2975,30 @@ class MaxFinalizationCoordinator:
         role: ProjectCellCommandRole,
         phase: GenerationPhase,
         operation_id: UUID | None = None,
+        preview_build: bool = False,
     ) -> ProjectCellCommandObservation:
         operation_id = operation_id or self._role_operation_id(identity, role)
+        if preview_build:
+            operation_id = uuid5(operation_id, "preview-build-v1")
         async def invoke() -> ProjectCellCommandObservation:
             return await self._execute_role_activity(
                 identity=identity, dimension=dimension, role=role, phase=phase,
-                operation_id=operation_id,
+                operation_id=operation_id, preview_build=preview_build,
             )
 
         continuation = getattr(self, "continuation", None)
         if continuation is None:
             return await invoke()
         from yleum_api.services.generation.recovery_pipeline import run_durable_role
-        return await run_durable_role(continuation, role=role.value,
-                                      operation_id=operation_id, invoke=invoke)
+        return await run_durable_role(
+            continuation, role="full_build_preview" if preview_build else role.value,
+            operation_id=operation_id, invoke=invoke,
+        )
 
     async def _execute_role_activity(
         self, *, identity: ProofIdentity, dimension: ProofDimension,
         role: ProjectCellCommandRole, phase: GenerationPhase, operation_id: UUID,
+        preview_build: bool = False,
     ) -> ProjectCellCommandObservation:
         await self._phase_started(phase, self._checkpoint(identity, phase, operation_id))
         run_role = self.executor.run_role
@@ -2920,6 +3008,10 @@ class MaxFinalizationCoordinator:
 
         async def run_command() -> ProjectCellCommandObservation:
             try:
+                if preview_build:
+                    run_preview_build = self.executor.run_preview_build
+                    assert run_preview_build is not None
+                    return await run_preview_build(operation_id)
                 return await run_role(role, operation_id)
             except Exception:
                 if (continuation := getattr(self, "continuation", None)) is not None:

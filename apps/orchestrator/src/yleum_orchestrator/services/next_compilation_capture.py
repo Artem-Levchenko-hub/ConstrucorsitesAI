@@ -119,22 +119,28 @@ def full_build_tasks(manifest: MachineManifest) -> list[MachineTask]:
     return [build, *suites, *extra.values()]
 
 
-def capture_next_compilation(backend: Any, request: Any, manifest: Any) -> dict[str, Any] | None:
-    # Validate the completed build plan before collecting the fixed compiler output.
+def next_build_with_tests(manifest: MachineManifest) -> list[MachineTask]:
+    """Identify the Next compiler followed only by test tasks."""
     tasks = full_build_tasks(manifest)
     if len(tasks) < 2 or any(task.cwd != "." for task in tasks):
-        return None
+        return []
     build, test, *extra_tests = tasks
     if build.argv != ["pnpm", "build"]:
-        return None
+        return []
     if getattr(manifest, "root_next_test_script", None):
         # The managed plan groups all explicit package environments ahead of direct tests.
         if not _supported_test_suffix(test.argv, []) or any(
             not (_supported_test_suffix(task.argv, []) or _supported_direct_node_test(task.argv))
             for task in extra_tests
         ):
-            return None
+            return []
     elif not _supported_test_suffix(test.argv, [task.argv for task in extra_tests]):
+        return []
+    return tasks
+
+
+def capture_next_compilation(backend: Any, request: Any, manifest: Any) -> dict[str, Any] | None:
+    if not next_build_with_tests(manifest):
         return None
     image = getattr(backend, "base_image", None)
     if type(image) is not str or not PINNED_MACHINE_IMAGE.fullmatch(image):

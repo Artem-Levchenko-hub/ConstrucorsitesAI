@@ -303,8 +303,14 @@ async def test_real_router_emits_only_exact_successful_full_build_restart(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("omitted_package", [False, True])
-async def test_failing_direct_test_stops_full_build_before_capture(
-    tmp_path, monkeypatch, omitted_package,
+@pytest.mark.parametrize(
+    "failure", [
+        "strict-test", "preview-test",
+        "preview-build", "preview-start", "preview-unknown",
+    ],
+)
+async def test_full_build_advises_only_preview_test_failures(
+    tmp_path, monkeypatch, omitted_package, failure,
 ):
     pytest.importorskip("fcntl", reason="Real execution requires POSIX controller locks")
     from types import SimpleNamespace as NS
@@ -315,30 +321,47 @@ async def test_failing_direct_test_stops_full_build_before_capture(
     from yleum_orchestrator.services import next_compilation_capture
     from yleum_orchestrator.services.machine_adapter import MachineAdapter
     from yleum_orchestrator.services.machine_defaults import next_machine_manifest
+    from yleum_orchestrator.services.machine_services import MachineServiceFailed
 
     node_test = ["node", "tests/split-contract.mjs"]
+    failing_command = ["pnpm", "build"] if failure == "preview-build" else node_test
     commands = []
 
     async def start(argv, _cwd, mutation):
         commands.append(argv)
         return str(mutation.operation_id)
 
+    async def status(*_):
+        exit_code = int(commands[-1] == failing_command)
+        if exit_code and failure == "preview-unknown":
+            exit_code = None
+        return NS(state="completed", exit_code=exit_code, output="test result")
+
     machine = NS(
         ensure=AsyncMock(), request_start=AsyncMock(return_value=None),
         request_heartbeat=AsyncMock(),
         request_finish=AsyncMock(side_effect=lambda _, result: result),
         exec_start=start,
-        exec_status=AsyncMock(side_effect=lambda *_: NS(
-            state="completed", exit_code=int(commands[-1] == node_test), output="test result",
-        )),
+        exec_status=status,
     )
     adapter = MachineAdapter(NS(state_store=NS(root=tmp_path)), NS())
+    operation_id = uuid4()
+    record: dict[str, object] = {}
+    machine.state = lambda: {"operations": {str(operation_id): record}}
+    machine.path = tmp_path / "machine.json"
     adapter.parts = lambda _: (machine, object())
-    adapter._project_migrations = AsyncMock()
+    adapter._project_migrations = AsyncMock(return_value={})
     adapter._activate_runtime = AsyncMock()
+    if failure == "preview-start":
+        adapter._activate_runtime.side_effect = MachineServiceFailed("runtime cannot start")
+    capture_calls = []
+
+    def capture(*args):
+        capture_calls.append(args)
+        return {"collector_version": "next-fixed-data-v1"}
+
     monkeypatch.setattr(
-        next_compilation_capture, "capture_next_compilation",
-        lambda *_: pytest.fail("A failed integration suite reached capture"),
+        next_compilation_capture, "capture_next_compilation", capture,
     )
     manifest = next_machine_manifest()
     manifest.tasks.append(MachineTask(name="integration-test", role="full_build", argv=node_test))
@@ -348,17 +371,36 @@ async def test_failing_direct_test_stops_full_build_before_capture(
         manifest = MachineManifest.from_files({
             ".omnia/cell.json": manifest.canonical_json(),
             "package.json": json.dumps({"dependencies": {"next": "15"}, "scripts": {
-                "build": "next build", "test": "node --test tests/*.test.mjs",
+                "build": "next build",
+                "test": "node --test tests/*.test.mjs",
             }}),
         })
         assert manifest is not None
     request = WorkspaceAgentExecRequest(
         generation_run_id=uuid4(), fencing_epoch=7, expected_revision="a" * 64,
-        cmd="omnia:full_build", task_role="full_build",
+        operation_id=operation_id,
+        cmd="omnia:full_build" if failure == "strict-test" else "omnia:full_build:preview",
+        task_role="full_build",
     )
 
     outcome = await adapter.execute(NS(workspace_id=uuid4()), manifest, request)
 
-    assert commands[-3:] == [["pnpm", "build"], ["pnpm", "test"], node_test]
-    assert outcome.exit_code == 1
-    adapter._activate_runtime.assert_not_awaited()
+    if failure == "preview-test":
+        assert outcome.exit_code == 0
+        assert len(capture_calls) == 1
+        assert record["compiled_asset_receipt"] == {
+            "collector_version": "next-fixed-data-v1", "product_test_failed": True,
+        }
+        adapter._activate_runtime.assert_awaited_once()
+    elif failure == "preview-start":
+        assert outcome.exit_code == 1
+        assert "runtime cannot start" in outcome.output
+        assert "compiled_asset_receipt" not in record
+    else:
+        assert outcome.exit_code == 1
+        assert capture_calls == []
+        adapter._activate_runtime.assert_not_awaited()
+    if failure == "preview-build":
+        assert commands[-1] == ["pnpm", "build"]
+    else:
+        assert commands[-3:] == [["pnpm", "build"], ["pnpm", "test"], node_test]

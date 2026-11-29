@@ -28,6 +28,7 @@ from yleum_api.schemas.max_studio import MaxProjectConfigPayload
 from yleum_api.schemas.restoration import RestoreReport, RuntimeRestoration
 from yleum_api.services import entitlements, orchestrator_client, project_cell_runtime
 from yleum_api.services.max_content_delivery import public_business_config
+from yleum_api.services.max_finalization import preview_product_test_failed
 from yleum_api.services.project_cell_proofs import (
     ProofDimension,
     proof_identity_from_model,
@@ -138,6 +139,10 @@ def validate_publication_evidence(
             ]
             if len(matching) != 1 or matching[0].outcome != "green":
                 _unproven(f"{dimension.value}_not_proven")
+            if (
+                dimension is ProofDimension.FULL_BUILD and preview_product_test_failed(matching[0])
+            ):
+                _unproven("product_test_failed")
             expected_ref = (
                 candidate.build_ref
                 if dimension is ProofDimension.FULL_BUILD

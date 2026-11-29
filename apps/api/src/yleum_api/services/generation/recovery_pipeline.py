@@ -211,7 +211,7 @@ class PendingRole(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     version: Literal[1] = 1
     operation_id: UUID
-    role: Literal["bootstrap", "fast_check", "full_build", "restore_runtime"]
+    role: Literal["bootstrap", "fast_check", "full_build", "full_build_preview", "restore_runtime"]
     return_substep: str
 
     @field_validator("version", mode="before")
@@ -391,7 +391,14 @@ async def reconcile_pending_role(
             )
             if has_intent:
                 # Discard historical observations. The next check needs a current proof.
-                await handle.run_role(ProjectCellCommandRole(pending.role), pending.operation_id)
+                if pending.role == "full_build_preview":
+                    if handle.run_preview_build is None:
+                        raise RecoveryContractError("pending preview build executor is unavailable")
+                    await handle.run_preview_build(pending.operation_id)
+                else:
+                    await handle.run_role(
+                        ProjectCellCommandRole(pending.role), pending.operation_id,
+                    )
         # Without a physical intent the controller could not have received a
         # POST. Resume starter verification from its saved substep in that case.
         await _finish_role_cursor(driver, pending, cold=True)

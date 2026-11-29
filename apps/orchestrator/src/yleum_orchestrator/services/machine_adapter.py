@@ -75,7 +75,10 @@ from yleum_orchestrator.services.machine_startup import (
     require_startup_admission,
     require_startup_history_clear,
 )
-from yleum_orchestrator.services.next_compilation_capture import full_build_tasks
+from yleum_orchestrator.services.next_compilation_capture import (
+    full_build_tasks,
+    next_build_with_tests,
+)
 from yleum_orchestrator.services.next_type_preparation import (
     NEXT_TYPE_PREPARATION_PHASE,
     NEXT_TYPE_PREPARATION_PY,
@@ -869,6 +872,10 @@ class MachineAdapter:
                 start_timed_out=start_timed_out,
             )
 
+        product_tests = set()
+        if role == "full_build" and request.cmd == "omnia:full_build:preview":
+            product_tests = {task.name for task in next_build_with_tests(manifest)[1:]}
+        product_test_failed = False
         output: list[str] = []
         if role == "fast_check":
             try:
@@ -955,21 +962,28 @@ class MachineAdapter:
                                 )
                             ),
                         )
+                    output.append(f"{name} timed out; command process terminated")
+                    if name in product_tests:
+                        settled = await machine.exec_status(operation, operation_mutation)
+                        if settled.state == "completed" and type(settled.exit_code) is int:
+                            product_test_failed = True
+                            break
                     return await finish(
-                        exit_code=124,
-                        output="\n".join(output)
-                        + f"\n{name} timed out; command process terminated",
-                        timed_out=True,
+                        exit_code=124, output="\n".join(output), timed_out=True,
                     )
                 if result.state == "completed":
                     output.append(f"[{name}] {result.output}")
                     if result.exit_code != 0:
-                        return await finish(
-                            exit_code=result.exit_code or 1,
-                            output="\n".join(output),
-                        )
+                        if name not in product_tests or type(result.exit_code) is not int:
+                            return await finish(
+                                exit_code=result.exit_code or 1,
+                                output="\n".join(output),
+                            )
+                        product_test_failed = True
                     break
                 await asyncio.sleep(0.2)
+            if product_test_failed:
+                break
         if role in {"full_build", "restore_runtime"}:
             try:
                 receipt = await self._project_migrations(state, request, verify_applied=True)
@@ -986,8 +1000,15 @@ class MachineAdapter:
                     request,
                     manifest,
                 )
-                if role == "restore_runtime" and compilation is None:
-                    raise CellResourceError("restored compilation receipt unavailable")
+                if compilation is None:
+                    if role == "restore_runtime":
+                        raise CellResourceError("restored compilation receipt unavailable")
+                    if product_test_failed:
+                        raise CellResourceError(
+                            "preview compilation receipt unavailable after test failure",
+                        )
+                elif product_test_failed:
+                    compilation = {**compilation, "product_test_failed": True}
                 await self._activate_runtime(state, manifest, request)
                 if role == "restore_runtime":
                     await self._require_restored_source_revision(compiler_backend, request)

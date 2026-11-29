@@ -8,9 +8,10 @@ from yleum_api.services.generation.recovery_acceptance import AcceptanceSealV2, 
 from yleum_api.services.max_finalization import ProofBundle
 
 
-def proof(build: str, runtime: str) -> ProofBundle:
+def proof(build: str, runtime: str, *, detail: str = "") -> ProofBundle:
     return cast(ProofBundle, SimpleNamespace(
-        full_build=SimpleNamespace(outcome=build), runtime=SimpleNamespace(outcome=runtime),
+        full_build=SimpleNamespace(outcome=build, redacted_detail=detail),
+        runtime=SimpleNamespace(outcome=runtime),
     ))
 
 
@@ -57,6 +58,21 @@ def test_version_report_retains_known_failure_without_announcing_readiness():
                               saw_failed_actions=True, changes=["Добавлен экран «Расписание»."])
     assert result.startswith("Версия сохранена.")
     assert "Расписание" in result and "требуется повторная проверка" in result
+    assert "Приложение готово." not in result
+
+
+def test_runnable_preview_with_failed_product_test_keeps_report_and_honest_status():
+    from yleum_api.services.max_finalization import _versioned_build_detail
+
+    result = snapshot_outcome(
+        proof("green", "green", detail=_versioned_build_detail("failed", product_test_failed=True)),
+        None, {"primary_action": "Забронировать плиткорез"}, owner_message="",
+        changes=["Добавлена форма бронирования."],
+    )
+    assert result.startswith("Превью готово.\n\n**Что изменилось**")
+    assert "Добавлена форма бронирования." in result
+    assert "Автопроверка сценария не прошла" in result
+    assert "Забронировать плиткорез" in result
     assert "Приложение готово." not in result
 
 

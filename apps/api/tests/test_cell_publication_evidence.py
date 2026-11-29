@@ -387,6 +387,23 @@ def test_public_deploy_status_keeps_exact_snapshot_binding():
     assert value.commit_sha == "a" * 40
 
 
+@pytest.mark.parametrize("replace_contract", [False, True])
+def test_preview_with_failed_product_test_cannot_replace_a_public_release(replace_contract):
+    from yleum_api.services.cell_publication import validate_publication_evidence
+    from yleum_api.services.max_finalization import _versioned_build_detail
+
+    data = evidence()
+    build = next(row for row in data["results"] if row.dimension == "full_build")
+    build.redacted_detail = _versioned_build_detail("assertion failed", product_test_failed=True)
+    if replace_contract:
+        _, newline, detail = build.redacted_detail.partition("\n")
+        build.redacted_detail = "[build-contract:older]" + newline + detail
+    with pytest.raises(ApiError) as error:
+        validate_publication_evidence(**data)
+    assert error.value.status_code == 409
+    assert error.value.details == {"reason": "product_test_failed"}
+
+
 @pytest.mark.parametrize(
     "target,field,value",
     [
