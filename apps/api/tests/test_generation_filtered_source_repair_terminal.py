@@ -249,9 +249,12 @@ async def test_cold_filtered_repair_keeps_terminal_message_owned(monkeypatch, ow
     monkeypatch.setattr(
         recovery_execution, "load_execution_context", AsyncMock(return_value=context),
     )
-    monkeypatch.setattr(recovery_pipeline, "attach_driver", lambda *_: SimpleNamespace(
-        state=state, context=context,
-    ))
+    monkeypatch.setattr(
+        recovery_pipeline, "attach_driver",
+        lambda *_, first_product_build: SimpleNamespace(
+            state=state, context=context, primary_action_only=False,
+        ),
+    )
     rebind = AsyncMock()
     monkeypatch.setattr(recovery_pipeline, "rebind_continuation", rebind)
     bindings = SimpleNamespace(execute=AsyncMock(), probe_build=AsyncMock(),

@@ -146,8 +146,8 @@ async def test_legacy_done_repairs_management_gap_after_green_build(
     run, _, tree, executed, messages = legacy_workspace
     gap = "Connect useYleumAppProfile to a rendered app name/settings field."
 
-    def source_gap(_prompt, files, *, portable):
-        assert portable
+    def source_gap(_prompt, files, *, portable, primary_action_only=False):
+        assert portable and not primary_action_only
         return None if files.get("src/app/sever.css") == "profile rendered" else gap
 
     monkeypatch.setattr(
@@ -179,8 +179,8 @@ async def test_legacy_done_does_not_resurrect_deleted_snapshot_source(
     if origin == "baseline":
         initial[path] = "obsolete"
 
-    def source_gap(_prompt, files, *, portable):
-        assert portable
+    def source_gap(_prompt, files, *, portable, primary_action_only=False):
+        assert portable and not primary_action_only
         return "Remove obsolete SDK source." if path in files else None
 
     monkeypatch.setattr(
