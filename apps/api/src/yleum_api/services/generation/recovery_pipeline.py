@@ -1260,13 +1260,17 @@ async def revalidate_retired_source_repair(
         ):
             raise RecoveryContractError("retired repair compiler command binding conflicts")
         prompt = load_generation_dispatch(run).prompt_text
-    gap = max_source_completion_gap(prompt, files, portable=True)
+    gap = max_source_completion_gap(
+        prompt, files, portable=True, primary_action_only=driver.primary_action_only,
+    )
     page = files.get("src/app/page.tsx")
     missing_catalog_hook = (
         proof_only and page is not None and re.search(r"\buseYleumCatalog\b", page) is None
     )
     if missing_catalog_hook and page is not None:
-        gap = _retired_catalog_gap(prompt, files, page, gap)
+        gap = _retired_catalog_gap(
+            prompt, files, page, gap, primary_action_only=driver.primary_action_only,
+        )
     return RetiredNativeRepairCheck(
         compiler=compiler, source_gap=gap, missing_catalog_hook=missing_catalog_hook,
     )
@@ -1274,6 +1278,7 @@ async def revalidate_retired_source_repair(
 
 def _retired_catalog_gap(
     prompt: str, files: dict[str, str], page: str, gap: str | None,
+    *, primary_action_only: bool = False,
 ) -> str | None:
     from yleum_api.services.max_generation_contract import max_source_completion_gap
     from yleum_api.services.max_management_generation import (
@@ -1304,7 +1309,9 @@ def _retired_catalog_gap(
     # Determine whether this exact page repair can also satisfy the admitted catalog.
     # The real candidate and its publication proof still run with the actual source.
     candidate = {**files, "src/app/page.tsx": "".join(lines[:row] + lines[row + 1:])}
-    latent = max_source_completion_gap(prompt, candidate, portable=True)
+    latent = max_source_completion_gap(
+        prompt, candidate, portable=True, primary_action_only=primary_action_only,
+    )
     if (
         isinstance(latent, ManagedSourceGap)
         and latent.obligation is ManagedSourceObligation.CATALOG_RENDER
@@ -1321,6 +1328,8 @@ def attach_driver(
     state: RecoveryStateV2,
     context: dict[str, Any],
     handle: ProjectCellExecutorHandle | None,
+    *,
+    first_product_build: bool = False,
 ) -> ExecutionDriver:
     if (
         handle is None
@@ -1356,6 +1365,7 @@ def attach_driver(
         runtime_control=(handle.control_workspace_id, handle.control_fencing_epoch),
         prepare_environment=getattr(handle, "prepare_environment", None),
         prove_environment_recovery=getattr(handle, "prove_environment_recovery", None),
+        first_product_build=first_product_build,
     )
 
 

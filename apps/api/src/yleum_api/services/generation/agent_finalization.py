@@ -437,7 +437,10 @@ async def run_native_source_repair(
             requires_source_change=True, message="", catalog_runtime=catalog_runtime,
         ) is not None:
             return "Apply the requested edit to the existing product before done."
-        return max_source_completion_gap(prompt_text, files, portable=True)
+        return max_source_completion_gap(
+            prompt_text, files, portable=True,
+            primary_action_only=getattr(continuation, "primary_action_only", False),
+        )
 
     repair_execute, guarded_completion = await guard_native_source_contract(
         runtime, ids, execute, completion,

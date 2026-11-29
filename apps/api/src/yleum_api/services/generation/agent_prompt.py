@@ -21,7 +21,7 @@ from yleum_api.services.generation.contracts import (
     StackPrompt,
 )
 from yleum_api.services.max_generation_contract import is_api_only_request
-from yleum_api.services.portable_cell_contract import MAX_COORDINATOR_HANDOFF
+from yleum_api.services.portable_cell_contract import FIRST_USE_TEST_PATH, MAX_COORDINATOR_HANDOFF
 
 _log = logging.getLogger("yleum_api.routers.messages")
 
@@ -173,38 +173,23 @@ async def prepare_agent_prompt(
     if project_info.template == "max_miniapp":
         _agent_user += max_request_checklist(max_request_build_plan(prompt_text))
         first_use_guidance = "" if api_only else (
-            "For a new interactive product or an edit to its first-use flow, make the promised "
-            "first action usable from the real entry with the shipped configuration. Include "
-            "genuine starter material when the action intrinsically needs it. Keep fresh "
-            "personal data empty and preserve existing records. Apply the older creation "
-            "wizard's generic empty-lists instruction to owner-managed and personal records. "
-            "Respect explicitly empty or owner-supplied content. Read real stock, prices and "
-            "availability from the authorized owner source and offer currently available actions.\n"
-            "For a catalog-backed action, choose an available item by its real catalog ID "
-            "and read its current price or rate from the shipped catalog. For booking, "
-            "exercise overlapping dates and cancellation on the chosen item. "
-            "Verify promised starter entries separately in the owner-confirmed catalog, "
-            "which takes precedence over earlier names and prices in the brief. Report missing "
-            "or invalid entries with a clear diagnostic. Keep exact titles and prices out "
-            "of the action test unless that test sets up its own isolated fixture.\n"
-            "For that first-use flow, use the existing product test to enter with the shipped "
-            "configuration as an isolated fresh user. For a flow meant to work at first visit, "
-            "complete the action without injecting test-only product content. When the brief or "
-            "existing action contract requires actual owner-managed prerequisites, test the "
-            "visitor's honest empty state, "
-            "configure isolated prerequisites through the owner interface or authorized "
-            "application handler, then test the visitor action. For writes in either flow, verify "
-            "the real saved result and read it back after reload as the same user. In the "
-            "existing product test, use exerciseFirstUse from scripts/first-use.mjs when "
-            "shipped; on older projects exercise the same journey with their test tools. "
-            "Use direct database fixtures for separate storage or edge tests. "
-            "For required no-code setup, "
-            "write OWNER_GUIDE.md in the owner's language. Name the feature in the heading and "
-            "use short numbered steps with actual screens, fields and one example the owner "
-            "can enter.\n"
-            "Let an authenticated MAX owner preview (`mode === 'preview'`) use personal "
-            "actions in that first-use flow when the existing server contract permits them. "
-            "Keep MAX-only access, CRM and payment restrictions and existing side-effect guards.\n"
+            "For a new app or a change to its first-use flow, write or update one product test "
+            "of the main requested action. A new test goes in "
+            f"{FIRST_USE_TEST_PATH} with Node's `test(name, async () => ...)`. "
+            "Use exerciseFirstUse from scripts/first-use.mjs "
+            "where available and register it in the project's existing test command. Open the "
+            "real entry as an isolated user with the shipped configuration, perform the action "
+            "once and assert the visible result. For a write, also read the result after reload "
+            "as the same user. Keep any tests already in the project. The first visit uses "
+            "shipped content, without injecting test-only product content.\n"
+            "For catalog-backed actions, select a currently available item by its real catalog ID "
+            "and use its current price and availability. Seed genuine starter material only "
+            "when needed for the action. Keep fresh personal data empty and respect explicitly "
+            "empty or owner-supplied content. If the action requires owner setup, configure the "
+            "isolated prerequisite through the owner interface or authorized application handler "
+            "and describe required no-code setup in OWNER_GUIDE.md with one example.\n"
+            "Support the authenticated MAX owner preview (`mode === 'preview'`) where the server "
+            "contract permits it. Preserve MAX-only access, CRM and payment restrictions.\n"
         )
         _agent_user += (
             "\n\n<product_delivery>\n"
@@ -281,8 +266,7 @@ async def prepare_agent_prompt(
             "Use the authoritative response; show failed writes visibly and roll back "
             "or reconcile optimistic state. Local optimistic state is not persisted "
             "success. Test the actual UI payload through the route and its response "
-            "mapping, then write -> read/reload and matching history values. SQL-only "
-            "persistence checks cannot replace this client-route contract check.\n"
+            "mapping in the main action test when that action uses the route.\n"
             f"{first_use_guidance}"
             "Keep read-only, API-only and deliberately empty requests within their stated "
             "scope, without added setup UI or prerequisite writes. For confirmed slot bookings, "

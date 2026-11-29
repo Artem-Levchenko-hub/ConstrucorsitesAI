@@ -1602,7 +1602,8 @@ async def initialize_execution(
             worker_id="initial",
             expires_at=datetime.now(UTC) + timedelta(seconds=60),
         )
-        clock_fields: dict[str, Any] = {}
+        requirements = frozen_requirements(run)
+        v3_fields: dict[str, Any] = {}
         state_type: type[RecoveryStateV2] = RecoveryStateV2
         from yleum_api.services.generation_deadline import is_restoration_adaptation
         if (
@@ -1610,15 +1611,28 @@ async def initialize_execution(
             and not is_restoration_adaptation(run)
         ):
             from yleum_api.services.generation.recovery_clock import initial_clock, start_interval
+
             state_type = RecoveryStateV3
-            clock_fields["clock"] = initial_clock(settings.max_generation_deadline_seconds)
-            start_interval(clock_fields["clock"])
+            clock = initial_clock(settings.max_generation_deadline_seconds)
+            start_interval(clock)
+            v3_fields["clock"] = clock
+            if project.template == "max_miniapp" and run.response_mode in {"build", "edit"}:
+                from yleum_api.services.generation.meal_acceptance import reviewed_meal_contract
+                from yleum_api.services.generation.notes_acceptance import reviewed_contract
+
+                # The reviewed registry proves a whole request. Other MAX turns
+                # use the same current-candidate proof as ordinary publication.
+                v3_fields["standard_publication"] = (
+                    any(r.required and r.check_kind == "manual" for r in requirements)
+                    and reviewed_contract(run, project.template) is None
+                    and reviewed_meal_contract(run, project.template) is None
+                )
         state = state_type(
             identity=identity,
             continuation_claim=claim,
-            requirements=frozen_requirements(run),
+            requirements=requirements,
             execution=await _initial_cursor(session, run, ensure_operation_id),
-            **clock_fields,
+            **v3_fields,
         )
         await _baseline_sha(session, run=run, project=project, state=state)
         ref = await store_execution_context(identity, context())
@@ -1889,6 +1903,7 @@ class ExecutionDriver:
     prove_environment_recovery: (
         Callable[[UUID], Awaitable[ProjectCellEnvironmentRecoveryProof | None]] | None
     ) = None
+    first_product_build: bool = False
     _reconcile_response: bool = field(init=False)
     _tool_position: int = field(default=0, init=False)
 
@@ -1899,6 +1914,13 @@ class ExecutionDriver:
             "tool_ready",
             "tool_wait",
         }
+
+    @property
+    def primary_action_only(self) -> bool:
+        return (
+            isinstance(self.state, RecoveryStateV3) and self.state.standard_publication
+            and self.first_product_build
+        )
 
     async def account_work(self, *, stopped: bool = False) -> None:
         if not isinstance(self.state, RecoveryStateV3):
@@ -2237,8 +2259,11 @@ class ExecutionDriver:
                 isinstance(error, timeout_types)
                 or isinstance(error.__cause__, timeout_types)
                 or (
-                    isinstance(error, LLMError) and error.code == "transport"
-                    and error.provider_charge_ambiguous is True and error.retry_safe is False
+                    isinstance(error, LLMError) and (
+                        (frame_kind == "legacy" and error.is_unconfirmed_gateway_503)
+                        or (error.code == "transport" and error.provider_charge_ambiguous is True
+                            and error.retry_safe is False)
+                    )
                 )
             )
             if (

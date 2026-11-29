@@ -242,7 +242,7 @@ async def test_missing_action_and_forged_compiler_green_are_not_acceptance(recei
 
 
 async def _canonical(db_session, test_engine, monkeypatch, *, version=2,
-                     prompt="task_density_v1", admitted_run=None):
+                     prompt="task_density_v1", admitted_run=None, standard_publication=False):
     import hashlib
     from datetime import UTC, datetime, timedelta
     from uuid import uuid4
@@ -316,6 +316,23 @@ async def _canonical(db_session, test_engine, monkeypatch, *, version=2,
         from tests.test_generation_recovery_deadlines import _clock
 
         raw.update(version=3, clock=_clock(datetime.now(UTC) + timedelta(minutes=5)))
+    if standard_publication:
+        from yleum_api.models.billing import FREE_PLAN_ID, BillingAccount, Subscription
+        from yleum_api.services.generation_billing import admit_policy
+        from yleum_api.services.generation_credits import reserve_generation_units
+
+        raw["standard_publication"] = True
+        run.response_mode = "build"
+        account = BillingAccount(personal_user_id=run.user_id, created_by_user_id=run.user_id)
+        db_session.add(account)
+        await db_session.flush()
+        db_session.add(Subscription(
+            billing_account_id=account.id, user_id=run.user_id,
+            plan_id=FREE_PLAN_ID, status="active",
+        ))
+        await db_session.flush()
+        await reserve_generation_units(db_session, run)
+        await admit_policy(db_session, run.id, is_free=False, unit_funded=True)
     state = decode_recovery(raw)
     if version == 3:
         raw = state.model_dump(mode="json")

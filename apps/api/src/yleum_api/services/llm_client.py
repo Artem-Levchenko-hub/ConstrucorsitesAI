@@ -232,6 +232,7 @@ class LLMError(Exception):
         provider_scope: object = None, transport_stage: object = None,
         provider_call_id: object = None,
         provider_stream_context: dict[str, str | int] | None = None,
+        unconfirmed_gateway_503: bool = False,
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -250,6 +251,7 @@ class LLMError(Exception):
         self.transport_stage = context.get("transport_stage")
         self.provider_call_id = context.get("provider_call_id")
         self.provider_stream_context = provider_stream_context or {}
+        self._unconfirmed_gateway_503 = unconfirmed_gateway_503
         self.finish_reason = (
             finish_reason if isinstance(finish_reason, str) and finish_reason in {
                 "stop", "tool_calls", "length", "content_filter", "refusal", "pause_turn",
@@ -263,6 +265,11 @@ class LLMError(Exception):
             completion_tokens if type(completion_tokens) is int
             and 0 <= completion_tokens < 2**63 else None
         )
+
+    @property
+    def is_unconfirmed_gateway_503(self) -> bool:
+        """A bare local gateway 503 can be reconciled against its original attempt."""
+        return self.http_status == 503 and self._unconfirmed_gateway_503
 
 
 class LLMOutputTruncated(LLMError):
@@ -564,11 +571,11 @@ def _gateway_failure(response: httpx.Response) -> LLMError:
     # Never forward provider messages, raw bodies, headers or URLs to the agent.
     error: dict[str, Any] = {}
     body = _refusal_document(response.content)
+    detail = body.get("detail") if isinstance(body, dict) else None
     if (
         response.status_code == 504 and len(response.content) <= 16_384 and not response.history
         and isinstance(body, dict)
     ):
-        detail = body.get("detail")
         if set(body) == {"detail"} and isinstance(detail, dict) and set(detail) == {"error"}:
             dispatch_error = detail["error"]
         elif set(body) == {"type", "error"} and body["type"] == "error":
@@ -584,8 +591,8 @@ def _gateway_failure(response: httpx.Response) -> LLMError:
     ):
         return ProviderChainExhausted()
     native_rate_refusal = False
-    if isinstance(body, dict) and isinstance(body.get("detail"), dict):
-        candidate = body["detail"].get("error")
+    if isinstance(detail, dict):
+        candidate = detail.get("error")
         if isinstance(candidate, dict):
             error = candidate
     elif (response.status_code in {402, 429, 502} and len(response.content) <= 16_384
@@ -726,6 +733,13 @@ def _gateway_failure(response: httpx.Response) -> LLMError:
         provider_call_id=context.get("provider_call_id"),
         finish_reason="length" if output_limit else None,
         provider_stream_context=stream_context,
+        # Explicit errors may use a code outside the public diagnostic allowlist.
+        unconfirmed_gateway_503=(
+            response.status_code == 503 and not response.history and not isinstance(detail, dict)
+            and not (
+                isinstance(body, dict) and ("code" in body or isinstance(body.get("error"), dict))
+            )
+        ),
     )
 
 
@@ -1232,8 +1246,8 @@ async def _chat_post(payload: dict[str, Any], url: str, budget: float) -> httpx.
         else:
             return _stored_chat_response(retained, url)
     # QA Sol capture deliberately does not enter full executable recovery: that
-    # contract has separate product-acceptance obligations. A lost local body
-    # can still be read from the already-owned attempt without another model call.
+    # contract has separate product-acceptance obligations. A lost or unconfirmed
+    # local response can still be read from the already-owned attempt.
     capture_only_sol = (
         identity is not None and is_sol_model(payload["model"])
         and not has_provider_effect_context()
@@ -1318,13 +1332,17 @@ async def _chat_post(payload: dict[str, Any], url: str, budget: float) -> httpx.
                 if identity is not None:
                     http_failure.retry_safe = False
                 raise http_failure
-    except (httpx.HTTPError, TimeoutError) as exc:
+    except (LLMError, httpx.HTTPError, TimeoutError) as exc:
         preconnect = (
             isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)) and not accepted_headers
         )
-        if (capture_only_sol and identity is not None and not preconnect
-                and loop.time() < deadline):
+        if (
+            capture_only_sol and identity is not None and not preconnect and loop.time() < deadline
+            and (not isinstance(exc, LLMError) or exc.is_unconfirmed_gateway_503)
+        ):
             return await _wait_for_captured_chat_response(identity, url, deadline=deadline)
+        if isinstance(exc, LLMError):
+            raise
         raise LLMError(
             "Не удалось установить соединение с LLM-сервисом."
             if preconnect

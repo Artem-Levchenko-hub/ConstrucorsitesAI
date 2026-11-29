@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.test_generation_recovery_acceptance import _canonical
 from tests.test_generation_recovery_readers import install_healthy_reader_inventory
 from tests.test_max_finalization import _install_exact_release_probe
+from yleum_api.models.generation_billing import GenerationBillingIntent
+from yleum_api.models.generation_credits import GenerationCreditReservation
 from yleum_api.models.generation_run import GenerationRun
 from yleum_api.models.project import Project
 from yleum_api.models.snapshot import Snapshot
@@ -23,11 +25,14 @@ from yleum_api.services.generation.contracts import GenerationIds, GenerationRun
 from yleum_api.services.generation.recovery_contract import (
     RecoveryContractError,
 )
+from yleum_api.services.generation.recovery_public import project_generation_public
+from yleum_api.services.generation_runs import terminalize_generation_run_locked
 
 
-@pytest.mark.parametrize("lost_ack,damage", [
-    ("git", None), ("sql", None), ("event", None),
-    *[("event", damage) for damage in (
+@pytest.mark.parametrize("lost_ack,damage,standard_publication", [
+    ("git", None, False), ("sql", None, False), ("event", None, False),
+    ("sql", None, True), ("event", "permit", True),
+    *[("event", damage, False) for damage in (
         "current_pointer", "foreign_snapshot", "cancel", "claim", "receipt",
         "before_sql_cancel", "before_sql_claim",
     )],
@@ -38,14 +43,21 @@ async def test_owned_publication_ack_loss_never_repeats_git_snapshot_or_quota(
     monkeypatch,
     lost_ack,
     damage,
+    standard_publication,
 ):
     install_healthy_reader_inventory(monkeypatch, refresh=True)
     cleanup = _install_exact_release_probe(monkeypatch)
+    prompt = (
+        "Сделай доску, на которой я могу добавить задачу"
+        if standard_publication else "task_density_v1"
+    )
     harness, run, message, state, _observations = await _canonical(
-        db_session, test_engine, monkeypatch,
+        db_session, test_engine, monkeypatch, prompt=prompt,
+        version=3 if standard_publication else 2, standard_publication=standard_publication,
     )
     coordinator = harness.coordinator
-    proof = await coordinator.finalize(files=harness.files, prompt="task_density_v1")
+    proof = await coordinator.finalize(files=harness.files, prompt=prompt)
+    assert proof.proof.permit is not None
     claim = state.continuation_claim
     assert claim is not None
     await db_session.refresh(run)
@@ -135,7 +147,7 @@ async def test_owned_publication_ack_loss_never_repeats_git_snapshot_or_quota(
         model_id="synthetic",
         progress=SimpleNamespace(steps=[]),  # Supported finalization-only cold recovery.
         project_info=SimpleNamespace(template="max_miniapp"),
-        prompt_text="task_density_v1",
+        prompt_text=prompt,
         runtime=GenerationRuntime(handle=coordinator.executor, coordinator=coordinator),
         continuation=driver,
     )
@@ -201,6 +213,16 @@ async def test_owned_publication_ack_loss_never_repeats_git_snapshot_or_quota(
                             claim.model_copy(update={"token": uuid4()})})
                         owned_run.agent_state = {**owned_run.agent_state,
                                                 "recovery_v1": newer.model_dump(mode="json")}
+                    elif damage == "permit":
+                        from yleum_api.services.generation_billing import ACCEPTED_CANDIDATE_KEY
+
+                        agent_state = owned_run.agent_state
+                        owned_run.agent_state = {
+                            **agent_state,
+                            ACCEPTED_CANDIDATE_KEY: {
+                                **agent_state[ACCEPTED_CANDIDATE_KEY], "permit_digest": "0" * 64,
+                            },
+                        }
                     else:
                         from yleum_api.models.generation_recovery_effect import (
                             GenerationRecoveryEffect,
@@ -216,6 +238,24 @@ async def test_owned_publication_ack_loss_never_repeats_git_snapshot_or_quota(
                     await agent_pipeline.resume_agent_generation(claim)
             else:
                 await agent_pipeline.resume_agent_generation(claim)
+                if standard_publication:
+                    await db_session.get(Project, run.project_id, with_for_update=True)
+                    await db_session.refresh(run, with_for_update=True)
+                    await terminalize_generation_run_locked(db_session, run, status="completed")
+                    hold = await db_session.get(GenerationCreditReservation, run.id)
+                    assert hold.state == "consumed"
+                    settled_at = hold.settled_at
+                    await terminalize_generation_run_locked(db_session, run, status="completed")
+                    assert hold.settled_at == settled_at
+                    await db_session.commit()
+                    intent = await db_session.get(GenerationBillingIntent, run.id)
+                    assert intent.outcome == "waived" and intent.receipt["units"] == "consumed"
+                    public = await project_generation_public(
+                        db_session, project_id=run.project_id, user_id=run.user_id,
+                    )
+                    assert public.id == run.id and public.status == "completed"
+                    assert public.acceptance.current_request_complete
+                    assert public.acceptance.snapshot_id == hold.accepted_snapshot_id
             original_pipeline.assert_not_awaited()
             await db_session.refresh(message)
             assert message.agent_steps[:199] == retained_steps[:199]

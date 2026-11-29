@@ -684,6 +684,7 @@ def max_source_completion_gap(
     files: Mapping[str, str],
     *,
     portable: bool = False,
+    primary_action_only: bool = False,
 ) -> str | None:
     """Return a source/product gap independently of runtime proof infrastructure.
 
@@ -713,6 +714,21 @@ def max_source_completion_gap(
     management_gap = management_source_gap(files)
     if management_gap:
         return management_gap
+
+    build_plan = max_request_build_plan(prompt)
+    api_sources = next_api_sources(files) if api_only or not build_plan.is_empty else ()
+    plan_gap = max_api_source_gap(files, api_sources, build_plan)
+    if plan_gap:
+        return plan_gap
+    if api_only and (not portable or next_router_roots(files)) and not api_sources:
+        return "Implement the requested product API route before done."
+
+    if portable and primary_action_only and not api_only:
+        from yleum_api.services.portable_cell_contract import portable_source_gap
+
+        # The declared product test runs during full build. Keyword and
+        # component-layout guesses are not evidence about the main action.
+        return portable_source_gap(files, [], require_first_use_test=True)
     stylesheet_gap = disconnected_component_styles_gap(
         files, (path for path in files if path.endswith(".tsx") and _is_product_source(path)),
     )
@@ -736,14 +752,6 @@ def max_source_completion_gap(
         )
         if visible_filter_gap:
             return visible_filter_gap
-
-    build_plan = max_request_build_plan(prompt)
-    api_sources = next_api_sources(files) if api_only or not build_plan.is_empty else ()
-    plan_gap = max_api_source_gap(files, api_sources, build_plan)
-    if plan_gap:
-        return plan_gap
-    if api_only and (not portable or next_router_roots(files)) and not api_sources:
-        return "Implement the requested product API route before done."
 
     if portable:
         from yleum_api.services.portable_cell_contract import portable_source_gap

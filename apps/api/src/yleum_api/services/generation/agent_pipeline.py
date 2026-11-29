@@ -576,7 +576,10 @@ async def run_agent_generation(
     retired_native_repair = False
     if _resume_state is not None:
         assert execution_context is not None
-        continuation = attach_driver(factory, _resume_state, execution_context, runtime.handle)
+        continuation = attach_driver(
+            factory, _resume_state, execution_context, runtime.handle,
+            first_product_build=not _is_edit and not _max_has_generated_snapshot,
+        )
         runtime.continuation = continuation
         assert runtime.handle is not None
         if uses_autonomous_max_source_repair(runtime):

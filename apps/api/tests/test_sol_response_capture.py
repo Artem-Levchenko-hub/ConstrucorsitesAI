@@ -68,7 +68,7 @@ def retained(identity, body=None):
     }}
 
 
-def install_gateway(monkeypatch, env, *, observation=None, before_post=None):
+def install_gateway(monkeypatch, env, *, observation=None, before_post=None, post_response=None):
     original = httpx.AsyncClient
 
     class LostBody(httpx.AsyncByteStream):
@@ -90,6 +90,8 @@ def install_gateway(monkeypatch, env, *, observation=None, before_post=None):
             env.identity = identity
             if before_post is not None:
                 await before_post(identity, body)
+            if post_response is not None:
+                return post_response
             return httpx.Response(200, stream=LostBody())
         assert request.method == "GET", "Recovery must not create another coding/reconcile POST"
         assert request.url.path == f"/_internal/generation-responses/{env.identity.attempt_id}"
@@ -135,13 +137,29 @@ async def test_lost_body_ack_reads_same_signed_attempt_and_uses_normal_action_pa
     pure_capture.prepare.assert_awaited_once()
 
 
-async def test_pending_signed_read_uses_original_clock_and_never_posts_again(
+async def test_bare_gateway_503_reads_same_signed_attempt_and_returns_coding_output(
     monkeypatch, pure_capture,
+):
+    install_gateway(monkeypatch, pure_capture, post_response=httpx.Response(503))
+
+    result = await llm_client.complete_chat([], MODEL, max_tokens=None, timeout_seconds=5)
+
+    assert result == ACTION
+    assert [request.method for request in pure_capture.requests] == ["POST", "GET"]
+    pure_capture.prepare.assert_awaited_once()
+
+
+@pytest.mark.parametrize("post_response", [
+    pytest.param(None, id="lost-body"),
+    pytest.param(httpx.Response(503), id="gateway-503"),
+])
+async def test_pending_signed_read_uses_original_clock_and_never_posts_again(
+    monkeypatch, pure_capture, post_response,
 ):
     def pending(identity):
         return {"version": 1, "identity": identity.to_wire(), "state": "pending"}
 
-    install_gateway(monkeypatch, pure_capture, observation=pending)
+    install_gateway(monkeypatch, pure_capture, observation=pending, post_response=post_response)
     loop = asyncio.get_running_loop()
     start = loop.time()
     with pytest.raises(llm_client.LLMError) as caught:
@@ -169,6 +187,7 @@ async def test_expired_capture_clock_performs_zero_reads(monkeypatch, pure_captu
 
 
 @pytest.mark.parametrize("fault,expected", [
+    ("unknown", "generation_response_indeterminate"),
     ("identity", "generation_response_indeterminate"),
     ("format", "generation_response_indeterminate"),
     ("choices", "generation_response_indeterminate"),
@@ -176,11 +195,17 @@ async def test_expired_capture_clock_performs_zero_reads(monkeypatch, pure_captu
     ("length", "provider_output_truncated"),
     ("filtered", "provider_output_filtered"),
 ])
+@pytest.mark.parametrize("post_response", [
+    pytest.param(None, id="lost-body"),
+    pytest.param(httpx.Response(503), id="gateway-503"),
+])
 async def test_malformed_or_refused_retained_output_is_never_ready_or_a_new_post(
-    monkeypatch, pure_capture, fault, expected,
+    monkeypatch, pure_capture, fault, expected, post_response,
 ):
     def observation(identity):
         value = retained(identity)
+        if fault == "unknown":
+            return {"version": 1, "identity": identity.to_wire(), "state": "unknown"}
         if fault == "identity":
             value["identity"] = {**value["identity"], "attempt_id": str(uuid4())}
         elif fault == "format":
@@ -196,12 +221,35 @@ async def test_malformed_or_refused_retained_output_is_never_ready_or_a_new_post
             value["response"]["body"] = completion(reason)
         return value
 
-    install_gateway(monkeypatch, pure_capture, observation=observation)
+    install_gateway(monkeypatch, pure_capture, observation=observation, post_response=post_response)
     with pytest.raises(llm_client.LLMError) as caught:
         await llm_client.complete_chat([], MODEL, max_tokens=None, timeout_seconds=5)
     assert caught.value.code == expected and caught.value.retry_safe is not True
     assert [request.method for request in pure_capture.requests] == ["POST", "GET"]
     pure_capture.prepare.assert_awaited_once()
+
+
+@pytest.mark.parametrize("error,expected_code,expected_upstream_status", [
+    ({"code": "billing_unavailable"}, None, None),
+    ({"code": "billing_reconciliation_required"}, "billing_reconciliation_required", None),
+    ({"code": "model_unavailable", "details": {"upstream_http_status": 503}},
+     "model_unavailable", 503),
+])
+async def test_classified_gateway_503_surfaces_original_failure(
+    monkeypatch, pure_capture, error, expected_code, expected_upstream_status,
+):
+    install_gateway(monkeypatch, pure_capture, post_response=httpx.Response(
+        503, json={"detail": {"error": error}},
+    ))
+
+    with pytest.raises(llm_client.LLMError) as caught:
+        await llm_client.complete_chat([], MODEL, max_tokens=None, timeout_seconds=5)
+
+    assert caught.value.http_status == 503
+    assert caught.value.code == expected_code
+    assert caught.value.upstream_http_status == expected_upstream_status
+    assert caught.value.retry_safe is False
+    assert [request.method for request in pure_capture.requests] == ["POST"]
 
 
 async def policy_snapshot(session, run_id):

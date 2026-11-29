@@ -6,9 +6,13 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import PurePosixPath
 from typing import Protocol
 
+from tree_sitter import Node, Parser
+
+from yleum_api.services.max_typescript_source import language
 from yleum_api.services.portable_product_source import is_product_file, reachable_product_source
 
 RequestedCapability = tuple[str, str, tuple[str, ...]]
+FIRST_USE_TEST_PATH = "tests/first-use.test.mjs"
 _NEXT_HOME = re.compile(
     r"(?:src/)?(?:app/(?:\([^/]+\)/)*page|pages/index)\.(?:tsx|ts|jsx|js)"
 )
@@ -260,20 +264,22 @@ async def machine_stack_guide_from_executor(
     )
 
 
-def _root_next_suite(files: Mapping[str, str]) -> bool:
+def _root_next_test_script(files: Mapping[str, str]) -> str | None:
     try:
         package = json.loads(files.get("package.json", ""))
     except ValueError:
-        return False
+        return None
     if not isinstance(package, dict):
-        return False
+        return None
     dependencies = package.get("dependencies")
     scripts = package.get("scripts")
-    return (
+    if (
         isinstance(dependencies, dict) and "next" in dependencies
         and isinstance(scripts, dict) and scripts.get("build") == "next build"
         and isinstance(test := scripts.get("test"), str) and bool(test.strip())
-    )
+    ):
+        return test
+    return None
 
 
 def _declares_test(task: dict[str, object]) -> bool:
@@ -288,9 +294,61 @@ def _declares_test(task: dict[str, object]) -> bool:
     )
 
 
+def _runs_first_use_test(argv: list[str]) -> bool:
+    if argv[:2] == ["pnpm", "exec"]:
+        argv = argv[2:]
+    paths = [path.removeprefix("./") for path in argv[2:]]
+    return (
+        argv[:2] == ["node", "--test"]
+        and all(path.startswith("tests/") for path in paths)
+        and (FIRST_USE_TEST_PATH in paths or "tests/*.test.mjs" in paths)
+    )
+
+
+def _calls_first_use(body: Node) -> bool:
+    if body.type == "statement_block":
+        return any(
+            _calls_first_use(statement.named_children[0])
+            for statement in body.named_children
+            if statement.type in {"expression_statement", "return_statement"}
+            and statement.named_children
+            and (
+                statement.type == "return_statement"
+                or statement.named_children[0].type == "await_expression"
+            )
+        )
+    if body.type == "await_expression" and body.named_children:
+        body = body.named_children[0]
+    function = body.child_by_field_name("function")
+    return body.type == "call_expression" and function is not None and (
+        function.text == b"exerciseFirstUse"
+    )
+
+
+def _has_first_use_test(source: str) -> bool:
+    tree = Parser(language(False)).parse(source.encode())
+    for statement in tree.root_node.named_children:
+        if statement.type != "expression_statement" or not statement.named_children:
+            continue
+        call = statement.named_children[0]
+        function = call.child_by_field_name("function")
+        arguments = call.child_by_field_name("arguments")
+        # The full build checks this regular Node test using the shipped first-use helper.
+        if (
+            function is not None and function.text == b"test"
+            and arguments is not None and len(arguments.named_children) == 2
+            and arguments.named_children[1].type in {"arrow_function", "function_expression"}
+            and (body := arguments.named_children[1].child_by_field_name("body")) is not None
+            and _calls_first_use(body)
+        ):
+            return True
+    return False
+
+
 def portable_source_gap(
     files: Mapping[str, str], capabilities: list[RequestedCapability],
     *, implemented_capabilities: Callable[[Mapping[str, str]], frozenset[str]] | None = None,
+    require_first_use_test: bool = False,
 ) -> str | None:
     try:
         manifest = json.loads(files.get(".omnia/cell.json", ""))
@@ -301,16 +359,38 @@ def portable_source_gap(
         release_tasks = full_build or [
             task for task in tasks if task.get("role") in ("build", "test")
         ]
-        package_supplies_test = (
-            manifest.get("app_config_protocol") == 1 and _root_next_suite(files)
-            and all(
-                isinstance(cwd := task.get("cwd", "."), str) and cwd
-                and PurePosixPath(cwd).as_posix() == "." and task.get("argv") == ["pnpm", "build"]
-                for task in release_tasks
-            )
+        root_tasks = [
+            task for task in release_tasks
+            if isinstance(cwd := task.get("cwd", "."), str) and cwd
+            and PurePosixPath(cwd).as_posix() == "."
+        ]
+        test_script = _root_next_test_script(files)
+        package_supplies_test = bool(
+            manifest.get("app_config_protocol") == 1 and test_script
+            and len(root_tasks) == len(release_tasks)
+            and all(task.get("argv") == ["pnpm", "build"] for task in root_tasks)
         )
         if not package_supplies_test and not any(_declares_test(task) for task in tasks):
             return "Portable product requires a declared test task that checks its behavior."
+        if require_first_use_test:
+            package_tests_first_use = (
+                _runs_first_use_test((test_script or "").split())
+                and (package_supplies_test or any(
+                    task.get("argv") == ["pnpm", "test"] for task in root_tasks
+                ))
+            )
+            if not _has_first_use_test(files.get(FIRST_USE_TEST_PATH, "")) or not (
+                package_tests_first_use or any(
+                    _runs_first_use_test(argv)
+                    for task in root_tasks
+                    if isinstance(argv := task.get("argv"), list)
+                    and all(isinstance(arg, str) for arg in argv)
+                )
+            ):
+                return (
+                    f"Register {FIRST_USE_TEST_PATH} in full build. "
+                    "Call exerciseFirstUse in its Node test for the main user action."
+                )
         if not manifest.get("services") or not any(
             route.get("path") == "/" for route in manifest.get("routes", [])
         ):

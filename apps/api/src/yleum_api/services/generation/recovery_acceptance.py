@@ -26,6 +26,7 @@ from yleum_api.services.generation.recovery_contract import (
     RecoveryContractError,
     RecoveryRequirement,
     RecoveryStateV2,
+    RecoveryStateV3,
     RequirementWitness,
     Sha256,
 )
@@ -180,6 +181,8 @@ async def require_current_acceptance(
         state.requirements != requirements or state.binding != binding
     ):
         raise RecoveryContractError("acceptance original scope or current source changed")
+    if isinstance(state, RecoveryStateV3) and state.standard_publication:
+        return None
     from yleum_api.services.generation.notes_acceptance import reviewed_contract
     from yleum_api.services.generation.notes_acceptance_receipts import saved_receipt
 
@@ -454,6 +457,8 @@ async def require_terminal_acceptance(session: AsyncSession, run: GenerationRun)
     )
     if not await publication_committed(session, run=run, project=project, state=state):
         raise RecoveryContractError("completed functional publication is unconfirmed")
+    if isinstance(state, RecoveryStateV3) and state.standard_publication:
+        return
     row = await session.get(GenerationRecoveryEffect, _publication_id(run.id))
     assert row is not None
     bound = decode_publication_binding(row.pre_binding)

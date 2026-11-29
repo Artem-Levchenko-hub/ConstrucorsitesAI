@@ -140,11 +140,13 @@ def _validate_revision(
     ):
         raise RecoveryContractError("recovery revision or immutable scope conflict")
     if isinstance(previous, RecoveryStateV3) and (
-        not isinstance(state, RecoveryStateV3) or state.clock != previous.clock
+        not isinstance(state, RecoveryStateV3)
+        or state.standard_publication != previous.standard_publication
+        or state.clock != previous.clock
         or state.active_work_ms != previous.active_work_ms
         or state.stage_active_work_ms != previous.stage_active_work_ms
     ):
-        raise RecoveryContractError("checkpoint cannot grant or refund work time")
+        raise RecoveryContractError("checkpoint cannot change the publication mode or work clock")
 
 
 def _require_writer_enabled(project_id: UUID) -> None:

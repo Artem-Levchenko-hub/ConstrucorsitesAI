@@ -56,8 +56,9 @@ def _historical_source_feedback(monkeypatch, files, *, missing_css=False):
         assert latent.obligation is ManagedSourceObligation.CATALOG_RENDER
         candidates.append((candidate, latent))
 
-    def saved_feedback(prompt, candidate, *, portable):
+    def saved_feedback(prompt, candidate, *, portable, primary_action_only=False):
         assert prompt == fixture._PROMPT and portable is True
+        assert not primary_action_only
         for expected, feedback in candidates:
             if candidate == expected:
                 return feedback

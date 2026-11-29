@@ -200,6 +200,8 @@ async def project_loaded(
 async def project_generation_public(
     session: AsyncSession, *, project_id: UUID, user_id: UUID, run_id: UUID | None = None
 ) -> GenerationRunPublic | None:
+    from yleum_api.services.generation.agent_publication import PUBLICATION_KINDS
+
     target = select(GenerationRun.id).where(
         GenerationRun.project_id == project_id, GenerationRun.user_id == user_id
     )
@@ -248,7 +250,7 @@ async def project_generation_public(
                 GenerationRecoveryEffect.run_id == GenerationRun.id,
                 GenerationRecoveryEffect.kind == "proof",
                 GenerationRecoveryEffect.pre_binding["kind"].astext.in_(
-                    ("publication_v1", "publication_v2")
+                    PUBLICATION_KINDS
                 ),
             ),
         )

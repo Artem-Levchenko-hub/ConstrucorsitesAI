@@ -514,6 +514,7 @@ async def execute_agent_turn(
                     prompt_text,
                     effective_files,
                     portable=True,
+                    primary_action_only=getattr(continuation, "primary_action_only", False),
                 )
             return max_completion_gap(
                 prompt_text,

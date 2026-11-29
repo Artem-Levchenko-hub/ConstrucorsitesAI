@@ -671,7 +671,10 @@ class MaxFinalizationCoordinator:
             raise MaxFinalizationConflict("source files do not match the active workspace revision")
         proof = await self._proof(identity)
         checkpoint = self._checkpoint(identity, GenerationPhase.PREPARE)
-        source_gap = max_source_completion_gap(prompt, files, portable=True)
+        source_gap = max_source_completion_gap(
+            prompt, files, portable=True,
+            primary_action_only=getattr(self.continuation, "primary_action_only", False),
+        )
         if source_gap is None:
             try:
                 source_gap = await self._adaptation_capability_gap(files)

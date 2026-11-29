@@ -42,6 +42,7 @@ from yleum_api.services.generation.recovery_contract import (
     RecoveryContractError,
     RecoveryIdentity,
     RecoveryStateV2,
+    RecoveryStateV3,
     Sha256,
 )
 from yleum_api.services.generation.recovery_execution import (
@@ -52,6 +53,10 @@ from yleum_api.services.generation.recovery_execution import (
 from yleum_api.services.generation.recovery_store import _locked_owner
 from yleum_api.services.generation.version_changes import summarize_version_changes
 from yleum_api.services.generation_artifacts import create_generation_snapshot
+from yleum_api.services.generation_billing import (
+    matches_accepted_candidate,
+    record_accepted_candidate,
+)
 from yleum_api.services.generation_deployment_drain import require_generation_admission
 from yleum_api.services.max_finalization import ProofBundle
 from yleum_api.services.promotion_permit import (
@@ -81,12 +86,27 @@ class PublicationBindingV2(PublicationBinding):
     acceptance_sha256: Sha256
 
 
-def decode_publication_binding(raw: object) -> PublicationBinding | PublicationBindingV2:
+class PublicationBindingV3(PublicationBinding):
+    kind: Literal["publication_v3"] = "publication_v3"  # type: ignore[assignment]
+    permit_digest: Sha256
+
+
+_PUBLICATION_BINDINGS: dict[str, type[PublicationBinding]] = {
+    "publication_v1": PublicationBinding,
+    "publication_v2": PublicationBindingV2,
+    "publication_v3": PublicationBindingV3,
+}
+PUBLICATION_KINDS = tuple(_PUBLICATION_BINDINGS)
+
+
+def decode_publication_binding(raw: object) -> PublicationBinding:
     if not isinstance(raw, dict):
         raise RecoveryContractError("publication binding is corrupt")
-    model = PublicationBindingV2 if raw.get("kind") == "publication_v2" else PublicationBinding
+    kind = raw.get("kind")
+    if not isinstance(kind, str) or kind not in _PUBLICATION_BINDINGS:
+        raise RecoveryContractError("publication binding kind is invalid")
     try:
-        return model.model_validate_json(json.dumps(raw), strict=True)
+        return _PUBLICATION_BINDINGS[kind].model_validate_json(json.dumps(raw), strict=True)
     except ValueError as exc:
         raise RecoveryContractError("publication binding is corrupt") from exc
 
@@ -124,6 +144,17 @@ def has_publication_intent(state: RecoveryStateV2) -> bool:
     )
 
 
+def _require_standard_candidate(
+    run: GenerationRun, bound: PublicationBinding, snapshot: Snapshot | None,
+) -> None:
+    if (
+        not isinstance(bound, PublicationBindingV3)
+        or snapshot is None
+        or not matches_accepted_candidate(run, snapshot, expected_permit_digest=bound.permit_digest)
+    ):
+        raise RecoveryContractError("standard publication has no matching accepted candidate")
+
+
 async def publication_committed(
     session: AsyncSession,
     *,
@@ -146,14 +177,17 @@ async def publication_committed(
         or row.payload_version != 1
         or row.logical_step_seq != state.execution.logical_step_seq
         or type(row.pre_binding) is not dict
-        or row.pre_binding.get("kind") not in {"publication_v1", "publication_v2"}
+        or row.pre_binding.get("kind") not in PUBLICATION_KINDS
         or row.input_digest != _digest(row.pre_binding)
         or row.pre_binding.get("identity") != state.identity.model_dump(mode="json")
         or run.prompt_hash != state.identity.prompt_hash
     ):
         raise RecoveryContractError("publication intent binding changed")
     bound = decode_publication_binding(row.pre_binding)
-    if bound.identity != state.identity or bound.source != state.binding:
+    if (
+        bound.identity != state.identity or bound.source != state.binding
+        or bound.prompt_sha256 != state.identity.prompt_hash
+    ):
         raise RecoveryContractError("publication retained source changed")
     if (
         row.state == "inflight"
@@ -181,6 +215,7 @@ async def publication_committed(
     message = await session.get(Message, receipt.assistant_message_id)
     if message is None or message.project_id != project.id:
         raise RecoveryContractError("publication assistant disappeared")
+    snapshot = None
     if receipt.snapshot_id is None:
         if (
             receipt.commit_sha is not None
@@ -200,9 +235,10 @@ async def publication_committed(
             or (run.agent_state or {}).get("commit_sha") != snapshot.commit_sha
         ):
             raise RecoveryContractError("publication snapshot ownership changed")
-    if acceptance_required(run):
+    if isinstance(state, RecoveryStateV3) and state.standard_publication:
+        _require_standard_candidate(run, bound, snapshot)
+    elif acceptance_required(run):
         if (not isinstance(bound, PublicationBindingV2)
-            or bound.prompt_sha256 != state.identity.prompt_hash
             or bound.acceptance_sha256 != _digest(bound.acceptance.model_dump(mode="json"))):
             raise RecoveryContractError("functional publication acceptance missing")
         validate_acceptance_seal(run, binding=bound.source, seal=bound.acceptance)
@@ -266,6 +302,7 @@ async def _begin_publication(
     ids: GenerationIds,
     model_id: str,
     prompt_text: str,
+    permit: PromotionPermit | None = None,
 ) -> None:
     from yleum_api.services.generation.recovery_reconciliation import (
         _lock_effect_namespace,
@@ -300,24 +337,34 @@ async def _begin_publication(
             raise RecoveryContractError("publication original scope changed") from None
         seal = await require_current_acceptance(session, run_id=run.id,
             project_id=run.project_id, binding=state.binding)
-        if seal is None:
-            raise RecoveryContractError("executable publication acceptance missing")
-        seal_type: type[AcceptanceSeal] = AcceptanceSeal
-        if seal.get("version") == 2:
-            seal_type = AcceptanceSealV2
-        elif seal.get("version") == 3:
-            seal_type = MealAcceptanceSeal
-        typed_seal = seal_type.model_validate_json(json.dumps(seal), strict=True)
-        binding = PublicationBindingV2(
-            identity=state.identity,
-            source=state.binding,
-            baseline_sha=baseline.sha,
-            assistant_message_id=ids.assistant_message_id,
-            model_id=model_id,
-            prompt_sha256=state.identity.prompt_hash,
-            acceptance=typed_seal,
-            acceptance_sha256=_digest(typed_seal.model_dump(mode="json")),
-        ).model_dump(mode="json")
+        fields: dict[str, Any] = {
+            "identity": state.identity,
+            "source": state.binding,
+            "baseline_sha": baseline.sha,
+            "assistant_message_id": ids.assistant_message_id,
+            "model_id": model_id,
+            "prompt_sha256": state.identity.prompt_hash,
+        }
+        if isinstance(state, RecoveryStateV3) and state.standard_publication:
+            if not files or permit is None:
+                raise RecoveryContractError("standard publication requires a verified application")
+            bound: PublicationBinding = PublicationBindingV3(
+                **fields, permit_digest=permit.permit_digest,
+            )
+        else:
+            if seal is None:
+                raise RecoveryContractError("executable publication acceptance missing")
+            seal_type: type[AcceptanceSeal] = AcceptanceSeal
+            if seal.get("version") == 2:
+                seal_type = AcceptanceSealV2
+            elif seal.get("version") == 3:
+                seal_type = MealAcceptanceSeal
+            typed_seal = seal_type.model_validate_json(json.dumps(seal), strict=True)
+            bound = PublicationBindingV2(
+                **fields, acceptance=typed_seal,
+                acceptance_sha256=_digest(typed_seal.model_dump(mode="json")),
+            )
+        binding = bound.model_dump(mode="json")
         parent = await session.get(Snapshot, baseline.snapshot_id) if baseline.snapshot_id else None
         if (
             (baseline.snapshot_id is None and baseline.sha is not None)
@@ -376,7 +423,7 @@ async def _confirm_publication(
     *,
     snapshot: Snapshot | None,
     assistant_message_id: UUID,
-) -> Acceptance:
+) -> Acceptance | None:
     state = driver.state
     row = await session.get(GenerationRecoveryEffect, _publication_id(state.identity.run_id))
     assert state.continuation_claim is not None
@@ -394,14 +441,21 @@ async def _confirm_publication(
     ):
         raise RecoveryContractError("publication reservation changed")
     bound = decode_publication_binding(row.pre_binding)
-    if not isinstance(bound, PublicationBindingV2):
-        raise RecoveryContractError("executable publication lacks functional acceptance")
     assert state.binding is not None
     fresh = await require_current_acceptance(session, run_id=state.identity.run_id,
         project_id=state.identity.project_id, binding=state.binding)
-    if (fresh != bound.acceptance.model_dump(mode="json")
-            or bound.acceptance_sha256 != _digest(fresh)):
-        raise RecoveryContractError("functional acceptance changed before publication commit")
+    run = await session.get(GenerationRun, state.identity.run_id)
+    assert run is not None
+    acceptance = None
+    if isinstance(state, RecoveryStateV3) and state.standard_publication:
+        _require_standard_candidate(run, bound, snapshot)
+    else:
+        if not isinstance(bound, PublicationBindingV2):
+            raise RecoveryContractError("executable publication lacks functional acceptance")
+        if (fresh != bound.acceptance.model_dump(mode="json")
+                or bound.acceptance_sha256 != _digest(fresh)):
+            raise RecoveryContractError("functional acceptance changed before publication commit")
+        acceptance = bound.acceptance
     receipt = PublicationReceipt(
         input_digest=row.input_digest,
         snapshot_id=snapshot.id if snapshot is not None else None,
@@ -411,8 +465,6 @@ async def _confirm_publication(
     row.receipt_ref = receipt.model_dump(mode="json")
     row.receipt_sha256 = _digest(row.receipt_ref)
     row.state, row.revision = "confirmed", row.revision + 1
-    run = await session.get(GenerationRun, state.identity.run_id)
-    assert run is not None
     updated = state.model_copy(
         update={
             "state_revision": state.state_revision + 1,
@@ -421,7 +473,7 @@ async def _confirm_publication(
     )
     run.agent_state = {**run.agent_state, "recovery_v1": updated.model_dump(mode="json")}
     await _require_session_owner(state.identity.run_id)
-    return bound.acceptance
+    return acceptance
 
 
 async def publish_agent_candidate(
@@ -493,6 +545,7 @@ async def publish_agent_candidate(
                 ids=ids,
                 model_id=model_id,
                 prompt_text=prompt_text,
+                permit=permit,
             )
         new_sha = await asyncio.to_thread(
             repo_svc.commit_files,
@@ -525,8 +578,6 @@ async def publish_agent_candidate(
                 parent_snapshot_id=baseline.snapshot_id,
                 changed_files=list(files),
             )
-            from yleum_api.services.generation_billing import record_accepted_candidate
-
             if _max_finalization_proof is not None:
                 await record_accepted_candidate(
                     session,

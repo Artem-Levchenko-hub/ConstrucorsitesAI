@@ -154,6 +154,48 @@ def test_managed_root_next_package_is_a_declared_suite_without_manifest_boilerpl
     assert "declared test task" in max_source_completion_gap("Список покупок", files, portable=True)
 
 
+def test_primary_action_leaves_unproved_secondary_features_out_of_the_source_gate():
+    from yleum_api.services.max_generation_contract import max_source_completion_gap
+
+    files = _shopping_source_with_final_tests()
+    request = "Список покупок. Покажи историю покупок."
+    assert "история действий" in max_source_completion_gap(request, files, portable=True)
+    assert "tests/first-use.test.mjs" in max_source_completion_gap(
+        request, files, portable=True, primary_action_only=True,
+    )
+    for placeholder in (
+        "test.skip('shop from the catalog', async () => exerciseFirstUse(journey));",
+        "test('shop from the catalog', async () => {});",
+        "test('shop from the catalog', async () => { exerciseFirstUse(journey); });",
+    ):
+        files["tests/first-use.test.mjs"] = placeholder
+        assert "tests/first-use.test.mjs" in max_source_completion_gap(
+            request, files, portable=True, primary_action_only=True,
+        )
+    files["tests/first-use.test.mjs"] = (
+        "test('shop from the catalog', async () => exerciseFirstUse(journey));"
+    )
+    assert max_source_completion_gap(
+        request, files, portable=True, primary_action_only=True,
+    ) is None
+    assert "GET /api/purchases" in max_source_completion_gap(
+        "Список покупок. Добавь GET /api/purchases.",
+        files, portable=True, primary_action_only=True,
+    )
+
+    package = json.loads(files["package.json"])
+    package["scripts"]["test"] = "node --test tests/starter.test.mjs tests/first-use.test.mjs"
+    files["package.json"] = json.dumps(package)
+    assert max_source_completion_gap(
+        request, files, portable=True, primary_action_only=True,
+    ) is None
+    del package["scripts"]["test"]
+    files["package.json"] = json.dumps(package)
+    assert "declared test task" in max_source_completion_gap(
+        request, files, portable=True, primary_action_only=True,
+    )
+
+
 @pytest.mark.parametrize("command,accepted", [
     (["pnpm", "build"], True), (["pnpm", "custom-build"], False),
 ])

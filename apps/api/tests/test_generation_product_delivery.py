@@ -64,26 +64,23 @@ async def test_max_build_edit_and_resume_receive_readability_and_completion_cont
     assert owner_request in plan.user
     block = plan.user.split("<product_delivery>")[1].split("</product_delivery>")[0]
     delivery = " ".join(block.split())
-    assert "a new interactive product or an edit to its first-use flow" in delivery
-    assert "genuine starter material" in delivery and "promised first action" in delivery
+    assert "one product test of the main requested action" in delivery
+    assert "exerciseFirstUse from scripts/first-use.mjs" in delivery
+    assert "perform the action once and assert the visible result" in delivery
+    assert "Keep any tests already in the project" in delivery
+    assert "exercise overlapping dates and cancellation" not in delivery
+    assert "genuine starter material" in delivery
     assert "Keep fresh personal data empty" in delivery
-    assert (
-        "wizard's generic empty-lists instruction to owner-managed and personal records"
-        in delivery
-    )
-    assert "Respect explicitly empty or owner-supplied content" in delivery
-    assert "real stock, prices and availability" in delivery
-    assert "choose an available item by its real catalog ID" in delivery
-    assert "Verify promised starter entries separately" in delivery
-    assert "For that first-use flow, use the existing product test" in delivery
+    assert "respect explicitly empty or owner-supplied content" in delivery
+    assert "select a currently available item by its real catalog ID" in delivery
+    assert "use its current price and availability" in delivery
     assert "shipped configuration" in delivery
     assert "without injecting test-only product content" in delivery
     assert "after reload as the same user" in delivery
-    assert "actual owner-managed prerequisites" in delivery and "honest empty state" in delivery
+    assert "the action requires owner setup" in delivery
     assert "no-code setup" in delivery and "authorized application handler" in delivery
     assert "OWNER_GUIDE.md" in delivery and "one example" in delivery
     assert "authenticated MAX owner preview (`mode === 'preview'`)" in delivery
-    assert "actions in that first-use flow when the existing server contract permits" in delivery
     assert "MAX-only access, CRM and payment restrictions" in delivery
     assert "reserve the slot" in delivery and "awaits confirmation" in delivery
     if not portable:
@@ -144,10 +141,10 @@ async def test_max_design_advice_preserves_scope_with_separate_optional_preparat
     assert "Honor API-only and read-only requests" in plan.user
     if owner_request.startswith("API-only:"):
         assert "leave product UI outside this scope" in plan.user
-        assert "promised first action" not in plan.user
+        assert "one product test of the main requested action" not in plan.user
         assert "mode === 'preview'" not in plan.user
     else:
-        assert "promised first action" in plan.user
+        assert "one product test of the main requested action" in plan.user
         assert "shipped configuration" in plan.user
     assert "accepted design context" in plan.user
     if brief:

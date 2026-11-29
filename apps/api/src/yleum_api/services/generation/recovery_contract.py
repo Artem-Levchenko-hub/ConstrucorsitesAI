@@ -406,6 +406,7 @@ class RecoveryClock(_Record):
 class RecoveryStateV3(RecoveryStateV2):
     version: Literal[3] = 3  # type: ignore[assignment]
     clock: RecoveryClock
+    standard_publication: bool = Field(default=False, exclude_if=lambda value: value is False)
 
     @property
     def environment_rebind_supported(self) -> bool:

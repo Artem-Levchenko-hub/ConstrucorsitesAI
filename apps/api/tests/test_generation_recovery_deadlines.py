@@ -372,8 +372,12 @@ async def test_response_wait_defers_open_attempt_before_claiming_a_cell(
 
 
 @pytest.mark.parametrize("outcome", ["stored", "unknown", "pending"])
-@pytest.mark.parametrize("kind", ["native", "legacy"])
-async def test_timeout_reads_retained_completion_under_the_same_lease(monkeypatch, outcome, kind):
+@pytest.mark.parametrize("kind, failure", [
+    ("native", "timeout"), ("legacy", "timeout"), ("legacy", "gateway_503"),
+])
+async def test_transport_loss_reads_retained_completion_under_the_same_lease(
+    monkeypatch, outcome, kind, failure,
+):
     from unittest.mock import AsyncMock
 
     import httpx
@@ -444,6 +448,8 @@ async def test_timeout_reads_retained_completion_under_the_same_lease(monkeypatc
             request.headers[response_auth.HEADER], purpose=purpose,
         ) == identity
         if request.method == "POST":
+            if failure == "gateway_503":
+                return httpx.Response(503)
             raise httpx.ReadTimeout("synthetic response timeout")
         if outcome == "pending":
             return httpx.Response(200, json={

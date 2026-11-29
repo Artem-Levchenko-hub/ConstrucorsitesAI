@@ -95,7 +95,9 @@ async def record_accepted_candidate(
     }
 
 
-def matches_accepted_candidate(run: GenerationRun, snapshot: Snapshot) -> bool:
+def matches_accepted_candidate(
+    run: GenerationRun, snapshot: Snapshot, *, expected_permit_digest: str | None = None,
+) -> bool:
     """Validate committed permit evidence independently of billing settlement."""
     from yleum_api.services.promotion_permit import (
         MAX_FULL_BUILD_CONTRACT_VERSION,
@@ -114,6 +116,7 @@ def matches_accepted_candidate(run: GenerationRun, snapshot: Snapshot) -> bool:
         }
         and marker["snapshot_id"] == str(snapshot.id)
         and marker["commit_sha"] == snapshot.commit_sha
+        and (expected_permit_digest is None or marker["permit_digest"] == expected_permit_digest)
         and re.fullmatch(r"[a-f0-9]{40}", snapshot.commit_sha)
         and state.get("snapshot_id") == str(snapshot.id)
         and state.get("commit_sha") == snapshot.commit_sha

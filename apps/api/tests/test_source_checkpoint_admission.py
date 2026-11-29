@@ -341,6 +341,7 @@ async def test_durable_recovery_initializes_after_real_max_admission(
             assert capacity_admitted_dispatch_token(active) == run.kwargs["capacity_dispatch_token"]
             assert recovery_execution.recovery_state(active) == initialized
             assert initialized.version == 3
+            assert initialized.standard_publication
             assert initialized.identity.run_id == case.current.id
             assert initialized.requirements[0].text == original_prompt
             assert initialized.execution.physical_state == "active"
