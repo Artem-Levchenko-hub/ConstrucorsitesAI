@@ -173,6 +173,45 @@ async def test_heartbeat_requires_exact_workspace_and_fence(db_session: AsyncSes
         )
 
 
+@pytest.mark.parametrize(
+    ("admitted_phase", "progress_phase"),
+    [("prepare", "bootstrap"), ("fast_check", "typecheck"), ("final_build", "final-test")],
+)
+async def test_command_heartbeat_keeps_the_admitted_phase(
+    db_session: AsyncSession, admitted_phase: str, progress_phase: str,
+) -> None:
+    owner = await _new_user(db_session, "compiler")
+    project = await _new_project(db_session, owner)
+    run = await _new_run(db_session, owner, project)
+    workspace = await _new_workspace(db_session, owner, project, run)
+    now = datetime(2026, 9, 4, tzinfo=UTC)
+    lease = await start_activity(
+        db_session,
+        workspace_id=workspace.id,
+        generation_run_id=run.id,
+        kind=ActivityKind.COMMAND,
+        fencing_epoch=7,
+        proof_key="a" * 64,
+        phase=admitted_phase,
+        now=now,
+        deadline_at=now + timedelta(minutes=5),
+    )
+
+    heartbeat_at = now + timedelta(seconds=15)
+    await heartbeat_activity(
+        db_session,
+        operation_id=lease.operation_id,
+        workspace_id=workspace.id,
+        fencing_epoch=7,
+        heartbeat_at=heartbeat_at,
+        phase=progress_phase,
+        log_bytes=256,
+    )
+
+    assert lease.phase == admitted_phase
+    assert lease.heartbeat_at == heartbeat_at and lease.log_bytes == 256
+
+
 async def test_finish_is_idempotent_only_for_matching_terminal_state(
     db_session: AsyncSession,
 ) -> None:

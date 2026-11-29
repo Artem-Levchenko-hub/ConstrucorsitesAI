@@ -3863,7 +3863,8 @@ async def test_v2_write_ack_loss_reconciles_receipt_before_checkpoint_without_re
     None, "exit_126", "pending", "foreign", "request", "incarnation", "cancel",
     "driver", "role", "coordinator", "coordinator_tool", "starter_undispatched",
     "starter_conflicting_intent",
-    "role_foreign", "role_proof", "role_cancel", "role_expired", "role_cold_proof"])
+    "role_foreign", "role_proof", "role_cancel", "role_expired", "role_cold_proof",
+    "role_legacy_bootstrap_phase", "role_wrong_bootstrap_phase"])
 async def test_v2_command_ack_loss_reads_terminal_receipt_without_dispatch(
     monkeypatch,
     db_session,
@@ -3934,6 +3935,10 @@ async def test_v2_command_ack_loss_reads_terminal_receipt_without_dispatch(
     run.agent_state = {"recovery_v1": raw}
     await db_session.commit()
     is_role = isinstance(damage, str) and damage.startswith("role")
+    legacy_bootstrap_phase = damage == "role_legacy_bootstrap_phase"
+    bootstrap_heartbeat = legacy_bootstrap_phase or damage == "role_wrong_bootstrap_phase"
+    command_role = (project_cell_executor.ProjectCellCommandRole.BOOTSTRAP if bootstrap_heartbeat
+                    else project_cell_executor.ProjectCellCommandRole.FAST_CHECK)
     role_operation = uuid4()
     starter_undispatched = damage in {"starter_undispatched", "starter_conflicting_intent"}
     if is_role:
@@ -3943,7 +3948,8 @@ async def test_v2_command_ack_loss_reads_terminal_receipt_without_dispatch(
         db_session.add(ProjectCellActivityLease(
             operation_id=role_operation, workspace_id=harness.workspace_id,
             generation_run_id=run.id, kind="command", state="active", fencing_epoch=1,
-            phase="fast_check", proof_key=physical.proof_key, started_at=now, heartbeat_at=now,
+            phase="prepare" if bootstrap_heartbeat else "fast_check",
+            proof_key=physical.proof_key, started_at=now, heartbeat_at=now,
             deadline_at=now+timedelta(minutes=5),
         ))
         await db_session.commit()
@@ -4254,9 +4260,7 @@ async def test_v2_command_ack_loss_reads_terminal_receipt_without_dispatch(
                 return
             async def execute():
                 if is_role:
-                    observation = await harness.handle.run_role(
-                        project_cell_executor.ProjectCellCommandRole.FAST_CHECK, role_operation,
-                    )
+                    observation = await harness.handle.run_role(command_role, role_operation)
                     return {"ok": observation.ok, "detail": observation.redacted_detail}
                 return await harness.handle.execute(action)
             if damage in {"role_foreign", "role_proof", "role_cancel", "role_expired"}:
@@ -4284,18 +4288,22 @@ async def test_v2_command_ack_loss_reads_terminal_receipt_without_dispatch(
                     first = await execute()
             assert not first["ok"] and len(harness.exec_calls) == 1
             cold = ToolEffectCursor(claim, 0, 0, "command-once", reconcile_only=True)
-            if damage == "role_cold_proof":
+            if bootstrap_heartbeat or damage == "role_cold_proof":
                 from yleum_api.services.generation.recovery_contract import RecoveryContractError
                 lease = await db_session.get(ProjectCellActivityLease, role_operation)
-                lease.proof_key = "e" * 64
+                if bootstrap_heartbeat:
+                    lease.phase = "bootstrap" if legacy_bootstrap_phase else "install"
+                else:
+                    lease.proof_key = "e" * 64
                 await db_session.commit()
+            if damage in {"role_cold_proof", "role_wrong_bootstrap_phase"}:
                 with tool_effect_scope(cold), pytest.raises(RecoveryContractError):
                     await execute()
                 assert len(sent) == 1 and reads == []
                 return
             with tool_effect_scope(cold), capture_shell_diagnostics() as diagnostic:
                 result = await execute()
-            assert result["ok"] is (damage in {None, "role"}), result
+            assert result["ok"] is (damage in {None, "role"} or legacy_bootstrap_phase), result
             assert len(harness.exec_calls) == len(sent) == 1
             if is_role:
                 assert sent[0]["operation_id"] == role_operation

@@ -25,6 +25,13 @@ from yleum_api.services.project_cell_errors import (
 )
 from yleum_api.services.project_cell_proofs import require_sha256_digest
 
+COMMAND_ACTIVITY_PHASES = {
+    "bootstrap": "prepare",
+    "fast_check": "fast_check",
+    "full_build": "final_build",
+    "restore_runtime": "final_build",
+}
+
 _MAX_DIAGNOSTIC_BYTES = 4096
 _FINAL_POLL_SECONDS = 5.0
 _FINAL_POLL_ATTEMPTS = 3
@@ -146,15 +153,14 @@ async def heartbeat_activity(
     if heartbeat_at < lease.heartbeat_at:
         raise ValueError("heartbeat_at must be monotonic")
     lease.heartbeat_at = heartbeat_at
-    compiler_phase_is_bound = (
+    phase_is_bound = (
         lease.kind == ActivityKind.COMMAND.value
         and lease.proof_key is not None
-        and lease.phase in {"fast_check", "final_build"}
+        and lease.phase in COMMAND_ACTIVITY_PHASES.values()
     )
-    # Controller task progress (e.g. typecheck/final-test) is returned and
-    # emitted separately. It cannot replace the compiler role admitted with
-    # this proof: receipt validation must still see that same semantic phase.
-    if phase is not None and not compiler_phase_is_bound:
+    # The heartbeat event carries controller progress separately. Keep the
+    # admitted phase so the command can be matched to its receipt after a wait.
+    if phase is not None and not phase_is_bound:
         lease.phase = phase
     if log_bytes is not None:
         if log_bytes < 0:

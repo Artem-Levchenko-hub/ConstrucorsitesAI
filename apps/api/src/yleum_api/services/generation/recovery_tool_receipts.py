@@ -32,6 +32,7 @@ from yleum_api.services.orchestrator_client import (
     ProjectCellSourceWriteReceipt,
     command_wire_digest,
 )
+from yleum_api.services.project_cell_activity import COMMAND_ACTIVITY_PHASES
 
 
 def digest(value: Any) -> str:
@@ -427,6 +428,11 @@ async def _require_command_activity(
         return
     row = await session.get(ProjectCellActivityLease, activity.operation_id)
     workspace = await session.get(ProjectCellWorkspace, bound.workspace_id)
+    phase = row.phase if row is not None else None
+    if not new and phase == "bootstrap":
+        # Older heartbeats overwrote the admitted prepare phase. Accept that
+        # label when reading the existing intent, with all identity checks intact.
+        phase = COMMAND_ACTIVITY_PHASES["bootstrap"]
     if (
         row is None
         or workspace is None
@@ -438,7 +444,7 @@ async def _require_command_activity(
         or row.fencing_epoch != bound.fencing_epoch
         or row.kind != "command"
         or row.proof_key != activity.proof_key
-        or row.phase != activity.phase
+        or phase != activity.phase
         or row.state == "cancelled"
         or (new and (row.state != "active" or row.deadline_at <= datetime.now(UTC)))
     ):
@@ -551,15 +557,9 @@ async def command_role_target(
     )
     context = CommandContext.model_validate(raw, strict=True)
     role = context.task_role
-    phases = {
-        "bootstrap": "prepare",
-        "fast_check": "fast_check",
-        "full_build": "final_build",
-        "restore_runtime": "final_build",
-    }
     if (
-        role not in phases
-        or phases[role] != binding.activity.phase
+        role is None
+        or COMMAND_ACTIVITY_PHASES.get(role) != binding.activity.phase
         or _command_request_hash(binding, binding.activity.operation_id, run_id, context)
         != binding.request_sha256
     ):
@@ -615,12 +615,7 @@ async def prepare_command(
         activity = None
         if previous is None and activity_operation_id is not None:
             lease = await session.get(ProjectCellActivityLease, activity_operation_id)
-            phase = {
-                "bootstrap": "prepare",
-                "fast_check": "fast_check",
-                "full_build": "final_build",
-                "restore_runtime": "final_build",
-            }.get(task_role or "")
+            phase = COMMAND_ACTIVITY_PHASES.get(task_role or "")
             if (
                 lease is None
                 or lease.proof_key is None
