@@ -77,7 +77,11 @@ from yleum_api.services.max_behavior_proof import (
     require_candidate_behavior,
     require_saved_candidate_behavior,
 )
-from yleum_api.services.max_generation_contract import _is_product_source, max_source_completion_gap
+from yleum_api.services.max_generation_contract import (
+    _is_product_source,
+    is_api_only_request,
+    max_source_completion_gap,
+)
 from yleum_api.services.max_project_kit import MAX_SECURITY_LOCKED_FILES
 from yleum_api.services.max_runtime_probe import MaxRuntimeProbe
 from yleum_api.services.notes_acceptance_browser import NotesDriver
@@ -671,9 +675,12 @@ class MaxFinalizationCoordinator:
             raise MaxFinalizationConflict("source files do not match the active workspace revision")
         proof = await self._proof(identity)
         checkpoint = self._checkpoint(identity, GenerationPhase.PREPARE)
+        primary_action_only = (
+            getattr(self.continuation, "primary_action_only", False)
+            and not is_api_only_request(prompt)
+        )
         source_gap = max_source_completion_gap(
-            prompt, files, portable=True,
-            primary_action_only=getattr(self.continuation, "primary_action_only", False),
+            prompt, files, portable=True, primary_action_only=primary_action_only,
         )
         if source_gap is None:
             try:
@@ -729,7 +736,9 @@ class MaxFinalizationCoordinator:
                 )
             if check.dimension != ProofDimension.FAST_CHECK.value:
                 raise MaxFinalizationConflict("finalization preflight did not verify source")
-            if interrupted_source_reason:
+            # A first app can earn its verdict from the full build and first-use
+            # test even when the coding turn ended before its final message.
+            if interrupted_source_reason and not primary_action_only:
                 return await self._outcome(
                     MaxFinalizationStatus.NEEDS_EDIT,
                     self._checkpoint(identity, GenerationPhase.EDIT),

@@ -457,6 +457,8 @@ async def test_technical_snapshot_does_not_readmit_existing_product(
     "case",
     [
         "fresh",
+        "direct",
+        "direct_with_saved_brief",
         "edit",
         "continue",
         "generated",
@@ -475,7 +477,8 @@ async def test_execution_scope_keeps_optional_preparation_out_of_other_modes(mon
 
     call = AsyncMock(return_value="Сохранённая заметка")
     monkeypatch.setattr(prep, "prepare_prompt_brief", call)
-    reuse = AsyncMock(return_value="")
+    saved_brief = "Согласованный план экранов" if case == "direct_with_saved_brief" else ""
+    reuse = AsyncMock(return_value=saved_brief)
     monkeypatch.setattr(prep, "reuse_ready_prompt_brief", reuse)
     info = ProjectGenerationFacts(
         "web" if case == "nonmax" else "max_miniapp",
@@ -500,17 +503,19 @@ async def test_execution_scope_keeps_optional_preparation_out_of_other_modes(mon
     ids = GenerationIds(*(uuid4() for _ in range(5)))
     selected = [{"html": "PRIVATE HTML"}] if case == "selected" else None
     emit = AsyncMock()
+    direct = case in {"direct", "direct_with_saved_brief"}
     result = await prep.prepare_initial_prompt_brief(
         None, ids, info, turn, selected, emit_progress=emit,
+        allow_new_brief=not direct,
     )
     if case == "fresh":
         call.assert_awaited_once_with(None, ids, emit_progress=emit)
         assert result == "Сохранённая заметка"
     else:
         call.assert_not_awaited()
-        assert result == ""
+        assert result == saved_brief
     emit.assert_not_awaited()
-    if case in {"fresh", "edit", "continue", "generated"}:
+    if direct or case in {"fresh", "edit", "continue", "generated"}:
         reuse.assert_awaited_once_with(None, ids, require_for_manual=True, baseline=None)
     else:
         reuse.assert_not_awaited()

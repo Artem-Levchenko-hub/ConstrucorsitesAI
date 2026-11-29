@@ -714,6 +714,7 @@ async def run_agent_generation(
                 AgentTurnClassification(
                     prompt_text, _is_continue, _is_edit, _max_has_generated_snapshot,
                 ), selected_elements, emit_progress=_agent_emit, baseline=baseline,
+                allow_new_brief=not getattr(continuation, "primary_action_only", False),
             )
             rendered_entry_brief = render_prepared_brief(brief) or None
             from yleum_api.services.generation.draft_continuation import continuation_feedback

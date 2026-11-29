@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import func, select
@@ -11,6 +12,7 @@ from tests.test_max_finalization import (
     _install_exact_release_probe,
     _new_harness,
 )
+from tests.test_portable_cell_capabilities import _shopping_source_with_final_tests
 from tests.test_visible_filter_source_contract import PAGE, PROMPT, SORT_PAGE, SORT_PROMPT
 from yleum_api.models.project_cell import (
     ProjectCellActivityLease,
@@ -92,6 +94,51 @@ async def test_interrupted_max_draft_changes_strategy_and_promotes_in_same_run(
     assert outcome.status is MaxFinalizationStatus.COMPLETE
     candidate = await db_session.scalar(select(ProjectCellCandidate))
     assert candidate is not None and candidate.generation_run_id == run_id
+
+
+@pytest.mark.parametrize("main_action", ["green", "red", "missing", "api_only"])
+async def test_interrupted_first_app_can_finalize_on_primary_action_proof(
+    db_session, test_engine, monkeypatch, main_action,
+):
+    from yleum_api.services.generation import recovery_pipeline
+
+    harness = await _new_harness(db_session, test_engine, build_green=main_action != "red")
+    harness.files.update(_shopping_source_with_final_tests())
+    if main_action != "missing":
+        harness.files["tests/first-use.test.mjs"] = (
+            "test('save a shopping item', async () => exerciseFirstUse(journey));"
+        )
+    driver = SimpleNamespace(primary_action_only=True, context={"completed": {}}, state=None)
+    harness.coordinator.continuation = driver
+
+    async def execute_owned_role(owner, *, invoke, **_):
+        assert owner is driver
+        return await invoke()
+
+    monkeypatch.setattr(recovery_pipeline, "run_durable_role", execute_owned_role)
+
+    async def preflight():
+        return None
+
+    prompt = (
+        "API-only. Add GET /api/restoration-probe."
+        if main_action == "api_only" else "Список покупок. Покажи историю покупок."
+    )
+    outcome = await harness.coordinator.finalize(
+        prompt=prompt, files=harness.files, source_preflight=preflight,
+        interrupted_source_reason="incomplete_response",
+    )
+    if main_action == "green":
+        assert outcome.status is MaxFinalizationStatus.COMPLETE
+        assert harness.roles.count(ProjectCellCommandRole.FULL_BUILD) == 1
+        assert len(harness.runtime_probes) == 1
+    else:
+        assert outcome.status is not MaxFinalizationStatus.COMPLETE
+        assert harness.roles.count(ProjectCellCommandRole.FULL_BUILD) == int(main_action == "red")
+        assert harness.runtime_probes == []
+        assert await db_session.scalar(select(func.count()).select_from(ProjectCellCandidate)) == 0
+        if main_action == "api_only":
+            assert "previous turn stopped" in outcome.redacted_detail
 
 
 @pytest.mark.parametrize("page,prompt,missing", [

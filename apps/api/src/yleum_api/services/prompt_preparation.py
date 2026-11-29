@@ -812,6 +812,7 @@ async def prepare_initial_prompt_brief(
     *,
     emit_progress: PreparationProgress | None = None,
     baseline: SourceBaseline | None = None,
+    allow_new_brief: bool = True,
 ) -> str:
     """Reuse trusted ready context independently of permission for a new POST."""
     if not isinstance(project_info, ProjectGenerationFacts) or not isinstance(
@@ -831,7 +832,7 @@ async def prepare_initial_prompt_brief(
     )
     if cached:
         return cached
-    if turn.is_edit or turn.is_continue or turn.has_generated_snapshot:
+    if not allow_new_brief or turn.is_edit or turn.is_continue or turn.has_generated_snapshot:
         return ""
     if baseline is None:
         return await prepare_prompt_brief(factory, ids, emit_progress=emit_progress)
