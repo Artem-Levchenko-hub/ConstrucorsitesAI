@@ -325,14 +325,32 @@ def _portable_coffee_files() -> dict[str, str]:
     }
 
 
-def test_portable_finalization_reports_disconnected_component_styles() -> None:
-    gap = max_source_completion_gap("Меню кофейни", _portable_coffee_files(), portable=True)
+@pytest.mark.parametrize("primary_action_only", [False, True])
+def test_portable_finalization_reports_disconnected_component_styles(
+    primary_action_only: bool,
+) -> None:
+    files = _portable_coffee_files()
+    files["package.json"] = json.dumps({
+        "scripts": {"build": "next build", "test": "node --test tests/first-use.test.mjs"},
+        "dependencies": {"next": "15.5.24"},
+    })
+    files["tests/first-use.test.mjs"] = (
+        "test('order coffee', async () => exerciseFirstUse(journey));"
+    )
+    gap = max_source_completion_gap(
+        "Меню кофейни", files, portable=True, primary_action_only=primary_action_only,
+    )
 
     assert gap is not None
     assert "src/components/CoffeeApp.tsx" in gap
     assert "src/components/coffee.css" in gap
     assert ".cf-title" in gap
     assert ".qa-*" in gap
+
+    files["src/components/coffee.css"] += "\n.cf-main { display: grid; }"
+    assert max_source_completion_gap(
+        "Меню кофейни", files, portable=True, primary_action_only=primary_action_only,
+    ) is None
 
 
 @pytest.mark.parametrize("stylesheet", [

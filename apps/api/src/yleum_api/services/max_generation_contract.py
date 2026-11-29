@@ -723,17 +723,18 @@ def max_source_completion_gap(
     if api_only and (not portable or next_router_roots(files)) and not api_sources:
         return "Implement the requested product API route before done."
 
-    if portable and primary_action_only and not api_only:
-        from yleum_api.services.portable_cell_contract import portable_source_gap
-
-        # The declared product test runs during full build. Keyword and
-        # component-layout guesses are not evidence about the main action.
-        return portable_source_gap(files, [], require_first_use_test=True)
     stylesheet_gap = disconnected_component_styles_gap(
         files, (path for path in files if path.endswith(".tsx") and _is_product_source(path)),
     )
     if stylesheet_gap:
         return stylesheet_gap
+
+    if portable and primary_action_only and not api_only:
+        from yleum_api.services.portable_cell_contract import portable_source_gap
+
+        # Full build runs the primary scenario. Keep the proven CSS mismatch
+        # check above and leave secondary capability inference to other paths.
+        return portable_source_gap(files, [], require_first_use_test=True)
 
     capabilities = [] if api_only else requested_max_capabilities(prompt)
     collection_operations = frozenset(
