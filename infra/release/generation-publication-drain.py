@@ -376,11 +376,19 @@ _PORTABLE_QUIESCENCE_PNPM_REGISTRY_SOURCES = {
     "services.machine_egress": "3462ade65527dfe18531448af6a13bc436528aef88fa47a1f46e16a6ec5f2317",
     "services.machine_pnpm_install": "4994bb122c39b1fb2075d5f26604ea5cf84b070e020a37af2b97e60062c561c0",
 }
+# The preview build records a failed product test only after the command settles.
+# Compile, startup and the owned child/parent command journals retain their binding.
+_PORTABLE_QUIESCENCE_PREVIEW_BUILD_SOURCES = {
+    **_PORTABLE_QUIESCENCE_PNPM_REGISTRY_SOURCES,
+    "services.machine_adapter": "827ca847b5ccbb35321330d4a4b71aacea147d990a8344313ae00ebe092139e9",
+    "services.next_compilation_capture": "a538872e47528cd30c8a17ec302dc693c0d22f027d714bcc88de71fe8d71c303",
+}
 _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_SHELL_DISPATCH_EVIDENCE_SOURCES,
     _PORTABLE_QUIESCENCE_SHELL_TIMEOUT_OBSERVER_SOURCES,
     _PORTABLE_QUIESCENCE_NEXT_BUILD_PLAN_SOURCES,
     _PORTABLE_QUIESCENCE_PNPM_REGISTRY_SOURCES,
+    _PORTABLE_QUIESCENCE_PREVIEW_BUILD_SOURCES,
 )
 _PORTABLE_QUIESCENCE_SOURCE_BUNDLES = tuple(
     {

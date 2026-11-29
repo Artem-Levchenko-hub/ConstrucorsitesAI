@@ -515,6 +515,15 @@ class PortableQuiescenceSourcesTests(unittest.TestCase):
             "services.machine_pnpm_install",
         ))
 
+    def test_preview_build_requires_both_reviewed_controller_modules(self):
+        before = self.checker._PORTABLE_QUIESCENCE_PNPM_REGISTRY_SOURCES
+        after = self.checker._PORTABLE_QUIESCENCE_PREVIEW_BUILD_SOURCES
+        self.assertEqual(before.keys(), after.keys())
+        self.assertIn(after, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        self.assert_command_cohorts(before, after, (
+            "services.machine_adapter", "services.next_compilation_capture",
+        ))
+
     def test_disk_temp_successor_changes_only_the_reviewed_backend_and_keeps_predecessor(self):
         previous = self.checker._PORTABLE_QUIESCENCE_REDACTED_COMMAND_OUTPUT_SOURCES
         current = self.checker._PORTABLE_QUIESCENCE_DISK_TEMP_SOURCES
