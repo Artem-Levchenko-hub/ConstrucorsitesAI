@@ -685,6 +685,7 @@ def max_source_completion_gap(
     *,
     portable: bool = False,
     primary_action_only: bool = False,
+    allow_unconfirmed_preview: bool = False,
 ) -> str | None:
     """Return a source/product gap independently of runtime proof infrastructure.
 
@@ -723,18 +724,16 @@ def max_source_completion_gap(
     if api_only and (not portable or next_router_roots(files)) and not api_sources:
         return "Implement the requested product API route before done."
 
+    if portable and primary_action_only and allow_unconfirmed_preview and not api_only:
+        from yleum_api.services.portable_cell_contract import portable_source_gap
+
+        return portable_source_gap(files, [], require_test_task=False)
+
     stylesheet_gap = disconnected_component_styles_gap(
         files, (path for path in files if path.endswith(".tsx") and _is_product_source(path)),
     )
     if stylesheet_gap:
         return stylesheet_gap
-
-    if portable and primary_action_only and not api_only:
-        from yleum_api.services.portable_cell_contract import portable_source_gap
-
-        # Full build runs the primary scenario. Keep the proven CSS mismatch
-        # check above and leave secondary capability inference to other paths.
-        return portable_source_gap(files, [], require_first_use_test=True)
 
     capabilities = [] if api_only else requested_max_capabilities(prompt)
     collection_operations = frozenset(
@@ -756,6 +755,9 @@ def max_source_completion_gap(
 
     if portable:
         from yleum_api.services.portable_cell_contract import portable_source_gap
+
+        if primary_action_only and not api_only:
+            return portable_source_gap(files, [], require_first_use_test=True)
 
         def implemented_capabilities(modules: Mapping[str, str]) -> frozenset[str]:
             managed_capabilities = management_implemented_capabilities(files)

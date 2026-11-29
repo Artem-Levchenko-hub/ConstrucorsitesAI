@@ -394,6 +394,19 @@ def _adaptation_proof_capability_gap(
     return None
 
 
+def primary_action_preview(
+    coordinator: MaxFinalizationCoordinator | None, prompt: str, *, reviewed: bool,
+) -> bool:
+    if coordinator is None or reviewed or is_api_only_request(prompt):
+        return False
+    first_build = getattr(coordinator, "first_product_build", None)
+    continuation = getattr(coordinator, "continuation", None)
+    if first_build is False or continuation is None:
+        return bool(first_build)
+    # A recovery driver also knows which runs require whole-request evidence.
+    return bool(getattr(continuation, "primary_action_only", False))
+
+
 class MaxFinalizationCoordinator:
     """Own every deterministic step after the edit loop for one generation."""
 
@@ -422,6 +435,7 @@ class MaxFinalizationCoordinator:
         self.executor = executor
         self.behavior_driver = behavior_driver
         self.continuation = continuation
+        self.first_product_build: bool | None = None
         self.emit = emit or _discard_event
         self.checkpoint_verification_candidate: (
             Callable[[dict[str, str], str], Awaitable[None]] | None
@@ -698,12 +712,12 @@ class MaxFinalizationCoordinator:
             raise MaxFinalizationConflict("source files do not match the active workspace revision")
         proof = await self._proof(identity)
         checkpoint = self._checkpoint(identity, GenerationPhase.PREPARE)
-        primary_action_only = (
-            getattr(self.continuation, "primary_action_only", False)
-            and not is_api_only_request(prompt)
+        primary_action_only = primary_action_preview(
+            self, prompt, reviewed=behavior_contract is not None,
         )
         source_gap = max_source_completion_gap(
             prompt, files, portable=True, primary_action_only=primary_action_only,
+            allow_unconfirmed_preview=preview_build and primary_action_only,
         )
         if source_gap is None:
             try:
@@ -727,6 +741,10 @@ class MaxFinalizationCoordinator:
                 ProofBundle(identity=proof),
                 source_gap,
             )
+        preview_diagnostic = (
+            max_source_completion_gap(prompt, files, portable=True, primary_action_only=True)
+            if preview_build and primary_action_only else None
+        )
 
         if source_preflight is not None:
             # FULL_BUILD may commit SQL before compiling. Require a non-mutating
@@ -792,7 +810,10 @@ class MaxFinalizationCoordinator:
         if build is not None:
             current_files = await self._verified_workspace_files(identity)
             current_digest = canonical_files_digest(current_files)
-            if not _current_build_result(build, current_digest):
+            if not _current_build_result(build, current_digest) or (
+                preview_diagnostic is not None and build.outcome == ProofOutcome.GREEN.value
+                and not preview_product_test_failed(build)
+            ):
                 build = None
                 refresh_dependents = True
             else:
@@ -800,7 +821,7 @@ class MaxFinalizationCoordinator:
         if build is None:
             before_build = identity
             build, identity, proof = await self._run_full_build_result(
-                proof, identity, preview_build=preview_build,
+                proof, identity, preview_build=preview_build, preview_diagnostic=preview_diagnostic,
             )
             refresh_dependents = refresh_dependents or identity != before_build
         else:
@@ -2776,6 +2797,7 @@ class MaxFinalizationCoordinator:
 
     async def _run_full_build_result(
         self, proof: ProjectCellProof, identity: ProofIdentity, *, preview_build: bool = False,
+        preview_diagnostic: str | None = None,
     ) -> tuple[ProjectCellProofResult, ProofIdentity, ProjectCellProof]:
         observation = await self._execute_role(
             identity=identity, dimension=ProofDimension.FULL_BUILD,
@@ -2785,12 +2807,14 @@ class MaxFinalizationCoordinator:
         return await self._record_role_observation(
             proof=proof, identity=identity, dimension=ProofDimension.FULL_BUILD,
             observation=observation, allow_full_build_startup=True,
+            preview_diagnostic=preview_diagnostic,
         )
 
     async def _record_role_observation(
         self, *, proof: ProjectCellProof, identity: ProofIdentity, dimension: ProofDimension,
         observation: ProjectCellCommandObservation, allow_full_build_startup: bool = False,
         retained_compiler: bool = False, refresh_fast_check: bool = False,
+        preview_diagnostic: str | None = None,
     ) -> tuple[ProjectCellProofResult, ProofIdentity, ProjectCellProof]:
         transition = getattr(observation, "full_build_startup_transition", None)
         authorized_restart = bool(
@@ -2840,6 +2864,11 @@ class MaxFinalizationCoordinator:
             )
             if dimension is ProofDimension.FAST_CHECK and observation.timed_out:
                 detail = _FAST_CHECK_DEPENDENCY + "\n" + (detail or "command timed out")
+        if (
+            dimension is ProofDimension.FULL_BUILD and outcome is ProofOutcome.GREEN
+            and preview_diagnostic is not None
+        ):
+            detail = "\n".join(filter(None, (preview_diagnostic, detail)))
         if authorized_restart:
             identity = observation.after
             proof = await self._proof(identity)
@@ -2871,7 +2900,9 @@ class MaxFinalizationCoordinator:
             detail = _versioned_build_detail(
                 detail, source_repair=source_repair,
                 product_test_failed=(
-                    outcome is ProofOutcome.GREEN and observation.product_test_failed
+                    outcome is ProofOutcome.GREEN and (
+                        observation.product_test_failed or preview_diagnostic is not None
+                    )
                 ),
             )
             if source_failure is not None and source_failure.tap_evidence is not None:

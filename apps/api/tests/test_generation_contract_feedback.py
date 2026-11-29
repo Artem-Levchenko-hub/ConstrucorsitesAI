@@ -135,9 +135,13 @@ async def test_first_native_max_completion_uses_the_existing_workspace_tree(monk
     stale = {**current, deleted_path: 'export function prepare() { throw new Error("invalid"); }'}
     brief = "Remove obsolete src/app/shared.tsx and preserve the product"
 
-    def completion_gap(prompt, files, *, portable=False, primary_action_only=False):
+    def completion_gap(
+        prompt, files, *, portable=False, primary_action_only=False,
+        allow_unconfirmed_preview=False,
+    ):
         gap = max_source_completion_gap(
             prompt, files, portable=portable, primary_action_only=primary_action_only,
+            allow_unconfirmed_preview=allow_unconfirmed_preview,
         )
         # This test observes actual source deletion, independently of the
         # optional SDK syntax advisory that used to reject a throw statement.

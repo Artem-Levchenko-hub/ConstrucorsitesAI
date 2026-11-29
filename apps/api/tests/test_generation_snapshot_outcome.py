@@ -27,6 +27,16 @@ def test_handoff_belongs_to_original_written_or_restored_snapshot_only():
     assert choose({"v": "draft", **written, "source": "connected"}) is None
 
 
+def test_first_use_test_repair_does_not_discard_the_deferred_product_change():
+    advice = {"builder_next": "Добавить выгрузку", "primary_action": "Открыть меню"}
+    authored = {"src/app/page.tsx": "menu", "tests/first-use.test.mjs": "wrong expectation"}
+    published = {**authored, "tests/first-use.test.mjs": "correct expectation"}
+
+    assert advice_for_published_source(
+        advice, authored=authored, base={}, restored=None, published=published,
+    ) == {"builder_next": "Добавить выгрузку"}
+
+
 def test_saved_snapshot_does_not_imply_main_action_or_customer_obligation():
     advice = {
         "primary_action": "Составить рацион", "builder_next": "Подключить источник рецептов.",
@@ -71,7 +81,7 @@ def test_runnable_preview_with_failed_product_test_keeps_report_and_honest_statu
     )
     assert result.startswith("Превью готово.\n\n**Что изменилось**")
     assert "Добавлена форма бронирования." in result
-    assert "Автопроверка сценария не прошла" in result
+    assert "Автопроверка пока не подтвердила основное действие" in result
     assert "Забронировать плиткорез" in result
     assert "Приложение готово." not in result
 

@@ -92,7 +92,12 @@ from yleum_api.services.generation.continuation import (
     shadow_recovery_executor,
     source_fingerprint,
 )
-from yleum_api.services.generation.handoff_advice import HANDOFF_NOTE, normalize_handoff
+from yleum_api.services.generation.handoff_advice import (
+    FIRST_PREVIEW_GUIDANCE,
+    HANDOFF_NOTE,
+    done_advice,
+    normalize_handoff,
+)
 from yleum_api.services.generation.recovery_actions import (
     ProgressReader,
     ResponseRecovery,
@@ -239,6 +244,9 @@ _SOL_CHECK_ON_DONE = (
     "When the requested source work is complete, submit done with remaining_work. "
     "The coordinator checks the current candidate and returns any specific error; "
     "you can still use build to diagnose an implementation."
+)
+_SOL_PREVIEW_CHECK_ON_DONE = (
+    "The coordinator checks the current source after done. Use build only for diagnostics."
 )
 
 
@@ -654,6 +662,7 @@ async def run_agent_build(
     report_managed_build_gap: bool = False,
     bounded_repair: bool = False,
     allow_filtered_source_handoff: bool = False,
+    first_preview: bool = False,
 ) -> AgentResult:
     """Continue a progressing candidate without a new run, cell or blind replay.
 
@@ -697,9 +706,13 @@ async def run_agent_build(
     )
     product_work = None
     handoff: dict[str, str] | None = None
+    first_preview = first_preview and coordinator_handoff and not edit_mode
     if coordinator_handoff:
-        handoff = (normalize_handoff(restored.handoff) if restored else None) or {}
-    if coordinator_handoff and is_sol_model(model):
+        handoff = done_advice({
+            "handoff": restored.handoff if restored else None,
+            "remaining_work": restored.product_work.detail if restored and restored.product_work else None,
+        }, first_preview=first_preview) or {}
+    if coordinator_handoff and is_sol_model(model) and not first_preview:
         product_work = (restored.product_work if restored else None) or SolProductWork()
     novelty = None
     if segment_limit is None and restored is None:
@@ -808,6 +821,7 @@ async def run_agent_build(
             reserve_full_provider_window=reserve_full_provider_window,
             bounded_repair=bounded_repair,
             allow_filtered_source_handoff=allow_filtered_source_handoff,
+            first_preview=first_preview,
         )
         restored = None
         cumulative_files.update(result.files)
@@ -908,6 +922,7 @@ async def _run_agent_segment(
     bounded_repair: bool = False,
     allow_filtered_source_handoff: bool = False,
     discovery_history: list[dict[str, Any]] | None = None,
+    first_preview: bool = False,
 ) -> AgentResult:
     """Drive the plan→act→observe loop until the model says done or budget hits.
 
@@ -928,6 +943,7 @@ async def _run_agent_segment(
 
     if coordinator_handoff and MAX_COORDINATOR_HANDOFF not in system_prompt:
         system_prompt = f"{system_prompt}\n\n{MAX_COORDINATOR_HANDOFF}"
+    sol_check_on_done = product_work is not None or (first_preview and is_sol_model(model))
     convo: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_content(user_prompt, reference_images, native=False)},
@@ -999,8 +1015,12 @@ async def _run_agent_segment(
             product_work.detail = saved_frame.product_work.detail
             product_work.source_at_report = saved_frame.product_work.source_at_report
         if handoff is not None:
+            restored_advice = done_advice({
+                "handoff": saved_frame.handoff,
+                "remaining_work": saved_frame.product_work.detail if saved_frame.product_work else None,
+            }, first_preview=first_preview)
             handoff.clear()
-            handoff.update(normalize_handoff(saved_frame.handoff) or {})
+            handoff.update(restored_advice or {})
         content_receipts_seen = saved_frame.content_receipts_seen
         last_build_ok, fast_check_fresh = saved_frame.last_build_ok, saved_frame.fast_check_fresh
         checked_source_hash = saved_frame.checked_source_hash
@@ -1040,8 +1060,9 @@ async def _run_agent_segment(
 
     async def product_report_feedback(action: Action, *, reply_text: str, requested: bool) -> str:
         if handoff is not None:
+            advice = done_advice(action.args, first_preview=first_preview, previous=handoff)
             handoff.clear()
-            handoff.update(normalize_handoff(action.args.get("handoff")) or {})
+            handoff.update(advice or {})
         if product_work is None:
             return ""
         inventory = completion_inventory
@@ -1264,7 +1285,7 @@ async def _run_agent_segment(
         fast_check_fresh = last_build_ok
         checked_source_hash = (
             source_fingerprint(completion_inventory)
-            if product_work is not None and last_build_ok and completion_inventory is not None
+            if sol_check_on_done and last_build_ok and completion_inventory is not None
             else None
         )
         writes_since_build = rewrites_since_build = blocked_rewrites = 0
@@ -1397,7 +1418,7 @@ async def _run_agent_segment(
     for step in range(start_step, max_steps):
         restoring = saved_frame is not None and step == start_step
         submitted_source_hash = saved_frame.submitted_source_hash if saved_frame else None
-        if (not restoring and continuation is not None and product_work is not None
+        if (not restoring and continuation is not None and sol_check_on_done
                 and pending_source_build and not fast_check_fresh and completion_inventory):
             submitted_source_hash = source_fingerprint(completion_inventory)
         if not restoring and edit_deadline is not None and datetime.now(UTC) >= edit_deadline:
@@ -1426,7 +1447,7 @@ async def _run_agent_segment(
                 # Pin one exact, current source quotation outside the observation clip.
                 context, exact = _repair_source_context(
                     source_repair.context_path, completion_inventory,
-                    gap=source_repair.gap if product_work is not None else None,
+                    gap=source_repair.gap if sol_check_on_done else None,
                 )
                 focused_repair = exact and _can_focus_source_repair()
                 if focused_repair:
@@ -1445,6 +1466,10 @@ async def _run_agent_segment(
                     "\nIn done (or the last write_file/edit_file), you may include handoff. "
                     + HANDOFF_NOTE
                 )
+            if first_preview:
+                note += "\n" + FIRST_PREVIEW_GUIDANCE
+                if sol_check_on_done:
+                    note += "\n" + _SOL_PREVIEW_CHECK_ON_DONE
             if product_work is not None:
                 note += "\n" + SOL_COMPLETION_REPORT + "\n" + _SOL_CHECK_ON_DONE
                 if product_work.detail:
@@ -1834,7 +1859,10 @@ async def _run_agent_segment(
                     "step and run build successfully before done."
                 )})
                 continue
-            check_on_done = product_work is not None and _SOL_CHECK_ON_DONE in call_msgs[0]["content"]
+            check_on_done = sol_check_on_done and any(
+                instruction in call_msgs[0]["content"]
+                for instruction in (_SOL_CHECK_ON_DONE, _SOL_PREVIEW_CHECK_ON_DONE)
+            )
             if check_on_done and fast_check_fresh and snapshot_files is not None:
                 # The project may have changed while the provider prepared its reply.
                 # A previous receipt only certifies the source it actually checked.
@@ -2138,7 +2166,7 @@ async def _run_agent_segment(
                 convo.append({"role": "user", "content": _BUILD_PRESSURE_NUDGE})
                 continue  # don't execute the rewrite — force a build first
             if (
-                product_work is None and not build_pressure_nudged
+                not sol_check_on_done and not first_preview and not build_pressure_nudged
                 and writes_since_build >= _WRITES_BEFORE_BUILD_NUDGE
             ):
                 build_pressure_nudged = True  # one gentle reminder per no-build window
@@ -2309,7 +2337,7 @@ async def _run_agent_segment(
             infra_dead_streak = 0
         if action.name == "build":
             await _record_build_observation(obs, step)
-            if product_work is not None and fast_check_fresh and (
+            if sol_check_on_done and fast_check_fresh and (
                 source_before != source_after or obs.get("files") or obs.get("environment_mutated")
             ):
                 # The executor may synchronize files during a successful explicit build.

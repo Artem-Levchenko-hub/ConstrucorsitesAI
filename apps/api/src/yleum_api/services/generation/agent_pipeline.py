@@ -567,6 +567,12 @@ async def run_agent_generation(
             prompt_text=prompt_text, _design_contract=_design_contract,
         )
     bindings, _agent_res = prepared_runtime
+    first_product_build = not (_is_continue or _is_edit or _max_has_generated_snapshot)
+    if runtime.coordinator is not None:
+        runtime.coordinator.first_product_build = (
+            project_info.template == "max_miniapp" and first_product_build
+            and uses_autonomous_max_source_repair(runtime)
+        )
     if prepared_before_design:
         # Provisioning is model-free; all later model-facing preparation uses
         # the recovered task/design, never the short or expanded retry prompt.
@@ -578,7 +584,7 @@ async def run_agent_generation(
         assert execution_context is not None
         continuation = attach_driver(
             factory, _resume_state, execution_context, runtime.handle,
-            first_product_build=not _is_edit and not _max_has_generated_snapshot,
+            first_product_build=first_product_build,
         )
         runtime.continuation = continuation
         assert runtime.handle is not None

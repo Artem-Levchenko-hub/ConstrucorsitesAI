@@ -395,10 +395,17 @@ async def execute_agent_turn(
     allow_autonomous_source_repair: bool = False,
     record_prompt_entry: EntryRecorder | None = None,
 ) -> tuple[agent_builder.AgentResult, str | None]:
+    first_preview = False
     if runtime.coordinator is not None:
         from yleum_api.services.max_behavior_proof import freeze_for_turn
+        from yleum_api.services.max_finalization import primary_action_preview
 
-        await freeze_for_turn(runtime.coordinator, prompt_text, template=project_info.template)
+        behavior = await freeze_for_turn(
+            runtime.coordinator, prompt_text, template=project_info.template,
+        )
+        first_preview = primary_action_preview(
+            runtime.coordinator, prompt_text, reviewed=behavior is not None,
+        )
     edit_source_changed: Callable[[], bool] | None = None
     restored_source: dict[str, str] | None = None
     current_source = baseline.files if workspace_context_files is None else workspace_context_files
@@ -514,7 +521,8 @@ async def execute_agent_turn(
                     prompt_text,
                     effective_files,
                     portable=True,
-                    primary_action_only=getattr(continuation, "primary_action_only", False),
+                    primary_action_only=first_preview,
+                    allow_unconfirmed_preview=first_preview,
                 )
             return max_completion_gap(
                 prompt_text,
@@ -629,6 +637,7 @@ async def execute_agent_turn(
                 directed_path=directed_path,
                 portable_cell=portable_cell,
                 coordinator_handoff=coordinator_handoff,
+                first_preview=first_preview,
                 initial_files=(
                     current_source
                     if (
@@ -684,6 +693,7 @@ async def execute_agent_turn(
                 False if plan.bare_stack else get_settings().agent_require_green_before_done
             ),
             coordinator_handoff=runtime.legacy_coordinator_handoff(),
+            first_preview=first_preview,
             allow_filtered_source_handoff=allow_filtered_source_handoff,
             completion_check=_completion_check,
             report_managed_build_gap=uses_single_max_source_repair(runtime),

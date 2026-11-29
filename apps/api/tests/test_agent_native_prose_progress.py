@@ -216,3 +216,51 @@ async def test_sol_keeps_reported_work_across_a_native_segment_boundary(
     assert "Implement the reported work in source" in conversations[3]
     assert result.done and result.segments == 3
     assert result.files == {entry: "interface and persistence"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("report_before_build", [False, True])
+async def test_first_preview_keeps_optional_work_in_the_report(
+    monkeypatch: pytest.MonkeyPatch, report_before_build: bool,
+) -> None:
+    entry = "src/app/page.tsx"
+    follow_up = "Добавить выгрузку статистики"
+    primary_action = "Выберите время аренды"
+    partial = tool("done", {
+        "summary": "Бронирование готово", "remaining_work": follow_up,
+    }, call_id="partial")
+    turns = [tool("write_file", {"path": entry, "content": "booking flow"})]
+    if report_before_build:
+        turns.append(partial)
+    turns.extend([
+        tool("build", {}),
+        tool("done", {
+            "summary": "Бронирование готово", "handoff": {"primary_action": primary_action},
+        }) if report_before_build else partial,
+    ])
+    responses = iter(turns)
+    actions: list[str] = []
+
+    async def provider(_client, _url, _conversation, system, **kwargs):
+        assert "main user action" in system
+        schema = next(row["input_schema"] for row in kwargs["tools"] if row["name"] == "done")
+        assert "remaining_work" not in schema["required"]
+        return next(responses)
+
+    async def execute(action: Any) -> dict[str, Any]:
+        actions.append(action.name)
+        return {"ok": True}
+
+    monkeypatch.setattr(agent_native, "_call_messages", provider)
+    result = await agent_native.run_native_build(
+        model=SOL_MODEL, system="MAX VERIFICATION OVERRIDE", task="Сделай приложение проката",
+        execute=execute, max_steps=len(turns), portable_cell=True, coordinator_handoff=True,
+        first_preview=True,
+    )
+
+    assert result.done and result.files == {entry: "booking flow"}
+    expected = {"builder_next": follow_up}
+    if report_before_build:
+        expected["primary_action"] = primary_action
+    assert result.handoff == expected
+    assert actions == ["write_file", "build"]

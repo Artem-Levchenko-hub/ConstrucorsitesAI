@@ -1911,6 +1911,47 @@ async def test_preview_promotion_bounds_product_test_repair(db_session, test_eng
     assert len(harness.runtime_probes) == attempts
 
 
+@pytest.mark.parametrize("repair_available", [False, True])
+async def test_first_preview_accepts_missing_scenario_after_real_start(
+    db_session, test_engine, monkeypatch, repair_available,
+):
+    from yleum_api.services.max_finalization import preview_product_test_failed
+    from yleum_api.services.portable_cell_contract import FIRST_USE_TEST_GAP, FIRST_USE_TEST_PATH
+
+    harness = await _new_harness(db_session, test_engine)
+    coordinator = harness.coordinator
+    coordinator.first_product_build = True
+    harness.files.pop(FIRST_USE_TEST_PATH, None)
+    feedback = []
+
+    async def preview_build(operation_id):
+        observation = await coordinator.executor.run_role(
+            ProjectCellCommandRole.FULL_BUILD, operation_id,
+        )
+        return replace(observation, redacted_detail="build log\n" * 600)
+
+    async def repair(detail):
+        feedback.append(detail)
+
+    async def edit_deadline(*, repair=False):
+        return datetime.now(UTC) if not repair_available else None
+
+    monkeypatch.setattr(coordinator, "source_edit_deadline", edit_deadline)
+    coordinator.executor = replace(coordinator.executor, run_preview_build=preview_build)
+    outcome = await coordinator.finalize_with_repair(
+        prompt="Build tracker", repair=repair, autonomous_source_repair=True, preview_build=True,
+    )
+
+    assert len(feedback) == int(repair_available)
+    if feedback:
+        assert FIRST_USE_TEST_GAP in feedback[0]
+    assert outcome.status is MaxFinalizationStatus.COMPLETE
+    assert outcome.proof.permit is not None
+    assert preview_product_test_failed(outcome.proof.full_build)
+    assert harness.roles.count(ProjectCellCommandRole.FULL_BUILD) == 1
+    assert len(harness.runtime_probes) == 1
+
+
 @pytest.mark.parametrize("green", [False, True])
 async def test_pending_repair_current_probe_never_accepts_or_promotes(
     db_session, test_engine, green, monkeypatch,

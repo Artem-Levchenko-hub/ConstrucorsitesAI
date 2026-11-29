@@ -424,9 +424,13 @@ async def test_source_repair_done_checks_the_current_tree_after_shell_deletion(
     }
     brief = "Remove the obsolete src/app/shared.tsx and preserve the product"
 
-    def completion_gap(prompt, current, *, portable=False, primary_action_only=False):
+    def completion_gap(
+        prompt, current, *, portable=False, primary_action_only=False,
+        allow_unconfirmed_preview=False,
+    ):
         gap = max_source_completion_gap(
             prompt, current, portable=portable, primary_action_only=primary_action_only,
+            allow_unconfirmed_preview=allow_unconfirmed_preview,
         )
         if gap:
             return gap

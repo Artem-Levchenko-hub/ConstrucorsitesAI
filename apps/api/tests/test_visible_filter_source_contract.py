@@ -49,8 +49,19 @@ def test_zero_match_script_cannot_supply_controls_to_accepted_root() -> None:
     assert gap is not None and "setFilter" in gap and "src/app/page.tsx" in gap
 
 
-def test_unused_filter_setter_is_not_a_source_completion() -> None:
-    assert "setFilter" in str(max_source_completion_gap(PROMPT, candidate(), portable=True))
+@pytest.mark.parametrize("primary_action_only", [False, True])
+def test_unused_filter_setter_is_not_a_source_completion(primary_action_only: bool) -> None:
+    gap = max_source_completion_gap(
+        PROMPT, candidate(), portable=True, primary_action_only=primary_action_only,
+    )
+    assert gap is not None and "setFilter" in gap
+
+
+def test_first_preview_can_handoff_source_with_an_unconnected_filter() -> None:
+    assert max_source_completion_gap(
+        PROMPT, candidate(), portable=True, primary_action_only=True,
+        allow_unconfirmed_preview=True,
+    ) is None
 
 
 @pytest.mark.parametrize("handler", [

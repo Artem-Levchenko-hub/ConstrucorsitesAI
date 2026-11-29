@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 
 from yleum_api.services.agent_progress import redact_sensitive_text
 from yleum_api.services.secret_safety import redact_provider_secrets
@@ -14,6 +15,14 @@ HANDOFF_NOTE = (
     "owner_request_quote (their exact words). Never ask the owner to fix code, run tests, "
     "or supply credentials. Omit irrelevant fields. Use short plain sentences, no links "
     "or code. These are suggestions, not test results."
+)
+FIRST_PREVIEW_GUIDANCE = (
+    "FIRST MAX PREVIEW: Prioritize the main user action and the screens, data, and "
+    "persistence it actually needs. Start implementing as soon as the path is clear. "
+    "Use read_file, list_dir, and grep for source inspection. Use shell for operations "
+    "that need it. Keep the design direction and test the main action. Finish the "
+    "runnable first version and call done. If you defer secondary work, record "
+    "one concrete improvement in handoff.builder_next."
 )
 
 _LINE = re.compile(r"""[^\W_](?:[^\W_]|[ .,!?%:'"«»“”()—–…-])*""")
@@ -54,3 +63,21 @@ def normalize_handoff(raw: object) -> dict[str, str] | None:
         result.pop("owner_input", None)
         result.pop("owner_request_quote", None)
     return result or None
+
+
+def done_advice(
+    args: Mapping[str, object], *, first_preview: bool, previous: dict[str, str] | None = None,
+) -> dict[str, str] | None:
+    advice = normalize_handoff(args.get("handoff"))
+    if not first_preview or (advice and "builder_next" in advice):
+        return advice
+    # A retained response can still use the previous completion format.
+    reported = args.get("remaining_work")
+    entries = reported.splitlines() if isinstance(reported, str) else reported
+    if isinstance(entries, list):
+        for entry in entries:
+            if deferred := normalize_handoff({"builder_next": entry}):
+                return {**(advice or {}), **deferred}
+    if previous and "builder_next" in previous:
+        return {**(advice or {}), "builder_next": previous["builder_next"]}
+    return advice

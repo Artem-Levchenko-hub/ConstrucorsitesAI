@@ -314,6 +314,18 @@ async def run_native_source_repair(
     model_baseline = baseline
     kimi_repair = False
     autonomous_repair = uses_autonomous_max_source_repair(runtime)
+    primary_action_only = getattr(continuation, "primary_action_only", False)
+    if (
+        runtime.coordinator is not None
+        and getattr(runtime.coordinator, "first_product_build", False)
+    ):
+        from yleum_api.services.max_behavior_proof import frozen_contract
+        from yleum_api.services.max_finalization import primary_action_preview
+
+        primary_action_only = primary_action_preview(
+            runtime.coordinator, prompt_text,
+            reviewed=await frozen_contract(runtime.coordinator) is not None,
+        )
 
     def task_with_source() -> str:
         if first_use_test:
@@ -440,7 +452,8 @@ async def run_native_source_repair(
             return "Apply the requested edit to the existing product before done."
         return max_source_completion_gap(
             prompt_text, files, portable=True,
-            primary_action_only=getattr(continuation, "primary_action_only", False),
+            primary_action_only=primary_action_only,
+            allow_unconfirmed_preview=primary_action_only,
         )
 
     repair_execute, guarded_completion = await guard_native_source_contract(

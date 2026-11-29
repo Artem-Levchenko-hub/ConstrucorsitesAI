@@ -13,6 +13,11 @@ from yleum_api.services.portable_product_source import is_product_file, reachabl
 
 RequestedCapability = tuple[str, str, tuple[str, ...]]
 FIRST_USE_TEST_PATH = "tests/first-use.test.mjs"
+FIRST_USE_TEST_GAP = (
+    f"Register {FIRST_USE_TEST_PATH} in full build. "
+    "Call exerciseFirstUse in its Node test for the main user action."
+)
+PRODUCT_TEST_TASK_GAP = "Portable product requires a declared test task that checks its behavior."
 _NEXT_HOME = re.compile(
     r"(?:src/)?(?:app/(?:\([^/]+\)/)*page|pages/index)\.(?:tsx|ts|jsx|js)"
 )
@@ -349,6 +354,7 @@ def portable_source_gap(
     files: Mapping[str, str], capabilities: list[RequestedCapability],
     *, implemented_capabilities: Callable[[Mapping[str, str]], frozenset[str]] | None = None,
     require_first_use_test: bool = False,
+    require_test_task: bool = True,
 ) -> str | None:
     try:
         manifest = json.loads(files.get(".omnia/cell.json", ""))
@@ -370,8 +376,10 @@ def portable_source_gap(
             and len(root_tasks) == len(release_tasks)
             and all(task.get("argv") == ["pnpm", "build"] for task in root_tasks)
         )
-        if not package_supplies_test and not any(_declares_test(task) for task in tasks):
-            return "Portable product requires a declared test task that checks its behavior."
+        if require_test_task and not (
+            package_supplies_test or any(_declares_test(task) for task in tasks)
+        ):
+            return PRODUCT_TEST_TASK_GAP
         if require_first_use_test:
             package_tests_first_use = (
                 _runs_first_use_test((test_script or "").split())
@@ -387,10 +395,7 @@ def portable_source_gap(
                     and all(isinstance(arg, str) for arg in argv)
                 )
             ):
-                return (
-                    f"Register {FIRST_USE_TEST_PATH} in full build. "
-                    "Call exerciseFirstUse in its Node test for the main user action."
-                )
+                return FIRST_USE_TEST_GAP
         if not manifest.get("services") or not any(
             route.get("path") == "/" for route in manifest.get("routes", [])
         ):

@@ -24,7 +24,9 @@ GAP = (
 UNVERIFIED = "Отображение на телефоне не проверено."
 
 
-async def run_sol(actions, *, after_reply=None, deadline=None, segment_steps=None):
+async def run_sol(
+    actions, *, after_reply=None, deadline=None, segment_steps=None, first_preview=False,
+):
     tree, calls, executed = {}, [], []
 
     async def snapshot():
@@ -45,8 +47,27 @@ async def run_sol(actions, *, after_reply=None, deadline=None, segment_steps=Non
         coordinator_handoff=True, completion_check=lambda files, evidence: None,
         ship_green_on_abort=True, max_steps=segment_steps or len(actions),
         max_segments=2 if segment_steps else 1, edit_deadline=deadline,
+        first_preview=first_preview,
     )
     return result, calls, tree
+
+
+@pytest.mark.parametrize("reported", [
+    "Добавить профиль пользователя",
+    ["Добавить профиль пользователя", "Добавить выгрузку"],
+])
+async def test_first_preview_hands_off_main_flow_without_finishing_optional_work(reported):
+    result, calls, tree = await run_sol([
+        _repair_action("write_file", path=PAGE, content=WATER),
+        _repair_action("done", summary="Учёт воды готов.", remaining_work=reported),
+    ], first_preview=True)
+
+    assert len(calls) == 2
+    assert "main user action" in calls[0][0]["content"]
+    assert SOL_COMPLETION_REPORT not in calls[0][0]["content"]
+    assert result.done and result.needs_finalization and tree[PAGE] == WATER
+    assert sum("[observation: build OK]" in str(row["content"]) for row in result.transcript) == 1
+    assert result.handoff == {"builder_next": "Добавить профиль пользователя"}
 
 
 @pytest.mark.parametrize("report", [

@@ -58,9 +58,10 @@ from yleum_api.services.generation.continuation import (
     source_fingerprint,
 )
 from yleum_api.services.generation.handoff_advice import (
+    FIRST_PREVIEW_GUIDANCE,
     HANDOFF_FIELDS,
     HANDOFF_NOTE,
-    normalize_handoff,
+    done_advice,
 )
 from yleum_api.services.generation.native_strategy import (
     INSPECTION_TOOLS,
@@ -488,16 +489,19 @@ _SOURCE_REPAIR_NUDGE = (
 # verification; infra and hard-stop guards remain unchanged.
 _MAX_PREWRITE_DISCOVERY_TURNS = 6
 _MAX_PRODUCT_ENTRY_PATH = "src/app/page.tsx"
+_MAX_FULL_BUILD_SCOPE = (
+    " This entry operation does not reduce the complete request or its prepared visual "
+    "plan to one screen. Complete the remaining requested screens, flows and visual "
+    "composition in the same build."
+)
 _MAX_ENTRY_WRITE_GUIDANCE = (
     "Build the first runnable vertical slice from the user's brief now. Write a real, "
     "self-contained src/app/page.tsx with the product's primary screen, main user action, "
     "representative content, and required states — not a placeholder. Reuse only platform "
     "core imports that already exist; do not import product components, data modules, or "
     "styles you merely plan to create later. After this entry is written, the full toolset "
-    "returns so you can extract components, add styles/data, build, and repair normally. "
-    "This entry operation does not reduce the complete request or its prepared visual "
-    "plan to one screen. Complete the remaining requested screens, flows and visual "
-    "composition in the same build."
+    "returns so you can extract components, add styles/data, build, and repair normally."
+    + _MAX_FULL_BUILD_SCOPE
 )
 _MAX_PREWRITE_LOCK_RESULT = (
     "MAX pre-write discovery budget is exhausted. The platform core and product "
@@ -1911,6 +1915,7 @@ async def _run_native_segment(
     snapshot_files: Callable[[], Awaitable[dict[str, str]]] | None = None,
     allow_filtered_source_handoff: bool = False,
     product_handoff: _ProductHandoff | None = None,
+    first_preview: bool = False,
 ) -> AgentResult:
     """Drive the native tool-use loop until the model calls ``done`` (with a clean
     build) or the step budget is hit. Returns the written files + transcript.
@@ -1977,7 +1982,26 @@ async def _run_native_segment(
     )
     if coordinated_max and MAX_COORDINATOR_HANDOFF not in system:
         system += "\n\n" + MAX_COORDINATOR_HANDOFF
-    report_product_work = coordinated_max and is_sol_model(model) and not source_repair
+    first_preview = first_preview and coordinated_max and not source_repair
+    report_product_work = (
+        coordinated_max and is_sol_model(model) and not (source_repair or first_preview)
+    )
+    entry_guidance = (
+        _MAX_ENTRY_WRITE_GUIDANCE.removesuffix(_MAX_FULL_BUILD_SCOPE)
+        if first_preview else _MAX_ENTRY_WRITE_GUIDANCE
+    )
+    entry_tools = (
+        [{**_MAX_ENTRY_WRITE_TOOLS[0], "description": entry_guidance}]
+        if first_preview else _MAX_ENTRY_WRITE_TOOLS
+    )
+    discovery_feedback = (
+        _MAX_PREWRITE_LOCK_RESULT.removesuffix(_MAX_FULL_BUILD_SCOPE)
+        if first_preview else _MAX_PREWRITE_LOCK_RESULT
+    )
+    entry_feedback = (
+        _MAX_PRODUCT_ENTRY_REQUIRED_RESULT.removesuffix(_MAX_FULL_BUILD_SCOPE)
+        if first_preview else _MAX_PRODUCT_ENTRY_REQUIRED_RESULT
+    )
     product_handoff = product_handoff if product_handoff is not None else _ProductHandoff()
     managed_build_gap: ManagedSourceGap | None = None
     reported_managed_rejection = prior_managed_rejection
@@ -2026,8 +2050,12 @@ async def _run_native_segment(
         compiler_signature = saved_frame.compiler_signature
         recovery_output_cap = saved_frame.recovery_output_cap
         transcript_recovery_used = saved_frame.transcript_recovery_used
-        product_handoff.outstanding = saved_frame.outstanding_product_work
-        product_handoff.advice = normalize_handoff(saved_frame.handoff)
+        outstanding = saved_frame.outstanding_product_work
+        product_handoff.outstanding = None if first_preview else outstanding
+        product_handoff.advice = done_advice({
+            "handoff": saved_frame.handoff,
+            "remaining_work": outstanding.detail if outstanding else None,
+        }, first_preview=first_preview)
         response_recovery.budget = IncompleteResponseBudget(
             total=max(response_recovery.budget.total, saved_frame.response_budget.total),
             since_progress=max(
@@ -2366,11 +2394,10 @@ async def _run_native_segment(
                     steps=step, reason="finalization_reserve",
                     detail="Source editing budget ended; final checks remain mandatory.",
                 )
-            # Check the first source batch, then at most once per three minutes
-            # while it changes. Compiler feedback must reach the model while it
-            # still has time to repair, rather than after twenty minutes of work.
+            # Other coordinated turns get periodic compiler feedback. A first
+            # preview needs one clean check on the completed main flow.
             now = asyncio.get_running_loop().time()
-            if not restoring and coordinated_max and wrote_since_build and (
+            if not restoring and coordinated_max and not first_preview and wrote_since_build and (
                 edit_source_changed is None or edit_source_changed()
             ) and (
                 checkpoint_at is None or now - checkpoint_at >= 180
@@ -2465,7 +2492,7 @@ async def _run_native_segment(
                             if edit_write_required
                             else _source_repair_tools(_remaining_repair_reads())
                             if repair_write_required
-                            else _MAX_ENTRY_WRITE_TOOLS
+                            else entry_tools
                             if force_max_entry_write
                             else _MAX_COORDINATOR_BASH_TOOLS_CACHED
                             if coordinated_max and allow_max_bash
@@ -2490,6 +2517,8 @@ async def _run_native_segment(
                         request["tools"] = _with_product_handoff(
                             request["tools"], require_remaining=report_product_work,
                         )
+                    if first_preview:
+                        request["system"] += "\n\n" + FIRST_PREVIEW_GUIDANCE
                     if limited_output:
                         request["max_tokens"] = SONNET55_REPAIR_OUTPUT_TOKENS
                     if (active_recovery == "output_limit" and is_sonnet55_model(model)
@@ -2555,8 +2584,8 @@ async def _run_native_segment(
                             and not diagnostic and (written or prior_source_writes)
                         )
                         if force_max_entry_write:
-                            objective = _MAX_ENTRY_WRITE_GUIDANCE
-                            if response_recovery.budget.since_progress >= 2:
+                            objective = entry_guidance
+                            if not first_preview and response_recovery.budget.since_progress >= 2:
                                 objective += (
                                     " For this response, make one complete entry-file change "
                                     "consistent with the full user goals and visual plan. Continue "
@@ -2735,8 +2764,9 @@ async def _run_native_segment(
                                 and block.get("name") == "done"
                             ]
                             if reports:
-                                product_handoff.advice = normalize_handoff(
-                                    reports[-1].get("handoff"),
+                                product_handoff.advice = done_advice(
+                                    reports[-1], first_preview=first_preview,
+                                    previous=product_handoff.advice,
                                 )
                         if (reports is not None and report_product_work
                                 and _offers_product_report(request["tools"])):
@@ -3097,7 +3127,10 @@ async def _run_native_segment(
                 tu_id = tu.get("id", "")
                 if name == "done":
                     if coordinated_max:
-                        product_handoff.advice = normalize_handoff(tu["input"].get("handoff"))
+                        product_handoff.advice = done_advice(
+                            tu["input"], first_preview=first_preview,
+                            previous=product_handoff.advice,
+                        )
                     # Later tools in this response can mutate source or invalidate
                     # proof. Evaluate every done request only after the whole batch.
                     done_result = {
@@ -3171,8 +3204,7 @@ async def _run_native_segment(
                         obs = {
                             "ok": False,
                             "error": (
-                                _MAX_PREWRITE_LOCK_RESULT if discovery_paused
-                                else _MAX_PRODUCT_ENTRY_REQUIRED_RESULT
+                                discovery_feedback if discovery_paused else entry_feedback
                             ),
                         }
                     else:
@@ -3459,9 +3491,9 @@ async def _run_native_segment(
                 and _MAX_PRODUCT_ENTRY_PATH not in baseline_files
                 and _MAX_PRODUCT_ENTRY_PATH not in written
                 and non_entry_writes_before_entry > 0
-                and _MAX_PRODUCT_ENTRY_REQUIRED_RESULT not in str(results)
+                and entry_feedback not in str(results)
             ):
-                results.append({"type": "text", "text": _MAX_PRODUCT_ENTRY_REQUIRED_RESULT})
+                results.append({"type": "text", "text": entry_feedback})
 
             if done_summary is not None:
                 if emit:
@@ -3519,7 +3551,7 @@ async def _run_native_segment(
                         {
                             "type": "text",
                             "text": (
-                                _MAX_PREWRITE_LOCK_RESULT
+                                discovery_feedback
                                 if max_entry_write_required
                                 else (
                                     MAX_COORDINATOR_HANDOFF
@@ -3890,6 +3922,7 @@ async def run_native_build(
     continuation: ExecutionDriver | None = None,
     directed_path: str | None = None,
     allow_filtered_source_handoff: bool = False,
+    first_preview: bool = False,
 ) -> AgentResult:
     """Run one native generation, optionally continuing inside the same run."""
     response_recovery = response_recovery or ResponseRecovery()
@@ -3945,6 +3978,7 @@ async def run_native_build(
             snapshot_files=snapshot_files,
             allow_filtered_source_handoff=allow_filtered_source_handoff,
             product_handoff=product_handoff,
+            first_preview=first_preview,
         )
         if (
             product_handoff.outstanding is not None

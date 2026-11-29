@@ -48,7 +48,21 @@ def advice_for_published_source(
     if authored == published:
         return advice
     initial = restored if restored is not None else base
-    return advice if {**initial, **authored} == published else None
+    expected = {**initial, **authored}
+    if expected == published:
+        return advice
+    from yleum_api.services.portable_cell_contract import FIRST_USE_TEST_PATH
+
+    # Changing the first-use test does not implement a deferred product feature.
+    # Other advice remains tied to the exact source that produced it.
+    if next_change := advice.get("builder_next"):
+        for source in (authored, expected):
+            if all(
+                path == FIRST_USE_TEST_PATH or source.get(path) == published.get(path)
+                for path in source.keys() | published.keys()
+            ):
+                return {"builder_next": next_change}
+    return None
 
 
 def compact_snapshot_outcome(content: str) -> str:
@@ -107,7 +121,10 @@ def snapshot_outcome(
         paragraphs.append("В превью выполнен проверочный сценарий этой версии.")
     elif test_unconfirmed:
         action = f"«{action_to_check.rstrip('.')}»" if action_to_check else "основное действие"
-        paragraphs.append(f"Автопроверка сценария не прошла. В превью можно проверить {action}.")
+        paragraphs.append(
+            "Автопроверка пока не подтвердила основное действие. "
+            f"В превью можно проверить {action}."
+        )
     elif action_to_check:
         paragraphs.append(f"Осталось проверить в превью действие «{action_to_check.rstrip('.')}».")
     elif changes is None:
