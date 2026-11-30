@@ -98,6 +98,12 @@ AITUNNEL_APP_AI_OVERRIDES = json.loads(
         / "orchestrator/tests/fixtures/max_template_aitunnel_app_ai_overrides.json"
     ).read_text(encoding="utf-8")
 )
+BOOKING_OVERRIDES = json.loads(
+    (
+        Path(__file__).resolve().parents[2]
+        / "orchestrator/tests/fixtures/max_template_booking_overrides.json"
+    ).read_text(encoding="utf-8")
+)
 
 
 @pytest.mark.parametrize("template", GOLDEN["templates"])
@@ -154,6 +160,7 @@ def test_actual_export_smoke_with_clean_mounted_templates_outside_checkout(tmp_p
             expected.update(OWNER_OVERRIDES)
             expected.update(CHECKOUT_RECEIPT_OVERRIDES)
             expected.update(AITUNNEL_APP_AI_OVERRIDES)
+            expected.update(BOOKING_OVERRIDES)
         for relative in expected:
             shared_public = relative in {
                 "public/omnia-inspector.js",
@@ -199,6 +206,8 @@ def test_actual_export_smoke_with_clean_mounted_templates_outside_checkout(tmp_p
             str(fixtures / "max_template_catalog_overrides.json"),
             "--aitunnel-app-ai-overrides",
             str(fixtures / "max_template_aitunnel_app_ai_overrides.json"),
+            "--booking-overrides",
+            str(fixtures / "max_template_booking_overrides.json"),
             "--compliance-overrides",
             str(fixtures / "max_template_compliance_overrides.json"),
         ],
@@ -236,6 +245,8 @@ def test_actual_export_smoke_with_clean_mounted_templates_outside_checkout(tmp_p
         str(fixtures / "max_template_catalog_overrides.json"),
         "--aitunnel-app-ai-overrides",
         str(fixtures / "max_template_aitunnel_app_ai_overrides.json"),
+        "--booking-overrides",
+        str(fixtures / "max_template_booking_overrides.json"),
         "--compliance-overrides",
         str(fixtures / "max_template_compliance_overrides.json"),
     ]

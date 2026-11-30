@@ -19,9 +19,9 @@ export function maxStaffReturnPath(raw: unknown): string | null {
     /^\/max\/(?:staff|booking-team)\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(path) ? path : null;
 }
 
-export function enabledMaxStaffReturnPath(raw: unknown): string | null {
+export function enabledMaxStaffReturnPath(raw: unknown, legacyStaffEnabled: boolean): string | null {
   const path = maxStaffReturnPath(raw);
-  return path && (maxStaffEnabled || path === MAX_BOOKING_TEAM_PATH || path.startsWith(MAX_BOOKING_TEAM_PATH + "/")) ? path : null;
+  return path && (legacyStaffEnabled || path === MAX_BOOKING_TEAM_PATH || path.startsWith(MAX_BOOKING_TEAM_PATH + "/")) ? path : null;
 }
 
 export function isMaxStaffJoinPath(path: string): boolean {

@@ -117,6 +117,8 @@ _AITUNNEL_APP_AI_PREDECESSOR_HASHES = {
         "eb2a65147905244ae36eb4a51c4540f38c918c04d9c832e403c886855e68bdd6"
     ),
 }
+_BOOKING_ROUTE = "src/app/api/omnia/integrations/[...path]/route.ts"
+_BOOKING_PREDECESSOR_HASH = "4a37903fcb8b061082e4dd97d55dfbaa2669f2b21cecf6aee2d5d75b532e6b76"
 
 
 def main() -> None:
@@ -134,6 +136,7 @@ def main() -> None:
     parser.add_argument("--owner-management-overrides", type=Path)
     parser.add_argument("--checkout-receipt-overrides", type=Path)
     parser.add_argument("--aitunnel-app-ai-overrides", type=Path)
+    parser.add_argument("--booking-overrides", type=Path)
     args = parser.parse_args()
     golden = json.loads(args.golden.read_text(encoding="utf-8"))["templates"]
     overrides = json.loads(args.readme_overrides.read_text(encoding="utf-8"))
@@ -207,6 +210,13 @@ def main() -> None:
         assert set(aitunnel_app_ai_overrides) == set(_AITUNNEL_APP_AI_PREDECESSOR_HASHES), (
             "unexpected MAX AITunnel AI override paths"
         )
+    booking_overrides = {}
+    if args.booking_overrides is not None:
+        booking_overrides = json.loads(args.booking_overrides.read_text(encoding="utf-8"))
+        assert set(booking_overrides) == {_BOOKING_ROUTE}, "unexpected MAX booking override paths"
+        assert aitunnel_app_ai_overrides[_BOOKING_ROUTE]["sha256"] == _BOOKING_PREDECESSOR_HASH, (
+            "unexpected MAX booking predecessor"
+        )
     for name, complete_tree in golden.items():
         if name == "max-miniapp-nextjs":
             complete_tree = (
@@ -219,6 +229,7 @@ def main() -> None:
                 | owner_overrides
                 | checkout_overrides
                 | aitunnel_app_ai_overrides
+                | booking_overrides
             )
         omissions = _EXPORT_OMISSIONS[name]
         assert omissions <= complete_tree.keys(), f"unknown frozen export omissions: {name}"
@@ -244,6 +255,7 @@ def main() -> None:
                 entry = owner_overrides.get(relative, entry)
                 entry = checkout_overrides.get(relative, entry)
                 entry = aitunnel_app_ai_overrides.get(relative, entry)
+                entry = booking_overrides.get(relative, entry)
             content = exported[relative]
             data = content.encode("utf-8") if isinstance(content, str) else content
             assert hashlib.sha256(data).hexdigest() == entry["sha256"], f"{name}/{relative}"

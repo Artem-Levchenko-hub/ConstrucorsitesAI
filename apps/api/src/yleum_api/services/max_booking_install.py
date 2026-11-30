@@ -31,20 +31,12 @@ def booking_sources() -> dict[str, str]:
         "src/app/booking.module.css",
         "src/lib/booking-client.mjs",
         "src/lib/booking-client.d.mts",
-        "tests/first-use.test.mjs",
     )
-    suffix = Path("max-solutions") / "booking-v1"
-    candidates = (
-        Path("/orchestrator/templates") / suffix,
-        *(
-            parent / "apps" / "orchestrator" / "templates" / suffix
-            for parent in Path(__file__).resolve().parents
-        ),
-    )
-    for directory in candidates:
-        if directory.is_dir():
-            return {path: (directory / path).read_text(encoding="utf-8") for path in paths}
-    raise RuntimeError("Curated booking source is missing")
+    directory = Path(__file__).resolve().parents[1] / "templates" / "max-solutions" / "booking-v1"
+    files = {path: (directory / path).read_text(encoding="utf-8") for path in paths}
+    first_use = directory / "first-use.test.mjs"
+    files["tests/first-use.test.mjs"] = first_use.read_text(encoding="utf-8")
+    return files
 
 
 async def install_booking_candidate(

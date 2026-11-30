@@ -5,7 +5,7 @@ import { LoginForm } from "@/components/auth/LoginForm";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { oauthErrorMessage } from "@/lib/oauth-login";
 import { listOAuthProviders } from "@/lib/oauth-login-server";
-import { enabledMaxStaffReturnPath, maxStaffReturnPath } from "@/lib/max-staff-path";
+import { enabledMaxStaffReturnPath, maxStaffEnabled, maxStaffReturnPath } from "@/lib/max-staff-path";
 
 export default async function LoginPage({
   searchParams,
@@ -14,7 +14,7 @@ export default async function LoginPage({
 }) {
   const { next: requestedNext, oauth_error: oauthError } = await searchParams;
   const staffPath = maxStaffReturnPath(requestedNext);
-  const staffReturn = enabledMaxStaffReturnPath(staffPath);
+  const staffReturn = enabledMaxStaffReturnPath(staffPath, maxStaffEnabled);
   const next = staffReturn ?? (staffPath ? "/max" : requestedNext);
   const maxFlow = next?.startsWith("/max") ?? false;
   const registerPath = maxFlow ? "/max/register" : "/register";

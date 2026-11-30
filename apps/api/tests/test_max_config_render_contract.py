@@ -86,6 +86,13 @@ assert set(_AITUNNEL_APP_AI_OVERRIDES) == {
     "src/lib/omnia/integration-client.ts",
     "tests/starter.test.mjs",
 }
+_BOOKING_OVERRIDES = json.loads(
+    (
+        Path(__file__).parents[2]
+        / "orchestrator/tests/fixtures/max_template_booking_overrides.json"
+    ).read_text(encoding="utf-8")
+)
+assert set(_BOOKING_OVERRIDES) == {"src/app/api/omnia/integrations/[...path]/route.ts"}
 
 
 _LEGACY_PREVIEW_HASHES = {
@@ -184,6 +191,7 @@ def _normalize_managed_order_receipts(files):
     }
     assert legacy["revision"] == "a67b7cd7856326178ffea99e39aae90c6ee389a6"
     assert set(legacy["files"]) == set(frozen)
+    current_entries = _CHECKOUT_RECEIPT_OVERRIDES | _AITUNNEL_APP_AI_OVERRIDES | _BOOKING_OVERRIDES
     normalized = dict(files)
     for path, baseline_hash in frozen.items():
         actual = files[path]
@@ -207,8 +215,7 @@ def _normalize_managed_order_receipts(files):
             )
         else:
             assert entry["sha256"] == action[path]["sha256"]
-        current = _AITUNNEL_APP_AI_OVERRIDES.get(path, _CHECKOUT_RECEIPT_OVERRIDES[path])
-        assert hashlib.sha256(actual.encode()).hexdigest() == current["sha256"], path
+        assert hashlib.sha256(actual.encode()).hexdigest() == current_entries[path]["sha256"], path
         normalized[path] = (
             baseline["source"].replace(
                 'const PROJECT_ID = process.env.OMNIA_PROJECT_ID || "";', declaration, 1

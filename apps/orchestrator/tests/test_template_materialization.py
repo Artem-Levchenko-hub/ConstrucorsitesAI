@@ -143,6 +143,12 @@ assert set(AITUNNEL_APP_AI_OVERRIDES) == {
     "src/lib/omnia/integration-client.ts",
     "tests/starter.test.mjs",
 }
+BOOKING_OVERRIDES = json.loads(
+    (Path(__file__).parent / "fixtures/max_template_booking_overrides.json").read_text(
+        encoding="utf-8"
+    )
+)
+assert set(BOOKING_OVERRIDES) == {"src/app/api/omnia/integrations/[...path]/route.ts"}
 
 # The frozen Git tree remains the baseline; deliberate MAX integration changes
 # are pinned as explicit overrides instead of rewriting historical hashes.
@@ -177,6 +183,7 @@ def assert_golden(name: str, root: Path) -> None:
         expected.update(OWNER_OVERRIDES)
         expected.update(CHECKOUT_RECEIPT_OVERRIDES)
         expected.update(AITUNNEL_APP_AI_OVERRIDES)
+        expected.update(BOOKING_OVERRIDES)
     actual = {
         p.relative_to(root).as_posix(): p
         for p in root.rglob("*")
@@ -195,6 +202,7 @@ def assert_golden(name: str, root: Path) -> None:
             entry = OWNER_OVERRIDES.get(relative, entry)
             entry = CHECKOUT_RECEIPT_OVERRIDES.get(relative, entry)
             entry = AITUNNEL_APP_AI_OVERRIDES.get(relative, entry)
+            entry = BOOKING_OVERRIDES.get(relative, entry)
         data = actual[relative].read_bytes()
         if os.name == "nt":
             data = data.replace(b"\r\n", b"\n")  # Git autocrlf; Linux gate checks raw bytes.

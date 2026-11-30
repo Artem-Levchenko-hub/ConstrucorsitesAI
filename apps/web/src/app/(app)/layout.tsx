@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth-mock";
 import { headers } from "next/headers";
 import { isMaxOwnerPreviewPath } from "@/lib/max-owner-preview-path";
-import { enabledMaxStaffReturnPath } from "@/lib/max-staff-path";
+import { enabledMaxStaffReturnPath, maxStaffEnabled } from "@/lib/max-staff-path";
 import { Suspense } from "react";
 import { ProductLearning } from "@/components/learning/ProductLearning";
 import { PwaInstallProvider } from "@/components/max/MaxInstallApp";
@@ -18,7 +18,7 @@ export default async function AppLayout({
     const target = (await headers()).get("x-omnia-return-to");
     const accountReturn = target && /^\/(account|billing)(?:[/?]|$)/.test(target);
     const ownerPreviewReturn = target && isMaxOwnerPreviewPath(target);
-    const staffReturn = enabledMaxStaffReturnPath(target);
+    const staffReturn = enabledMaxStaffReturnPath(target, maxStaffEnabled);
     const returnPath = staffReturn ?? (accountReturn || ownerPreviewReturn ? target : null);
     redirect(returnPath ? `/login?next=${encodeURIComponent(returnPath)}` : "/login");
   }
