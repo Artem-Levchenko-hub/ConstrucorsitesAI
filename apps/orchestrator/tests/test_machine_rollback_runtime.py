@@ -11,6 +11,7 @@ from tests.test_project_machine_manifest import payload
 from yleum_orchestrator.core.project_machine import MachineManifest
 from yleum_orchestrator.schemas.workspace import WorkspaceAgentExecRequest
 from yleum_orchestrator.services import machine_adapter, next_compilation_capture
+from yleum_orchestrator.services.project_machine import MachineOperationResult
 
 
 @pytest.mark.parametrize(
@@ -139,11 +140,20 @@ async def test_rollback_replay_does_not_kill_restored_runtime(tmp_path):
     runtime = machine_adapter.MachineAdapter(NS(), NS())
     backend = NS(remove_machine=pytest.fail, stop_machine=pytest.fail,
                  stop_failed_restoration=pytest.fail)
+    request = WorkspaceAgentExecRequest(
+        generation_run_id=uuid4(),
+        fencing_epoch=7,
+        expected_revision="a" * 64,
+        cmd="omnia:restore_runtime",
+        task_role="restore_runtime",
+    )
     machine = NS(
         path=tmp_path / "machine.json",
         ensure=AsyncMock(),
         request_start=AsyncMock(
-            return_value=NS(
+            return_value=MachineOperationResult(
+                operation_id=str(request.operation_id),
+                state="completed",
                 exit_code=0,
                 output="already restored",
                 timed_out=False,
@@ -156,17 +166,11 @@ async def test_rollback_replay_does_not_kill_restored_runtime(tmp_path):
         {"name": "build", "role": "full_build", "argv": ["pnpm", "build"]},
         {"name": "test", "role": "full_build", "argv": ["pnpm", "test"]},
     ]
-    request = WorkspaceAgentExecRequest(
-        generation_run_id=uuid4(),
-        fencing_epoch=7,
-        expected_revision="a" * 64,
-        cmd="omnia:restore_runtime",
-        task_role="restore_runtime",
-    )
     result = await runtime.execute(
         NS(workspace_id=uuid4()), MachineManifest.model_validate(value), request
     )
     assert result.exit_code == 0
+    assert result.product_test_deferred is False
 
 
 async def test_failed_rollback_replay_cannot_stop_successful_successor_same_epoch(tmp_path):
@@ -184,7 +188,9 @@ async def test_failed_rollback_replay_cannot_stop_successful_successor_same_epoc
         path=tmp_path / "machine.json",
         ensure=AsyncMock(),
         request_start=AsyncMock(
-            return_value=NS(
+            return_value=MachineOperationResult(
+                operation_id=str(request.operation_id),
+                state="completed",
                 exit_code=1,
                 output="previous failed attempt",
                 timed_out=False,
@@ -202,3 +208,4 @@ async def test_failed_rollback_replay_cannot_stop_successful_successor_same_epoc
         NS(workspace_id=uuid4()), MachineManifest.model_validate(value), request
     )
     assert result.exit_code == 1
+    assert result.product_test_deferred is False
