@@ -464,6 +464,15 @@ def _normalize_aitunnel_starter_test(files):
 
 def _reviewed_render_signature(files, *, portable=False):
     """Validate reviewed overrides before fingerprinting the historical SDK view."""
+    fixture = Path(__file__).parent / "fixtures/max_portable_app_starter.json"
+    starter_overrides = json.loads(fixture.read_text(encoding="utf-8"))
+    assert set(starter_overrides) == set(max_project_kit.MAX_APP_STARTER_FILES)
+    if portable and "tests/starter.test.mjs" in files:
+        files = dict(files)
+        for path, sha256 in starter_overrides.items():
+            assert hashlib.sha256(files.pop(path).encode()).hexdigest() == sha256, path
+    else:
+        assert not set(starter_overrides).intersection(files)
     files = _normalize_aitunnel_starter_test(
         _normalize_checkout_receipt(_normalize_catalog(_normalize_owner_management(files)))
     )

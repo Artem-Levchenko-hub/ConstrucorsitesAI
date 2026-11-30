@@ -1,0 +1,7 @@
+{
+  ".omnia/skills/max-app-starter.md": "c7a0e397336b6fbfb377109736f777de6ef44abe1bead9f781ee74c0ade52f7d",
+  "src/lib/db/user-record.ts": "8f9e52d1af69e3c8ad21d175c55125841a30cf996114dcce2ef949d3b08ca5cb",
+  "src/lib/omnia/app-api.ts": "c5f038ad292f2ea13b80ffb08355146f8a3044c5aee98c29995adff01b23d41c",
+  "src/lib/omnia/app-client.ts": "c14a964c65750e72561c22a252bffe4b4b7ec4e1267f5cb9ce8df32c384b8e45",
+  "src/lib/omnia/use-max-submit.ts": "0e9bcd49ae88c7e73890397cbe1ee6e8a57eeb7312d8b872751b663b565f09b0"
+}

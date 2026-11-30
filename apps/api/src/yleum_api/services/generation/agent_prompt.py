@@ -168,6 +168,13 @@ async def prepare_agent_prompt(
                 "only for necessary helpers. The trusted MAX boundary remains "
                 "platform-owned; no product UI is supplied.\n\n" + _max_product_contract
             )
+        if project_info.template == "max_miniapp" and _portable_capable:
+            _agent_user += (
+                "\n\nFor forms and data writes, reuse maxJsonRead, maxJsonWrite, useMaxSubmit "
+                "and userRecordColumns when present. Read .omnia/skills/max-app-starter.md "
+                "for the form, route and SQL example. Implement the owner's business rules "
+                "and design in product code.\n"
+            )
         _agent_system = stack.system
         _agent_steps = min(30, get_settings().agent_builder_max_steps)
     if project_info.template == "max_miniapp":
