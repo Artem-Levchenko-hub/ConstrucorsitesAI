@@ -19,7 +19,7 @@ type Submit = {
 };
 
 const key = "3544aade-bdb4-4271-b86a-62a096cc4a89";
-const starter = resolve(process.cwd(), "../orchestrator/templates/max-portable-starter/src/lib/omnia");
+const starter = resolve(process.cwd(), "../api/src/yleum_api/data/max_portable_starter");
 const schema = {
   safeParse(input: unknown) {
     const title = (input as Partial<Input> | null)?.title;

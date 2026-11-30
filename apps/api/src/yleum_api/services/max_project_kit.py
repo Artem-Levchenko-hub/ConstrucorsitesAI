@@ -78,27 +78,26 @@ MAX_APP_STARTER_FILES = (
     "src/lib/omnia/app-client.ts",
     "src/lib/omnia/use-max-submit.ts",
 )
+_MAX_APP_STARTER_DIRECTORY = Path(__file__).resolve().parents[1] / "data/max_portable_starter"
 
 
 def _template_candidates(
     relative_path: str,
     source_file: Path | None = None,
-    *,
-    template: str = "max-miniapp-nextjs",
 ) -> tuple[Path, ...]:
     source = (source_file or Path(__file__)).resolve()
     return (
-        Path("/orchestrator/templates") / template / relative_path,
+        Path("/orchestrator/templates/max-miniapp-nextjs") / relative_path,
         *(
-            parent / "apps" / "orchestrator" / "templates" / template / relative_path
+            parent / "apps" / "orchestrator" / "templates" / "max-miniapp-nextjs" / relative_path
             for parent in source.parents
         ),
     )
 
 
-def _template_file(relative_path: str, *, template: str = "max-miniapp-nextjs") -> str:
+def _template_file(relative_path: str) -> str:
     """Read one platform-owned MAX template file from dev or the API mount."""
-    for candidate in _template_candidates(relative_path, template=template):
+    for candidate in _template_candidates(relative_path):
         if candidate.is_file():
             return candidate.read_text(encoding="utf-8")
     raise RuntimeError(f"MAX managed template file is unavailable: {relative_path}")
@@ -868,7 +867,7 @@ def render_max_starter_files(
         if project_id is None:
             raise ValueError("portable MAX starter requires a project identity")
         files.update({
-            path: _template_file(path, template="max-portable-starter")
+            path: (_MAX_APP_STARTER_DIRECTORY / Path(path).name).read_text(encoding="utf-8")
             for path in MAX_APP_STARTER_FILES
         })
         # Match the portable orchestrator seed; migrations run only through the

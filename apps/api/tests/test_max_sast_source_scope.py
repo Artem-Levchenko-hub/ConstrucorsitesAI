@@ -98,7 +98,7 @@ def test_unavailable_trusted_fixture_retains_candidate_for_scan(
             return real_read(path)
 
         monkeypatch.setattr(Path, "read_bytes", read_bytes)
-    monkeypatch.setattr(max_project_kit, "_template_candidates", lambda _, **_kwargs: (trusted,))
+    monkeypatch.setattr(max_project_kit, "_template_candidates", lambda _: (trusted,))
     view = max_sast_source_view(canonical_harnesses, is_max=True)
     assert view == canonical_harnesses
     assert len(sast_gate.scan_sast(view)) == 2
