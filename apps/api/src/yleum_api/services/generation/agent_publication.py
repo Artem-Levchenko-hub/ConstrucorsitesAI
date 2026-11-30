@@ -496,6 +496,7 @@ async def publish_agent_candidate(
     _promotion_permit: PromotionPermit | None = None,
     continuation: ExecutionDriver | None = None,
     handoff: dict[str, str] | None = None,
+    commit_message: str | None = None,
 ) -> None:
     """Publish result fields without replacing the recorder's committed history.
 
@@ -551,7 +552,7 @@ async def publish_agent_candidate(
             repo_svc.commit_files,
             ids.project_id,
             files,
-            f"AI(agent): {prompt_text[:50]}",
+            commit_message or f"AI(agent): {prompt_text[:50]}",
             baseline.sha,
             exact_tree=_max_finalization_proof is not None,
         )

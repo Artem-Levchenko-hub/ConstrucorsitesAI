@@ -15,6 +15,7 @@ from yleum_api.core.redis import (
     clear_stream_state,
     publish_event,
 )
+from yleum_api.models.generation_run import GenerationRun
 from yleum_api.models.message import Message
 from yleum_api.models.project import Project
 from yleum_api.models.snapshot import Snapshot
@@ -39,6 +40,7 @@ from yleum_api.services.generation.recovery_execution import (
 )
 from yleum_api.services.generation_runs import set_generation_run_status
 from yleum_api.services.llm_client import set_free_generation
+from yleum_api.services.max_booking_identity import INSTALL_MODE, trusted_booking_install
 from yleum_api.services.project_memory import render_project_memory_context
 
 # Assets of the separated static kit; they never belong in the model's context.
@@ -112,17 +114,21 @@ async def _process_prompt(
     runtime.deadline_task = None
 
     try:
+        curated_install = model_id == INSTALL_MODE
         async with factory() as session:
             from yleum_api.services.restoration_adaptation import append_adaptation_context
 
-            restoration_adaptation_context = await append_adaptation_context(
-                session,
-                run_id,
-                project_id,
-                user_id,
-                current_snapshot_id,
-                "",
-            )
+            if curated_install:
+                run = await session.get(GenerationRun, run_id)
+                if run is None or not trusted_booking_install(run) or (
+                    (run.project_id, run.user_id, run.user_message_id, run.assistant_message_id)
+                    != (project_id, user_id, user_message_id, assistant_message_id)
+                ):
+                    raise RuntimeError("Invalid curated booking dispatch")
+            else:
+                restoration_adaptation_context = await append_adaptation_context(
+                    session, run_id, project_id, user_id, current_snapshot_id, "",
+                )
             if current_snapshot_id:
                 snap = await session.get(Snapshot, current_snapshot_id)
                 if snap is not None:
@@ -137,7 +143,7 @@ async def _process_prompt(
                 project_discovery_spec = proj.discovery_spec
                 project_language = getattr(proj, "language", None) or "ru"
                 project_is_imported = bool(getattr(proj, "source", "native") == "imported")
-            if get_settings().use_project_memory:
+            if not curated_install and get_settings().use_project_memory:
                 project_memory_context = await render_project_memory_context(session, project_id)
         print(f"[PP] ctx_loaded sha={current_sha} imported={project_is_imported}", flush=True)
 
@@ -145,7 +151,7 @@ async def _process_prompt(
         # builder is gone, so a project it cannot take has nowhere else to go.
         if project_template not in CONTAINER_NEXT or not project_slug or project_is_imported:
             raise RuntimeError(_SITE_BUILDER_PROJECT)
-        if not agent_builder.is_agentic_enabled(
+        if not curated_install and not agent_builder.is_agentic_enabled(
             get_settings().use_agentic_builder,
             get_settings().agentic_builder_canary_users,
             str(user_id),
@@ -178,6 +184,14 @@ async def _process_prompt(
             restoration_context=restoration_adaptation_context,
         )
         baseline = SourceBaseline(current_snapshot_id, current_sha, current_files)
+        if curated_install:
+            from yleum_api.services.max_booking_install import install_booking_candidate
+
+            await install_booking_candidate(
+                factory=factory, ids=ids, baseline=baseline, runtime=runtime, progress=_progress,
+                project=project_info, capacity_dispatch_token=capacity_dispatch_token,
+            )
+            return
         await run_agent_generation(
             _consume_free_generation=_consume_free_generation,
             baseline=baseline,

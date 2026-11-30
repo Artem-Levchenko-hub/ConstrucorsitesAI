@@ -1,0 +1,30 @@
+.desk { display: grid; gap: 1rem; }
+.staff { display: grid; gap: 1rem; }
+.staff h1 { font-size: clamp(1.5rem, 5vw, 2.1rem); font-weight: 650; letter-spacing: -.035em; }
+.toolbar, .rowBody, .install { display: flex; align-items: center; justify-content: space-between; gap: .65rem; flex-wrap: wrap; }
+.menu, .rowActions { display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; }
+.menu button[aria-pressed="true"] { background: #e8f1ec; color: #204b3b; box-shadow: inset 0 -2px #4d8a70; }
+.layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(230px, .8fr); align-items: start; gap: 1rem; }
+.panel, .empty, .install { background: var(--surface-base, white); border: 1px solid var(--border-default, #dcdedb); border-radius: .8rem; }
+.panel { padding: clamp(.9rem, 3vw, 1.25rem); }
+.panel h2, .empty h3 { font-size: 1.06rem; font-weight: 650; }
+.empty { display: grid; justify-items: center; gap: .55rem; text-align: center; padding: 1.65rem .9rem; margin-top: .65rem; color: var(--fg-secondary, #515952); }
+.empty svg { width: 1.45rem; height: 1.45rem; color: #3c725c; }
+.empty h3 { color: var(--fg-primary, #242824); }
+.empty p { max-width: 43ch; }
+.rows { margin-top: .55rem; }
+.rows li { display: grid; padding: .75rem 0; gap: .55rem; border-top: 1px solid var(--border-subtle, #e4e6e2); min-width: 0; }
+.rows li p, .muted { color: var(--fg-secondary, #515952); font-size: .82rem; margin-top: .25rem; }
+.rows strong { font-size: .94rem; font-weight: 620; overflow-wrap: anywhere; }
+.badge { display: inline-flex; border-radius: 999px; padding: .25rem .55rem; font-size: .75rem; color: #2b5142; background: #eaf2ec; white-space: nowrap; }
+.badge:not([data-status="confirmed"]) { color: #4e5650; background: #eeefec; }
+.confirm, .notice { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; background: #eef4f0; border-radius: .5rem; color: #254d3d; padding: .6rem .75rem; font-size: .88rem; }
+.notice svg { width: 1rem; height: 1rem; }
+.install { padding: .7rem .9rem; color: var(--fg-secondary, #515952); font-size: .88rem; }
+.install a { text-decoration: underline; text-underline-offset: .13em; color: var(--fg-primary, #242824); }
+.form, .form fieldset { display: grid; gap: .85rem; min-width: 0; }
+.form label { display: grid; gap: .35rem; font-size: .875rem; font-weight: 550; min-width: 0; }
+.form input, .form select { min-width: 0; width: 100%; min-height: 44px; }
+.form select { padding: .35rem .55rem; border: 1px solid var(--border-default, #dcdedb); border-radius: .5rem; background: var(--surface-base, white); }
+.form button { justify-self: start; }
+@media (max-width: 780px) { .layout { grid-template-columns: minmax(0, 1fr); } }

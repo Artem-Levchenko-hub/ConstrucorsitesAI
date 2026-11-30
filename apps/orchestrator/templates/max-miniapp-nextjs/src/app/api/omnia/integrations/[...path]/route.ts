@@ -27,11 +27,15 @@ const upstreamOperations = {
   "order-checkout": ["orders/checkout", "POST"],
   "order-checkout-status": ["orders/checkout/status", "POST"],
   "order-checkout-receipt": ["orders/checkout/receipt", "POST"],
+  "booking-agenda": ["booking", "POST"],
+  "booking-reserve": ["booking/appointments", "POST"],
+  "booking-move": ["booking/appointments/move", "POST"],
+  "booking-cancel": ["booking/appointments/cancel", "POST"],
   ai: ["ai", "POST"],
 } as const;
 const managedOrderId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function isSameOriginAIRequest(request: NextRequest): boolean {
+function isSameOriginJson(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
   // Public cores receive the controller-owned origin. The upstream Host may be
   // an internal service name and client-supplied forwarding headers are untrusted.
@@ -71,11 +75,15 @@ export async function POST(request: NextRequest, context: Context) {
     );
   }
   const ai = operation === "ai";
-  if (ai && !isSameOriginAIRequest(request)) {
+  const booking = operation.startsWith("booking-");
+  if (ai && !isSameOriginJson(request)) {
     return NextResponse.json(
       { error: { code: "forbidden", message: "Откройте ИИ-функцию из самого приложения" } },
       { status: 403 },
     );
+  }
+  if (booking && !isSameOriginJson(request)) {
+    return NextResponse.json({ error: { code: "forbidden", message: "Откройте онлайн-запись в MAX" } }, { status: 403 });
   }
   const parsed: unknown = await request.json().catch(() => null);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -106,10 +114,11 @@ export async function POST(request: NextRequest, context: Context) {
   }
   const checkout = operation === "order-checkout" || operation === "order-checkout-status" ||
     operation === "order-checkout-receipt";
-  if (checkout && (!user || !/^[1-9][0-9]{0,19}$/.test(user.id))) {
+  const boundActor = checkout || booking;
+  if (boundActor && (!user || !/^[1-9][0-9]{0,19}$/.test(user.id))) {
     return NextResponse.json({ error: { code: "unauthorized", message: "Откройте приложение внутри MAX" } }, { status: 401 });
   }
-  if (checkout && body.expectedActor !== user?.id) {
+  if (boundActor && body.expectedActor !== user?.id) {
     return NextResponse.json({ error: { code: "actor_changed", message: "Учётная запись MAX изменилась" } }, { status: 409 });
   }
   const payload = checkout ? checkoutPayload(body.payload, operation === "order-checkout") : body.payload || {};
@@ -145,7 +154,7 @@ export async function POST(request: NextRequest, context: Context) {
       method,
       path: upstreamPath,
       body_sha256: createHash("sha256").update(upstreamBody).digest("hex"),
-      ...(ai ? { same_origin: true } : {}),
+      ...(ai || booking ? { same_origin: true } : {}),
     })).toString("base64url");
     const key = createHmac("sha256", token)
       .update("omnia:integration-assertion:v1").digest();
@@ -162,7 +171,7 @@ export async function POST(request: NextRequest, context: Context) {
       headers,
       body: readOnly ? undefined : upstreamBody,
       cache: "no-store",
-      ...(checkout ? { redirect: "error" as const } : {}),
+      ...(boundActor ? { redirect: "error" as const } : {}),
       signal: AbortSignal.timeout(60_000),
     });
     return new NextResponse(await upstream.text(), {

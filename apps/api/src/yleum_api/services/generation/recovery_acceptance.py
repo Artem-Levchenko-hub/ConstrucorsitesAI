@@ -139,6 +139,10 @@ def acceptance_required(run: GenerationRun) -> bool:
         return True
     if state is not None:
         return False  # V1 shadow is observational; never implicitly upgraded.
+    from yleum_api.services.max_booking_identity import trusted_booking_install
+
+    if trusted_booking_install(run):
+        return False  # Curated source is verified by the deterministic runtime build.
     if getattr(run, "response_mode", None) == "clarify":
         return False
     settings = get_settings()

@@ -44,8 +44,7 @@ TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 
-async def _commit_first_snapshot(session: SessionDep, project: Project, commit_sha: str) -> Project:
-    """Commit the flushed project together with its first snapshot, then announce it."""
+async def attach_first_snapshot(session: SessionDep, project: Project, commit_sha: str) -> Snapshot:
     snapshot = Snapshot(
         project_id=project.id,
         commit_sha=commit_sha,
@@ -57,6 +56,15 @@ async def _commit_first_snapshot(session: SessionDep, project: Project, commit_s
     await session.flush()
 
     project.current_snapshot_id = snapshot.id
+    return snapshot
+
+
+async def announce_first_snapshot(project: Project, snapshot: Snapshot) -> None:
+    await publish_event(project.id, "snapshot.created", {"snapshot": snapshot_event_dict(snapshot)})
+
+
+async def _commit_first_snapshot(session: SessionDep, project: Project, commit_sha: str) -> Project:
+    snapshot = await attach_first_snapshot(session, project, commit_sha)
 
     try:
         await session.commit()
@@ -67,11 +75,7 @@ async def _commit_first_snapshot(session: SessionDep, project: Project, commit_s
     await session.refresh(project)
     await session.refresh(snapshot)
 
-    await publish_event(
-        project.id,
-        "snapshot.created",
-        {"snapshot": snapshot_event_dict(snapshot)},
-    )
+    await announce_first_snapshot(project, snapshot)
 
     return project
 
@@ -82,6 +86,13 @@ async def create_project(
     session: SessionDep,
     current_user: OptionalUserDep,
 ) -> Project:
+    project, commit_sha = await prepare_new_project(payload, session, current_user)
+    return await _commit_first_snapshot(session, project, commit_sha)
+
+
+async def prepare_new_project(
+    payload: ProjectCreate, session: SessionDep, current_user: OptionalUserDep,
+) -> tuple[Project, str]:
     if current_user is None:
         raise ApiError(
             "max_registration_required",
@@ -165,7 +176,7 @@ async def create_project(
         repo_svc.init_repo, project.id, template_dir, payload.template
     )
 
-    return await _commit_first_snapshot(session, project, commit_sha)
+    return project, commit_sha
 
 
 @router.get("", response_model=list[ProjectPublic])

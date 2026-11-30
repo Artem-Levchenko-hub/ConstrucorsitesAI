@@ -9,7 +9,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/marketing/BrandMark";
 import { LearningButton } from "@/components/learning/ProductLearning";
-import { MAX_STAFF_PATH, maxStaffEnabled } from "@/lib/max-staff-path";
+import { MAX_BOOKING_TEAM_PATH, MAX_STAFF_PATH, maxStaffEnabled } from "@/lib/max-staff-path";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,7 +22,7 @@ import "./max-account-dropdown.css";
 import "./max-studio.css";
 
 const accountLinks = [
-  [MAX_STAFF_PATH, UsersRound, "Кабинет сотрудника"],
+  [maxStaffEnabled ? MAX_STAFF_PATH : MAX_BOOKING_TEAM_PATH, UsersRound, "Кабинет сотрудника"],
   ["/account", User, "Профиль"],
   ["/account/security", Shield, "Безопасность"],
   ["/billing", WalletCards, "Баланс"],
@@ -97,7 +97,7 @@ export function MaxStudioHeader({
                 Мои MAX-приложения
               </Link>
             </DropdownMenuItem>
-            {accountLinks.filter(([href]) => maxStaffEnabled || href !== MAX_STAFF_PATH).map(([href, Icon, label]) => (
+            {accountLinks.map(([href, Icon, label]) => (
               <DropdownMenuItem asChild key={href}><Link href={href}><Icon className="h-4 w-4" />{label}</Link></DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />

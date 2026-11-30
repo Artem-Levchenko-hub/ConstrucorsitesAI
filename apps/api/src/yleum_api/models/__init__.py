@@ -52,6 +52,7 @@ from yleum_api.models.integration_consent import (
 from yleum_api.models.integration_operation import IntegrationOperation
 from yleum_api.models.lead import Lead
 from yleum_api.models.max_analytics import MaxAnalyticsEvent
+from yleum_api.models.max_booking import MaxBookingAppointment, MaxBookingSlot, MaxBookingSolution
 from yleum_api.models.max_integration import MaxIntegration
 from yleum_api.models.max_project_config import MaxProjectConfig
 from yleum_api.models.max_staff import (
@@ -149,6 +150,9 @@ __all__ = [
     "Lead",
     "LegalAcceptance",
     "MaxAnalyticsEvent",
+    "MaxBookingAppointment",
+    "MaxBookingSlot",
+    "MaxBookingSolution",
     "MaxIntegration",
     "MaxProjectConfig",
     "MaxStaffAudit",

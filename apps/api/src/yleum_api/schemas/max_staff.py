@@ -26,6 +26,7 @@ OrderMode = Literal["pickup", "yookassa"]
 class StaffResource(StrEnum):
     orders = "orders"
     leads = "leads"
+    bookings = "bookings"
 
 
 class StaffStatus(StrEnum):
@@ -49,7 +50,7 @@ class _WireModel(BaseModel):
 
 
 class StaffPermissions(_WireModel):
-    permissions: list[StaffResource] = Field(min_length=1, max_length=2)
+    permissions: list[StaffResource] = Field(min_length=1, max_length=len(StaffResource))
 
     @model_validator(mode="after")
     def distinct_permissions(self) -> Self:

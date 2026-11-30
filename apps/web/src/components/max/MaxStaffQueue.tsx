@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/client";
 import {
   getMaxTeam, getStaffAccess, getStaffRecords, staffAccessDenied, staffRequestError, updateStaffRecord,
-  type StaffAccess, type StaffAction, type StaffPermission, type StaffRecord, type StaffRecordUpdate,
+  type StaffAccess, type StaffAction, type StaffQueueResource, type StaffRecord, type StaffRecordUpdate,
   type StaffRecordsPage, type TeamMember,
 } from "@/lib/api/max-staff";
 import { maxStaffEnabled, maxStaffProjectPath } from "@/lib/max-staff-path";
@@ -53,15 +53,15 @@ function priority(record: StaffRecord) {
 }
 
 export function MaxStaffQueue({ projectId, userId, resource, members, onDirtyChange }: {
-  projectId: string; userId?: string; resource?: StaffPermission; members?: TeamMember[]; onDirtyChange?: (dirty: boolean) => void;
+  projectId: string; userId?: string; resource?: StaffQueueResource; members?: TeamMember[]; onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const [selectedResource, setResource] = useState<StaffPermission | null>(null);
+  const [selectedResource, setResource] = useState<StaffQueueResource | null>(null);
   const [boardBusy, setBoardBusy] = useState(false);
   const access = useQuery({
     queryKey: ["max-staff-access", projectId, userId ?? "owner"], queryFn: ({ signal }) => getStaffAccess(projectId, signal),
     retry: false, staleTime: 0, gcTime: 0, refetchOnWindowFocus: "always", refetchInterval: refreshMs,
   });
-  const permissions = access.isSuccess ? access.data.permissions : [];
+  const permissions = access.isSuccess ? access.data.permissions.filter(permission => permission !== "bookings") : [];
   const ownerTeam = useQuery({
     queryKey: ["max-team", projectId, access.data?.actor_id], queryFn: ({ signal }) => getMaxTeam(projectId, signal),
     enabled: !resource && access.data?.is_owner === true && access.isSuccess, retry: false, staleTime: 0, gcTime: 0,
@@ -101,7 +101,7 @@ export function MaxStaffQueue({ projectId, userId, resource, members, onDirtyCha
 }
 
 function StaffBoard({ access, resource, members, onBusyChange, onAccessChange }: {
-  access: StaffAccess; resource: StaffPermission; members: TeamMember[]; onBusyChange: (value: boolean) => void; onAccessChange: () => void;
+  access: StaffAccess; resource: StaffQueueResource; members: TeamMember[]; onBusyChange: (value: boolean) => void; onAccessChange: () => void;
 }) {
   const { project_id: projectId, actor_id: actorId } = access;
   const cache = useQueryClient();

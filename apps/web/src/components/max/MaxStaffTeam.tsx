@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { ArrowUpRight, Copy, Inbox, Link2, ShoppingBag, UsersRound } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Copy, Inbox, Link2, ShoppingBag, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api/client";
@@ -11,24 +11,27 @@ import {
   createMaxInvitation, revokeMaxInvitation, revokeMaxMember, saveMaxTeamSettings, staffRequestError, updateMaxMember,
   type StaffPermission, type TeamMember, type TeamSettings, type TeamView,
 } from "@/lib/api/max-staff";
-import { MAX_STAFF_JOIN_PATH, maxStaffEnabled, maxStaffProjectPath } from "@/lib/max-staff-path";
+import { MAX_BOOKING_JOIN_PATH, MAX_STAFF_JOIN_PATH, maxStaffEnabled, maxStaffProjectPath } from "@/lib/max-staff-path";
 import { staffTime } from "./MaxStaffRecord";
 import "./max-staff.css";
 
-const permissionLabels = { orders: "Заказы", leads: "Заявки" } as const;
-const permissions = Object.keys(permissionLabels) as StaffPermission[];
+const permissionLabels = { orders: "Заказы", leads: "Заявки", bookings: "Записи" } as const;
+const permissionIcons = { orders: ShoppingBag, leads: Inbox, bookings: CalendarDays };
 const blankInvite = { email: "", name: "", permissions: [] as StaffPermission[] };
 
-function TeamPermissions({ value, onChange }: { value: StaffPermission[]; onChange: (next: StaffPermission[]) => void }) {
+function TeamPermissions({ value, onChange, bookings }: {
+  value: StaffPermission[]; onChange: (next: StaffPermission[]) => void; bookings: boolean;
+}) {
+  const permissions: StaffPermission[] = bookings ? ["bookings"] : ["orders", "leads"];
   return <fieldset className="max-staff-permissions">
     <legend>Рабочие разделы</legend>
-    {permissions.map(permission => <label key={permission}>
+    {permissions.map(permission => { const Icon = permissionIcons[permission]; return <label key={permission}>
       <input type="checkbox" checked={value.includes(permission)} onChange={event => {
         onChange(event.target.checked ? [...value, permission] : value.filter(item => item !== permission));
       }} />
-      {permission === "orders" ? <ShoppingBag aria-hidden="true" /> : <Inbox aria-hidden="true" />}
+      <Icon aria-hidden="true" />
       <span>{permissionLabels[permission]}</span>
-    </label>)}
+    </label>; })}
   </fieldset>;
 }
 
@@ -37,8 +40,8 @@ type PersonAction =
   | { type: "remove-member"; userId: string }
   | { type: "remove-invitation"; id: string };
 
-export function MaxStaffTeam({ projectId, team, onDirtyChange }: {
-  projectId: string; team: UseQueryResult<TeamView>; onDirtyChange?: (dirty: boolean) => void;
+export function MaxStaffTeam({ projectId, team, onDirtyChange, bookings = false }: {
+  projectId: string; team: UseQueryResult<TeamView>; onDirtyChange?: (dirty: boolean) => void; bookings?: boolean;
 }) {
   const cache = useQueryClient();
   const [settingsDraft, setSettingsDraft] = useState<TeamSettings | null>(null);
@@ -49,7 +52,8 @@ export function MaxStaffTeam({ projectId, team, onDirtyChange }: {
   const linkField = useRef<HTMLInputElement>(null);
   const leadHintId = useId();
   const paymentHintId = useId();
-  const key = ["max-team", projectId];
+  const key = bookings ? ["max-team", projectId, "booking"] : ["max-team", projectId];
+  const teamEnabled = maxStaffEnabled || bookings;
   const refreshStaff = () => cache.invalidateQueries({ queryKey: ["max-staff-access", projectId] });
 
   const settings = useMutation({
@@ -57,18 +61,18 @@ export function MaxStaffTeam({ projectId, team, onDirtyChange }: {
     onSuccess: next => { cache.setQueryData(key, next); setSettingsDraft(null); void refreshStaff(); },
   });
   const invitation = useMutation({
-    mutationFn: () => createMaxInvitation(projectId, { ...invite, email: invite.email.trim(), name: invite.name.trim() }), retry: false,
+    mutationFn: () => createMaxInvitation(projectId, { ...invite, email: invite.email.trim(), name: invite.name.trim() }, bookings), retry: false,
     onSuccess: next => {
       const fragment = new URLSearchParams({ token: next.token });
-      setCreated({ href: `${location.origin}${MAX_STAFF_JOIN_PATH}#${fragment}`, expiresAt: next.expires_at });
+      setCreated({ href: `${location.origin}${bookings ? MAX_BOOKING_JOIN_PATH : MAX_STAFF_JOIN_PATH}#${fragment}`, expiresAt: next.expires_at });
       setCopied(false); setInvite(blankInvite); void cache.invalidateQueries({ queryKey: key });
     },
   });
   const person = useMutation({
     mutationFn: async (action: PersonAction) => {
-      if (action.type === "edit") await updateMaxMember(projectId, action.userId, action.permissions);
-      else if (action.type === "remove-member") await revokeMaxMember(projectId, action.userId);
-      else await revokeMaxInvitation(projectId, action.id);
+      if (action.type === "edit") await updateMaxMember(projectId, action.userId, action.permissions, bookings);
+      else if (action.type === "remove-member") await revokeMaxMember(projectId, action.userId, bookings);
+      else await revokeMaxInvitation(projectId, action.id, bookings);
     },
     retry: false,
     onSuccess: () => { setEditing(null); void cache.invalidateQueries({ queryKey: key }); void refreshStaff(); },
@@ -86,17 +90,17 @@ export function MaxStaffTeam({ projectId, team, onDirtyChange }: {
     catch { linkField.current?.focus(); }
   }
 
-  return <section className="max-staff-team" aria-label={maxStaffEnabled ? "Команда" : "Настройки очередей"}>
-    {maxStaffEnabled && <header className="max-staff-board-heading max-staff-team-intro"><div>
-      <p>Пригласите сотрудников и выберите, с какими обращениями они будут работать.</p></div>
-      <Button asChild variant="outline"><Link href={maxStaffProjectPath(projectId)}>Открыть рабочий кабинет <ArrowUpRight aria-hidden="true" /></Link></Button>
+  return <section className="max-staff-team" aria-label={teamEnabled ? "Команда" : "Настройки очередей"}>
+    {teamEnabled && <header className="max-staff-board-heading max-staff-team-intro"><div>
+      <p>{bookings ? "Специалист видит только свои записи." : "Пригласите сотрудников и выберите, с какими обращениями они будут работать."}</p></div>
+      {!bookings && <Button asChild variant="outline"><Link href={maxStaffProjectPath(projectId)}>Открыть рабочий кабинет <ArrowUpRight aria-hidden="true" /></Link></Button>}
     </header>}
-    {team.isPending && <p role="status" className="max-staff-notice">Загружаем настройки очередей…</p>}
+    {team.isPending && <p role="status" className="max-staff-notice">{bookings ? "Загружаем команду…" : "Загружаем настройки очередей…"}</p>}
     {team.isError && <div role="alert" className="max-staff-notice" data-tone="error"><p>{staffRequestError(team.error)}</p>
       <Button variant="outline" onClick={() => void team.refetch()}>Повторить загрузку</Button>
     </div>}
     {team.isSuccess && current && <>
-      <form className="max-staff-panel max-queue-settings" data-edited={Boolean(settingsDraft)} onSubmit={event => { event.preventDefault(); if (settingsDraft && !pending) settings.mutate(settingsDraft); }}>
+      {!bookings && <form className="max-staff-panel max-queue-settings" data-edited={Boolean(settingsDraft)} onSubmit={event => { event.preventDefault(); if (settingsDraft && !pending) settings.mutate(settingsDraft); }}>
         <header><h3>Настройки очередей</h3><p>Для приёма обращений опубликуйте версию с нужной очередью.</p></header>
         <fieldset disabled={pending} className="max-staff-settings-fields">
           <div className="max-staff-queue-setting">
@@ -137,8 +141,8 @@ export function MaxStaffTeam({ projectId, team, onDirtyChange }: {
           </Button>
           {settingsDraft && <Button type="button" variant="ghost" disabled={pending} onClick={() => { setSettingsDraft(null); settings.reset(); }}>Отменить</Button>}
         </div>
-      </form>
-      {maxStaffEnabled && <div className="max-staff-team-columns">
+      </form>}
+      {teamEnabled && <div className="max-staff-team-columns">
         <form className="max-staff-panel" onSubmit={event => {
           event.preventDefault();
           if (!pending && invite.email.trim() && invite.name.trim() && invite.permissions.length) invitation.mutate();
@@ -147,7 +151,7 @@ export function MaxStaffTeam({ projectId, team, onDirtyChange }: {
           <fieldset disabled={pending} className="max-staff-form-fields">
             <label className="max-staff-field">Имя<Input type="text" autoComplete="off" required maxLength={64} value={invite.name} onChange={event => setInvite({ ...invite, name: event.target.value })} /></label>
             <label className="max-staff-field">Email<Input autoComplete="off" type="email" required maxLength={254} value={invite.email} onChange={event => setInvite({ ...invite, email: event.target.value })} /></label>
-            <TeamPermissions value={invite.permissions} onChange={value => setInvite({ ...invite, permissions: value })} />
+            <TeamPermissions bookings={bookings} value={invite.permissions} onChange={value => setInvite({ ...invite, permissions: value })} />
           </fieldset>
           {invitation.isError && <p role="alert">{staffRequestError(invitation.error)}</p>}
           <div className="max-staff-actions"><Button type="submit" disabled={pending || !invite.permissions.length || !invite.email.trim() || !invite.name.trim()}>
@@ -172,7 +176,7 @@ export function MaxStaffTeam({ projectId, team, onDirtyChange }: {
                 event.preventDefault(); if (!pending && editing.permissions.length) person.mutate({ type: "edit", userId: member.user_id, permissions: editing.permissions });
               }}>
                 <fieldset disabled={pending} className="max-staff-form-fields">
-                  <TeamPermissions value={editing.permissions} onChange={value => setEditing({ member, permissions: value })} />
+                  <TeamPermissions bookings={bookings} value={editing.permissions} onChange={value => setEditing({ member, permissions: value })} />
                   <div className="max-staff-actions"><Button type="submit" disabled={!editing.permissions.length}>Сохранить доступ</Button>
                     <Button type="button" variant="ghost" onClick={() => { setEditing(null); person.reset(); }}>Отменить</Button></div>
                 </fieldset>

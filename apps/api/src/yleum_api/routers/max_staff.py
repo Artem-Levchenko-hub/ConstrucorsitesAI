@@ -34,8 +34,8 @@ def private_response(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
-def require_staff_enabled() -> None:
-    if not get_settings().max_staff_enabled:
+def require_staff_enabled(booking_only: bool = False) -> None:
+    if not booking_only and not get_settings().max_staff_enabled:
         raise ApiError("not_found", "Раздел недоступен", 404)
 
 
@@ -46,8 +46,12 @@ STAFF = "/projects/{project_id}/max/staff"
 
 
 @router.get("/max/staff/projects", dependencies=staff_only)
-async def staff_projects(session: SessionDep, user: CurrentUserDep) -> list[StaffProject]:
-    return await team.staff_projects(session, user)
+async def staff_projects(
+    session: SessionDep,
+    user: CurrentUserDep,
+    booking_only: bool = False,
+) -> list[StaffProject]:
+    return await team.staff_projects(session, user, booking_only=booking_only)
 
 
 @router.post("/max/staff/invitations/accept", dependencies=staff_only)
@@ -55,13 +59,26 @@ async def accept_invitation(
     data: StaffInviteAccept,
     session: SessionDep,
     user: CurrentUserDep,
+    booking_only: bool = False,
 ) -> StaffInviteAccepted:
-    return StaffInviteAccepted(project_id=await team.accept_invitation(session, user, data.token))
+    return StaffInviteAccepted(
+        project_id=await team.accept_invitation(
+            session,
+            user,
+            data.token,
+            booking_only=booking_only,
+        )
+    )
 
 
 @router.get(TEAM)
-async def get_team(project_id: UUID, session: SessionDep, user: CurrentUserDep) -> StaffTeam:
-    return await team.get_team(session, project_id, user)
+async def get_team(
+    project_id: UUID,
+    session: SessionDep,
+    user: CurrentUserDep,
+    booking_only: bool = False,
+) -> StaffTeam:
+    return await team.get_team(session, project_id, user, booking_only=booking_only)
 
 
 @router.put(f"{TEAM}/settings")
@@ -80,8 +97,9 @@ async def create_invitation(
     data: StaffInviteCreate,
     session: SessionDep,
     user: CurrentUserDep,
+    booking_only: bool = False,
 ) -> StaffInviteIssued:
-    return await team.create_invitation(session, project_id, user, data)
+    return await team.create_invitation(session, project_id, user, data, booking_only=booking_only)
 
 
 @router.delete(
@@ -95,8 +113,11 @@ async def revoke_invitation(
     invitation_id: UUID,
     session: SessionDep,
     user: CurrentUserDep,
+    booking_only: bool = False,
 ) -> None:
-    await team.revoke_invitation(session, project_id, user, invitation_id)
+    await team.revoke_invitation(
+        session, project_id, user, invitation_id, booking_only=booking_only
+    )
 
 
 @router.patch(f"{TEAM}/members/{{member_id}}", dependencies=staff_only)
@@ -106,8 +127,16 @@ async def change_member(
     data: StaffPermissions,
     session: SessionDep,
     user: CurrentUserDep,
+    booking_only: bool = False,
 ) -> StaffMember:
-    member = await team.change_member(session, project_id, user, member_id, data.permissions)
+    member = await team.change_member(
+        session,
+        project_id,
+        user,
+        member_id,
+        data.permissions,
+        booking_only=booking_only,
+    )
     assert member is not None
     return member
 
@@ -123,8 +152,9 @@ async def revoke_member(
     member_id: UUID,
     session: SessionDep,
     user: CurrentUserDep,
+    booking_only: bool = False,
 ) -> None:
-    await team.change_member(session, project_id, user, member_id, None)
+    await team.change_member(session, project_id, user, member_id, None, booking_only=booking_only)
 
 
 @router.get(STAFF)

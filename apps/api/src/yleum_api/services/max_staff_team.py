@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yleum_api.core.config import get_settings
 from yleum_api.core.errors import ApiError
+from yleum_api.models.max_booking import MaxBookingSolution
 from yleum_api.models.max_staff import MaxStaffInvitation, MaxStaffMember, MaxStaffSettings
 from yleum_api.models.project import Project
 from yleum_api.models.user import User
@@ -27,7 +28,8 @@ from yleum_api.schemas.max_staff import (
     StaffTeam,
 )
 
-PERMISSION = {StaffResource.orders: 1, StaffResource.leads: 2}
+PERMISSION = {StaffResource.orders: 1, StaffResource.leads: 2, StaffResource.bookings: 4}
+BOOKING_PERMISSION = PERMISSION[StaffResource.bookings]
 DEFAULT_PREP_MINUTES = 7
 TEAM_LIMIT = 50
 INVITATION_TTL = timedelta(hours=48)
@@ -39,6 +41,28 @@ def _permissions(mask: int) -> list[StaffResource]:
 
 def _mask(permissions: list[StaffResource]) -> int:
     return sum(PERMISSION[resource] for resource in permissions)
+
+
+async def _has_booking_workspace(session: AsyncSession, project: Project) -> bool:
+    solution = await session.get(MaxBookingSolution, project.id)
+    return solution is not None and solution.owner_id == project.owner_id
+
+
+async def _require_booking_workspace(
+    session: AsyncSession, project: Project, booking_only: bool,
+) -> None:
+    if booking_only and not await _has_booking_workspace(session, project):
+        raise _missing()
+
+
+async def _validate_booking_grant(
+    session: AsyncSession, project: Project, permissions: list[StaffResource],
+) -> None:
+    workspace = await _has_booking_workspace(session, project)
+    if (workspace and permissions != [StaffResource.bookings]) or (
+        not workspace and StaffResource.bookings in permissions
+    ):
+        raise ApiError("invalid_request", "Выберите рабочий раздел этого приложения", 422)
 
 
 def _missing() -> ApiError:
@@ -103,7 +127,9 @@ def cutover(settings: MaxStaffSettings | None, resource: StaffResource) -> datet
         return None
     if resource == StaffResource.orders:
         return settings.orders_enabled_at
-    return settings.leads_enabled_at
+    if resource == StaffResource.leads:
+        return settings.leads_enabled_at
+    return None
 
 
 def _public_settings(settings: MaxStaffSettings | None) -> StaffSettings:
@@ -129,9 +155,11 @@ def _public_member(member: MaxStaffMember, user: User) -> StaffMember:
     )
 
 
-async def _team(session: AsyncSession, project: Project) -> StaffTeam:
+async def _team(
+    session: AsyncSession, project: Project, *, booking_only: bool = False,
+) -> StaffTeam:
     settings = _public_settings(await _settings(session, project))
-    if not get_settings().max_staff_enabled:
+    if not booking_only and not get_settings().max_staff_enabled:
         return StaffTeam(members=[], invitations=[], settings=settings)
 
     members = await session.execute(
@@ -141,6 +169,7 @@ async def _team(session: AsyncSession, project: Project) -> StaffTeam:
             MaxStaffMember.project_id == project.id,
             MaxStaffMember.owner_id == project.owner_id,
             User.email.is_not(None),
+            *([MaxStaffMember.permissions == BOOKING_PERMISSION] if booking_only else []),
         )
         .order_by(MaxStaffMember.name, MaxStaffMember.user_id)
     )
@@ -151,6 +180,7 @@ async def _team(session: AsyncSession, project: Project) -> StaffTeam:
             MaxStaffInvitation.owner_id == project.owner_id,
             MaxStaffInvitation.expires_at > datetime.now(UTC),
             MaxStaffInvitation.accepted_user_id.is_(None),
+            *([MaxStaffInvitation.permissions == BOOKING_PERMISSION] if booking_only else []),
         )
         .order_by(MaxStaffInvitation.expires_at, MaxStaffInvitation.id)
     )
@@ -170,8 +200,12 @@ async def _team(session: AsyncSession, project: Project) -> StaffTeam:
     )
 
 
-async def get_team(session: AsyncSession, project_id: UUID, user: User) -> StaffTeam:
-    return await _team(session, await _owned(session, project_id, user))
+async def get_team(
+    session: AsyncSession, project_id: UUID, user: User, *, booking_only: bool = False,
+) -> StaffTeam:
+    project = await _owned(session, project_id, user)
+    await _require_booking_workspace(session, project, booking_only)
+    return await _team(session, project, booking_only=booking_only)
 
 
 def initial_team_settings(project: Project, desired: StaffSettings) -> MaxStaffSettings:
@@ -259,8 +293,11 @@ async def create_invitation(
     project_id: UUID,
     user: User,
     data: StaffInviteCreate,
+    *, booking_only: bool = False,
 ) -> StaffInviteIssued:
     project = await _owned(session, project_id, user, lock=True)
+    await _require_booking_workspace(session, project, booking_only)
+    await _validate_booking_grant(session, project, data.permissions)
     if user.email is not None and user.email.casefold() == data.email.casefold():
         raise ApiError("staff_member_exists", "У владельца уже есть доступ к проекту", 409)
     existing = await session.scalar(
@@ -281,6 +318,7 @@ async def create_invitation(
         delete(MaxStaffInvitation).where(
             MaxStaffInvitation.project_id == project.id,
             (MaxStaffInvitation.expires_at <= now) | (MaxStaffInvitation.email == data.email),
+            *([MaxStaffInvitation.permissions == BOOKING_PERMISSION] if booking_only else []),
         )
     )
     members = await session.scalar(
@@ -324,13 +362,16 @@ async def revoke_invitation(
     project_id: UUID,
     user: User,
     invitation_id: UUID,
+    *, booking_only: bool = False,
 ) -> None:
     project = await _owned(session, project_id, user, lock=True)
+    await _require_booking_workspace(session, project, booking_only)
     await session.execute(
         delete(MaxStaffInvitation).where(
             MaxStaffInvitation.project_id == project.id,
             MaxStaffInvitation.owner_id == project.owner_id,
             MaxStaffInvitation.id == invitation_id,
+            *([MaxStaffInvitation.permissions == BOOKING_PERMISSION] if booking_only else []),
         )
     )
     await session.commit()
@@ -349,7 +390,9 @@ def _verified_email(user: User) -> str:
     return user.email
 
 
-async def accept_invitation(session: AsyncSession, user: User, token: str) -> UUID:
+async def accept_invitation(
+    session: AsyncSession, user: User, token: str, *, booking_only: bool = False,
+) -> UUID:
     email = _verified_email(user)
     digest = sha256(token.encode()).hexdigest()
     project_id = await session.scalar(
@@ -372,6 +415,11 @@ async def accept_invitation(session: AsyncSession, user: User, token: str) -> UU
         .execution_options(populate_existing=True)
     )
     if invite is None or project.owner_id == user.id:
+        raise _invalid_invite()
+    if booking_only and (
+        invite.permissions != BOOKING_PERMISSION
+        or not await _has_booking_workspace(session, project)
+    ):
         raise _invalid_invite()
     if invite.accepted_user_id is not None:
         if invite.accepted_user_id == user.id and await _current_member(session, project, user.id):
@@ -412,26 +460,30 @@ async def change_member(
     owner: User,
     member_id: UUID,
     permissions: list[StaffResource] | None,
+    *, booking_only: bool = False,
 ) -> StaffMember | None:
     project = await _owned(session, project_id, owner, lock=True)
+    await _require_booking_workspace(session, project, booking_only)
     member = await _current_member(session, project, member_id)
-    if member is None:
+    if member is None or (booking_only and member.permissions != BOOKING_PERMISSION):
         raise ApiError("not_found", "Сотрудник не найден", 404)
     user = await session.get(User, member_id)
     result = None
     if permissions is None:
         await session.delete(member)
         if user is not None and user.email is not None:
-            await session.execute(
-                delete(MaxStaffInvitation).where(
-                    MaxStaffInvitation.project_id == project.id,
-                    MaxStaffInvitation.owner_id == project.owner_id,
-                    MaxStaffInvitation.email == user.email.lower(),
-                )
+            revoke = delete(MaxStaffInvitation).where(
+                MaxStaffInvitation.project_id == project.id,
+                MaxStaffInvitation.owner_id == project.owner_id,
+                MaxStaffInvitation.email == user.email.lower(),
             )
+            if booking_only:
+                revoke = revoke.where(MaxStaffInvitation.permissions == BOOKING_PERMISSION)
+            await session.execute(revoke)
     else:
         if user is None or user.email is None:
             raise ApiError("not_found", "Сотрудник не найден", 404)
+        await _validate_booking_grant(session, project, permissions)
         member.permissions = _mask(permissions)
         result = _public_member(member, user)
     await session.commit()
@@ -487,10 +539,12 @@ async def get_access(
     )
 
 
-async def staff_projects(session: AsyncSession, user: User) -> list[StaffProject]:
+async def staff_projects(
+    session: AsyncSession, user: User, *, booking_only: bool = False,
+) -> list[StaffProject]:
     _verified_email(user)
     rows = await session.execute(
-        select(Project, MaxStaffMember, MaxStaffSettings)
+        select(Project, MaxStaffMember, MaxStaffSettings, MaxBookingSolution.project_id)
         .join(MaxStaffMember, MaxStaffMember.project_id == Project.id)
         .outerjoin(
             MaxStaffSettings,
@@ -499,10 +553,14 @@ async def staff_projects(session: AsyncSession, user: User) -> list[StaffProject
                 & (MaxStaffSettings.owner_id == Project.owner_id)
             ),
         )
+        .outerjoin(MaxBookingSolution, (MaxBookingSolution.project_id == Project.id)
+                   & (MaxBookingSolution.owner_id == Project.owner_id))
         .where(
             MaxStaffMember.user_id == user.id,
             MaxStaffMember.owner_id == Project.owner_id,
             Project.template == "max_miniapp",
+            *([MaxBookingSolution.project_id.is_not(None),
+               MaxStaffMember.permissions == BOOKING_PERMISSION] if booking_only else []),
         )
         .order_by(Project.name, Project.id)
     )
@@ -510,13 +568,14 @@ async def staff_projects(session: AsyncSession, user: User) -> list[StaffProject
         StaffProject(
             project_id=project.id,
             project_name=project.name,
-            permissions=[
+            permissions=[StaffResource.bookings] if booking_only else [
                 resource
                 for resource in _permissions(member.permissions)
                 if cutover(settings, resource)
+                or (resource == StaffResource.bookings and booking_project is not None)
             ],
         )
-        for project, member, settings in rows
+        for project, member, settings, booking_project in rows
     ]
 
 

@@ -25,6 +25,7 @@ import { OwnerChatQuotaNotice } from "@/components/workspace/OwnerChatQuotaNotic
 import { useLearningGate } from "@/components/learning/LearningProvider";
 import { MaxStudioProjectCard } from "./MaxStudioProjectCard";
 import { MaxStudioHeader } from "./MaxStudioHeader";
+import { MaxStudioTabs } from "./MaxStudioTabs";
 import { MAX_STATUS_COPY } from "@/lib/max-status-copy";
 import { MaxStudioIdeas, type MaxStudioIdea } from "./MaxStudioIdeas";
 import { MaxProjectWizard } from "./MaxProjectWizard";
@@ -274,6 +275,7 @@ function OwnedMaxStudio({ email, release }: StudioProps) {
       <MaxStudioHeader email={email} showLearning={false} />
       <main className="max-projects-main">
         <div className="max-projects-content">
+          <MaxStudioTabs active="projects" />
           <div className="max-projects-heading">
             <div>
               <p className="omnia-kicker text-accent">Ваша студия</p>

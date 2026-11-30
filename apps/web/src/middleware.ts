@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { MONITORING_COOKIE, MONITORING_DASHBOARD_PATH, MONITORING_LOGIN_PATH } from "@/lib/monitoring-access";
 import { isMaxOwnerPreviewPath } from "@/lib/max-owner-preview-path";
-import { MAX_STAFF_DISABLED_REDIRECT, MAX_STAFF_JOIN_PATH, MAX_STAFF_PATH, maxStaffEnabled, maxStaffReturnPath } from "@/lib/max-staff-path";
+import { isMaxStaffJoinPath, MAX_STAFF_DISABLED_REDIRECT, MAX_STAFF_PATH, maxStaffEnabled, maxStaffReturnPath } from "@/lib/max-staff-path";
 
 // Real api JWT cookie (api/auth sets this; middleware just checks presence —
 // the layout calls /api/auth/me to validate the token).
@@ -27,7 +27,7 @@ function canonicalAuthNavigation(req: NextRequest): NextResponse | null {
   // The edge preserves Host; redirect destinations still come only from config.
   const browserHost = (req.headers.get("host") || req.nextUrl.host).toLowerCase();
   if (canonical.host.toLowerCase() === browserHost) return null;
-  const query = req.nextUrl.pathname === MAX_STAFF_JOIN_PATH ? "" : req.nextUrl.search;
+  const query = isMaxStaffJoinPath(req.nextUrl.pathname) ? "" : req.nextUrl.search;
   const destination = new URL(`${req.nextUrl.pathname}${query}`, canonical.origin);
   const response = NextResponse.redirect(destination);
   response.headers.set("Cache-Control", "no-store");
@@ -56,7 +56,7 @@ export function middleware(req: NextRequest) {
 
   const session = req.cookies.get(AUTH_COOKIE);
   const isGeneralAuthRoute = path === "/login" || path === "/register";
-  if (isGeneralAuthRoute || path === MONITORING_LOGIN_PATH || path === "/max/register" || path === "/oauth/complete" || path === MAX_STAFF_JOIN_PATH) {
+  if (isGeneralAuthRoute || path === MONITORING_LOGIN_PATH || path === "/max/register" || path === "/oauth/complete" || isMaxStaffJoinPath(path)) {
     const canonicalResponse = canonicalAuthNavigation(req);
     if (canonicalResponse) return canonicalResponse;
   }
@@ -75,7 +75,7 @@ export function middleware(req: NextRequest) {
     path === "/max/product" ||
     path === "/max/guide" ||
     path === "/max/start" ||
-    path === MAX_STAFF_JOIN_PATH ||
+    isMaxStaffJoinPath(path) ||
     path === "/max/register" ||
     path === "/max/verify-email";
 
@@ -118,7 +118,7 @@ export function middleware(req: NextRequest) {
   const headers = new Headers(req.headers);
   headers.set("x-omnia-return-to", `${path}${req.nextUrl.search}`);
   const response = NextResponse.next({ request: { headers } });
-  if (path === MAX_STAFF_JOIN_PATH) {
+  if (isMaxStaffJoinPath(path)) {
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
   }

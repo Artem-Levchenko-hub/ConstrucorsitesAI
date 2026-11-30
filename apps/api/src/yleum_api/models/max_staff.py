@@ -40,7 +40,7 @@ class MaxStaffSettings(Base):
 class MaxStaffMember(Base):
     __tablename__ = "max_staff_members"
     __table_args__ = (
-        CheckConstraint("permissions BETWEEN 1 AND 3", name="permissions"),
+        CheckConstraint("permissions BETWEEN 1 AND 7", name="permissions"),
         Index("ix_max_staff_members_user_id", "user_id"),
     )
 
@@ -58,7 +58,7 @@ class MaxStaffMember(Base):
 class MaxStaffInvitation(Base):
     __tablename__ = "max_staff_invitations"
     __table_args__ = (
-        CheckConstraint("permissions BETWEEN 1 AND 3", name="permissions"),
+        CheckConstraint("permissions BETWEEN 1 AND 7", name="permissions"),
         Index("ix_max_staff_invitations_project_id", "project_id"),
     )
 

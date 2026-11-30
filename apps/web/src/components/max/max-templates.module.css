@@ -1,0 +1,76 @@
+.tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .3rem .5rem;
+  padding-bottom: .65rem;
+  border-bottom: 1px solid var(--border-default, #dedfdd);
+  margin-bottom: clamp(1.25rem, 3vw, 2rem);
+}
+.tabs a {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: .5rem;
+  padding: .45rem clamp(.6rem, 1.7vw, .9rem);
+  border-radius: .55rem;
+  font-size: .875rem;
+  font-weight: 550;
+  color: var(--fg-secondary, #50586a);
+}
+.tabs a:hover, .tabs a[aria-current="page"] { color: var(--fg-primary, #181c23); background: var(--surface-overlay, #efefed); }
+.tabs a[aria-current="page"] { box-shadow: inset 0 -2px var(--accent, #075cff); }
+.tabs svg { width: 1rem; height: 1rem; flex: none; }
+.heading { margin-bottom: clamp(1.25rem, 3vw, 2rem); }
+.heading h1 { font-size: clamp(1.75rem, 5vw, 2.9rem); line-height: 1.12; letter-spacing: -.04em; font-weight: 650; }
+.heading p { margin-top: .6rem; max-width: 50ch; color: var(--fg-secondary, #50586a); }
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  border: 1px solid #d8e3d9;
+  border-radius: 1rem;
+  overflow: clip;
+  background: #fcfdfb;
+  color: #142922;
+}
+.info { padding: clamp(1.2rem, 4.7vw, 3.25rem); }
+.icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: .55rem; background: #e6f0e8; color: #245c46; }
+.icon svg { width: 1.3rem; height: 1.3rem; }
+.info h2 { margin: 1rem 0 .55rem; font-size: clamp(1.5rem, 3vw, 2.25rem); line-height: 1.15; font-weight: 650; letter-spacing: -.04em; }
+.info p { max-width: 37ch; color: #526358; line-height: 1.5; }
+.info ul { display: grid; gap: .7rem; margin: 1.35rem 0 1.5rem; color: #354d40; font-size: .875rem; }
+.info li { display: flex; align-items: center; gap: .55rem; }
+.info li svg { width: 1rem; height: 1rem; flex: none; color: #337457; }
+.meta { display: block; margin-top: .6rem; color: #526358; font-size: .8rem; }
+.showcase {
+  display: grid;
+  place-items: center;
+  padding: clamp(1.15rem, 4.2vw, 2.8rem);
+  background: #e3eee5 radial-gradient(circle at 1px 1px, #9caf9e 1px, transparent 0);
+  background-size: 18px 18px;
+}
+.demo { width: min(100%, 20rem); border: 1px solid #c8dbcb; background: #f9fcf7; border-radius: .9rem; box-shadow: 0 12px 34px #23403120; overflow: hidden; }
+.demoHeader { padding: .8rem 1rem; background: #234e3e; color: #f7fbf6; display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .875rem; }
+.demoHeader span { color: #d3e8d8; font-size: .75rem; }
+.demoBody { padding: 1rem; }
+.demoBody h3 { margin-bottom: .7rem; font-weight: 650; font-size: clamp(1.08rem, 2vw, 1.35rem); }
+.demoService { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem; padding: .65rem; margin-bottom: .7rem; background: #eaf1e8; border-radius: .5rem; font-size: .85rem; }
+.demoService span, .demoReceipt { display: flex; align-items: center; gap: .3rem; color: #496655; font-size: .78rem; }
+.demoService svg, .demoReceipt svg { width: .85rem; height: .85rem; }
+.demoSlots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+.demoSlots button { min-height: 44px; font-size: .85rem; font-weight: 600; border: 1px solid #c5d6ca; border-radius: .45rem; color: #285340; }
+.demoSlots button:hover { border-color: #315a45; }
+.demoSlots button[aria-pressed="true"] { border-color: #315a45; background: #315a45; color: white; }
+.demoReceipt { margin-top: .75rem; }
+.form { display: grid; gap: 1rem; }
+.form label { display: grid; gap: .4rem; font-size: .88rem; font-weight: 550; }
+.form select { border: 1px solid var(--border-default, #dedfdd); min-height: 44px; border-radius: .5rem; padding: .45rem .65rem; background: var(--surface-base, white); min-width: 0; }
+.form [role="alert"] { font-size: .875rem; }
+.form button { justify-self: start; }
+.tabs a:focus-visible, .demoSlots button:focus-visible, .form select:focus-visible { outline: 2px solid #0864e7; outline-offset: 3px; }
+@media (max-width: 700px) { .card { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) {
+  .tabs { gap: .3rem; }
+  .tabs a { font-size: .8rem; padding-inline: .65rem; white-space: nowrap; }
+  .tabs svg { display: none; }
+}

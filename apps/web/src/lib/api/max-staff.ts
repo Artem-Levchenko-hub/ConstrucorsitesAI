@@ -1,6 +1,7 @@
 import { apiFetch, ApiError } from "./client";
 
-export type StaffPermission = "orders" | "leads";
+export type StaffQueueResource = "orders" | "leads";
+export type StaffPermission = StaffQueueResource | "bookings";
 export type StaffStatus = "new" | "in_progress" | "ready" | "completed" | "cancelled";
 export type StaffAction = "claim" | "ready" | "hand_over" | "close" | "reassign";
 
@@ -37,7 +38,7 @@ export type StaffLead = StaffRecordBase & {
 export type StaffRecord = StaffOrder | StaffLead;
 export type StaffRecordsPage = { records: StaffRecord[]; next_cursor: string | null; server_time: string };
 export type StaffRecordUpdate = {
-  resource: StaffPermission;
+  resource: StaffQueueResource;
   action: StaffAction;
   expected_revision: string;
   operation_key: string;
@@ -65,14 +66,15 @@ const teamPath = (projectId: string) => `${projectPath(projectId)}/team`;
 const recordPath = (projectId: string, id: string) => `${staffPath(projectId)}/records/${encodeURIComponent(id)}`;
 const readTimeout = 15_000;
 const writeTimeout = 20_000;
+const bookingScope = (bookingOnly: boolean) => bookingOnly ? "?booking_only=true" : "";
 
-export function getStaffProjects(signal?: AbortSignal): Promise<StaffProject[]> {
-  return apiFetch("/api/max/staff/projects", { signal, timeoutMs: readTimeout });
+export function getStaffProjects(signal?: AbortSignal, bookingOnly = false): Promise<StaffProject[]> {
+  return apiFetch(`/api/max/staff/projects${bookingScope(bookingOnly)}`, { signal, timeoutMs: readTimeout });
 }
 export function getStaffAccess(projectId: string, signal?: AbortSignal): Promise<StaffAccess> {
   return apiFetch(staffPath(projectId), { signal, timeoutMs: readTimeout });
 }
-export function getStaffRecords(projectId: string, resource: StaffPermission, cursor?: string, signal?: AbortSignal): Promise<StaffRecordsPage> {
+export function getStaffRecords(projectId: string, resource: StaffQueueResource, cursor?: string, signal?: AbortSignal): Promise<StaffRecordsPage> {
   const params = new URLSearchParams({ resource });
   if (cursor) params.set("cursor", cursor);
   return apiFetch(`${staffPath(projectId)}/records?${params}`, { signal, timeoutMs: readTimeout });
@@ -83,26 +85,26 @@ export function updateStaffRecord(projectId: string, id: string, update: StaffRe
 export function getStaffHistory(projectId: string, record: StaffRecord, signal?: AbortSignal): Promise<StaffHistory[]> {
   return apiFetch(`${recordPath(projectId, record.id)}/history?resource=${record.resource}`, { signal, timeoutMs: readTimeout });
 }
-export function getMaxTeam(projectId: string, signal?: AbortSignal): Promise<TeamView> {
-  return apiFetch(teamPath(projectId), { signal, timeoutMs: readTimeout });
+export function getMaxTeam(projectId: string, signal?: AbortSignal, bookingOnly = false): Promise<TeamView> {
+  return apiFetch(`${teamPath(projectId)}${bookingScope(bookingOnly)}`, { signal, timeoutMs: readTimeout });
 }
 export function saveMaxTeamSettings(projectId: string, settings: TeamSettings): Promise<TeamView> {
   return apiFetch(`${teamPath(projectId)}/settings`, { method: "PUT", json: settings, timeoutMs: writeTimeout });
 }
-export function createMaxInvitation(projectId: string, invitation: TeamIdentity): Promise<CreatedInvitation> {
-  return apiFetch(`${teamPath(projectId)}/invitations`, { method: "POST", json: invitation, timeoutMs: writeTimeout });
+export function createMaxInvitation(projectId: string, invitation: TeamIdentity, bookingOnly = false): Promise<CreatedInvitation> {
+  return apiFetch(`${teamPath(projectId)}/invitations${bookingScope(bookingOnly)}`, { method: "POST", json: invitation, timeoutMs: writeTimeout });
 }
-export function revokeMaxInvitation(projectId: string, id: string): Promise<void> {
-  return apiFetch(`${teamPath(projectId)}/invitations/${encodeURIComponent(id)}`, { method: "DELETE", timeoutMs: writeTimeout });
+export function revokeMaxInvitation(projectId: string, id: string, bookingOnly = false): Promise<void> {
+  return apiFetch(`${teamPath(projectId)}/invitations/${encodeURIComponent(id)}${bookingScope(bookingOnly)}`, { method: "DELETE", timeoutMs: writeTimeout });
 }
-export function updateMaxMember(projectId: string, userId: string, permissions: StaffPermission[]): Promise<TeamMember> {
-  return apiFetch(`${teamPath(projectId)}/members/${encodeURIComponent(userId)}`, { method: "PATCH", json: { permissions }, timeoutMs: writeTimeout });
+export function updateMaxMember(projectId: string, userId: string, permissions: StaffPermission[], bookingOnly = false): Promise<TeamMember> {
+  return apiFetch(`${teamPath(projectId)}/members/${encodeURIComponent(userId)}${bookingScope(bookingOnly)}`, { method: "PATCH", json: { permissions }, timeoutMs: writeTimeout });
 }
-export function revokeMaxMember(projectId: string, userId: string): Promise<void> {
-  return apiFetch(`${teamPath(projectId)}/members/${encodeURIComponent(userId)}`, { method: "DELETE", timeoutMs: writeTimeout });
+export function revokeMaxMember(projectId: string, userId: string, bookingOnly = false): Promise<void> {
+  return apiFetch(`${teamPath(projectId)}/members/${encodeURIComponent(userId)}${bookingScope(bookingOnly)}`, { method: "DELETE", timeoutMs: writeTimeout });
 }
-export function acceptMaxInvitation(token: string): Promise<{ project_id: string }> {
-  return apiFetch("/api/max/staff/invitations/accept", { method: "POST", json: { token }, timeoutMs: writeTimeout });
+export function acceptMaxInvitation(token: string, bookingOnly = false): Promise<{ project_id: string }> {
+  return apiFetch(`/api/max/staff/invitations/accept${bookingScope(bookingOnly)}`, { method: "POST", json: { token }, timeoutMs: writeTimeout });
 }
 
 export function staffAccessDenied(error: unknown): boolean {
