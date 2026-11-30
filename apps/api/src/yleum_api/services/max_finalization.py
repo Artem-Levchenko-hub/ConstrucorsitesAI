@@ -153,6 +153,7 @@ _MAX_REPAIR_STRATEGIES_WITHOUT_PROGRESS = 3
 _SEALED_RECHECK_SECONDS = 15.0
 _FULL_BUILD_DETAIL_PREFIX = f"[build-contract:{MAX_FULL_BUILD_CONTRACT_VERSION}]"
 _PRODUCT_TEST_FAILURE_MARKER = "[source-repair:product-test]"
+_PRODUCT_TEST_DEFERRED_MARKER = "[product-test:deferred]"
 _PRODUCT_TEST_REPAIR_INSTRUCTION = (
     "Product test failed after compilation. Verify the actual primary action and repair its "
     "implementation or the test assumption. Keep meaningful assertions."
@@ -189,7 +190,6 @@ class _SourceCheckOptions(TypedDict, total=False):
     source_preflight: Callable[[], Awaitable[str | None]]
     interrupted_source_reason: str
     preview_build: bool
-    accept_failed_product_test: bool
 
 
 async def _discard_event(
@@ -353,22 +353,29 @@ def _repairable_build_failure(failure: SourceFailure) -> bool:
 
 def _versioned_build_detail(
     detail: str, *, source_repair: bool = False, product_test_failed: bool = False,
+    product_test_deferred: bool = False,
 ) -> str:
     # Always prepend the decision: raw command text cannot forge this first line.
-    decision = "confirmed" if source_repair else "unconfirmed"
-    prefix = (
-        _FULL_BUILD_DETAIL_PREFIX + "\n" + _PRODUCT_TEST_FAILURE_MARKER if product_test_failed
-        else _FULL_BUILD_DETAIL_PREFIX + f"\n[source-repair:{decision}]"
-    )
+    if product_test_failed:
+        marker = _PRODUCT_TEST_FAILURE_MARKER
+    elif product_test_deferred:
+        marker = _PRODUCT_TEST_DEFERRED_MARKER
+    else:
+        marker = "[source-repair:confirmed]" if source_repair else "[source-repair:unconfirmed]"
+    prefix = _FULL_BUILD_DETAIL_PREFIX + "\n" + marker
     return prefix + ("\n" + detail if detail else "")
 
 
-def preview_product_test_failed(result: ProjectCellProofResult | None) -> bool:
+def _green_build_marker(result: ProjectCellProofResult | None, marker: str) -> bool:
     return (
         result is not None and result.outcome == ProofOutcome.GREEN.value
         and result.redacted_detail.startswith("[build-contract:")
-        and result.redacted_detail.split("\n", 2)[1:2] == [_PRODUCT_TEST_FAILURE_MARKER]
+        and result.redacted_detail.split("\n", 2)[1:2] == [marker]
     )
+
+
+def preview_product_test_failed(result: ProjectCellProofResult | None) -> bool:
+    return _green_build_marker(result, _PRODUCT_TEST_FAILURE_MARKER)
 
 
 def _current_build_result(result: ProjectCellProofResult, artifact_digest: str) -> bool:
@@ -681,7 +688,6 @@ class MaxFinalizationCoordinator:
         source_preflight: Callable[[], Awaitable[str | None]] | None = None,
         interrupted_source_reason: str | None = None,
         preview_build: bool = False,
-        accept_failed_product_test: bool = False,
     ) -> MaxFinalizationOutcome:
         await self._raise_persisted_infrastructure_failure()
         try:
@@ -702,9 +708,7 @@ class MaxFinalizationCoordinator:
             )
         if self.executor.prove_restoration_adaptation is not None:
             return await self._finalize_adaptation(files=files, prompt=prompt)
-        preview_build = (
-            preview_build and behavior_contract is None and not is_api_only_request(prompt)
-        )
+        preview_build = preview_build and behavior_contract is None
         self._last_files = dict(files)
         self._last_prompt = prompt
         identity = await self._identity()
@@ -810,7 +814,10 @@ class MaxFinalizationCoordinator:
         if build is not None:
             current_files = await self._verified_workspace_files(identity)
             current_digest = canonical_files_digest(current_files)
-            if not _current_build_result(build, current_digest) or (
+            strict_rebuild = not preview_build and _green_build_marker(
+                build, _PRODUCT_TEST_DEFERRED_MARKER,
+            )
+            if not _current_build_result(build, current_digest) or strict_rebuild or (
                 preview_diagnostic is not None and build.outcome == ProofOutcome.GREEN.value
                 and not preview_product_test_failed(build)
             ):
@@ -845,6 +852,7 @@ class MaxFinalizationCoordinator:
         product_test_failed = preview_product_test_failed(build)
         transition_prefix = _versioned_build_detail(
             _FULL_BUILD_STARTUP_TRANSITION, product_test_failed=product_test_failed,
+            product_test_deferred=_green_build_marker(build, _PRODUCT_TEST_DEFERRED_MARKER),
         )
         if build.redacted_detail.startswith(transition_prefix):
             bootstrap, rejected = await self._revalidate_full_build_startup(proof, identity, build)
@@ -896,9 +904,9 @@ class MaxFinalizationCoordinator:
                 runtime.redacted_detail,
                 bundle=bundle,
             )
-        if product_test_failed and not (preview_build and accept_failed_product_test):
+        if product_test_failed and not preview_build:
             return await self._outcome(
-                MaxFinalizationStatus.NEEDS_EDIT if preview_build else MaxFinalizationStatus.FAILED,
+                MaxFinalizationStatus.FAILED,
                 self._checkpoint(identity, GenerationPhase.FINAL_BUILD, build.operation_id),
                 bundle,
                 _PRODUCT_TEST_REPAIR_INSTRUCTION + "\n" + build.redacted_detail,
@@ -998,7 +1006,9 @@ class MaxFinalizationCoordinator:
             source_preflight is not None or max_source_repairs is not None
         ):
             raise MaxFinalizationConflict("durable execution has its own verification protocol")
-        if autonomous_source_repair:
+        if preview_build:
+            max_source_repairs = 1 if max_source_repairs is None else min(max_source_repairs, 1)
+        elif autonomous_source_repair:
             max_source_repairs = (
                 _MAX_AUTONOMOUS_REPAIRS if max_source_repairs is None else max_source_repairs
             )
@@ -1016,7 +1026,6 @@ class MaxFinalizationCoordinator:
         durable = None
         repairs = 0
         no_progress_passes = 0
-        product_test_repaired = False
         interrupted_product = (
             _product_source_fingerprint(files) if interrupted_source_reason is not None else None
         )
@@ -1028,6 +1037,7 @@ class MaxFinalizationCoordinator:
             from yleum_api.services.generation.recovery_pipeline import (
                 FinalizationProgress,
                 _result_from_data,
+                discard_unstarted_preview_repair,
                 pending_source_repair,
                 save_finalization_progress,
             )
@@ -1045,6 +1055,14 @@ class MaxFinalizationCoordinator:
             completed_repair = durable.completed_repair_sha256
             if durable.no_progress:
                 raise MaxFinalizationConflict("source repair made no new progress")
+            if (
+                preview_build and durable.pending_detail is not None
+                and (
+                    durable.pending_detail.startswith(_PRODUCT_TEST_REPAIR_INSTRUCTION + "\n")
+                    or (max_source_repairs is not None and repairs >= max_source_repairs)
+                )
+            ):
+                durable = await discard_unstarted_preview_repair(continuation, durable, files)
             if durable.pending_detail is not None:
                 pending = pending_source_repair(continuation)
                 repair_completed = False
@@ -1123,10 +1141,6 @@ class MaxFinalizationCoordinator:
                 await save_finalization_progress(continuation, durable, consume_repair=True)
                 if durable.no_progress:
                     raise MaxFinalizationConflict("source repair made no new progress")
-            product_test_repaired = any(
-                detail.startswith(_PRODUCT_TEST_REPAIR_INSTRUCTION + "\n")
-                for detail in durable.feedback
-            )
         options: _SourceCheckOptions = {}
         if source_preflight is not None:
             options["source_preflight"] = source_preflight
@@ -1134,8 +1148,6 @@ class MaxFinalizationCoordinator:
             options["preview_build"] = True
         outcome: MaxFinalizationOutcome | None = None
         while True:
-            if preview_build and product_test_repaired:
-                options["accept_failed_product_test"] = True
             if interrupted_source_reason is not None:
                 if not autonomous_source_repair or completed_repair != source_fingerprint(files):
                     if source_preflight is not None:
@@ -1151,23 +1163,6 @@ class MaxFinalizationCoordinator:
                 if continuation is not None:
                     await continuation.account_work()
                 return outcome
-            failed_product_test = preview_build and outcome.redacted_detail.startswith(
-                _PRODUCT_TEST_REPAIR_INSTRUCTION + "\n",
-            )
-            if failed_product_test:
-                deadline = await self.source_edit_deadline(repair=True)
-                minimum = (
-                    MIN_PROVIDER_WINDOW_SECONDS
-                    if continuation is not None and isinstance(continuation.state, RecoveryStateV3)
-                    else MIN_SOURCE_REPAIR_SECONDS
-                )
-                if (max_source_repairs is not None and repairs >= max_source_repairs) or (
-                    deadline is not None
-                    and (deadline - datetime.now(UTC)).total_seconds() < minimum
-                ) or no_progress_passes >= _MAX_REPAIR_STRATEGIES_WITHOUT_PROGRESS:
-                    options["accept_failed_product_test"] = True
-                    outcome = None
-                    continue
             if max_source_repairs is not None and repairs >= max_source_repairs:
                 return outcome
             if no_progress_passes >= _MAX_REPAIR_STRATEGIES_WITHOUT_PROGRESS:
@@ -1221,8 +1216,6 @@ class MaxFinalizationCoordinator:
                 failure=failure,
             )
             repairs += 1
-            if failed_product_test:
-                product_test_repaired = True
             updated = await self.executor.snapshot_files()
             previous_completion = completed_repair
             if autonomous_source_repair and interrupted_product is not None:
@@ -1254,8 +1247,7 @@ class MaxFinalizationCoordinator:
             if not novel and not autonomous_source_repair:
                 return outcome
             if (
-                failed_product_test or updated != files or novel
-                or completed_repair != previous_completion
+                updated != files or novel or completed_repair != previous_completion
             ):
                 # A cached result describes only the current source, not an ABA
                 # candidate or a tree that was edited during a repair.
@@ -2903,6 +2895,9 @@ class MaxFinalizationCoordinator:
                     outcome is ProofOutcome.GREEN and (
                         observation.product_test_failed or preview_diagnostic is not None
                     )
+                ),
+                product_test_deferred=(
+                    outcome is ProofOutcome.GREEN and observation.product_test_deferred
                 ),
             )
             if source_failure is not None and source_failure.tap_evidence is not None:

@@ -96,15 +96,15 @@ async def test_interrupted_max_draft_changes_strategy_and_promotes_in_same_run(
     assert candidate is not None and candidate.generation_run_id == run_id
 
 
-@pytest.mark.parametrize("main_action", ["green", "red", "missing", "api_only"])
-async def test_interrupted_first_app_can_finalize_on_primary_action_proof(
-    db_session, test_engine, monkeypatch, main_action,
+@pytest.mark.parametrize("case", ["with_test", "compile_error", "without_test", "api_only"])
+async def test_interrupted_first_app_can_launch_with_or_without_a_scenario_test(
+    db_session, test_engine, monkeypatch, case,
 ):
     from yleum_api.services.generation import recovery_pipeline
 
-    harness = await _new_harness(db_session, test_engine, build_green=main_action != "red")
+    harness = await _new_harness(db_session, test_engine, build_green=case != "compile_error")
     harness.files.update(_shopping_source_with_final_tests())
-    if main_action != "missing":
+    if case != "without_test":
         harness.files["tests/first-use.test.mjs"] = (
             "test('save a shopping item', async () => exerciseFirstUse(journey));"
         )
@@ -122,22 +122,23 @@ async def test_interrupted_first_app_can_finalize_on_primary_action_proof(
 
     prompt = (
         "API-only. Add GET /api/restoration-probe."
-        if main_action == "api_only" else "Список покупок. Покажи историю покупок."
+        if case == "api_only" else "Список покупок. Покажи историю покупок."
     )
     outcome = await harness.coordinator.finalize(
         prompt=prompt, files=harness.files, source_preflight=preflight,
         interrupted_source_reason="incomplete_response",
     )
-    if main_action == "green":
+    if case in {"with_test", "without_test"}:
         assert outcome.status is MaxFinalizationStatus.COMPLETE
         assert harness.roles.count(ProjectCellCommandRole.FULL_BUILD) == 1
         assert len(harness.runtime_probes) == 1
     else:
         assert outcome.status is not MaxFinalizationStatus.COMPLETE
-        assert harness.roles.count(ProjectCellCommandRole.FULL_BUILD) == int(main_action == "red")
+        expected_builds = 1 if case == "compile_error" else 0
+        assert harness.roles.count(ProjectCellCommandRole.FULL_BUILD) == expected_builds
         assert harness.runtime_probes == []
         assert await db_session.scalar(select(func.count()).select_from(ProjectCellCandidate)) == 0
-        if main_action == "api_only":
+        if case == "api_only":
             assert "previous turn stopped" in outcome.redacted_detail
 
 

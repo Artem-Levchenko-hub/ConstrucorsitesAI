@@ -794,7 +794,7 @@ def test_full_restoration_panel_prompt_does_not_invent_product_capabilities() ->
     assert requested_max_capabilities("\n\n".join(parts)) == []
 
 
-def test_portable_completion_requires_manifest_tests_and_runtime():
+def test_portable_completion_requires_real_service_and_runtime_with_or_without_tests():
     files = {
         ".omnia/cell.json": json.dumps(
             {
@@ -819,7 +819,11 @@ def test_portable_completion_requires_manifest_tests_and_runtime():
     manifest = json.loads(files[".omnia/cell.json"])
     manifest["tasks"] = []
     files[".omnia/cell.json"] = json.dumps(manifest)
-    assert "test" in max_source_completion_gap("A Python product", files, portable=True)
+    assert max_source_completion_gap("A Python product", files, portable=True) is None
+    assert "runtime_check" in max_completion_gap("A Python product", files, {}, portable=True)
+    manifest["routes"] = []
+    files[".omnia/cell.json"] = json.dumps(manifest)
+    assert "root HTTP route" in max_source_completion_gap("A Python product", files, portable=True)
 
 
 def _complete_files() -> dict[str, str]:

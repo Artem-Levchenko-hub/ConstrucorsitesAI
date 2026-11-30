@@ -20,8 +20,9 @@ FIRST_PREVIEW_GUIDANCE = (
     "FIRST MAX PREVIEW: Prioritize the main user action and the screens, data, and "
     "persistence it actually needs. Start implementing as soon as the path is clear. "
     "Use read_file, list_dir, and grep for source inspection. Use shell for operations "
-    "that need it. Keep the design direction and test the main action. Finish the "
-    "runnable first version and call done. If you defer secondary work, record "
+    "that need it. Keep the design direction and connect the main action. After the "
+    "latest source passes FAST_CHECK, call done for the coordinator to build and launch it. "
+    "If you defer secondary work, record "
     "one concrete improvement in handoff.builder_next."
 )
 

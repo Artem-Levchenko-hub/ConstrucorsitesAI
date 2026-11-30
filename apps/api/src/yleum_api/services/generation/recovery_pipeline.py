@@ -775,6 +775,36 @@ def pending_source_repair(driver: ExecutionDriver) -> SourceRepairEntry | None:
     return entry
 
 
+async def discard_unstarted_preview_repair(
+    driver: ExecutionDriver, progress: FinalizationProgress, files: dict[str, str],
+) -> FinalizationProgress:
+    """Cancel an obsolete queued repair without consuming a model or tool receipt."""
+    entry = pending_source_repair(driver)
+    cursor = driver.state.execution
+    # A settled turn can retain its provider ID at checkpoint_ready. An issued
+    # request has a pending effect or a saved frame until its response is consumed.
+    if entry is not None and (
+        entry.status != "active" or entry.baseline != files or cursor.stage != "finalization"
+        or cursor.substep != "checkpoint_ready" or cursor.pending_effect_id is not None
+        or driver.state.unresolved_operation_ids
+        or driver.context["completed"].get("pending_role") is not None
+        or any(driver.context.get(key) is not None for key in (
+            "active_frame", "active_tool", "native_outer", "legacy_outer",
+        ))
+    ):
+        return progress
+    cleared = progress.model_copy(update={
+        "feedback": progress.feedback[:-1], "pending_detail": None,
+        "pending_targeted": False, "pending_fast_check": False,
+    })
+    completed = {
+        **driver.context["completed"], "finalization_progress": cleared.model_dump(mode="json"),
+    }
+    completed.pop("source_repair", None)
+    await driver.save(cursor, context={**driver.context, "completed": completed})
+    return cleared
+
+
 async def prepare_source_repair(
     driver: ExecutionDriver,
     *,

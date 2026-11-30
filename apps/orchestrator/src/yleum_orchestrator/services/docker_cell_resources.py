@@ -212,6 +212,7 @@ class DockerCommandResult:
     output: str
     timed_out: bool = False
     start_timed_out: bool = False
+    product_test_deferred: bool = False
 
 
 @dataclass(frozen=True, slots=True)

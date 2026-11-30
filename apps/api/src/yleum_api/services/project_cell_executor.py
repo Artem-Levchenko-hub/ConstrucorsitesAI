@@ -378,6 +378,7 @@ class ProjectCellCommandObservation:
     full_build_startup_transition: FullBuildStartupTransition | None = None
     failed_full_build_environment_transition: FailedFullBuildEnvironmentTransition | None = None
     product_test_failed: bool = False
+    product_test_deferred: bool = False
 
 
 @dataclass(slots=True)
@@ -2082,6 +2083,14 @@ async def maybe_create_project_cell_executor(
             product_test_failed=(
                 role is ProjectCellCommandRole.FULL_BUILD and ok and not result.timed_out
                 and isinstance(compilation, dict) and compilation.get("product_test_failed") is True
+            ),
+            product_test_deferred=(
+                role is ProjectCellCommandRole.FULL_BUILD and ok and not result.timed_out
+                and (
+                    getattr(result, "product_test_deferred", False) is True
+                    or (isinstance(compilation, dict)
+                        and compilation.get("product_test_deferred") is True)
+                )
             ),
         )
 

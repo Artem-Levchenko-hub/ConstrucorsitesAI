@@ -360,10 +360,15 @@ def evidence():
     )
 
 
-def test_released_generation_keeps_its_exact_proven_candidate_publishable():
+@pytest.mark.parametrize("deferred_suite", [False, True])
+def test_released_generation_keeps_its_exact_proven_candidate_publishable(deferred_suite):
     from yleum_api.services.cell_publication import validate_publication_evidence
+    from yleum_api.services.max_finalization import _versioned_build_detail
 
     data = evidence()
+    if deferred_suite:
+        build = next(result for result in data["results"] if result.dimension == "full_build")
+        build.redacted_detail = _versioned_build_detail("compiled", product_test_deferred=True)
     value = validate_publication_evidence(**data)
     assert value["source_revision"] == "b" * 64
     assert value["snapshot_id"] == str(data["snapshot"].id)

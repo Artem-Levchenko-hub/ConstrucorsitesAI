@@ -64,10 +64,10 @@ async def test_max_build_edit_and_resume_receive_readability_and_completion_cont
     assert owner_request in plan.user
     block = plan.user.split("<product_delivery>")[1].split("</product_delivery>")[0]
     delivery = " ".join(block.split())
-    assert "one product test of the main requested action" in delivery
-    assert "exerciseFirstUse from scripts/first-use.mjs" in delivery
-    assert "perform the action once and assert the visible result" in delivery
-    assert "Keep any tests already in the project" in delivery
+    assert "tests/first-use.test.mjs" not in plan.user
+    assert "exerciseFirstUse" not in plan.user
+    assert "one product test of the main requested action" not in plan.user
+    assert "only when explicitly requested by the owner" in delivery
     assert "exercise overlapping dates and cancellation" not in delivery
     assert "genuine starter material" in delivery
     assert "Keep fresh personal data empty" in delivery
@@ -75,8 +75,6 @@ async def test_max_build_edit_and_resume_receive_readability_and_completion_cont
     assert "select a currently available item by its real catalog ID" in delivery
     assert "use its current price and availability" in delivery
     assert "shipped configuration" in delivery
-    assert "without injecting test-only product content" in delivery
-    assert "after reload as the same user" in delivery
     assert "the action requires owner setup" in delivery
     assert "no-code setup" in delivery and "authorized application handler" in delivery
     assert "OWNER_GUIDE.md" in delivery and "one example" in delivery
@@ -139,12 +137,11 @@ async def test_max_design_advice_preserves_scope_with_separate_optional_preparat
     assert "no separate design stage, visual acceptance gate or paid critique loop" in plan.user
     assert "existing style, working features and existing business records" in plan.user
     assert "Honor API-only and read-only requests" in plan.user
+    assert "one product test of the main requested action" not in plan.user
     if owner_request.startswith("API-only:"):
         assert "leave product UI outside this scope" in plan.user
-        assert "one product test of the main requested action" not in plan.user
         assert "mode === 'preview'" not in plan.user
     else:
-        assert "one product test of the main requested action" in plan.user
         assert "shipped configuration" in plan.user
     assert "accepted design context" in plan.user
     if brief:

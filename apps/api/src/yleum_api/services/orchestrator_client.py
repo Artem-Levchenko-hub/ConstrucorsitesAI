@@ -1178,11 +1178,14 @@ class ProjectCellAgentExecResponse:
     compiled_asset_receipt: dict[str, object] | None = None
     command_receipt: ProjectCellCommandReceipt | None = None
     shell_dispatch: _ShellDispatch | None = field(default=None, compare=False, repr=False)
+    product_test_deferred: bool = False
 
     def command_wire_json(self) -> dict[str, Any]:
         values = asdict(self)
         values.pop("command_receipt")
         values.pop("shell_dispatch")
+        if not self.product_test_deferred:
+            values.pop("product_test_deferred")
         values["operation_id"] = str(self.operation_id) if self.operation_id else None
         return values
 
@@ -1216,6 +1219,8 @@ class ProjectCellAgentExecResponse:
             expected = expected | {"project_migration_receipt"}
         if "compiled_asset_receipt" in payload:
             expected = expected | {"compiled_asset_receipt"}
+        if "product_test_deferred" in payload:
+            expected = expected | {"product_test_deferred"}
         if "command_receipt" in payload:
             expected = expected | {"command_receipt"}
         unexpected = set(payload) - expected
@@ -1234,6 +1239,7 @@ class ProjectCellAgentExecResponse:
         environment_mutated = payload.get("environment_mutated", False)
         receipt = payload.get("project_migration_receipt")
         compiled = payload.get("compiled_asset_receipt")
+        product_test_deferred = payload.get("product_test_deferred", False)
         if (
             type(ok) is not bool
             or type(exit_code) is not int
@@ -1244,6 +1250,7 @@ class ProjectCellAgentExecResponse:
             or (is_transport and type(environment_mutated) is not bool)
             or (receipt is not None and type(receipt) is not dict)
             or (compiled is not None and type(compiled) is not dict)
+            or type(product_test_deferred) is not bool
         ):
             raise OrchestratorUnavailable(
                 "Orchestrator returned an invalid Project Cell exec response"
@@ -1267,6 +1274,7 @@ class ProjectCellAgentExecResponse:
                 environment_mutated=cast(bool, environment_mutated),
                 project_migration_receipt=cast(dict[str, object] | None, receipt),
                 compiled_asset_receipt=cast(dict[str, object] | None, compiled),
+                product_test_deferred=product_test_deferred,
                 command_receipt=(ProjectCellCommandReceipt.from_json(payload["command_receipt"])
                                  if "command_receipt" in payload else None),
             )

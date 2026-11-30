@@ -399,7 +399,7 @@ def max_request_checklist(plan: BuildPlan) -> str:
         return ""
     return (
         "\n\n<max_build_plan>\n"
-        "Implement these explicit API contracts and exercise them through local product tests. "
+        "Implement these explicit API contracts. Add product tests when requested by the owner. "
         "Preserve the request's data, authorization and read-only constraints. "
         "For requested writes, keep tests isolated from existing records and external effects.\n"
         + "\n".join(f"- {cap.method} {cap.path}" for cap in plan.capabilities)

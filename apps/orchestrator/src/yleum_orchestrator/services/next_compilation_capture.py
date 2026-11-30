@@ -59,8 +59,12 @@ def _direct_node_key(argv: list[str]) -> tuple[str, ...]:
     return tuple(argv[2:] if argv[:2] == ["pnpm", "exec"] else argv)
 
 
-def full_build_tasks(manifest: MachineManifest) -> list[MachineTask]:
+def full_build_tasks(
+    manifest: MachineManifest, *, preview: bool = False,
+) -> list[MachineTask]:
     """Execute the standard root Next pipeline even if an author omits its boilerplate."""
+    if preview:
+        return _preview_build_plan(manifest)[0]
     declared = [task for task in manifest.tasks if task.role == "full_build"]
     package_script = getattr(manifest, "root_next_test_script", None)
     if not package_script:
@@ -119,6 +123,75 @@ def full_build_tasks(manifest: MachineManifest) -> list[MachineTask]:
     return [build, *suites, *extra.values()]
 
 
+def _preview_test_command(argv: list[str]) -> bool:
+    """Recognize test-only commands, never opaque compiler or mixed shell tasks."""
+    if argv[:1] == ["env"]:
+        index = 1
+        while index < len(argv) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=[^\r\n]*", argv[index]):
+            index += 1
+        return index > 1 and _preview_test_command(argv[index:])
+    if len(argv) >= 2 and argv[0] in {"pnpm", "npm", "yarn", "bun"}:
+        script = argv[2] if argv[1] == "run" and len(argv) >= 3 else argv[1]
+        if script == "test" or script.startswith("test:"):
+            return True
+    if _supported_direct_node_test(argv):
+        return True
+    if argv[:4] == ["pnpm", "exec", "node", "--test"] or argv[:2] == ["node", "--test"]:
+        return True
+    if argv[:1] == ["pytest"] or argv[:3] in (
+        ["python", "-m", "pytest"], ["python3", "-m", "pytest"],
+        ["python", "-m", "unittest"], ["python3", "-m", "unittest"],
+    ):
+        return True
+    if len(argv) == 3 and argv[:2] == ["sh", "-lc"]:
+        commands = argv[2].split("&&")
+        return all(
+            re.fullmatch(r"[A-Za-z0-9_./:=* \t-]+", command) is not None
+            and _preview_test_command(command.split())
+            for command in commands
+        )
+    return False
+
+
+def _preview_build_plan(manifest: MachineManifest) -> tuple[list[MachineTask], list[MachineTask]]:
+    declared = full_build_tasks(manifest)
+    if not declared:
+        declared = [task for task in manifest.tasks if task.role in {"build", "test"}]
+    tests = [
+        task for task in declared if task.role == "test" or _preview_test_command(task.argv)
+    ]
+    commands = [task for task in declared if task not in tests]
+    if getattr(manifest, "root_next_build", False) and all(
+        task.cwd == "." and task.argv == ["pnpm", "build"] for task in commands
+    ):
+        if commands:
+            commands = commands[:1]
+        else:
+            used = {task.name for task in manifest.tasks}
+            name = "controller-next-build"
+            while name in used:
+                name += "-preview"
+            commands = [MachineTask(
+                name=name, role="full_build", argv=["pnpm", "build"], timeout_seconds=600,
+            )]
+    return [
+        task if task.role == "full_build" else task.model_copy(update={"role": "full_build"})
+        for task in commands
+    ], tests
+
+
+def preview_test_tasks(manifest: MachineManifest) -> list[MachineTask]:
+    """Declared/synthesized product suites whose execution preview deliberately defers."""
+    return _preview_build_plan(manifest)[1]
+
+
+def is_preview_build(request: Any) -> bool:
+    return (
+        getattr(request, "task_role", None) == "full_build"
+        and getattr(request, "cmd", None) == "omnia:full_build:preview"
+    )
+
+
 def next_build_with_tests(manifest: MachineManifest) -> list[MachineTask]:
     """Identify the Next compiler followed only by test tasks."""
     tasks = full_build_tasks(manifest)
@@ -140,7 +213,12 @@ def next_build_with_tests(manifest: MachineManifest) -> list[MachineTask]:
 
 
 def capture_next_compilation(backend: Any, request: Any, manifest: Any) -> dict[str, Any] | None:
-    if not next_build_with_tests(manifest):
+    preview = is_preview_build(request)
+    if preview:
+        tasks = full_build_tasks(manifest, preview=True)
+        if len(tasks) != 1 or tasks[0].cwd != "." or tasks[0].argv != ["pnpm", "build"]:
+            return None
+    elif not next_build_with_tests(manifest):
         return None
     image = getattr(backend, "base_image", None)
     if type(image) is not str or not PINNED_MACHINE_IMAGE.fullmatch(image):
@@ -200,6 +278,8 @@ def capture_next_compilation(backend: Any, request: Any, manifest: Any) -> dict[
             manifest_digest=manifest.digest(),
             collector_source_sha256=hashlib.sha256(source.encode()).hexdigest(),
         )
+        if preview and preview_test_tasks(manifest):
+            data["product_test_deferred"] = True
         return data
     except Exception:
         # A generic successful build stays successful. Named promotion requires

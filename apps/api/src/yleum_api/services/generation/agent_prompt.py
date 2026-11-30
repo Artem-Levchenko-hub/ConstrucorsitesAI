@@ -21,7 +21,7 @@ from yleum_api.services.generation.contracts import (
     StackPrompt,
 )
 from yleum_api.services.max_generation_contract import is_api_only_request
-from yleum_api.services.portable_cell_contract import FIRST_USE_TEST_PATH, MAX_COORDINATOR_HANDOFF
+from yleum_api.services.portable_cell_contract import MAX_COORDINATOR_HANDOFF
 
 _log = logging.getLogger("yleum_api.routers.messages")
 
@@ -163,7 +163,7 @@ async def prepare_agent_prompt(
                 "Build the complete MAX product requested by the user:\n\n"
                 f"{prompt_text}\n\n{_seed_block}\n\n"
                 "Use Next.js/React/TypeScript with Node22 and pnpm. "
-                "Create src/app/page.tsx and real product tests. Install needed "
+                "Create src/app/page.tsx and implement the requested screens and actions. Install "
                 "libraries/tools in the project machine; extend .omnia/cell.json "
                 "only for necessary helpers. The trusted MAX boundary remains "
                 "platform-owned; no product UI is supplied.\n\n" + _max_product_contract
@@ -173,26 +173,23 @@ async def prepare_agent_prompt(
     if project_info.template == "max_miniapp":
         _agent_user += max_request_checklist(max_request_build_plan(prompt_text))
         first_use_guidance = "" if api_only else (
-            "For a new app or a change to its first-use flow, write or update one product test "
-            "of the main requested action. A new test goes in "
-            f"{FIRST_USE_TEST_PATH} with Node's `test(name, async () => ...)`. "
-            "Use exerciseFirstUse from scripts/first-use.mjs "
-            "where available and register it in the project's existing test command. Open the "
-            "real entry as an isolated user with the shipped configuration, perform the action "
-            "once and assert the visible result. For a write, also read the result after reload "
-            "as the same user. Keep any tests already in the project. The first visit uses "
-            "shipped content, without injecting test-only product content.\n"
+            "Make the main action available from the real entry with the shipped configuration. "
+            "Show its result and persist requested writes so the same user can see them after "
+            "reload.\n"
             "For catalog-backed actions, select a currently available item by its real catalog ID "
             "and use its current price and availability. Seed genuine starter material only "
             "when needed for the action. Keep fresh personal data empty and respect explicitly "
             "empty or owner-supplied content. If the action requires owner setup, configure the "
-            "isolated prerequisite through the owner interface or authorized application handler "
+            "prerequisite through the owner interface or authorized application handler "
             "and describe required no-code setup in OWNER_GUIDE.md with one example.\n"
             "Support the authenticated MAX owner preview (`mode === 'preview'`) where the server "
             "contract permits it. Preserve MAX-only access, CRM and payment restrictions.\n"
         )
         _agent_user += (
             "\n\n<product_delivery>\n"
+            "Keep existing project tests. Add a functional test only when explicitly requested "
+            "by the owner. If asked to run tests, run them within the same turn budget and report "
+            "the result. Hand the finished source to the coordinator for build and launch.\n"
             "Complete the requested product or edit before handing it off; do not stop "
             "after planning or a partial implementation. Work on one requested behavior "
             "at a time, using the current source and observed tool results as ground truth. "
@@ -265,8 +262,8 @@ async def prepare_agent_prompt(
             "fresh key for a new intent. Do not invent field names or retry automatically. "
             "Use the authoritative response; show failed writes visibly and roll back "
             "or reconcile optimistic state. Local optimistic state is not persisted "
-            "success. Test the actual UI payload through the route and its response "
-            "mapping in the main action test when that action uses the route. For a write "
+            "success. If the owner requests a functional test, exercise the "
+            "actual UI payload through the route and its response mapping. For a write "
             "check write -> read/reload and matching history values where shown. SQL-only "
             "persistence checks cannot replace this client-route check.\n"
             f"{first_use_guidance}"

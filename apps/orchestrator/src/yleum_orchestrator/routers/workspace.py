@@ -950,6 +950,7 @@ async def _execute_agent_command_locked(
             environment_mutated=before_identity != after_identity,
             compiled_asset_receipt=compiled_receipt,
             project_migration_receipt=migration_receipt,
+            product_test_deferred=result.product_test_deferred,
         )
         await machine.store_transport_response(
             operation_id=request.operation_id,

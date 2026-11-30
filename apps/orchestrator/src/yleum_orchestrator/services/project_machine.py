@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid5
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from yleum_orchestrator.core.cell_resources import (
     CellFenceRejected,
@@ -44,6 +44,7 @@ class MachineOperationResult(BaseModel):
     exit_code: int | None = None
     output: str = ""
     timed_out: bool = False
+    product_test_deferred: bool = Field(default=False, exclude_if=lambda value: value is False)
 
 
 class MachineRequestStatus(BaseModel):

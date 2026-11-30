@@ -503,6 +503,7 @@ async def run_native_source_repair(
                 emit=None if single_repair else operations.emit,
                 max_steps=plan.steps, coordinator_handoff=True,
                 bounded_repair=True, require_green_before_done=False,
+                bounded_authoring=single_repair or autonomous_repair,
                 ship_green_on_abort=False, edit_mode=True,
                 max_segments=None if continuation is not None and callable(snapshot) else 1,
                 snapshot_files=snapshot if callable(snapshot) else None,
@@ -539,6 +540,7 @@ async def run_native_source_repair(
                 ),
                 snapshot_files=snapshot if callable(snapshot) else None,
                 source_repair=True,
+                bounded_authoring=single_repair or autonomous_repair,
                 kimi_repair=kimi_repair,
                 kimi_repair_paths=kimi_repair_paths,
                 directed_path=directed_path,
@@ -772,7 +774,33 @@ async def finalize_max_candidate(
                 repaired.done or repaired.needs_finalization or repaired.files
             ):
                 raise RuntimeError("MAX_FINALIZATION_FAILED: source repair did not complete")
-            return autonomous_repair and repaired.done
+            if not autonomous_repair or repaired.done:
+                return autonomous_repair and repaired.done
+            from yleum_api.services.generation.authoring_budget import (
+                AUTHORING_BUDGET_EXHAUSTED,
+                REPEATED_GREEN_SOURCE,
+            )
+
+            if (
+                retired_plan is not None or source_failure is None
+                or source_failure.kind not in {
+                    "relative_import", "workspace_alias", "type_error", "react_effect",
+                }
+                or not repaired.needs_finalization
+                or repaired.stop_reason != agent_builder.SOURCE_FINALIZATION_HANDOFF
+                or repaired.continuation_reason not in {
+                    AUTHORING_BUDGET_EXHAUSTED, REPEATED_GREEN_SOURCE,
+                }
+            ):
+                return False
+            current = await runtime.handle.snapshot_files()
+            # This authoring transfer authorizes another deterministic check,
+            # without claiming that compilation/runtime verification passed.
+            return any(
+                path in source_failure.allowed_paths and _is_edit_source_path(path)
+                and content != repair_files.get(path) and current.get(path) == content
+                for path, content in repaired.files.items()
+            )
 
         try:
             options: _FinalizationOptions = {}

@@ -622,7 +622,7 @@ def test_capabilities_never_advertise_protected_database_or_encrypted_crud():
     assert "secure_data_crud" not in capabilities
 
 
-async def test_missing_manifest_tests_is_not_a_successful_build(tmp_path):
+async def test_legacy_build_without_build_or_test_work_is_not_successful(tmp_path):
     api = module()
     runtime = api.MachineAdapter(SimpleNamespace(), SimpleNamespace())
     value = payload()
@@ -634,7 +634,7 @@ async def test_missing_manifest_tests_is_not_a_successful_build(tmp_path):
         cmd="omnia:build",
         task_role="build",
     )
-    with pytest.raises(ValueError, match="test task"):
+    with pytest.raises(ValueError, match="declared build or test task"):
         await runtime.execute(
             SimpleNamespace(workspace_id=uuid4()), MachineManifest.model_validate(value), request
         )

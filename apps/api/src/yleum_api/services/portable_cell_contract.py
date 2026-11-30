@@ -3,21 +3,12 @@
 import json
 import re
 from collections.abc import Awaitable, Callable, Mapping
-from pathlib import PurePosixPath
 from typing import Protocol
 
-from tree_sitter import Node, Parser
-
-from yleum_api.services.max_typescript_source import language
 from yleum_api.services.portable_product_source import is_product_file, reachable_product_source
 
 RequestedCapability = tuple[str, str, tuple[str, ...]]
 FIRST_USE_TEST_PATH = "tests/first-use.test.mjs"
-FIRST_USE_TEST_GAP = (
-    f"Register {FIRST_USE_TEST_PATH} in full build. "
-    "Call exerciseFirstUse in its Node test for the main user action."
-)
-PRODUCT_TEST_TASK_GAP = "Portable product requires a declared test task that checks its behavior."
 _NEXT_HOME = re.compile(
     r"(?:src/)?(?:app/(?:\([^/]+\)/)*page|pages/index)\.(?:tsx|ts|jsx|js)"
 )
@@ -37,7 +28,7 @@ class PortableGuideExecutor(Protocol):
 
 
 MAX_COORDINATOR_HANDOFF = (
-    "COORDINATOR HANDOFF: Finish the requested source changes and applicable local tests. "
+    "COORDINATOR HANDOFF: Finish the requested source changes. "
     "For requested UI work, connect the planned screens, navigation and real data/actions; "
     "file presence or a green build alone does not complete that interface. "
     "Handoff requires a clean FAST_CHECK on the latest source. Use build for diagnostics "
@@ -61,7 +52,7 @@ the checked manifest and migrations before testing the running application.
 Run runtime_check before testing migrated data in the signed preview.
 runtime_check independently verifies the product HTTP route, signed MAX session,
 protected data read, rejected anonymous/bad-cookie access and trusted project
-identity. Exercise the requested behavior in the declared product tests.
+identity.
 """.strip()
 
 _PORTABLE_DATA_EVOLUTION = """
@@ -69,8 +60,8 @@ Manage your own schema, migrations, roles, settings and bundled extensions in th
 dedicated project database. Follow the MAX DATA EVOLUTION POLICY. Project
 drizzle/*.sql files are applied transactionally by the controller before
 full_build tasks. Add new files and keep applied migrations immutable. Leave
-application of these files to the controller. Declare product tests that exercise
-the migrated schema. Keep the migration journal and the existing data intact.
+application of these files to the controller. Keep the migration journal and the existing
+data intact.
 An untracked existing database requires explicit migration reconciliation.
 """.strip()
 
@@ -84,7 +75,7 @@ tools/processes only when the task needs them; do not replace the whole UI stack
 New pristine projects have .omnia/cell.json with bootstrap/fast/full/start defaults.
 For UI work, create src/app/page.tsx and the requested product screens.
 For an explicit API-only build, keep the root route technical and implement the
-requested API. Declare meaningful tests for the scope requested.
+requested API. Add functional tests only when the owner asks for them.
 If an older untouched seed lacks the manifest, use the Next commands below first.
 Existing projects without this manifest keep their legacy Next.js behavior until
 you intentionally migrate them. Do not run legacy pnpm/typecheck assumptions for
@@ -102,11 +93,12 @@ Default manifest for the Next stack:
  "routes":[{"path":"/","service":"web","port":3000}]}
 
 argv is explicit, cwd is relative to /workspace. Use sh -lc explicitly if needed.
-The controller runs pnpm build followed by pnpm test for the managed root Next stack.
-Leave the standard pipeline in place and implement the requested product tests.
+The controller owns the final build and starts the managed root Next stack.
+Keep existing tests. A preview can be built without a product test suite.
 Custom stacks declare their own release tasks.
 Preserve an existing database-test opt-in flag so the database suite runs.
-Include new product tests in package.json scripts.test alongside the existing suite,
+If the owner asks for new product tests, include them in package.json scripts.test
+alongside the existing suite,
 or append node --test tests/<file>.mjs after the package tests.
 Database-backed application tests belong in full_build, after the controller applies
 project migrations. Declare custom fast_check tests only when they can run without
@@ -116,7 +108,7 @@ Final tests must preserve production build output. Never run next dev against
 for a test dev server, or test next start on a separate port and terminate it.
 For small database features, SQL integration tests remain useful storage/isolation
 checks, but cannot substitute for the client-route contract. For requested UI/API
-writes, exercise the actual UI payload through the custom route and response mapping,
+tests, exercise the actual UI payload through the custom route and response mapping,
 then write -> read/reload and matching history values. Use the route's real schema,
 not a separately invented test payload. Read-only means no writes; API-only means no
 extra UI changes. For requested writes, contract tests may use isolated disposable test
@@ -124,7 +116,7 @@ records in the project's own local test environment: no external business action
 never change existing or unrelated data and never truncate the database.
 Do not weaken or skip actual persistence/isolation checks.
 bash executes in this same machine. Never use a fake
-test exit or claim build success without exercising product behavior. Services
+test exit or claim behavior that has not been verified. Services
 are controller-supervised after the checked manifest is applied;
 bind HTTP services to 0.0.0.0, not only localhost. Do not daemonize a service argv.
 Public HTTP(S)/CONNECT package traffic must honor HTTP_PROXY/HTTPS_PROXY. Raw
@@ -202,8 +194,8 @@ effect guarded by status === idle that sets status to loading while depending on
 status cancels its own timer/request and then refuses to restart it. Start the
 attempt from a stable identity/query/retry key, or let an effect driven by loading
 start work only after that transition. Keep unmount/key-change cleanup and ignore
-stale results; do not fix this by disabling cleanup. Test actual React rerenders
-and completion so loading reaches success or error, including explicit Retry.
+stale results; do not fix this by disabling cleanup. Preserve the active attempt so
+loading reaches success or error across React rerenders, including explicit Retry.
 
 For UI data loading, keep explicit idle/loading/success/error state per resource
 and authenticated identity/query key. Automatically fetch only idle resources;
@@ -228,9 +220,8 @@ Before editing an existing app, trace its actual entry route through the compone
 it imports and renders. Connect new UI and actions to that reachable route and
 navigation; an unused component does not deliver the feature. Preserve existing
 data and behavior outside the requested change. A manifest, starter server,
-decorative tabs or bundled core is not the product. The final test must exercise
-the actual route/component wiring and requested behavior; testing only an unused
-helper or searching source text for feature names is insufficient.
+decorative tabs or bundled core is not the product. When the owner requests a
+functional test, exercise the actual route/component wiring and requested behavior.
 Do not claim deployment, payment or business integrations untested.
 Proof invalidation follows observed before/after source, dependency, schema,
 manifest and environment digests. Clean commands keep their proof. No
@@ -269,133 +260,14 @@ async def machine_stack_guide_from_executor(
     )
 
 
-def _root_next_test_script(files: Mapping[str, str]) -> str | None:
-    try:
-        package = json.loads(files.get("package.json", ""))
-    except ValueError:
-        return None
-    if not isinstance(package, dict):
-        return None
-    dependencies = package.get("dependencies")
-    scripts = package.get("scripts")
-    if (
-        isinstance(dependencies, dict) and "next" in dependencies
-        and isinstance(scripts, dict) and scripts.get("build") == "next build"
-        and isinstance(test := scripts.get("test"), str) and bool(test.strip())
-    ):
-        return test
-    return None
-
-
-def _declares_test(task: dict[str, object]) -> bool:
-    argv = task.get("argv")
-    if not isinstance(argv, list) or not argv:
-        return False
-    return task.get("role") == "test" or (
-        task.get("role") == "full_build" and (
-            "test" in str(task.get("name", "")).lower() or argv == ["pnpm", "test"]
-            or argv[:2] == ["node", "--test"] or argv[:4] == ["pnpm", "exec", "node", "--test"]
-        )
-    )
-
-
-def _runs_first_use_test(argv: list[str]) -> bool:
-    if argv[:2] == ["pnpm", "exec"]:
-        argv = argv[2:]
-    paths = [path.removeprefix("./") for path in argv[2:]]
-    return (
-        argv[:2] == ["node", "--test"]
-        and all(path.startswith("tests/") for path in paths)
-        and (FIRST_USE_TEST_PATH in paths or "tests/*.test.mjs" in paths)
-    )
-
-
-def _calls_first_use(body: Node) -> bool:
-    if body.type == "statement_block":
-        return any(
-            _calls_first_use(statement.named_children[0])
-            for statement in body.named_children
-            if statement.type in {"expression_statement", "return_statement"}
-            and statement.named_children
-            and (
-                statement.type == "return_statement"
-                or statement.named_children[0].type == "await_expression"
-            )
-        )
-    if body.type == "await_expression" and body.named_children:
-        body = body.named_children[0]
-    function = body.child_by_field_name("function")
-    return body.type == "call_expression" and function is not None and (
-        function.text == b"exerciseFirstUse"
-    )
-
-
-def _has_first_use_test(source: str) -> bool:
-    tree = Parser(language(False)).parse(source.encode())
-    for statement in tree.root_node.named_children:
-        if statement.type != "expression_statement" or not statement.named_children:
-            continue
-        call = statement.named_children[0]
-        function = call.child_by_field_name("function")
-        arguments = call.child_by_field_name("arguments")
-        # The full build checks this regular Node test using the shipped first-use helper.
-        if (
-            function is not None and function.text == b"test"
-            and arguments is not None and len(arguments.named_children) == 2
-            and arguments.named_children[1].type in {"arrow_function", "function_expression"}
-            and (body := arguments.named_children[1].child_by_field_name("body")) is not None
-            and _calls_first_use(body)
-        ):
-            return True
-    return False
-
-
 def portable_source_gap(
     files: Mapping[str, str], capabilities: list[RequestedCapability],
     *, implemented_capabilities: Callable[[Mapping[str, str]], frozenset[str]] | None = None,
-    require_first_use_test: bool = False,
-    require_test_task: bool = True,
 ) -> str | None:
     try:
         manifest = json.loads(files.get(".omnia/cell.json", ""))
         if not isinstance(manifest, dict) or manifest.get("version") != 1:
             raise ValueError
-        tasks = [task for task in manifest.get("tasks", []) if isinstance(task, dict)]
-        full_build = [task for task in tasks if task.get("role") == "full_build"]
-        release_tasks = full_build or [
-            task for task in tasks if task.get("role") in ("build", "test")
-        ]
-        root_tasks = [
-            task for task in release_tasks
-            if isinstance(cwd := task.get("cwd", "."), str) and cwd
-            and PurePosixPath(cwd).as_posix() == "."
-        ]
-        test_script = _root_next_test_script(files)
-        package_supplies_test = bool(
-            manifest.get("app_config_protocol") == 1 and test_script
-            and len(root_tasks) == len(release_tasks)
-            and all(task.get("argv") == ["pnpm", "build"] for task in root_tasks)
-        )
-        if require_test_task and not (
-            package_supplies_test or any(_declares_test(task) for task in tasks)
-        ):
-            return PRODUCT_TEST_TASK_GAP
-        if require_first_use_test:
-            package_tests_first_use = (
-                _runs_first_use_test((test_script or "").split())
-                and (package_supplies_test or any(
-                    task.get("argv") == ["pnpm", "test"] for task in root_tasks
-                ))
-            )
-            if not _has_first_use_test(files.get(FIRST_USE_TEST_PATH, "")) or not (
-                package_tests_first_use or any(
-                    _runs_first_use_test(argv)
-                    for task in root_tasks
-                    if isinstance(argv := task.get("argv"), list)
-                    and all(isinstance(arg, str) for arg in argv)
-                )
-            ):
-                return FIRST_USE_TEST_GAP
         if not manifest.get("services") or not any(
             route.get("path") == "/" for route in manifest.get("routes", [])
         ):
@@ -417,8 +289,7 @@ def portable_source_gap(
         return None
     source = reachable_product_source(files, manifest)
     if source is None:
-        # An opaque custom service still needs its declared product tests and
-        # runtime proof. It cannot use unrelated files as static evidence.
+        # The runtime verifies opaque custom services. Unrelated files cannot prove behavior.
         return None
     modules, corpus = source
     implemented = implemented_capabilities(modules) if implemented_capabilities else frozenset()

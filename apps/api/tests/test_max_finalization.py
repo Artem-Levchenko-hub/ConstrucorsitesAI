@@ -587,6 +587,7 @@ async def _new_harness(
         release=noop,
         current_identity=current_identity,
         run_role=run_role,
+        run_preview_build=lambda op: run_role(ProjectCellCommandRole.FULL_BUILD, op),
         replay_role_response=replay_role_response,
         runtime_probe=runtime_probe,
         operation_status=operation_status,
@@ -1872,57 +1873,74 @@ async def test_page_export_repair_rebuilds_only_changed_source(db_session, test_
     assert len(harness.runtime_probes) == (1 if changed else 0)
 
 
-@pytest.mark.parametrize("repair_result", ["unchanged", "still-red", "fixed"])
-async def test_preview_promotion_bounds_product_test_repair(db_session, test_engine, repair_result):
+@pytest.mark.parametrize("test_outcome", ["passed", "failed", "deferred"])
+async def test_preview_records_product_test_without_requesting_repair(
+    db_session, test_engine, test_outcome,
+):
     from yleum_api.services.max_finalization import preview_product_test_failed
 
     harness = await _new_harness(db_session, test_engine)
     coordinator = harness.coordinator
-    test_failed = True
-    seen = []
+    repair = AsyncMock()
 
     async def preview_build(operation_id):
         observation = await coordinator.executor.run_role(
             ProjectCellCommandRole.FULL_BUILD, operation_id,
         )
         return replace(
-            observation, product_test_failed=test_failed,
-            redacted_detail="Booking assertion failed" if test_failed else "Tests passed",
+            observation, product_test_failed=test_outcome == "failed",
+            product_test_deferred=test_outcome == "deferred",
         )
-
-    async def repair(detail):
-        nonlocal test_failed
-        seen.append(detail)
-        if repair_result != "unchanged":
-            harness.files["src/app/page.tsx"] += "\n// updated by the repair"
-        if repair_result == "fixed":
-            test_failed = False
 
     coordinator.executor = replace(coordinator.executor, run_preview_build=preview_build)
     outcome = await coordinator.finalize_with_repair(
         prompt="Build tracker", repair=repair, autonomous_source_repair=True, preview_build=True,
     )
-    assert len(seen) == 1 and "Booking assertion failed" in seen[0]
+    repair.assert_not_awaited()
     assert outcome.status is MaxFinalizationStatus.COMPLETE
     assert outcome.proof.permit is not None
-    assert preview_product_test_failed(outcome.proof.full_build) is (repair_result != "fixed")
-    attempts = 1 if repair_result == "unchanged" else 2
-    assert harness.roles.count(ProjectCellCommandRole.FULL_BUILD) == attempts
-    assert len(harness.runtime_probes) == attempts
+    assert preview_product_test_failed(outcome.proof.full_build) is (test_outcome == "failed")
+    assert ("[product-test:deferred]" in outcome.proof.full_build.redacted_detail) is (
+        test_outcome == "deferred"
+    )
+    assert harness.roles.count(ProjectCellCommandRole.FULL_BUILD) == 1
+    assert len(harness.runtime_probes) == 1
+    if test_outcome == "deferred":
+        strict = await coordinator.finalize(files=harness.files, prompt="Build tracker")
+        assert strict.status is MaxFinalizationStatus.COMPLETE
+        assert "[product-test:deferred]" not in strict.proof.full_build.redacted_detail
+        assert harness.roles.count(ProjectCellCommandRole.FULL_BUILD) == 2
 
 
-@pytest.mark.parametrize("repair_available", [False, True])
-async def test_first_preview_accepts_missing_scenario_after_real_start(
-    db_session, test_engine, monkeypatch, repair_available,
-):
+async def test_preview_allows_one_repair_for_a_real_compile_failure(db_session, test_engine):
+    harness = await _new_harness(
+        db_session, test_engine, build_green=False, build_detail=_PAGE_EXPORT_FAILURE,
+    )
+    harness.files["src/app/page.tsx"] += '\nexport const STATUS_LABELS = { ready: "Ready" };'
+
+    async def unsuccessful_edit(_detail):
+        harness.files["src/app/page.tsx"] += "\n// Still does not compile"
+        return True
+
+    repair = AsyncMock(side_effect=unsuccessful_edit)
+    outcome = await harness.coordinator.finalize_with_repair(
+        prompt="Build tracker", repair=repair, autonomous_source_repair=True, preview_build=True,
+    )
+    repair.assert_awaited_once()
+    assert outcome.status is MaxFinalizationStatus.NEEDS_EDIT
+    assert harness.roles.count(ProjectCellCommandRole.FULL_BUILD) == 2
+    assert not harness.runtime_probes
+
+
+async def test_first_preview_opens_without_a_generated_scenario_test(db_session, test_engine):
     from yleum_api.services.max_finalization import preview_product_test_failed
-    from yleum_api.services.portable_cell_contract import FIRST_USE_TEST_GAP, FIRST_USE_TEST_PATH
+    from yleum_api.services.portable_cell_contract import FIRST_USE_TEST_PATH
 
     harness = await _new_harness(db_session, test_engine)
     coordinator = harness.coordinator
     coordinator.first_product_build = True
     harness.files.pop(FIRST_USE_TEST_PATH, None)
-    feedback = []
+    repair = AsyncMock()
 
     async def preview_build(operation_id):
         observation = await coordinator.executor.run_role(
@@ -1930,25 +1948,63 @@ async def test_first_preview_accepts_missing_scenario_after_real_start(
         )
         return replace(observation, redacted_detail="build log\n" * 600)
 
-    async def repair(detail):
-        feedback.append(detail)
-
-    async def edit_deadline(*, repair=False):
-        return datetime.now(UTC) if not repair_available else None
-
-    monkeypatch.setattr(coordinator, "source_edit_deadline", edit_deadline)
     coordinator.executor = replace(coordinator.executor, run_preview_build=preview_build)
     outcome = await coordinator.finalize_with_repair(
         prompt="Build tracker", repair=repair, autonomous_source_repair=True, preview_build=True,
     )
 
-    assert len(feedback) == int(repair_available)
-    if feedback:
-        assert FIRST_USE_TEST_GAP in feedback[0]
+    repair.assert_not_awaited()
     assert outcome.status is MaxFinalizationStatus.COMPLETE
     assert outcome.proof.permit is not None
-    assert preview_product_test_failed(outcome.proof.full_build)
+    assert not preview_product_test_failed(outcome.proof.full_build)
     assert harness.roles.count(ProjectCellCommandRole.FULL_BUILD) == 1
+    assert len(harness.runtime_probes) == 1
+
+
+@pytest.mark.parametrize("scenario_repair", [True, False])
+@pytest.mark.parametrize("prepared", [True, False])
+async def test_resumed_preview_drops_obsolete_undispatched_repair(
+    db_session, test_engine, scenario_repair, prepared,
+):
+    from yleum_api.services.generation.continuation import SourceNoveltyTracker
+    from yleum_api.services.max_finalization import _PRODUCT_TEST_REPAIR_INSTRUCTION
+
+    harness = await _new_harness(db_session, test_engine)
+    detail = _PRODUCT_TEST_REPAIR_INSTRUCTION + "\nold scenario failure" if scenario_repair else (
+        "second compile repair"
+    )
+    previous = [] if scenario_repair else ["first compile repair"]
+    driver = SimpleNamespace(
+        context={"completed": {"finalization_progress": {
+            "source_history": list(SourceNoveltyTracker(harness.files).source_history()),
+            "feedback": [*previous, detail], "pending_detail": detail,
+        }}},
+        state=SimpleNamespace(unresolved_operation_ids=[], execution=SimpleNamespace(
+            stage="finalization", substep="checkpoint_ready", pending_effect_id=None,
+            provider_effect_id=uuid.uuid4() if prepared else None,
+        )),
+        account_work=AsyncMock(),
+    )
+    if prepared:
+        driver.context["completed"]["source_repair"] = {
+            "task": detail, "baseline": dict(harness.files), "edit_deadline": None,
+            "targeted": False, "response_budget": {"total": 0, "since_progress": 0},
+        }
+
+    async def save(_execution, *, context):
+        driver.context = context
+
+    driver.save = save
+    repair = AsyncMock()
+    outcome = await harness.coordinator.finalize_with_repair(
+        prompt="Build tracker", repair=repair, autonomous_source_repair=True, preview_build=True,
+        continuation=driver,
+    )
+    repair.assert_not_awaited()
+    progress = driver.context["completed"]["finalization_progress"]
+    assert "source_repair" not in driver.context["completed"]
+    assert progress["pending_detail"] is None and progress["feedback"] == previous
+    assert outcome.status is MaxFinalizationStatus.COMPLETE
     assert len(harness.runtime_probes) == 1
 
 

@@ -38,8 +38,10 @@ from yleum_api.services.agent_builder import (
     _KNOWN_ACTIONS,
     FILTERED_PROVIDER_OUTPUT,
     SOURCE_FINALIZATION_HANDOFF,
+    SOURCE_REPAIR_HANDOFF,
     Action,
     AgentResult,
+    _source_inventory_error,
 )
 from yleum_api.services.agent_output_budget import (
     DEFAULT_REPAIR_OUTPUT_TOKENS,
@@ -50,6 +52,11 @@ from yleum_api.services.agent_output_budget import (
     is_sonnet55_model,
 )
 from yleum_api.services.agent_tool_diagnostics import ToolInvocation, trace_tool
+from yleum_api.services.generation.authoring_budget import (
+    AUTHORING_BUDGET_EXHAUSTED,
+    REPEATED_GREEN_SOURCE,
+    source_session_exhausted,
+)
 from yleum_api.services.generation.continuation import (
     RecoveryBindingReader,
     RecoveryObserver,
@@ -150,6 +157,7 @@ class _NativeLoopFrame(BaseModel):
     repair_read_attempts: list[str]
     repair_targeted_read_used: bool
     last_build_ok: bool | None
+    checked_source_hash: str | None = Field(default=None, exclude_if=lambda value: value is None)
     wrote_since_build: bool
     edit_tool_choice_ignored: bool
     no_write_turns: NonNegativeInt
@@ -1916,6 +1924,8 @@ async def _run_native_segment(
     allow_filtered_source_handoff: bool = False,
     product_handoff: _ProductHandoff | None = None,
     first_preview: bool = False,
+    bounded_authoring: bool = False,
+    authoring_step_offset: int = 0,
 ) -> AgentResult:
     """Drive the native tool-use loop until the model calls ``done`` (with a clean
     build) or the step budget is hit. Returns the written files + transcript.
@@ -1941,6 +1951,8 @@ async def _run_native_segment(
         {"role": "user", "content": user_content(task, reference_images, native=True)},
     ]
     baseline_files = dict(initial_files or {})
+    if bounded_authoring and snapshot_files is not None:
+        baseline_files = dict(await snapshot_files())
     repair_read_paths = {
         canonical for path in baseline_files
         if (canonical := _source_repair_read_path(path)) is not None
@@ -1949,6 +1961,7 @@ async def _run_native_segment(
     repair_targeted_read_used = False
     written: dict[str, str] = {}
     last_build_ok: bool | None = None
+    checked_source_hash: str | None = None
     wrote_since_build = False
     edit_tool_choice_ignored = False
     # Consecutive turns without a visible/product-surface change. A helper or
@@ -1980,6 +1993,7 @@ async def _run_native_segment(
         settings.use_max_finalization_coordinator
         if coordinator_handoff is None else coordinator_handoff
     )
+    bounded_authoring = bounded_authoring and coordinated_max and snapshot_files is not None
     if coordinated_max and MAX_COORDINATOR_HANDOFF not in system:
         system += "\n\n" + MAX_COORDINATOR_HANDOFF
     first_preview = first_preview and coordinated_max and not source_repair
@@ -2004,6 +2018,7 @@ async def _run_native_segment(
     )
     product_handoff = product_handoff if product_handoff is not None else _ProductHandoff()
     managed_build_gap: ManagedSourceGap | None = None
+    source_check_available = True
     reported_managed_rejection = prior_managed_rejection
 
     contract = hashlib.sha256(json.dumps({
@@ -2020,6 +2035,7 @@ async def _run_native_segment(
         if saved_frame.contract != contract or saved_frame.step >= effective_max_steps:
             raise RecoveryContractError("native continuation inputs or step budget changed")
         start_step = saved_frame.step
+        checked_source_hash = saved_frame.checked_source_hash
         if source_repair and continuation is not None:
             from yleum_api.services.generation.recovery_pipeline import (
                 restore_native_repair_rejection,
@@ -2116,10 +2132,20 @@ async def _run_native_segment(
 
         return product_source_fingerprint(await _current_source())
 
-    def _remember_build_check(observation: dict[str, Any]) -> None:
+    async def _remember_build_check(
+        observation: dict[str, Any], *, record_candidate: bool = True,
+    ) -> bool:
         nonlocal last_build_ok, wrote_since_build, managed_build_gap, unverified_response_problem
         nonlocal source_diagnostic, compiler_signature, recovery_mode
-        last_build_ok = bool(observation.get("ok"))
+        nonlocal checked_source_hash
+        previous_source = checked_source_hash if last_build_ok and not wrote_since_build else None
+        last_build_ok = observation.get("ok") is True
+        checked_source_hash = (
+            source_fingerprint(await _current_source())
+            if bounded_authoring and record_candidate and last_build_ok
+            and not observation.get("environment_mutated")
+            and not observation.get("files") else None
+        )
         wrote_since_build = False
         source_diagnostic = None if last_build_ok else bounded_recovery_diagnostic(
             render_model_observation(observation, max_body_chars=4000, prefer_content=True),
@@ -2139,6 +2165,7 @@ async def _run_native_segment(
         )
         if last_build_ok:
             unverified_response_problem = None
+        return checked_source_hash is not None and checked_source_hash == previous_source
 
     def _current_managed_gap() -> ManagedSourceGap | None:
         if (
@@ -2162,6 +2189,8 @@ async def _run_native_segment(
         )
 
     async def _completion_gap() -> str | None:
+        nonlocal source_check_available
+        source_check_available = True
         if edit_source_changed is not None and not edit_source_changed():
             return _EDIT_SOURCE_NUDGE
         if source_repair and not _repair_source_changed():
@@ -2172,8 +2201,13 @@ async def _run_native_segment(
             return None
         try:
             verdict = completion_check(written, _evidence())
-            return await verdict if isinstance(verdict, Awaitable) else verdict
+            gap = await verdict if isinstance(verdict, Awaitable) else verdict
+            if gap is None or (isinstance(gap, str) and gap.strip()):
+                return gap
+            source_check_available = False
+            return "Product acceptance check returned invalid feedback."
         except Exception as exc:
+            source_check_available = False
             log.exception("agent_native.completion_check_failed")
             return f"Product acceptance check failed: {type(exc).__name__}."
 
@@ -2375,10 +2409,52 @@ async def _run_native_segment(
             evidence=_evidence(),
         )
 
+    async def _authoring_handoff(steps: int, reason: str) -> AgentResult | None:
+        if (
+            not bounded_authoring or product_handoff.outstanding is not None
+            or unverified_response_problem is not None
+            or (edit_source_changed is not None and not edit_source_changed())
+            or (source_repair and not _repair_source_changed())
+            or not any(
+                _is_max_product_surface(path) and content != baseline_files.get(path)
+                for path, content in written.items()
+            )
+            or any(max_model_write_rejection(path, content) for path, content in written.items())
+        ):
+            return None
+        current = await _current_source()
+        if not current or _source_inventory_error(current) is not None:
+            return None
+        gap = await _completion_gap()
+        if not source_check_available or (gap is not None and reason == REPEATED_GREEN_SOURCE):
+            return None
+        needs_repair = gap is not None and not isinstance(gap, ManagedSourceGap)
+        return AgentResult(
+            done=False,
+            summary=str(gap) if needs_repair else "Исходники переданы на финальную проверку.",
+            files=written, steps=steps, transcript=convo,
+            stop_reason=SOURCE_REPAIR_HANDOFF if needs_repair else SOURCE_FINALIZATION_HANDOFF,
+            needs_finalization=True,
+            continuation_reason=reason, evidence=_evidence(),
+        )
+
+    async def _finish_authoring(steps: int) -> AgentResult:
+        candidate = await _authoring_handoff(steps, AUTHORING_BUDGET_EXHAUSTED)
+        return candidate or AgentResult(
+            done=False,
+            summary="Ограниченная работа с исходниками завершена; готовность не подтверждена.",
+            files=written, steps=steps, transcript=convo,
+            stop_reason=AUTHORING_BUDGET_EXHAUSTED, evidence=_evidence(),
+        )
+
     retained_only = kimi_repair and not kimi_repair_paths
     async with httpx.AsyncClient() as client:
         for step in range(start_step, effective_max_steps):
             restoring = saved_frame is not None and step == start_step
+            if not restoring and bounded_authoring and source_session_exhausted(
+                authoring_step_offset + step, continuation, repair=source_repair or bounded_repair,
+            ):
+                return await _finish_authoring(step)
             if retained_only and not restoring:
                 return AgentResult(
                     done=False, summary="Проверяю сохранённый черновик.",
@@ -2405,7 +2481,9 @@ async def _run_native_segment(
                 async with trace_tool(emit, step, Action("build", {})) as invocation:
                     checked = await invocation.execute(execute)
                     checkpoint_at = asyncio.get_running_loop().time()
-                    _remember_build_check(checked)
+                    # A periodic check can run while the product is still being
+                    # implemented; it does not spend the author's finishing turn.
+                    await _remember_build_check(checked, record_candidate=False)
                     _invalidate_proofs("build")
                     if last_build_ok:
                         proof_after_write.add("build")
@@ -2702,6 +2780,7 @@ async def _run_native_segment(
                             repair_read_attempts=sorted(repair_read_attempts),
                             repair_targeted_read_used=repair_targeted_read_used,
                             last_build_ok=last_build_ok, wrote_since_build=wrote_since_build,
+                            checked_source_hash=checked_source_hash,
                             edit_tool_choice_ignored=edit_tool_choice_ignored,
                             no_write_turns=no_write_turns,
                             non_entry_writes_before_entry=non_entry_writes_before_entry,
@@ -3120,6 +3199,7 @@ async def _run_native_segment(
             product_progress_this_turn = False
             inspection_actions: list[Action] = []
             checked_build_this_turn = False
+            repeated_green_source = False
             ops_this_turn = 0  # executed (non-done) tool ops this turn
             infra_this_turn = 0  # of those, how many died on infra
             for tu in tool_uses:
@@ -3352,7 +3432,7 @@ async def _run_native_segment(
                     ):
                         product_progress_this_turn = True
                 elif name == "build":
-                    _remember_build_check(obs)
+                    repeated_green_source = await _remember_build_check(obs)
                     checked_build_this_turn = True
                 if obs.get("ok"):
                     successful_tools[name] = successful_tools.get(name, 0) + 1
@@ -3584,6 +3664,10 @@ async def _run_native_segment(
                     )
                 results = [{"type": "text", "text": detail}]
             convo.append({"role": "user", "content": results})
+            if repeated_green_source and not wrote_since_build and bounded_authoring:
+                candidate = await _authoring_handoff(step + 1, REPEATED_GREEN_SOURCE)
+                if candidate is not None:
+                    return candidate
             if (
                 directed and active_path is not None and active_path not in written
                 and no_write_turns >= len(strategies)
@@ -3614,6 +3698,8 @@ async def _run_native_segment(
             if no_write_turns >= _NO_WRITE_ABORT_AT:
                 return await _finish_exploration(steps=step + 1)
 
+    if bounded_authoring:
+        return await _finish_authoring(effective_max_steps)
     # Hard stop means no more provider calls. A local build decides whether the
     # tree can ship; otherwise the caller restores the last green snapshot.
     return await _finish_without_provider(
@@ -3634,7 +3720,8 @@ NativeSegmentRunner = Callable[
 
 _CONTINUATION_TERMINAL_REASONS = frozenset(
     {"error", "infra_error", "provider_error", "provider_stopped_red", "finalization_reserve",
-     "managed_source_contract_unresolved", "output_limit", "incomplete_response"}
+     "managed_source_contract_unresolved", "output_limit", "incomplete_response",
+     AUTHORING_BUDGET_EXHAUSTED}
 )
 
 
@@ -3689,6 +3776,7 @@ async def _run_native_segments(
     snapshot_files: Callable[[], Awaitable[dict[str, str]]] | None = None,
     edit_deadline: datetime | None = None,
     continuation: ExecutionDriver | None = None,
+    bounded_authoring: bool = False,
 ) -> AgentResult:
     """Continue one native build without creating another run or workspace.
 
@@ -3818,7 +3906,7 @@ async def _run_native_segments(
             combined.stop_reason = "max_steps"
         if (
             ((result.done or result.needs_finalization) and not budget_boundary)
-            or segment_limit == 1
+            or segment_limit == 1 or bounded_authoring
         ):
             return combined
         if result.stop_reason in _CONTINUATION_TERMINAL_REASONS:
@@ -3923,6 +4011,7 @@ async def run_native_build(
     directed_path: str | None = None,
     allow_filtered_source_handoff: bool = False,
     first_preview: bool = False,
+    bounded_authoring: bool = False,
 ) -> AgentResult:
     """Run one native generation, optionally continuing inside the same run."""
     response_recovery = response_recovery or ResponseRecovery()
@@ -3930,6 +4019,7 @@ async def run_native_build(
         execute, recovery=recovery, recovery_binding=recovery_binding,
     )
     prior_source_writes = False
+    authoring_steps = 0
     prior_managed_rejection: str | None = None
     product_handoff = _ProductHandoff()
 
@@ -3938,8 +4028,11 @@ async def run_native_build(
         segment_check: _CompletionCheck | None,
         initial_files: Mapping[str, str],
     ) -> AgentResult:
-        nonlocal prior_source_writes, prior_managed_rejection
+        nonlocal prior_source_writes, prior_managed_rejection, authoring_steps
         outer = continuation.context.get("native_outer") if continuation is not None else None
+        authoring_steps = max(
+            authoring_steps, int(outer.get("total_steps", 0)) if isinstance(outer, dict) else 0,
+        )
         first_segment = not isinstance(outer, dict) or outer.get("segment") == 1
         result = await _run_native_segment(
             model=model,
@@ -3979,7 +4072,10 @@ async def run_native_build(
             allow_filtered_source_handoff=allow_filtered_source_handoff,
             product_handoff=product_handoff,
             first_preview=first_preview,
+            bounded_authoring=bounded_authoring,
+            authoring_step_offset=authoring_steps,
         )
+        authoring_steps += result.steps
         if (
             product_handoff.outstanding is not None
             and result.stop_reason in {"output_limit", "incomplete_response"}
@@ -4004,6 +4100,7 @@ async def run_native_build(
         initial_files=initial_files,
         snapshot_files=snapshot_files,
         edit_deadline=edit_deadline, continuation=continuation,
+        bounded_authoring=bounded_authoring,
     )
     if continuation is not None:
         continuation.context.pop("native_outer", None)

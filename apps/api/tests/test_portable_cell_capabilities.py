@@ -79,7 +79,7 @@ def test_main_stack_guide_keeps_next_max_tools_and_preserves_legacy_selection():
         "Database-backed application tests belong in full_build",
         "after the controller applies project migrations",
         "Declare custom fast_check tests only when they can run without the project database",
-        "controller runs pnpm build followed by pnpm test for the managed root Next stack",
+        "A preview can be built without a product test suite",
         "Preserve an existing database-test opt-in flag so the database suite runs",
         "append node --test tests/<file>.mjs after the package tests",
         "SQL integration tests remain useful storage/isolation checks",
@@ -143,7 +143,7 @@ def test_managed_next_done_hands_product_suites_to_the_controller(commands, cwd)
     assert max_source_completion_gap("Список покупок", files, portable=True) is None
 
 
-def test_managed_root_next_package_is_a_declared_suite_without_manifest_boilerplate():
+def test_managed_root_next_package_can_build_with_or_without_a_test_script():
     from yleum_api.services.max_generation_contract import max_source_completion_gap
 
     files = _shopping_source_with_final_tests(cwd="./")
@@ -151,7 +151,7 @@ def test_managed_root_next_package_is_a_declared_suite_without_manifest_boilerpl
     package = json.loads(files["package.json"])
     del package["scripts"]["test"]
     files["package.json"] = json.dumps(package)
-    assert "declared test task" in max_source_completion_gap("Список покупок", files, portable=True)
+    assert max_source_completion_gap("Список покупок", files, portable=True) is None
 
 
 def test_primary_action_leaves_unproved_secondary_features_out_of_the_source_gate():
@@ -160,21 +160,6 @@ def test_primary_action_leaves_unproved_secondary_features_out_of_the_source_gat
     files = _shopping_source_with_final_tests()
     request = "Список покупок. Покажи историю покупок."
     assert "история действий" in max_source_completion_gap(request, files, portable=True)
-    assert "tests/first-use.test.mjs" in max_source_completion_gap(
-        request, files, portable=True, primary_action_only=True,
-    )
-    for placeholder in (
-        "test.skip('shop from the catalog', async () => exerciseFirstUse(journey));",
-        "test('shop from the catalog', async () => {});",
-        "test('shop from the catalog', async () => { exerciseFirstUse(journey); });",
-    ):
-        files["tests/first-use.test.mjs"] = placeholder
-        assert "tests/first-use.test.mjs" in max_source_completion_gap(
-            request, files, portable=True, primary_action_only=True,
-        )
-    files["tests/first-use.test.mjs"] = (
-        "test('shop from the catalog', async () => exerciseFirstUse(journey));"
-    )
     assert max_source_completion_gap(
         request, files, portable=True, primary_action_only=True,
     ) is None
@@ -184,30 +169,22 @@ def test_primary_action_leaves_unproved_secondary_features_out_of_the_source_gat
     )
 
     package = json.loads(files["package.json"])
-    package["scripts"]["test"] = "node --test tests/starter.test.mjs tests/first-use.test.mjs"
+    del package["scripts"]["test"]
     files["package.json"] = json.dumps(package)
     assert max_source_completion_gap(
         request, files, portable=True, primary_action_only=True,
     ) is None
-    del package["scripts"]["test"]
-    files["package.json"] = json.dumps(package)
-    assert "declared test task" in max_source_completion_gap(
-        request, files, portable=True, primary_action_only=True,
-    )
 
 
-@pytest.mark.parametrize("command,accepted", [
-    (["pnpm", "build"], True), (["pnpm", "custom-build"], False),
-])
-def test_legacy_build_only_requires_a_test_unless_the_controller_supplies_it(command, accepted):
+@pytest.mark.parametrize("command", [["pnpm", "build"], ["pnpm", "custom-build"]])
+def test_legacy_build_task_can_generate_without_a_test_task(command):
     from yleum_api.services.max_generation_contract import max_source_completion_gap
 
     files = _shopping_source_with_final_tests()
     manifest = json.loads(files[".omnia/cell.json"])
     manifest["tasks"] = [{"name": "compile", "role": "build", "argv": command}]
     files[".omnia/cell.json"] = json.dumps(manifest)
-    gap = max_source_completion_gap("Список покупок", files, portable=True)
-    assert (gap is None) is accepted
+    assert max_source_completion_gap("Список покупок", files, portable=True) is None
 
 
 @pytest.mark.parametrize("cwd", ["", "/", "..", "subproject"])

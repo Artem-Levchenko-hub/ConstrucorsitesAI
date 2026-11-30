@@ -557,7 +557,7 @@ def build_max_product_contract(
         completion = "" if coordinator_handoff else " Pass build and signed runtime_check."
         contract = (
             "PORTABLE MAX PRODUCT ACCEPTANCE: implement the complete requested product, "
-            f"and declare real build/test/service commands.{completion} "
+            f"and declare the commands that build and serve it.{completion} "
             "Do not fabricate user data or integration success. Explicit brief coverage: "
             + ", ".join(label for _key, label, _needles in capabilities)
         )
@@ -727,7 +727,7 @@ def max_source_completion_gap(
     if portable and primary_action_only and allow_unconfirmed_preview and not api_only:
         from yleum_api.services.portable_cell_contract import portable_source_gap
 
-        return portable_source_gap(files, [], require_test_task=False)
+        return portable_source_gap(files, [])
 
     stylesheet_gap = disconnected_component_styles_gap(
         files, (path for path in files if path.endswith(".tsx") and _is_product_source(path)),
@@ -757,7 +757,7 @@ def max_source_completion_gap(
         from yleum_api.services.portable_cell_contract import portable_source_gap
 
         if primary_action_only and not api_only:
-            return portable_source_gap(files, [], require_first_use_test=True)
+            return portable_source_gap(files, [])
 
         def implemented_capabilities(modules: Mapping[str, str]) -> frozenset[str]:
             managed_capabilities = management_implemented_capabilities(files)

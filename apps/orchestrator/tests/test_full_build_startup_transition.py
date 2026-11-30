@@ -309,7 +309,7 @@ async def test_real_router_emits_only_exact_successful_full_build_restart(
         "preview-build", "preview-start", "preview-unknown",
     ],
 )
-async def test_full_build_advises_only_preview_test_failures(
+async def test_full_build_defers_preview_tests_but_keeps_strict_and_technical_failures(
     tmp_path, monkeypatch, omitted_package, failure,
 ):
     pytest.importorskip("fcntl", reason="Real execution requires POSIX controller locks")
@@ -324,7 +324,9 @@ async def test_full_build_advises_only_preview_test_failures(
     from yleum_orchestrator.services.machine_services import MachineServiceFailed
 
     node_test = ["node", "tests/split-contract.mjs"]
-    failing_command = ["pnpm", "build"] if failure == "preview-build" else node_test
+    failing_command = (
+        ["pnpm", "build"] if failure in {"preview-build", "preview-unknown"} else node_test
+    )
     commands = []
 
     async def start(argv, _cwd, mutation):
@@ -389,8 +391,9 @@ async def test_full_build_advises_only_preview_test_failures(
         assert outcome.exit_code == 0
         assert len(capture_calls) == 1
         assert record["compiled_asset_receipt"] == {
-            "collector_version": "next-fixed-data-v1", "product_test_failed": True,
+            "collector_version": "next-fixed-data-v1", "product_test_deferred": True,
         }
+        assert outcome.product_test_deferred is True
         adapter._activate_runtime.assert_awaited_once()
     elif failure == "preview-start":
         assert outcome.exit_code == 1
@@ -400,7 +403,9 @@ async def test_full_build_advises_only_preview_test_failures(
         assert outcome.exit_code == 1
         assert capture_calls == []
         adapter._activate_runtime.assert_not_awaited()
-    if failure == "preview-build":
-        assert commands[-1] == ["pnpm", "build"]
-    else:
+    if failure == "strict-test":
         assert commands[-3:] == [["pnpm", "build"], ["pnpm", "test"], node_test]
+        assert outcome.product_test_deferred is False
+    else:
+        assert commands[-1] == ["pnpm", "build"]
+        assert ["pnpm", "test"] not in commands and node_test not in commands

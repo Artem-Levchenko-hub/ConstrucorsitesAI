@@ -85,6 +85,11 @@ from yleum_api.services.agent_tool_diagnostics import (
     skipped_tool_diagnostic,
     trace_tool,
 )
+from yleum_api.services.generation.authoring_budget import (
+    AUTHORING_BUDGET_EXHAUSTED,
+    REPEATED_GREEN_SOURCE,
+    source_session_exhausted,
+)
 from yleum_api.services.generation.continuation import (
     RecoveryBindingReader,
     RecoveryObserver,
@@ -156,6 +161,7 @@ class _LegacyLoopFrame(BaseModel):
     pending_source_build: bool
     submitted_source_hash: str | None = Field(default=None, exclude_if=lambda v: v is None)
     checked_source_hash: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    authoring_source_origin: str | None = Field(default=None, exclude_if=lambda v: v is None)
     red_build_streak: NonNegativeInt
     writes_since_build: NonNegativeInt
     paths_since_build: list[str]
@@ -535,6 +541,12 @@ def _source_inventory_error(files: Mapping[str, str] | None) -> str | None:
     return None
 
 
+def _product_source_hash(files: Mapping[str, str]) -> str:
+    return source_fingerprint({
+        path: content for path, content in files.items() if _is_product_source(path)
+    })
+
+
 def _editable_source_record(path: str, files: Mapping[str, str] | None) -> dict[str, object]:
     def withheld(reason: str) -> dict[str, object]:
         return {"complete": False, "withheld": reason}
@@ -663,6 +675,7 @@ async def run_agent_build(
     bounded_repair: bool = False,
     allow_filtered_source_handoff: bool = False,
     first_preview: bool = False,
+    bounded_authoring: bool = False,
 ) -> AgentResult:
     """Continue a progressing candidate without a new run, cell or blind replay.
 
@@ -822,6 +835,7 @@ async def run_agent_build(
             bounded_repair=bounded_repair,
             allow_filtered_source_handoff=allow_filtered_source_handoff,
             first_preview=first_preview,
+            bounded_authoring=bounded_authoring, authoring_step_offset=total_steps,
         )
         restored = None
         cumulative_files.update(result.files)
@@ -839,7 +853,7 @@ async def run_agent_build(
             result.done = result.needs_finalization = False
             result.proof_checkpoint = None
             result.stop_reason = "max_steps"
-        if result.done or result.needs_finalization:
+        if result.done or result.needs_finalization or bounded_authoring:
             return finish(result)
         if result.stop_reason not in {"max_steps", "looping", "exploring", "stalled"}:
             return finish(result)
@@ -923,6 +937,8 @@ async def _run_agent_segment(
     allow_filtered_source_handoff: bool = False,
     discovery_history: list[dict[str, Any]] | None = None,
     first_preview: bool = False,
+    bounded_authoring: bool = False,
+    authoring_step_offset: int = 0,
 ) -> AgentResult:
     """Drive the plan→act→observe loop until the model says done or budget hits.
 
@@ -936,6 +952,7 @@ async def _run_agent_segment(
     # they arrived. Give only this builder bounded response/accounting headroom;
     # injected completers and other callers retain their existing budgets.
     uses_gateway = complete is None
+    bounded_authoring = bounded_authoring and coordinator_handoff and snapshot_files is not None
     complete = complete or partial(
         llm_client.complete_chat, timeout_seconds=_AGENT_RESPONSE_TIMEOUT_SECONDS,
     )
@@ -964,6 +981,8 @@ async def _run_agent_segment(
     last_build_ok: bool | None = None  # result of the most recent `build` action
     fast_check_fresh = False  # candidate check, never a runtime/release proof
     checked_source_hash: str | None = None
+    authoring_source_origin = None
+    source_check_available = True
     pending_source_build = False  # one build owed after successful actual source progress
     red_build_streak = 0  # consecutive failed builds → escalate to the strong model
     # Build-pressure / rotation guard: counts writes since the last `build` so the
@@ -1024,6 +1043,7 @@ async def _run_agent_segment(
         content_receipts_seen = saved_frame.content_receipts_seen
         last_build_ok, fast_check_fresh = saved_frame.last_build_ok, saved_frame.fast_check_fresh
         checked_source_hash = saved_frame.checked_source_hash
+        authoring_source_origin = saved_frame.authoring_source_origin
         pending_source_build, red_build_streak = (
             saved_frame.pending_source_build, saved_frame.red_build_streak,
         )
@@ -1046,10 +1066,14 @@ async def _run_agent_segment(
     # The executor can synchronize physical source during build without returning
     # obs.files. Reuse its latest post-action snapshot, never the write inventory.
     completion_inventory = None
-    if snapshot_files is not None and (saved_frame is not None or discovery_history):
+    if snapshot_files is not None and (
+        bounded_authoring or continuation is not None or saved_frame is not None or discovery_history
+    ):
         # A cold/next-segment call must validate retained readings before they
         # reach a new provider request, not only after its first tool execution.
         completion_inventory = dict(await snapshot_files())
+        if authoring_source_origin is None:
+            authoring_source_origin = _product_source_hash(completion_inventory)
 
     def completion_action(reply: str) -> Action | None:
         action = parse_action(reply)
@@ -1156,6 +1180,8 @@ async def _run_agent_segment(
         return edit_source_changed is not None and not edit_source_changed()
 
     def _source_completion_gap() -> str | None:
+        nonlocal source_check_available
+        source_check_available = True
         if completion_check is None:
             return None
         inventory_error = _source_inventory_error(completion_inventory)
@@ -1166,10 +1192,12 @@ async def _run_agent_segment(
             # Legacy source admission earns no native runtime/tool proof counters.
             gap = completion_check(dict(completion_inventory), {})
         except Exception as exc:
+            source_check_available = False
             return f"Product acceptance check failed: {type(exc).__name__}."
         if gap is None:
             return None
         if not isinstance(gap, str) or not gap.strip():
+            source_check_available = False
             return "Product acceptance check returned invalid feedback."
         detail = bounded_redacted_diagnostic(gap, max_bytes=_MAX_OBS_CHARS)
         return gap.with_diagnostic(detail) if isinstance(gap, ManagedSourceGap) else detail
@@ -1273,11 +1301,12 @@ async def _run_agent_segment(
             )
         return fallback
 
-    async def _record_build_observation(obs: dict[str, Any], step_no: int) -> None:
+    async def _record_build_observation(obs: dict[str, Any], step_no: int) -> bool:
         nonlocal last_build_ok, pending_truncation, fast_check_fresh
         nonlocal checked_source_hash
         nonlocal writes_since_build, rewrites_since_build, blocked_rewrites
         nonlocal build_pressure_nudged, red_build_streak
+        previous_checked_source = checked_source_hash if fast_check_fresh else None
         # Only a positive executor receipt proves the check; truthy strings do not.
         last_build_ok = obs.get("ok") is True
         if last_build_ok:
@@ -1285,7 +1314,7 @@ async def _run_agent_segment(
         fast_check_fresh = last_build_ok
         checked_source_hash = (
             source_fingerprint(completion_inventory)
-            if sol_check_on_done and last_build_ok and completion_inventory is not None
+            if last_build_ok and completion_inventory is not None
             else None
         )
         writes_since_build = rewrites_since_build = blocked_rewrites = 0
@@ -1297,6 +1326,7 @@ async def _run_agent_segment(
             red_build_streak += 1
             if red_build_streak >= _RED_BUILD_ESCALATE_AT:
                 await _escalate(step_no, "red_build")
+        return checked_source_hash is not None and checked_source_hash == previous_checked_source
 
     def _can_finalize_source() -> bool:
         return (
@@ -1341,6 +1371,42 @@ async def _run_agent_segment(
             stopped, summary="Черновик передан на финальную проверку.",
             stop_reason=SOURCE_FINALIZATION_HANDOFF, needs_finalization=True,
             continuation_reason=stopped.stop_reason,
+        )
+
+    async def _authoring_handoff(step_no: int, reason: str) -> AgentResult | None:
+        """Transfer current source for real checks, never infer publication from green."""
+        nonlocal completion_inventory
+        if (
+            not bounded_authoring or pending_truncation or _source_change_pending()
+            or not any(_is_product_source(path) for path in written)
+            or (product_work is not None and product_work.detail)
+            or any(max_model_write_rejection(path, content) for path, content in written.items())
+        ):
+            return None
+        assert snapshot_files is not None
+        completion_inventory = dict(await snapshot_files())
+        if not _has_handoff_inventory():
+            return None
+        assert completion_inventory is not None
+        if authoring_source_origin == _product_source_hash(completion_inventory):
+            return None
+        gap = _source_completion_gap()
+        if not source_check_available or (gap is not None and reason == REPEATED_GREEN_SOURCE):
+            return None
+        candidate = _handoff_source(AgentResult(
+            done=False, summary="Исходники переданы на проверку.", files=written,
+            steps=step_no, transcript=convo, stop_reason=reason,
+        ))
+        return replace(candidate, stop_reason=SOURCE_REPAIR_HANDOFF, summary=gap) if (
+            gap is not None and not isinstance(gap, ManagedSourceGap)
+        ) else candidate
+
+    async def _finish_authoring(step_no: int) -> AgentResult:
+        candidate = await _authoring_handoff(step_no, AUTHORING_BUDGET_EXHAUSTED)
+        return candidate or AgentResult(
+            done=False, summary="Ограниченная работа с исходниками завершена; готовность не подтверждена.",
+            files=written, steps=step_no, transcript=convo,
+            stop_reason=AUTHORING_BUDGET_EXHAUSTED,
         )
 
     async def _finish_durable_source_window(
@@ -1417,6 +1483,10 @@ async def _run_agent_segment(
 
     for step in range(start_step, max_steps):
         restoring = saved_frame is not None and step == start_step
+        if not restoring and bounded_authoring and source_session_exhausted(
+            authoring_step_offset + step, continuation, repair=bounded_repair,
+        ):
+            return await _finish_authoring(step)
         submitted_source_hash = saved_frame.submitted_source_hash if saved_frame else None
         if (not restoring and continuation is not None and sol_check_on_done
                 and pending_source_build and not fast_check_fresh and completion_inventory):
@@ -1601,6 +1671,7 @@ async def _run_agent_segment(
                             pending_source_build=pending_source_build,
                             submitted_source_hash=submitted_source_hash,
                             checked_source_hash=checked_source_hash,
+                            authoring_source_origin=authoring_source_origin,
                             red_build_streak=red_build_streak, writes_since_build=writes_since_build,
                             paths_since_build=sorted(paths_since_build),
                             rewrites_since_build=rewrites_since_build,
@@ -2335,8 +2406,9 @@ async def _run_agent_segment(
                 )
         else:
             infra_dead_streak = 0
+        repeated_green_source = False
         if action.name == "build":
-            await _record_build_observation(obs, step)
+            repeated_green_source = await _record_build_observation(obs, step)
             if sol_check_on_done and fast_check_fresh and (
                 source_before != source_after or obs.get("files") or obs.get("environment_mutated")
             ):
@@ -2434,6 +2506,10 @@ async def _run_agent_segment(
                 )
         if repeated_managed_gap and managed_gap is not None:
             return _managed_source_stop(managed_gap, step)
+        if repeated_green_source and fast_check_fresh and bounded_authoring:
+            candidate = await _authoring_handoff(step + 1, REPEATED_GREEN_SOURCE)
+            if candidate is not None:
+                return candidate
         if boundary_edit and no_write_streak:
             return _ship_green_or(_exploration_failure(step), step, "explore")
         if no_write_streak == (_EDIT_NO_WRITE_NUDGE_AT if edit_mode else _NO_WRITE_NUDGE_AT):
@@ -2444,6 +2520,8 @@ async def _run_agent_segment(
             done=False, summary="Ответ модели обрезан; завершение ещё не подтверждено.",
             files=written, steps=max_steps, transcript=convo, stop_reason="output_limit",
         )
+    if bounded_authoring:
+        return await _finish_authoring(max_steps)
     if (
         continuation is None and edit_deadline is not None
         and datetime.now(UTC) >= edit_deadline and _can_finalize_source()

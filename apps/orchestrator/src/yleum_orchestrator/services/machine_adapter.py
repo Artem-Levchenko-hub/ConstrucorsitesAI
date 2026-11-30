@@ -77,7 +77,8 @@ from yleum_orchestrator.services.machine_startup import (
 )
 from yleum_orchestrator.services.next_compilation_capture import (
     full_build_tasks,
-    next_build_with_tests,
+    is_preview_build,
+    preview_test_tasks,
 )
 from yleum_orchestrator.services.next_type_preparation import (
     NEXT_TYPE_PREPARATION_PHASE,
@@ -135,9 +136,9 @@ _CORE_RESERVED_ENV = frozenset({
 
 
 def _node_preflight_commands(
-    manifest: MachineManifest,
+    manifest: MachineManifest, *, preview: bool = False,
 ) -> list[tuple[str, list[str], str, int]]:
-    if not node_manifest_commands(manifest):
+    if not (node_manifest_commands(manifest) or (preview and manifest.root_next_build)):
         return []
     # Fresh portable volumes have source but no installed dependencies. Every
     # preflight shares the request's deadline, child fence and replay journal.
@@ -497,6 +498,7 @@ class MachineAdapter:
                         exit_code=status.result.exit_code or 0,
                         output=status.result.output,
                         timed_out=status.result.timed_out,
+                        product_test_deferred=status.result.product_test_deferred,
                     )
                 if status.state in {"starting", "running"}:
                     active_names = {task.name for task in manifest.tasks}
@@ -507,9 +509,17 @@ class MachineAdapter:
                         "full_build",
                         "restore_runtime",
                     }:
-                        active_names.update(name for name, *_ in _node_preflight_commands(manifest))
+                        active_names.update(
+                            name for name, *_ in _node_preflight_commands(
+                                manifest, preview=is_preview_build(request),
+                            )
+                        )
                     if request.task_role in {"full_build", "restore_runtime"}:
-                        active_names.update(task.name for task in full_build_tasks(manifest))
+                        active_names.update(
+                            task.name for task in full_build_tasks(
+                                manifest, preview=is_preview_build(request),
+                            )
+                        )
                     if status.phase in active_names:
                         operation_id = uuid5(request.operation_id, status.phase)
                         try:
@@ -746,14 +756,24 @@ class MachineAdapter:
                     raise
 
     @staticmethod
-    def _request_digest(manifest: MachineManifest, request: Any) -> str:
+    def _request_digest(
+        manifest: MachineManifest, request: Any, *, legacy_preview: bool = False,
+    ) -> str:
         release_plan: dict[str, Any] = {}
         if request.task_role in {"full_build", "restore_runtime"}:
-            effective = full_build_tasks(manifest)
-            if effective != [task for task in manifest.tasks if task.role == "full_build"]:
+            preview = is_preview_build(request) and not legacy_preview
+            effective = full_build_tasks(manifest, preview=preview)
+            declared = [task for task in manifest.tasks if task.role == "full_build"]
+            if preview or effective != declared:
                 release_plan["effective_next_full_build_v1"] = [
                     task.model_dump(mode="json") for task in effective
                 ]
+            if preview:
+                release_plan["preview_compile_plan_v1"] = {
+                    "deferred_tests": [
+                        task.model_dump(mode="json") for task in preview_test_tasks(manifest)
+                    ],
+                }
         return hashlib.sha256(
             json.dumps(
                 {
@@ -801,8 +821,12 @@ class MachineAdapter:
         work_seconds = machine_remaining_seconds(remaining_shell_work(request.timeout_seconds))
         request_deadline = time.monotonic() + work_seconds
         role = request.task_role
-        if role == "build" and not any(task.role == "test" for task in manifest.tasks):
-            raise ValueError("portable build requires a declared test task")
+        preview = is_preview_build(request)
+        product_test_deferred = preview and bool(preview_test_tasks(manifest))
+        if role == "build" and not any(
+            task.role in {"build", "test"} for task in manifest.tasks
+        ):
+            raise ValueError("portable build requires a declared build or test task")
         if role:
             roles = (
                 ("bootstrap", "build", "test")
@@ -815,16 +839,35 @@ class MachineAdapter:
                 (task.name, task.argv, task.cwd, task.timeout_seconds)
                 for current_role in roles
                 for task in (
-                    full_build_tasks(manifest) if current_role == "full_build" else manifest.tasks
+                    full_build_tasks(manifest, preview=preview)
+                    if current_role == "full_build" else manifest.tasks
                 )
                 if task.role == current_role
             ]
-            if not commands:
+            interpreted_preview = preview and not manifest.root_next_build and all(
+                service.argv[0] in {"python", "python3", "ruby", "node"}
+                for service in manifest.services
+            )
+            if not commands and not interpreted_preview:
                 raise ValueError(f"manifest has no {role} task")
         else:
             commands = [("shell", ["sh", "-lc", request.cmd], ".", request.timeout_seconds)]
         machine, _backend = self.parts(state)
         digest = self._request_digest(manifest, request)
+        if preview:
+            existing = machine.state().get("operations", {}).get(str(request.operation_id), {})
+            legacy_digest = self._request_digest(manifest, request, legacy_preview=True)
+            if (
+                existing.get("kind") == "request"
+                and existing.get("epoch") == request.fencing_epoch
+                and existing.get("state") in {"completed", "failed", "timed_out"}
+                and existing.get("result") is not None
+                and existing.get("digest") == legacy_digest
+            ):
+                # Reuse exact terminal evidence from before preview deferred tests.
+                # Pending old plans retain their envelope conflict: never run the
+                # new schedule beside a previously dispatched command.
+                digest = legacy_digest
         mutation = LifecycleMutation(request.operation_id, request.fencing_epoch, digest)
         await machine.ensure(manifest, mutation)
         replayed = await machine.request_start(
@@ -839,6 +882,7 @@ class MachineAdapter:
                 exit_code=replayed.exit_code or 0,
                 output=replayed.output,
                 timed_out=replayed.timed_out,
+                product_test_deferred=replayed.product_test_deferred,
             )
 
         command_starts = 0
@@ -857,6 +901,7 @@ class MachineAdapter:
                 exit_code=exit_code,
                 output=output[-24000:],
                 timed_out=timed_out,
+                product_test_deferred=product_test_deferred,
             )
             stored = await machine.request_finish(mutation, terminal)
             structlog.get_logger(__name__).info(
@@ -870,12 +915,9 @@ class MachineAdapter:
                 output=stored.output,
                 timed_out=stored.timed_out,
                 start_timed_out=start_timed_out,
+                product_test_deferred=stored.product_test_deferred,
             )
 
-        product_tests = set()
-        if role == "full_build" and request.cmd == "omnia:full_build:preview":
-            product_tests = {task.name for task in next_build_with_tests(manifest)[1:]}
-        product_test_failed = False
         output: list[str] = []
         if role == "fast_check":
             try:
@@ -912,7 +954,13 @@ class MachineAdapter:
             getattr(self.settings, "cell_machine_command_heartbeat_seconds", 15)
         )
         if role in {"fast_check", "full_build", "restore_runtime"}:
-            commands = [*_node_preflight_commands(manifest), *commands]
+            preflight = _node_preflight_commands(manifest, preview=preview)
+            if preview and not preflight:
+                preflight = [
+                    (task.name, task.argv, task.cwd, task.timeout_seconds)
+                    for task in manifest.tasks if task.role == "bootstrap"
+                ]
+            commands = [*preflight, *commands]
         for name, argv, cwd, timeout in commands:
             await machine.request_heartbeat(
                 mutation,
@@ -963,27 +1011,18 @@ class MachineAdapter:
                             ),
                         )
                     output.append(f"{name} timed out; command process terminated")
-                    if name in product_tests:
-                        settled = await machine.exec_status(operation, operation_mutation)
-                        if settled.state == "completed" and type(settled.exit_code) is int:
-                            product_test_failed = True
-                            break
                     return await finish(
                         exit_code=124, output="\n".join(output), timed_out=True,
                     )
                 if result.state == "completed":
                     output.append(f"[{name}] {result.output}")
                     if result.exit_code != 0:
-                        if name not in product_tests or type(result.exit_code) is not int:
-                            return await finish(
-                                exit_code=result.exit_code or 1,
-                                output="\n".join(output),
-                            )
-                        product_test_failed = True
+                        return await finish(
+                            exit_code=result.exit_code or 1,
+                            output="\n".join(output),
+                        )
                     break
                 await asyncio.sleep(0.2)
-            if product_test_failed:
-                break
         if role in {"full_build", "restore_runtime"}:
             try:
                 receipt = await self._project_migrations(state, request, verify_applied=True)
@@ -1003,12 +1042,8 @@ class MachineAdapter:
                 if compilation is None:
                     if role == "restore_runtime":
                         raise CellResourceError("restored compilation receipt unavailable")
-                    if product_test_failed:
-                        raise CellResourceError(
-                            "preview compilation receipt unavailable after test failure",
-                        )
-                elif product_test_failed:
-                    compilation = {**compilation, "product_test_failed": True}
+                elif product_test_deferred:
+                    compilation = {**compilation, "product_test_deferred": True}
                 await self._activate_runtime(state, manifest, request)
                 if role == "restore_runtime":
                     await self._require_restored_source_revision(compiler_backend, request)

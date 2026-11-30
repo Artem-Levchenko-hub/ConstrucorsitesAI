@@ -344,6 +344,7 @@ class WorkspaceAgentExecResponse(BaseModel):
     environment_mutated: bool
     project_migration_receipt: dict[str, Any] | None = None
     compiled_asset_receipt: dict[str, Any] | None = None
+    product_test_deferred: bool = Field(default=False, exclude_if=lambda value: value is False)
 
 
 class WorkspaceAgentCommandBinding(BaseModel):

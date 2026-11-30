@@ -176,8 +176,13 @@ class MachineManifest(_StrictModel):
     data_stores: list[MachineDataStore] = Field(default_factory=list)
     # Derived from the revision's package, never trusted from the manifest or
     # serialized into an existing checkpoint/environment identity.
+    _root_next_build: bool = PrivateAttr(default=False)
     _root_next_test_script: str | None = PrivateAttr(default=None)
     _root_next_test_files: frozenset[str] = PrivateAttr(default_factory=frozenset)
+
+    @property
+    def root_next_build(self) -> bool:
+        return self._root_next_build
 
     @property
     def root_next_test_script(self) -> str | None:
@@ -288,9 +293,10 @@ class MachineManifest(_StrictModel):
                 if (
                     isinstance(dependencies, dict) and "next" in dependencies
                     and isinstance(scripts, dict) and scripts.get("build") == "next build"
-                    and isinstance(scripts.get("test"), str) and bool(scripts["test"].strip())
                 ):
-                    manifest._root_next_test_script = scripts["test"]
+                    manifest._root_next_build = True
+                    if isinstance(scripts.get("test"), str) and scripts["test"].strip():
+                        manifest._root_next_test_script = scripts["test"]
                     manifest._root_next_test_files = frozenset(
                         path for path in files if path.startswith("tests/")
                     )

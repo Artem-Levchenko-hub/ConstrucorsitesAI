@@ -19,6 +19,7 @@ from yleum_api.services.generation.contracts import (
     GenerationRuntime,
     ProjectGenerationFacts,
     SourceBaseline,
+    uses_autonomous_max_source_repair,
     uses_single_max_source_repair,
 )
 from yleum_api.services.generation.file_transforms import _merge_seeded_agent_files
@@ -634,6 +635,7 @@ async def execute_agent_turn(
                 snapshot_files=snapshot_reader if callable(snapshot_reader) else None,
                 allow_max_bash=_max_shell_enabled,
                 bounded_repair=bounded_repair,
+                bounded_authoring=uses_autonomous_max_source_repair(runtime),
                 directed_path=directed_path,
                 portable_cell=portable_cell,
                 coordinator_handoff=coordinator_handoff,
@@ -698,6 +700,7 @@ async def execute_agent_turn(
             completion_check=_completion_check,
             report_managed_build_gap=uses_single_max_source_repair(runtime),
             bounded_repair=bounded_repair,
+            bounded_authoring=uses_autonomous_max_source_repair(runtime),
             ship_green_on_abort=get_settings().agent_ship_green_on_abort,
             edit_mode=_is_edit,
             bare_mode=plan.bare_stack,

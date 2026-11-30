@@ -1831,6 +1831,21 @@ def _tracked_command_wire(workspace, run, operation):
     return request, response, receipt
 
 
+def test_deferred_suite_flag_is_bound_to_the_command_receipt():
+    from yleum_api.services.orchestrator_client import command_wire_digest
+
+    _, body, receipt = _tracked_command_wire(uuid4(), uuid4(), uuid4())
+    legacy = ProjectCellAgentExecResponse.from_json({**body, "command_receipt": receipt})
+    assert not legacy.product_test_deferred
+    assert "product_test_deferred" not in legacy.command_wire_json()
+    body["product_test_deferred"] = True
+    with pytest.raises(OrchestratorUnavailable):
+        ProjectCellAgentExecResponse.from_json({**body, "command_receipt": receipt})
+    receipt["response_sha256"] = command_wire_digest(body)
+    preview = ProjectCellAgentExecResponse.from_json({**body, "command_receipt": receipt})
+    assert preview.product_test_deferred and preview.command_wire_json() == body
+
+
 async def test_tracked_command_client_verifies_original_envelope_and_current_status_fence(
     monkeypatch,
 ):
