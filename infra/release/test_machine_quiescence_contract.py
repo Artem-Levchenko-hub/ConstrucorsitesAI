@@ -524,6 +524,17 @@ class PortableQuiescenceSourcesTests(unittest.TestCase):
             "services.machine_adapter", "services.next_compilation_capture",
         ))
 
+    def test_compile_only_preview_requires_the_matching_plan_response_and_journals(self):
+        before = self.checker._PORTABLE_QUIESCENCE_PREVIEW_BUILD_SOURCES
+        after = self.checker._PORTABLE_QUIESCENCE_PREVIEW_COMPILE_SOURCES
+        self.assertEqual(before.keys(), after.keys())
+        self.assertIn(after, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        self.assert_command_cohorts(before, after, (
+            "core.project_machine", "routers.workspace", "schemas.workspace",
+            "services.docker_cell_resources", "services.machine_adapter",
+            "services.next_compilation_capture", "services.project_machine",
+        ))
+
     def test_disk_temp_successor_changes_only_the_reviewed_backend_and_keeps_predecessor(self):
         previous = self.checker._PORTABLE_QUIESCENCE_REDACTED_COMMAND_OUTPUT_SOURCES
         current = self.checker._PORTABLE_QUIESCENCE_DISK_TEMP_SOURCES

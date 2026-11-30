@@ -383,12 +383,25 @@ _PORTABLE_QUIESCENCE_PREVIEW_BUILD_SOURCES = {
     "services.machine_adapter": "827ca847b5ccbb35321330d4a4b71aacea147d990a8344313ae00ebe092139e9",
     "services.next_compilation_capture": "a538872e47528cd30c8a17ec302dc693c0d22f027d714bcc88de71fe8d71c303",
 }
+# The preview omits test-only stages while retaining fenced compile, startup
+# and terminal journals. Its result flag is valid only on the preview parent.
+_PORTABLE_QUIESCENCE_PREVIEW_COMPILE_SOURCES = {
+    **_PORTABLE_QUIESCENCE_PREVIEW_BUILD_SOURCES,
+    "core.project_machine": "66078b528a9f99292c79c832cf6c83cafdc795df093dc104a8a098946c75173d",
+    "routers.workspace": "74bfd22f259e29b94229ab2d8175d02b171d817acd6e4c297fe7415d4b801c73",
+    "schemas.workspace": "b339d598be5e3ecc4e4fb51ce271b2a049a402602ed7aeb80e1ec0f65892e76c",
+    "services.docker_cell_resources": "4dc55512e0a21158a544d3e7ead0e1f7346b5f642ba2770beca1abcaad565288",
+    "services.machine_adapter": "73776cda6449c7d166d83e6e4a3dfe3b14cb945306230e35de1ad3184cc5a6c3",
+    "services.next_compilation_capture": "bb086f6be024f7577375f54654448084546f64924af8d09342086a757b03cbb6",
+    "services.project_machine": "833a1f19ef9cbd454719325c33efda14dfe6186c77d69a360c85f7aec3e552ae",
+}
 _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_SHELL_DISPATCH_EVIDENCE_SOURCES,
     _PORTABLE_QUIESCENCE_SHELL_TIMEOUT_OBSERVER_SOURCES,
     _PORTABLE_QUIESCENCE_NEXT_BUILD_PLAN_SOURCES,
     _PORTABLE_QUIESCENCE_PNPM_REGISTRY_SOURCES,
     _PORTABLE_QUIESCENCE_PREVIEW_BUILD_SOURCES,
+    _PORTABLE_QUIESCENCE_PREVIEW_COMPILE_SOURCES,
 )
 _PORTABLE_QUIESCENCE_SOURCE_BUNDLES = tuple(
     {
@@ -1751,6 +1764,7 @@ def _command_terminal(record: dict, operation_id: str) -> str:
             str(UUID(operation_id)) != operation_id
             or result.operation_id != operation_id
             or result.state != record["state"]
+            or getattr(result, "product_test_deferred", False)
             or type(result.exit_code) is not int
             or not re.fullmatch(r"[0-9a-f]{64}", record["exec_id"])
         ):
@@ -1816,6 +1830,8 @@ def _shell_timeout_children(operations: dict) -> dict[str, tuple[str, datetime]]
                 or result.operation_id != parent_id or result.state != "completed"
                 or result.exit_code != 124 or not result.timed_out
                 or result.output != _SHELL_TIMEOUT_OUTPUT
+                or getattr(result, "product_test_deferred", False)
+                or getattr(response, "product_test_deferred", False)
                 or response.model_dump(mode="json") != parent["transport_response"]
                 or response.operation_id != parent_uuid or response.ok
                 or response.exit_code != result.exit_code or not response.timed_out

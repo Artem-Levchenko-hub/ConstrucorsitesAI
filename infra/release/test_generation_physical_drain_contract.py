@@ -476,6 +476,7 @@ class PhysicalContractTests(unittest.TestCase):
         for damage in (
             "child_uuid", "epoch", "role", "result_id", "body", "response_missing",
             "response_id", "revision", "termination", "producer", "running_exec",
+            "deferred_on_shell_result", "deferred_on_shell_response",
             "untyped_not_found", "exec_reappeared", "old_container", "absent_with_orphan", "orphan_task",
         ):
             with self.subTest(damage=damage), tempfile.TemporaryDirectory() as tmp:
@@ -499,6 +500,10 @@ class PhysicalContractTests(unittest.TestCase):
                     parent["result"]["operation_id"] = child
                 elif damage == "body":
                     parent["result"]["output"] = "user output" + parent["result"]["output"]
+                elif damage == "deferred_on_shell_result":
+                    parent["result"]["product_test_deferred"] = True
+                elif damage == "deferred_on_shell_response":
+                    parent["transport_response"]["product_test_deferred"] = True
                 elif damage == "response_missing":
                     del parent["transport_response"]
                 elif damage == "response_id":
