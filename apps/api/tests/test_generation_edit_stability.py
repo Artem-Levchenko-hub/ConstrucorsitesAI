@@ -1041,10 +1041,12 @@ async def test_generation_and_edit_forward_selected_model(edit_workspace, is_edi
 
 @pytest.mark.parametrize("native", [False, True])
 @pytest.mark.parametrize("is_edit", [False, True])
-async def test_coordinated_productive_turn_exceeds_400_actions(
+async def test_coordinated_productive_turn_hands_off_saved_work_at_the_limit(
     edit_workspace, monkeypatch, native, is_edit,
 ):
     from yleum_api.services import max_behavior_proof
+    from yleum_api.services.generation.authoring_budget import MAX_AUTHORING_TURNS
+
     run, initial, workspace, executed = edit_workspace
     calls = 0
     manifest = json.dumps({
@@ -1059,7 +1061,7 @@ async def test_coordinated_productive_turn_exceeds_400_actions(
         existing_features = {
             f"src/features/delivery/feature-{index}.tsx":
             f"export const Feature{index} = () => <div>Previous feature {index}</div>;"
-            for index in range(2, 442)
+            for index in range(2, MAX_AUTHORING_TURNS + 2)
         }
         initial.update(existing_features)
         workspace.update(existing_features)
@@ -1070,30 +1072,31 @@ async def test_coordinated_productive_turn_exceeds_400_actions(
     async def provider(*args, **kwargs):
         nonlocal calls
         calls += 1
-        if calls <= 441:
-            name, args = "write_file", {
-                "path": "src/app/page.tsx" if calls == 1
-                else f"src/features/delivery/feature-{calls}.tsx",
-                "content": "Catalog; Orders" if calls == 1
-                else f"export const Feature{calls} = () => <div>Feature {calls}</div>;",
-            }
-        elif calls == 442:
-            name, args = "build", {}
-        else:
-            name, args = "done", {"summary": "requested changes complete"}
+        assert calls <= MAX_AUTHORING_TURNS, "coordinator opened another authoring session"
+        arguments = {
+            "path": "src/app/page.tsx" if calls == 1
+            else f"src/features/delivery/feature-{calls}.tsx",
+            "content": "Catalog; Orders" if calls == 1
+            else f"export const Feature{calls} = () => <div>Feature {calls}</div>;",
+        }
         if native:
-            return turn(name, args)
-        return f'<omnia:action name="{name}">{json.dumps(args)}</omnia:action>'
+            return turn("write_file", arguments)
+        return f'<omnia:action name="write_file">{json.dumps(arguments)}</omnia:action>'
     monkeypatch.setattr(max_behavior_proof, "freeze_for_turn", freeze)
     result, failure = await run(
         provider, native=native, is_edit=is_edit, progressive=True,
         prompt_text="Update the existing product", generated_snapshot=True,
         coordinator=SimpleNamespace(source_edit_deadline=deadline),
     )
-    assert result.done and failure is None, (result.stop_reason, result.summary, failure)
-    assert calls == 443, (result.stop_reason, result.summary, result.needs_finalization)
-    assert result.steps >= 400
-    assert executed.count("write_file") > 10
-    assert workspace["src/app/page.tsx"] == "Catalog; Orders"
-    assert "Feature 441" in workspace["src/features/delivery/feature-441.tsx"]
+    assert failure is None and result.needs_finalization and not result.done
+    assert result.stop_reason == "source_finalization_handoff"
+    assert result.continuation_reason == "authoring_budget_exhausted"
+    assert result.segments == 1 and result.steps == calls == MAX_AUTHORING_TURNS
+    changed = {path: source for path, source in workspace.items() if initial.get(path) != source}
+    assert len(changed) == executed.count("write_file")
+    assert all(result.files[path] == source for path, source in changed.items())
+    assert changed["src/app/page.tsx"] == "Catalog; Orders"
+    assert f"<div>Feature {calls}</div>" in changed[f"src/features/delivery/feature-{calls}.tsx"]
+    following = f"src/features/delivery/feature-{calls + 1}.tsx"
+    assert workspace.get(following) == initial.get(following)
     assert workspace["src/lib/auth.ts"] == initial["src/lib/auth.ts"]
