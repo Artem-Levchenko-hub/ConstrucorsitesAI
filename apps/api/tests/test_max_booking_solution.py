@@ -36,7 +36,8 @@ async def test_installation_admits_one_technical_run_and_no_model_budget(test_en
     monkeypatch.setattr(settings, "generation_recovery_mode", "on")
     monkeypatch.setattr(max_booking, "require_max_studio_access", AsyncMock())
     monkeypatch.setattr(projects, "require_max_studio_access", AsyncMock())
-    monkeypatch.setattr(projects, "assert_can_create_project", AsyncMock())
+    check_project_limit = AsyncMock()
+    monkeypatch.setattr(projects, "assert_can_create_project", check_project_limit)
     monkeypatch.setattr(projects, "admit_new_project_cell", lambda _user: True)
     init_repo = Mock(return_value="a" * 40)
     monkeypatch.setattr(projects.repo_svc, "init_repo", init_repo)
@@ -54,6 +55,8 @@ async def test_installation_admits_one_technical_run_and_no_model_budget(test_en
     first, replay = await asyncio.gather(install(), install())
     assert first.id == replay.id
     assert init_repo.call_count == 1
+    check_project_limit.assert_awaited_once()
+    assert check_project_limit.await_args.args[1] == owner.id
     async with factory() as db:
         run = (await db.scalars(select(GenerationRun))).one()
         assert trusted_booking_install(run) and not acceptance_required(run)

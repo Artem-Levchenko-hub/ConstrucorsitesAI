@@ -104,10 +104,12 @@ def test_enforcement_is_on_by_default() -> None:
 
 def test_guarded_endpoints_reference_the_entitlement_service() -> None:
     # Defence against a refactor that silently drops a guard.
-    from yleum_api.routers import app_integrations, projects, runtime
+    from yleum_api.routers import app_integrations, max_booking, projects, runtime
     from yleum_api.services import cell_publication
 
-    assert "assert_can_create_project" in inspect.getsource(projects.create_project)
+    assert "assert_can_create_project" in inspect.getsource(projects.prepare_new_project)
+    for handler in (projects.create_project, max_booking.create_booking_project):
+        assert "prepare_new_project" in inspect.getsource(handler)
     assert "assert_can_publish" in inspect.getsource(cell_publication.submit_publication)
     assert "record_publication" in inspect.getsource(cell_publication.submit_publication)
     # Publication now runs only through the cell; the router hands it straight over.
