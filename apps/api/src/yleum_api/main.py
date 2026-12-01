@@ -42,6 +42,7 @@ from yleum_api.routers import max_analytics as max_analytics_router
 from yleum_api.routers import max_booking as max_booking_router
 from yleum_api.routers import max_integrations as max_integrations_router
 from yleum_api.routers import max_management as max_management_router
+from yleum_api.routers import max_module_projects as max_module_projects_router
 from yleum_api.routers import max_staff as max_staff_router
 from yleum_api.routers import max_staff_checkout as max_staff_checkout_router
 from yleum_api.routers import max_studio as max_studio_router
@@ -296,6 +297,7 @@ def create_app() -> FastAPI:
     app.include_router(integration_orders_router.router)
     app.include_router(max_analytics_router.router)
     app.include_router(max_booking_router.router)
+    app.include_router(max_module_projects_router.router)
     app.include_router(account_router.legal_router)
     app.include_router(projects_router.router)
     app.include_router(product_advice_router.router)

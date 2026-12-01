@@ -1,0 +1,424 @@
+"""Owner API for projects assembled from deterministic module source packages."""
+
+import asyncio
+from datetime import UTC, datetime
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Response
+from pydantic import ValidationError
+from sqlalchemy import select, text
+
+from yleum_api.core.crypto import encrypt_strong
+from yleum_api.core.deps import CurrentUserDep, SessionDep
+from yleum_api.core.errors import ApiError
+from yleum_api.core.ratelimit import rate_limit_chat_question
+from yleum_api.core.redis import get_redis
+from yleum_api.models.max_module_project import MaxModuleProject
+from yleum_api.models.max_project_config import MaxProjectConfig
+from yleum_api.models.project import Project
+from yleum_api.models.project_cell import ProjectCellWorkspace
+from yleum_api.models.snapshot import Snapshot
+from yleum_api.routers.integration_runtime import _request_gateway_ai
+from yleum_api.routers.max_studio import _save_cell_business_config
+from yleum_api.routers.projects import attach_first_snapshot, prepare_new_project
+from yleum_api.schemas.integration_runtime import RuntimeAIPublic, RuntimeAIRequest
+from yleum_api.schemas.max_module_apps import (
+    MODULE_THEME_PREFIX,
+    AssistantProfile,
+    AssistantSettings,
+    AssistantSettingsUpdate,
+    CreateModuleProject,
+    ModuleComposition,
+    ModuleInstallBinding,
+    ModuleInstallState,
+    ModuleProjectPublic,
+    ModuleTheme,
+    ModuleThemeState,
+    SuggestModuleTheme,
+)
+from yleum_api.schemas.max_studio import MaxPreviewSessionPublic, MaxProjectConfigPayload
+from yleum_api.schemas.project import ProjectCreate
+from yleum_api.services import orchestrator_client as orch
+from yleum_api.services import project_cell_runtime, repo
+from yleum_api.services.generation_deployment_drain import require_generation_admission
+from yleum_api.services.max_module_composition import THEMES, compile_module_project
+from yleum_api.services.max_module_package import assemble_module_sources
+from yleum_api.services.project_cells import get_or_create_workspace
+from yleum_api.services.promotion_permit import workspace_revision_digest
+from yleum_api.services.runtime_ai_idempotency import reserve_runtime_ai
+
+router = APIRouter(prefix="/api/max/module-projects", tags=["max-module-projects"])
+
+
+def _current_theme(config: MaxProjectConfigPayload, record: MaxModuleProject) -> ModuleTheme:
+    if config.brand_colors.startswith(MODULE_THEME_PREFIX):
+        try:
+            return ModuleTheme.model_validate_json(
+                config.brand_colors.removeprefix(MODULE_THEME_PREFIX)
+            )
+        except ValidationError:
+            pass
+    return THEMES[ModuleComposition.model_validate(record.composition).preset]
+
+
+async def _style_config(session: SessionDep, project: Project) -> MaxProjectConfig:
+    config = await session.get(MaxProjectConfig, project.id)
+    if config is None or config.owner_id != project.owner_id:
+        raise ApiError("conflict", "Настройки проекта недоступны", 409)
+    return config
+
+
+@router.get("/{project_id}/theme", response_model=ModuleThemeState)
+async def get_module_theme(
+    project_id: UUID,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+    response: Response,
+) -> ModuleThemeState:
+    project, record, _ = await _owned(session, project_id, current_user.id)
+    config = await _style_config(session, project)
+    response.headers["Cache-Control"] = "no-store"
+    return ModuleThemeState(
+        theme=_current_theme(MaxProjectConfigPayload.model_validate(config.config), record),
+        version=config.config_version,
+    )
+
+
+@router.put("/{project_id}/theme", response_model=ModuleThemeState)
+async def save_module_theme(
+    project_id: UUID,
+    payload: ModuleThemeState,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> ModuleThemeState:
+    project, _, workspace = await _owned(session, project_id, current_user.id)
+    if workspace.state not in {"ready", "stopped"}:
+        raise ApiError("conflict", "Сначала завершите установку модулей", 409)
+    await project_cell_runtime._try_preview_project_lock(session, project.id)
+    config = await _style_config(session, project)
+    current = MaxProjectConfigPayload.model_validate(config.config)
+    brand = MODULE_THEME_PREFIX + payload.theme.model_dump_json()
+    if config.config_version != payload.version and current.brand_colors != brand:
+        raise ApiError("revision_conflict", "Оформление изменилось. Обновите настройки", 409)
+    desired = current.model_copy(update={"brand_colors": brand})
+    selection = await project_cell_runtime.resolve_project_cell_public_selection(
+        session, project, owner=current_user
+    )
+    result = await _save_cell_business_config(project, desired, session, current_user, selection)
+    return ModuleThemeState(theme=payload.theme, version=result.config_version)
+
+
+@router.post(
+    "/{project_id}/theme/suggest",
+    response_model=ModuleTheme,
+    dependencies=[Depends(rate_limit_chat_question)],
+)
+async def suggest_module_theme(
+    project_id: UUID,
+    payload: SuggestModuleTheme,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> ModuleTheme:
+    project, _, _ = await _owned(session, project_id, current_user.id)
+    owner = project.owner_id
+    request = RuntimeAIRequest(
+        message=payload.brief,
+        context={"task": "module_theme_v1"},
+        idempotency_key=str(payload.request_id),
+        json_mode=True,
+    )
+    await session.rollback()
+    reservation = await reserve_runtime_ai(
+        get_redis, project_id=project_id, max_user_id=owner.int, payload=request
+    )
+    if isinstance(reservation, RuntimeAIPublic):
+        return ModuleTheme.model_validate_json(reservation.answer)
+    try:
+        answer = await _request_gateway_ai(
+            owner_id=owner,
+            project_id=project_id,
+            system_prompt=(
+                "Верни только JSON с четырьмя полями: accent и surface (цвета #RRGGBB), "
+                "radius (4, 8, 12, 16 или 20), font (system, sans или serif). "
+                "На accent должен читаться белый текст, на surface — текст #17201d. "
+                "Контраст обоих сочетаний не ниже 4.5:1. Учитывай только пожелания к оформлению."
+            ),
+            user_message=payload.brief,
+        )
+        try:
+            theme = ModuleTheme.model_validate_json(answer.answer)
+        except ValidationError as exc:
+            raise ApiError(
+                "integration_response_invalid", "Не удалось получить подходящую палитру", 502
+            ) from exc
+    except ApiError as exc:
+        await reservation.record_outcome(exc)
+        raise
+    await reservation.record_outcome(
+        RuntimeAIPublic(answer=theme.model_dump_json(), model=answer.model)
+    )
+    return theme
+
+
+def _assistant_settings(record: MaxModuleProject) -> AssistantSettings:
+    return AssistantSettings(
+        profile=AssistantProfile.model_validate(record.assistant_config)
+        if record.assistant_config
+        else None,
+        key_saved=bool(record.assistant_key_enc),
+    )
+
+
+@router.get("/{project_id}/assistant", response_model=AssistantSettings)
+async def get_assistant_settings(
+    project_id: UUID,
+    response: Response,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> AssistantSettings:
+    _, record, _ = await _owned(session, project_id, current_user.id)
+    _require_assistant_module(record)
+    response.headers["Cache-Control"] = "no-store"
+    return _assistant_settings(record)
+
+
+def _require_assistant_module(record: MaxModuleProject) -> None:
+    if "assistant" not in ModuleComposition.model_validate(record.composition).modules:
+        raise ApiError("not_found", "Модуль ИИ-помощника не подключён", 404)
+
+
+@router.put("/{project_id}/assistant", response_model=AssistantSettings)
+async def update_assistant_settings(
+    project_id: UUID,
+    payload: AssistantSettingsUpdate,
+    response: Response,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> AssistantSettings:
+    _, record, _ = await _owned(session, project_id, current_user.id)
+    await session.refresh(record, with_for_update=True)
+    _require_assistant_module(record)
+    existing = _assistant_settings(record)
+    if payload.api_key is not None:
+        key = payload.api_key.get_secret_value()
+        if not key.isascii() or not key.isprintable() or any(char.isspace() for char in key):
+            raise ApiError("validation_failed", "Проверьте формат ключа провайдера", 422)
+        record.assistant_key_enc = encrypt_strong(key)
+    elif existing.profile is not None and payload.provider != existing.profile.provider:
+        raise ApiError("validation_failed", "При смене провайдера введите его ключ", 422)
+    if payload.enabled and not record.assistant_key_enc:
+        raise ApiError("validation_failed", "Добавьте ключ провайдера", 422)
+    record.assistant_config = payload.model_dump(mode="json", exclude={"api_key"})
+    await session.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return _assistant_settings(record)
+
+
+def _view(
+    project: Project, record: MaxModuleProject, state: ModuleInstallState
+) -> ModuleProjectPublic:
+    return ModuleProjectPublic(
+        id=project.id,
+        name=project.name,
+        state=state,
+        composition=ModuleComposition.model_validate(record.composition),
+    )
+
+
+async def _owned(
+    session: SessionDep,
+    project_id: UUID,
+    owner_id: UUID,
+) -> tuple[Project, MaxModuleProject, ProjectCellWorkspace]:
+    row = (
+        await session.execute(
+            select(Project, MaxModuleProject, ProjectCellWorkspace)
+            .join(MaxModuleProject, MaxModuleProject.project_id == Project.id)
+            .join(ProjectCellWorkspace, ProjectCellWorkspace.id == MaxModuleProject.workspace_id)
+            .where(
+                Project.id == project_id,
+                Project.owner_id == owner_id,
+                Project.source == "modules",
+                MaxModuleProject.owner_id == owner_id,
+                ProjectCellWorkspace.project_id == project_id,
+                ProjectCellWorkspace.owner_id == owner_id,
+                ProjectCellWorkspace.deleted_at.is_(None),
+                ProjectCellWorkspace.state.not_in(("deleting", "deleted")),
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        raise ApiError("not_found", "Модульный проект не найден", 404)
+    return row._t
+
+
+@router.post("", response_model=ModuleProjectPublic, status_code=201)
+async def create_module_project(
+    payload: CreateModuleProject,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> ModuleProjectPublic:
+    owner = current_user.id
+    canonical = compile_module_project(payload.composition).composition
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {
+            "key": f"module-project:{owner}:{payload.request_id}",
+        },
+    )
+    prior = await session.scalar(
+        select(MaxModuleProject).where(
+            MaxModuleProject.owner_id == owner,
+            MaxModuleProject.request_id == payload.request_id,
+        )
+    )
+    if prior is not None:
+        project, record, workspace = await _owned(session, prior.project_id, owner)
+        if (
+            record.initial_name != payload.name
+            or canonical.model_dump(mode="json") != record.composition
+        ):
+            raise ApiError(
+                "idempotency_conflict", "Идентификатор уже использован для другого проекта", 409
+            )
+        return _view(
+            project, record, "ready" if workspace.state in {"ready", "stopped"} else "pending"
+        )
+
+    source: dict[str, str] = {}
+
+    def make_source(project_id: UUID, config: MaxProjectConfigPayload) -> dict[str, str]:
+        source.update(assemble_module_sources(project_id, config, canonical).files)
+        return source
+
+    project, commit = await prepare_new_project(
+        ProjectCreate(name=payload.name),
+        session,
+        current_user,
+        module_sources=make_source,
+    )
+    snapshot = await attach_first_snapshot(session, project, commit)
+    workspace, created = await get_or_create_workspace(
+        session, project=project, user=current_user, run=None
+    )
+    if not created:
+        raise RuntimeError("new module project already has a workspace")
+    record = MaxModuleProject(
+        project_id=project.id,
+        owner_id=owner,
+        request_id=payload.request_id,
+        workspace_id=workspace.id,
+        snapshot_id=snapshot.id,
+        initial_name=payload.name,
+        source_revision=workspace_revision_digest(source),
+        composition=canonical.model_dump(mode="json"),
+    )
+    session.add(record)
+    await session.commit()
+    return _view(project, record, "pending")
+
+
+async def _installation(
+    session: SessionDep,
+    project_id: UUID,
+    owner: UUID,
+    *,
+    start: bool,
+) -> ModuleProjectPublic:
+    project, record, workspace = await _owned(session, project_id, owner)
+    if workspace.state in {"ready", "stopped"}:
+        return _view(project, record, "ready")
+    snapshot = await session.get(Snapshot, record.snapshot_id)
+    if (
+        snapshot is None
+        or snapshot.project_id != project.id
+        or project.current_snapshot_id != snapshot.id
+    ):
+        raise ApiError("conflict", "Исходный снимок установки изменился", 409)
+    binding = ModuleInstallBinding(
+        project_id=project.id,
+        owner_id=owner,
+        workspace_id=workspace.id,
+        source_revision=record.source_revision,
+        snapshot_id=snapshot.id,
+        commit_sha=snapshot.commit_sha,
+    )
+    files = None
+    if start:
+        await require_generation_admission(session)
+        files = await asyncio.to_thread(repo.read_files, project.id, snapshot.commit_sha)
+        if workspace_revision_digest(files) != binding.source_revision:
+            raise ApiError("conflict", "Состав сохранённого пакета изменился", 409)
+    try:
+        receipt = await orch.project_cell_module_install(
+            binding, host=workspace.orchestrator, files=files
+        )
+    except (orch.OrchestratorUnavailable, orch.OrchestratorBadRequest) as exc:
+        raise ApiError("unavailable", "Среда установки временно недоступна", 503) from exc
+    if receipt.state == "ready":
+        assert receipt.fencing_epoch is not None
+        locked = await session.scalar(
+            select(ProjectCellWorkspace)
+            .where(
+                ProjectCellWorkspace.id == workspace.id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if (
+            locked is None
+            or locked.deleted_at is not None
+            or locked.state in {"deleting", "deleted"}
+        ):
+            raise ApiError("conflict", "Проект удаляется", 409)
+        if locked.state == "provisioning" and locked.generation_run_id is None:
+            locked.state = "ready"
+            locked.provider_ref = receipt.provider_ref
+            locked.fencing_epoch = receipt.fencing_epoch
+            locked.ready_at = datetime.now(UTC)
+            await session.commit()
+        elif locked.state not in {"ready", "stopped"}:
+            raise ApiError("conflict", "В среде проекта идёт другая операция", 409)
+    return _view(project, record, receipt.state)
+
+
+@router.get("/{project_id}", response_model=ModuleProjectPublic)
+async def get_module_project(
+    project_id: UUID,
+    response: Response,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> ModuleProjectPublic:
+    response.headers["Cache-Control"] = "no-store"
+    return await _installation(session, project_id, current_user.id, start=False)
+
+
+@router.post("/{project_id}/install", response_model=ModuleProjectPublic)
+async def install_module_project(
+    project_id: UUID,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> ModuleProjectPublic:
+    return await _installation(session, project_id, current_user.id, start=True)
+
+
+@router.post("/{project_id}/preview", response_model=MaxPreviewSessionPublic)
+async def preview_module_project(
+    project_id: UUID,
+    response: Response,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> MaxPreviewSessionPublic:
+    response.headers["Cache-Control"] = "no-store"
+    project, _, workspace = await _owned(session, project_id, current_user.id)
+    if workspace.state not in {"ready", "stopped"}:
+        raise ApiError("conflict", "Сначала завершите установку модулей", 409)
+    await project_cell_runtime.start_project_cell_runtime(session, project, owner=current_user)
+    preview = await project_cell_runtime.create_project_cell_preview_session(
+        session, project, owner=current_user
+    )
+    if preview is None:
+        raise ApiError("unavailable", "Предпросмотр недоступен", 503)
+    return MaxPreviewSessionPublic(
+        url=preview.bootstrap_url, expires_at=datetime.fromisoformat(preview.expires_at)
+    )

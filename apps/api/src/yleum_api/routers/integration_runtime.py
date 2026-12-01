@@ -13,14 +13,14 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Annotated, Any, Literal, cast
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID
 
 import httpx
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Header, Request, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select, text
 
 from yleum_api.core.config import get_settings
@@ -34,6 +34,7 @@ from yleum_api.models.app_integration import (
 )
 from yleum_api.models.integration_operation import IntegrationOperation
 from yleum_api.models.max_integration import MaxIntegration
+from yleum_api.models.max_module_project import MaxModuleProject
 from yleum_api.models.project import Project
 from yleum_api.schemas.integration_runtime import (
     RuntimeAIPublic,
@@ -48,7 +49,13 @@ from yleum_api.schemas.integration_runtime import (
     RuntimePaymentRequest,
     RuntimePaymentStatusRequest,
 )
-from yleum_api.services import integration_providers, max_runtime_observation
+from yleum_api.schemas.max_module_apps import AssistantContext, AssistantProfile, ModuleComposition
+from yleum_api.services import (
+    integration_providers,
+    max_client,
+    max_management,
+    max_runtime_observation,
+)
 from yleum_api.services.integration_auth import (
     verify_business_analytics_assertion,
     verify_integration_assertion_claims,
@@ -60,12 +67,14 @@ from yleum_api.services.integration_consent import (
     record_consent,
     require_consent,
 )
+from yleum_api.services.integration_operations import execute_once
 from yleum_api.services.integration_responses import (
     invalid_response,
     lead_id,
     payment_response,
     response_object,
 )
+from yleum_api.services.max_module_assistant import request_assistant_answer
 from yleum_api.services.runtime_ai_idempotency import has_aitunnel_request, reserve_runtime_ai
 from yleum_api.services.runtime_nutrition_ai import (
     LEGACY_MEAL_PLAN_DAYS,
@@ -608,6 +617,8 @@ async def _run_authenticated_ai(
     request: Request,
 ) -> RuntimeAIPublic:
     project_id = context.project_id
+    if project.source == "modules":
+        return await _run_module_assistant(session, project, context, payload)
     if payload.context.get("task") == NUTRITION_TASK:
         encrypted_key = _require_aitunnel_key(
             project, request, general=payload.provider is not None,
@@ -660,6 +671,60 @@ async def _run_authenticated_ai(
     )
 
 
+async def _run_module_assistant(
+    session: SessionDep, project: Project, context: RuntimeContext, payload: RuntimeAIRequest,
+) -> RuntimeAIPublic:
+    if not context.same_origin:
+        raise ApiError("forbidden", "Откройте помощника в приложении MAX", 403)
+    if payload.instructions or payload.provider or payload.json_mode or not payload.idempotency_key:
+        raise ApiError("validation_failed", "Настройки помощника задаёт владелец приложения", 422)
+    try:
+        chat = AssistantContext.model_validate(payload.context)
+    except ValidationError as exc:
+        raise ApiError("validation_failed", "Некорректная история диалога", 422) from exc
+    record = await session.get(MaxModuleProject, project.id)
+    if (
+        record is None or record.owner_id != project.owner_id
+        or "assistant" not in ModuleComposition.model_validate(record.composition).modules
+        or not record.assistant_config or not record.assistant_key_enc
+    ):
+        raise ApiError("ai_integration_required", "Владелец ещё не подключил помощника", 409)
+    profile = AssistantProfile.model_validate(record.assistant_config)
+    if not profile.enabled:
+        raise ApiError("ai_integration_required", "Помощник выключен", 409)
+    try:
+        key = decrypt_strong(record.assistant_key_enc)
+    except (InvalidToken, ValueError) as exc:
+        raise ApiError(
+            "integration_credentials_corrupted", "Подключение помощника нужно обновить", 409
+        ) from exc
+
+    # Scope the paid operation to the signed caller and the actual owner profile.
+    request_identity = payload.model_copy(update={
+        "instructions": profile.instructions,
+        "context": {**payload.context, "provider_model": f"{profile.provider}:{profile.model}"},
+    })
+    await session.rollback()
+    reservation = await reserve_runtime_ai(
+        get_redis, project_id=context.project_id, max_user_id=context.max_user_id,
+        payload=request_identity,
+    )
+    if isinstance(reservation, RuntimeAIPublic):
+        return reservation
+    try:
+        await _enforce_runtime_ai_limits(context.project_id, context.max_user_id)
+    except ApiError:
+        await reservation.cancel_before_dispatch()
+        raise
+    try:
+        result = await request_assistant_answer(profile, key, payload.message, chat.history)
+    except ApiError as exc:
+        await reservation.record_outcome(exc)
+        raise
+    await reservation.record_outcome(result)
+    return result
+
+
 @router.post("/{project_id}/payments", response_model=RuntimePaymentPublic)
 async def create_runtime_payment(
     project_id: UUID,
@@ -669,6 +734,8 @@ async def create_runtime_payment(
     x_max_init_data: Annotated[str, Header(alias="X-MAX-Init-Data")] = "",
 ) -> RuntimePaymentPublic:
     context = await _runtime_context(session, project_id, x_max_init_data, request)
+    if await session.get(MaxModuleProject, project_id) is not None:
+        raise ApiError("not_found", "Откройте оплату заказа в приложении", 404)
     connection = (await _connections(session, project_id)).get("yookassa")
     if connection is None:
         raise ApiError(
@@ -676,6 +743,17 @@ async def create_runtime_payment(
             "Подключите ЮKassa к этому приложению",
             status.HTTP_409_CONFLICT,
         )
+    result = await _create_yookassa_payment(session, connection, context, payload)
+    return payment_response(result)
+
+
+async def _create_yookassa_payment(
+    session: SessionDep,
+    connection: AccountIntegration,
+    context: RuntimeContext,
+    payload: RuntimePaymentRequest,
+) -> dict[str, Any]:
+    project_id = context.project_id
     credentials = await _secrets(session, connection)
     auth: tuple[str, str] | None = None
     headers = {
@@ -729,7 +807,7 @@ async def create_runtime_payment(
         ) from exc
     if response.status_code >= 300:
         raise _provider_failure("ЮKassa", response)
-    return payment_response(response_object(response))
+    return response_object(response)
 
 
 @router.post("/{project_id}/payments/status", response_model=RuntimePaymentPublic)
@@ -741,6 +819,8 @@ async def get_runtime_payment_status(
     x_max_init_data: Annotated[str, Header(alias="X-MAX-Init-Data")] = "",
 ) -> RuntimePaymentPublic:
     context = await _runtime_context(session, project_id, x_max_init_data, request)
+    if await session.get(MaxModuleProject, project_id) is not None:
+        raise ApiError("not_found", "Откройте оплату заказа в приложении", 404)
     connection = (await _connections(session, project_id)).get("yookassa")
     if connection is None:
         raise ApiError(
@@ -748,6 +828,16 @@ async def get_runtime_payment_status(
             "Подключите ЮKassa к этому приложению",
             status.HTTP_409_CONFLICT,
         )
+    return payment_response(await _read_yookassa_payment(session, connection, context, payload))
+
+
+async def _read_yookassa_payment(
+    session: SessionDep,
+    connection: AccountIntegration,
+    context: RuntimeContext,
+    payload: RuntimePaymentStatusRequest,
+) -> dict[str, Any]:
+    project_id = context.project_id
     credentials = await _secrets(session, connection)
     headers = {"Accept": "application/json", "User-Agent": "Omnia-MAX-Runtime/1.0"}
     auth: tuple[str, str] | None = None
@@ -789,7 +879,182 @@ async def get_runtime_payment_status(
         raise ApiError("not_found", "Платёж не найден", 404)
     if result.get("id") != payload.payment_id:
         raise invalid_response()
-    return payment_response(result)
+    return result
+
+
+class ModuleTransactionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["payment-start", "payment-status", "notify"]
+    kind: Literal["order", "booking"]
+    subject: UUID
+
+
+class ModulePaymentClaim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    amount: str = Field(pattern=r"^[1-9][0-9]{0,13}$")
+    state: Literal["pending", "succeeded", "canceled"]
+
+
+_MODULE_NOTICES = {
+    "order": {
+        "submitted": "Заказ принят. Его статус можно посмотреть в приложении.",
+        "ready": "Заказ готов к получению.",
+        "collected": "Заказ выдан.",
+    },
+    "booking": {
+        "booked": "Ваша запись подтверждена.",
+        "completed": "Ваш визит завершён.",
+    },
+}
+
+
+async def _module_target(
+    session: SessionDep, context: RuntimeContext, integration: str,
+) -> tuple[Project, max_management._Context]:
+    record = await session.get(MaxModuleProject, context.project_id)
+    if not context.same_origin or record is None:
+        raise ApiError("not_found", "Подключение не найдено", 404)
+    project = await max_management._owned(session, context.project_id, record.owner_id)
+    if integration not in ModuleComposition.model_validate(record.composition).integrations:
+        raise ApiError("not_found", "Подключение не найдено", 404)
+    try:
+        target = await max_management._prepare(
+            session, project, project.owner_id, module_operations=True,
+        )
+    except max_management._State as exc:
+        raise ApiError("conflict", "Сначала опубликуйте приложение в MAX", 409) from exc
+    return project, target
+
+
+def _validate_module_payment(
+    value: dict[str, Any], context: RuntimeContext, claim: ModulePaymentClaim,
+) -> RuntimePaymentPublic:
+    payment = payment_response(value)
+    metadata = value.get("metadata")
+    money = value.get("amount")
+    if (
+        not re.fullmatch(r"[A-Za-z0-9_-]{10,128}", payment.id)
+        or not isinstance(metadata, dict)
+        or metadata.get("omnia_project_id") != str(context.project_id)
+        or metadata.get("max_user_id") != str(context.max_user_id)
+        or metadata.get("module_intent") != str(claim.id)
+        or not isinstance(money, dict)
+        or money.get("currency") != "RUB"
+        or money.get("value") != f"{Decimal(claim.amount) / 100:.2f}"
+        or (payment.status == "succeeded" and value.get("paid") is not True)
+    ):
+        raise invalid_response()
+    return payment
+
+
+@router.post("/{project_id}/modules/transaction")
+async def module_transaction(
+    project_id: UUID, payload: ModuleTransactionRequest, session: SessionDep, request: Request,
+) -> dict[str, Any]:
+    context = await _runtime_context(session, project_id, "", request)
+    provider = "max-notifications" if payload.action == "notify" else "yookassa"
+    project, target = await _module_target(session, context, provider)
+    identity: dict[str, object] = {
+        "actor": str(context.max_user_id), "kind": payload.kind, "subject": str(payload.subject),
+    }
+
+    async def rpc(operation: str, **fields: object) -> object:
+        return await max_management._rpc(session, target, project.owner_id, {
+            **identity, "op": operation, **fields,
+        })
+
+    if provider == "max-notifications":
+        notice = await rpc("module-notice")
+        notice_status = notice.get("status") if isinstance(notice, dict) else None
+        message = (
+            _MODULE_NOTICES[payload.kind].get(notice_status)
+            if isinstance(notice_status, str) else None
+        )
+        if not message:
+            raise ApiError("not_found", "Статус недоступен", 404)
+
+        async def send_notice() -> dict[str, Any]:
+            try:
+                await max_client.send_status_message(target.token, context.max_user_id, message)
+            except max_client.MaxClientError as exc:
+                raise ApiError(
+                    "integration_provider_unavailable", "MAX не подтвердил отправку", 503
+                ) from exc
+            return {"status": "sent"}
+
+        return await execute_once(
+            session, project_id=project_id, integration_id=None, provider=provider,
+            max_user_id=context.max_user_id, kind="module-notice",
+            client_key=f"{payload.kind}:{payload.subject}:{notice_status}",
+            payload=identity | {"status": notice_status},
+            send=send_notice,
+        )
+
+    connection = (await _connections(session, project_id)).get(provider)
+    if connection is None:
+        raise ApiError("payment_integration_required", "Подключите ЮKassa в студии Yleum", 409)
+    payment_start = payload.action == "payment-start"
+    raw_claim = await rpc("module-payment-reserve" if payment_start else "module-payment-current")
+    try:
+        claim = ModulePaymentClaim.model_validate(raw_claim)
+    except ValidationError as exc:
+        raise invalid_response() from exc
+    if claim.state == "succeeded":
+        return {"status": "succeeded"}
+    if claim.state != "pending":
+        raise invalid_response()
+
+    async def settle(state: str) -> None:
+        await rpc("module-payment-settle", intent=str(claim.id), amount=claim.amount, state=state)
+
+    if payment_start:
+        destination = urlsplit(target.target.url)
+        payment_request = RuntimePaymentRequest.model_validate({
+            "amount": Decimal(claim.amount) / 100,
+            "description": "Заказ в MAX" if payload.kind == "order" else "Запись в MAX",
+            "return_url": f"https://{destination.netloc}/#payments-title",
+            "idempotency_key": str(claim.id),
+            "metadata": {"module_intent": str(claim.id)},
+        })
+
+        async def start_payment() -> dict[str, Any]:
+            result = await _create_yookassa_payment(session, connection, context, payment_request)
+            return _validate_module_payment(result, context, claim).model_dump()
+
+        try:
+            receipt = await execute_once(
+                session, project_id=project_id, integration_id=connection.id, provider=provider,
+                max_user_id=context.max_user_id, kind="module-payment", client_key=str(claim.id),
+                payload=identity | {"amount": claim.amount},
+                send=start_payment,
+            )
+        except ApiError as exc:
+            if exc.code == "integration_request_rejected":
+                await settle("canceled")
+            raise
+        payment = RuntimePaymentPublic.model_validate(receipt)
+    else:
+        recorded = (await session.scalars(select(IntegrationOperation).filter_by(
+            project_id=project_id, integration_id=connection.id, provider=provider,
+            max_user_id=str(context.max_user_id), kind="module-payment", client_key=str(claim.id),
+            status="succeeded",
+        ))).one_or_none()
+        if recorded is None:
+            raise ApiError("not_found", "Ссылка на оплату пока не подтверждена", 404)
+        result = await _read_yookassa_payment(
+            session, connection, context,
+            RuntimePaymentStatusRequest(payment_id=recorded.result["id"]),
+        )
+        payment = _validate_module_payment(result, context, claim)
+    if payment.status in {"succeeded", "canceled"}:
+        await settle(payment.status)
+    return {
+        "status": payment.status,
+        "confirmation_url": payment.confirmation_url if payment_start else None,
+    }
 
 
 @router.post("/{project_id}/leads", response_model=RuntimeLeadPublic)
@@ -822,7 +1087,6 @@ async def create_runtime_lead(
     )
     async with guard:
         credentials: dict[str, str] | None = None
-        from yleum_api.services.integration_operations import execute_once
 
         binding = (
             await session.scalars(
@@ -1091,7 +1355,6 @@ async def create_runtime_order(
         prepare_customer_order,
         submit_customer_order,
     )
-    from yleum_api.services.integration_operations import execute_once
 
     try:
         async with httpx.AsyncClient(
@@ -1171,6 +1434,8 @@ async def get_runtime_catalog(
     x_max_init_data: Annotated[str, Header(alias="X-MAX-Init-Data")] = "",
 ) -> RuntimeCatalogPublic:
     await _runtime_context(session, project_id, x_max_init_data, request)
+    if await session.get(MaxModuleProject, project_id) is not None:
+        raise ApiError("not_found", "Откройте импорт в каталоге приложения", 404)
     connections = await _connections(session, project_id)
     connection = connections.get("iiko") or connections.get("moysklad")
     if connection is None:
@@ -1179,6 +1444,34 @@ async def get_runtime_catalog(
             "Подключите iikoCloud или МойСклад к этому приложению",
             status.HTTP_409_CONFLICT,
         )
+    return await _catalog_from_connection(session, connection)
+
+
+class ModuleCatalogSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: Literal["moysklad", "iiko"]
+
+
+@router.post("/{project_id}/catalog/source", response_model=RuntimeCatalogPublic)
+async def get_selected_module_catalog(
+    project_id: UUID, payload: ModuleCatalogSource, session: SessionDep, request: Request,
+) -> RuntimeCatalogPublic:
+    context = await _runtime_context(session, project_id, "", request)
+    project, target = await _module_target(session, context, payload.provider)
+    result = await max_management._rpc(session, target, project.owner_id, {
+        "op": "module-catalog-admin", "actor": str(context.max_user_id),
+    })
+    if result != {"allowed": True}:
+        raise ApiError("not_found", "Откройте каталог администратора", 404)
+    connection = (await _connections(session, project_id)).get(payload.provider)
+    if connection is None:
+        raise ApiError("integration_not_found", "Подключите сервис в студии Yleum", 409)
+    return await _catalog_from_connection(session, connection)
+
+
+async def _catalog_from_connection(
+    session: SessionDep, connection: AccountIntegration,
+) -> RuntimeCatalogPublic:
     credentials = await _secrets(session, connection)
     try:
         async with httpx.AsyncClient(

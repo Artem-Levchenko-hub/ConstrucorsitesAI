@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "app_config_protocol": 1,
+  "tasks": [
+    { "name": "install", "role": "bootstrap", "argv": ["pnpm", "install", "--frozen-lockfile"], "timeout_seconds": 900 },
+    { "name": "typecheck", "role": "fast_check", "argv": ["pnpm", "typecheck"], "timeout_seconds": 180 },
+    { "name": "build", "role": "full_build", "argv": ["pnpm", "build"], "timeout_seconds": 600 },
+    { "name": "final-test", "role": "full_build", "argv": ["pnpm", "test"], "timeout_seconds": 300 }
+  ],
+  "services": [
+    { "name": "web", "argv": ["pnpm", "start"], "readiness": { "port": 3000, "path": "/api/omnia/health", "timeout_seconds": 120 } }
+  ],
+  "routes": [{ "path": "/", "service": "web", "port": 3000 }]
+}

@@ -31,7 +31,7 @@ async def execute_once(
     session: AsyncSession,
     *,
     project_id: UUID,
-    integration_id: UUID,
+    integration_id: UUID | None,
     provider: str,
     max_user_id: int,
     kind: str,

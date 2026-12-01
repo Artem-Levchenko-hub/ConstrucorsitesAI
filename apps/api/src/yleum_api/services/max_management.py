@@ -176,6 +176,7 @@ async def _target(project: Project, *, require_idle: bool = False) -> _Target:
 
 async def _prepare(
     session: AsyncSession, project: Project, owner_id: UUID, *, require_idle: bool = False,
+    module_operations: bool = False,
 ) -> _Context:
     target = await _target(project, require_idle=True) if require_idle else await _target(project)
     snapshot = await session.get(Snapshot, target.snapshot_id)
@@ -196,7 +197,7 @@ async def _prepare(
         contract = parse_management_contract(json.loads(content))
     except (ValueError, TypeError, UnicodeError):
         raise _State("unsupported") from None
-    if not contract.resources:
+    if not contract.resources and not (module_operations and project.source == "modules"):
         raise _State("unsupported", target, contract)
     # Source loading is an await boundary: a new owner must not inherit a stale
     # request's right to decrypt the previous owner's integration credential.

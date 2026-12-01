@@ -43,7 +43,7 @@ def fingerprint_key(root: Path) -> bytes:
 
 
 def source_identity(request: CellDeployRequest) -> str:
-    payload = {
+    payload: dict[str, str | None] = {
         "snapshot_id": str(request.snapshot_id),
         "commit_sha": request.commit_sha,
         "source_revision": request.source_revision,
@@ -54,6 +54,8 @@ def source_identity(request: CellDeployRequest) -> str:
             else str(request.restoration_operation_id)
         ),
     }
+    if request.module_install_id is not None:
+        payload["module_install_id"] = str(request.module_install_id)
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 

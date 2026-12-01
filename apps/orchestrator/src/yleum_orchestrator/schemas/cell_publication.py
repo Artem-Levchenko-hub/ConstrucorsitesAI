@@ -32,6 +32,7 @@ class CellDeployRequest(BaseModel):
     fencing_epoch: int = Field(gt=0)
     accepted_fencing_epoch: int | None = Field(default=None, gt=0)
     restoration_operation_id: UUID | None = None
+    module_install_id: UUID | None = None
     proof_key: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     schema_data_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     build_ref: str | None = Field(default=None, min_length=1, max_length=2048)
@@ -44,11 +45,16 @@ class CellDeployRequest(BaseModel):
     @model_validator(mode="after")
     def exact_evidence_kind(self) -> Self:
         evidence = (self.proof_key, self.schema_data_digest, self.build_ref, self.verification_ref)
-        if self.restoration_operation_id is None:
+        independent = [self.restoration_operation_id, self.module_install_id]
+        if all(item is None for item in independent):
             if any(item is None for item in evidence):
                 raise ValueError("generation publication requires complete accepted proof")
-        elif self.accepted_fencing_epoch is None or any(item is not None for item in evidence):
-            raise ValueError("restoration publication requires its own accepted evidence")
+        elif (
+            all(item is not None for item in independent)
+            or self.accepted_fencing_epoch is None
+            or any(item is not None for item in evidence)
+        ):
+            raise ValueError("independent publication requires its own accepted evidence")
         return self
 
     @field_validator("runtime_env")

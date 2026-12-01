@@ -46,6 +46,7 @@ export default async function MaxWorkspacePage({
   const project = result.data;
   // Only MAX Mini Apps have an editor here; anything else goes back to the cabinet.
   if (project.template !== "max_miniapp") redirect("/max");
+  if (project.source === "modules") redirect(`/max/modules/${encodeURIComponent(project.id)}`);
   const query = (await searchParams) ?? {};
   const destination = legacyMaxEditorDestination(project.id, query);
   if (destination) redirect(destination);

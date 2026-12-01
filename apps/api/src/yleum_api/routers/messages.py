@@ -194,6 +194,8 @@ async def post_chat_question(
     request: Request,
 ) -> ChatQuestionAnswer | ChatQuestionDeclined:
     project = await _ensure_owner(session, project_id, current_user.id)
+    if project.source == "modules":
+        raise ApiError("conflict", "Этот проект настраивается во вкладке «Сборка из модулей»", 409)
     return await submit_max_owner_question(
         session, project, current_user.id, payload, lambda: rate_limit_chat_question(request),
     )
@@ -212,6 +214,8 @@ async def post_prompt(
     current_user: CurrentUserDep,
 ) -> PromptResponse:
     project = await _ensure_owner(session, project_id, current_user.id)
+    if project.source == "modules":
+        raise ApiError("conflict", "Этот проект настраивается во вкладке «Сборка из модулей»", 409)
     return await PromptAcceptance(
         project_id=project_id,
         payload=payload,

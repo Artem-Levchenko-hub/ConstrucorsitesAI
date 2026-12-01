@@ -1,0 +1,42 @@
+.main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: clamp(16px, 5vw, 36px);
+  color: #17201d;
+  font: 400 1rem/1.5 system-ui, sans-serif;
+}
+
+.title {
+  margin-bottom: 24px;
+  padding: clamp(20px, 5vw, 32px);
+  border-radius: var(--module-radius);
+  background: var(--module-surface);
+}
+
+.title p { margin: 0 0 5px; }
+.title h1 { margin: 0; font: 700 clamp(1.7rem, 5.2vw, 2.4rem)/1.12 var(--module-heading, system-ui); }
+.section { min-width: 0; margin-bottom: 24px; }
+.section h2 { margin: 0 0 12px; font-size: 1.2rem; }
+.list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.item { padding: 14px; border: 1px solid #dadedb; border-radius: var(--module-radius); overflow-wrap: anywhere; }
+.item h3, .item p { margin: 0; }
+.item h3 { font-size: 1rem; }
+.item p, .values small { color: #4b5851; }
+.item summary { cursor: pointer; font-weight: 650; }
+.section > .item { margin-bottom: 12px; }
+.values { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; }
+.form { display: grid; gap: 10px; margin-top: 14px; }
+.form label { display: grid; gap: 3px; font-size: .9rem; }
+.form input:not([type="checkbox"]), .form textarea, .form select { min-width: 0; width: 100%; padding: 8px; border: 1px solid #8e9b91; border-radius: 6px; background: white; color: #17201d; }
+.form textarea { min-height: 76px; }
+.form .check { display: flex; align-items: center; gap: 8px; }
+.row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.form button { justify-self: start; min-height: 44px; padding: 6px 16px; border-radius: 8px; background: var(--module-accent); color: white; font: inherit; font-weight: 650; }
+.form button:disabled { opacity: .58; }
+.pagination { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 16px; }
+.pagination a { color: var(--module-accent); text-decoration: underline; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; padding: 0; }
+.metrics div { padding: 12px; border-radius: var(--module-radius); background: var(--module-surface); }
+.metrics dd { margin: 3px 0 0; font-size: 1.3rem; font-weight: 650; }
+.main :focus-visible { outline: 2px solid var(--module-accent); outline-offset: 3px; }
+.chatText { white-space: pre-wrap; }

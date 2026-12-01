@@ -26,10 +26,11 @@ from uuid import UUID, uuid5
 
 import httpx
 import structlog
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from yleum_api.core.config import get_settings
 from yleum_api.core.errors import ApiError
+from yleum_api.schemas.max_module_apps import ModuleInstallBinding, ModuleInstallReceipt
 from yleum_api.schemas.restoration import (
     RestorationAdaptationActivationCommand,
     RestorationAdaptationActivationOffer,
@@ -2887,6 +2888,27 @@ async def project_cell_checkpoint_preview(
     if response.workspace_id != expected_id:
         raise OrchestratorUnavailable("Orchestrator returned a different checkpoint preview")
     return response
+
+
+async def project_cell_module_install(
+    binding: ModuleInstallBinding, *, host: str, files: dict[str, str] | None = None,
+) -> ModuleInstallReceipt:
+    path = f"/internal/workspaces/{binding.workspace_id}/module-install"
+    identity = binding.model_dump(mode="json", exclude={"workspace_id"})
+    payload = (
+        await _request("GET", path, params=identity, host=host)
+        if files is None else
+        await _request("POST", path, json={**identity, "files": files}, host=host)
+    )
+    try:
+        receipt = ModuleInstallReceipt.model_validate(payload)
+    except ValidationError as exc:
+        raise OrchestratorUnavailable("Invalid module installation receipt") from exc
+    if receipt.binding != binding or (
+        receipt.state == "ready" and (receipt.fencing_epoch is None or not receipt.provider_ref)
+    ):
+        raise OrchestratorUnavailable("Orchestrator returned a different module installation")
+    return receipt
 
 
 async def project_cell_start_owner_preview(

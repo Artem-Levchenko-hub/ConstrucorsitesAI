@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, NoReturn
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import structlog
 from sqlalchemy import select
@@ -13,6 +13,7 @@ from yleum_api.core.crypto import decrypt_strong
 from yleum_api.core.errors import ApiError
 from yleum_api.models.generation_run import GenerationRun
 from yleum_api.models.max_integration import MaxIntegration
+from yleum_api.models.max_module_project import MaxModuleProject
 from yleum_api.models.max_project_config import MaxProjectConfig
 from yleum_api.models.project import Project
 from yleum_api.models.project_cell import (
@@ -24,6 +25,7 @@ from yleum_api.models.project_cell import (
 from yleum_api.models.project_version import ProjectVersion
 from yleum_api.models.restoration import Restoration
 from yleum_api.models.snapshot import Snapshot
+from yleum_api.schemas.max_module_apps import ModuleInstallBinding
 from yleum_api.schemas.max_studio import MaxProjectConfigPayload
 from yleum_api.schemas.restoration import RestoreReport, RuntimeRestoration
 from yleum_api.services import entitlements, orchestrator_client, project_cell_runtime
@@ -187,6 +189,8 @@ async def load_publication_evidence(
         if project.current_snapshot_id
         else None
     )
+    if project.source == "modules":
+        return await load_module_install_evidence(session, project, workspace, snapshot)
     restoration = (
         await session.scalar(
             select(Restoration).where(
@@ -250,6 +254,53 @@ async def load_publication_evidence(
         proof=proof,
         results=results,
     )
+
+
+async def load_module_install_evidence(
+    session: AsyncSession,
+    project: Project,
+    workspace: ProjectCellWorkspace,
+    snapshot: Snapshot | None,
+) -> dict[str, Any]:
+    record = await session.get(MaxModuleProject, project.id)
+    if (
+        record is None or snapshot is None or record.owner_id != project.owner_id
+        or workspace.owner_id != project.owner_id or workspace.project_id != project.id
+        or workspace.provider != "docker_owner_canary" or workspace.generation_run_id is not None
+        or workspace.state not in {"ready", "stopped"} or workspace.deleted_at is not None
+        or record.workspace_id != workspace.id or record.snapshot_id != snapshot.id
+        or snapshot.id != project.current_snapshot_id or snapshot.project_id != project.id
+    ):
+        _unproven("module_install_identity")
+    binding = ModuleInstallBinding(
+        workspace_id=workspace.id, project_id=project.id, owner_id=project.owner_id,
+        snapshot_id=snapshot.id, commit_sha=snapshot.commit_sha,
+        source_revision=record.source_revision,
+    )
+    try:
+        receipt = await orchestrator_client.project_cell_module_install(
+            binding, host=workspace.orchestrator
+        )
+    except (
+        orchestrator_client.OrchestratorUnavailable,
+        orchestrator_client.OrchestratorBadRequest,
+    ):
+        _unproven("module_install_receipt_unavailable")
+    if (
+        receipt.state != "ready" or receipt.fencing_epoch is None
+        or receipt.fencing_epoch > workspace.fencing_epoch
+        or receipt.provider_ref != workspace.provider_ref
+    ):
+        _unproven("module_install_unconfirmed")
+    lease = uuid5(workspace.id, f"module-install-v1:{record.source_revision}")
+    return {
+        **binding.model_dump(mode="json"),
+        "slug": project.slug,
+        "candidate_id": str(lease),
+        "module_install_id": str(lease),
+        "fencing_epoch": workspace.fencing_epoch,
+        "accepted_fencing_epoch": receipt.fencing_epoch,
+    }
 
 
 def validate_restoration_publication_evidence(

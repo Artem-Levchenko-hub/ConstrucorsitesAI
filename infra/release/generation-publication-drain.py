@@ -395,6 +395,17 @@ _PORTABLE_QUIESCENCE_PREVIEW_COMPILE_SOURCES = {
     "services.next_compilation_capture": "bb086f6be024f7577375f54654448084546f64924af8d09342086a757b03cbb6",
     "services.project_machine": "833a1f19ef9cbd454719325c33efda14dfe6186c77d69a360c85f7aec3e552ae",
 }
+# Deterministic installs reuse the owner-preview lifetime lock and the existing
+# fenced machine commands. Bind installation and publication as one successor.
+_PORTABLE_QUIESCENCE_MODULE_INSTALL_SOURCES = {
+    **_PORTABLE_QUIESCENCE_PREVIEW_COMPILE_SOURCES,
+    "main": "07121beea5571e1a02fea7b1d2247a54c815b990aa65a445b232d7bf85687375",
+    "routers.module_install": "44834de598f744dd7d69c3d5609e5a0c5e813521d6b11250948464a80757a14f",
+    "schemas.cell_publication": "fa9250b7f6e02e970b1217d71756afb92c8f5704502609589f51ddc1cdcaafe7",
+    "services.cell_publication": "2418a6c7f0a92ce4d5673078246616889b3f6b32f8398549ee6c6748575b2ed1",
+    "services.checkpoint_preview_runtime": "0ab6a3df436ff26d48703d6a6bc0060fcace6a8116dba4e8e6fb4b7f0aadab63",
+    "services.publication_identity": "646dc21244a9b26c84cc71ef4f105e3c7166737242a72b9cdcddf1336404ae7c",
+}
 _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_SHELL_DISPATCH_EVIDENCE_SOURCES,
     _PORTABLE_QUIESCENCE_SHELL_TIMEOUT_OBSERVER_SOURCES,
@@ -402,6 +413,7 @@ _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_PNPM_REGISTRY_SOURCES,
     _PORTABLE_QUIESCENCE_PREVIEW_BUILD_SOURCES,
     _PORTABLE_QUIESCENCE_PREVIEW_COMPILE_SOURCES,
+    _PORTABLE_QUIESCENCE_MODULE_INSTALL_SOURCES,
 )
 _PORTABLE_QUIESCENCE_SOURCE_BUNDLES = tuple(
     {
@@ -459,12 +471,14 @@ _PORTABLE_QUIESCENCE_FAST_CHECK_SOURCES = (
 # are authority only for a complete successor producer bundle.
 _PORTABLE_QUIESCENCE_CONDITIONAL_SOURCE_NAMES = frozenset(
     {
+        "schemas.cell_publication",
         "schemas.workspace",
         "core.cell_resources",
         "core.project_machine",
         "core.workspace_provider",
         "services.source_write_journal",
         "services.command_receipts",
+        "services.cell_publication",
         "services.docker_owner_canary_provider",
         "services.docker_py_cell_backend",
         "services.project_migrations",
@@ -473,6 +487,7 @@ _PORTABLE_QUIESCENCE_CONDITIONAL_SOURCE_NAMES = frozenset(
         "services.code_restoration_engine",
         "services.next_compilation_capture",
         "services.next_compilation_receipt",
+        "services.publication_identity",
         "services.hibernate",
         "main",
     }

@@ -143,6 +143,16 @@ async def get_me(token: str) -> MaxBot:
     )
 
 
+async def send_status_message(token: str, user_id: int, text: str) -> None:
+    data = await _request(
+        "POST", "/messages", token, params={"user_id": str(user_id)}, json={"text": text}
+    )
+    message = data.get("message") if isinstance(data, dict) else None
+    body = message.get("body") if isinstance(message, dict) else None
+    if not isinstance(body, dict) or not isinstance(body.get("mid"), str) or not body["mid"]:
+        raise MaxApiUnavailable("MAX не подтвердил отправку сообщения")
+
+
 async def list_subscriptions(token: str) -> list[dict[str, Any]]:
     data = await _request("GET", "/subscriptions", token)
     if isinstance(data, list):

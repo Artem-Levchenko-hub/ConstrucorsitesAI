@@ -318,9 +318,13 @@ async def get_or_create_workspace(
     *,
     project: Project,
     user: User,
-    run: GenerationRun,
+    run: GenerationRun | None,
 ) -> tuple[ProjectCellWorkspace, bool]:
-    _validate_workspace_ownership(project, user, run)
+    if run is None:
+        if project.owner_id != user.id or project.source != "modules":
+            raise ProjectCellOwnershipError("module workspace requires its project owner")
+    else:
+        _validate_workspace_ownership(project, user, run)
     await _advisory_lock(session, project.id)
 
     existing = await session.scalar(
@@ -342,7 +346,7 @@ async def get_or_create_workspace(
         provider="docker_owner_canary",
         orchestrator=await choose_orchestrator(session),
         state="provisioning",
-        generation_run_id=run.id,
+        generation_run_id=run.id if run is not None else None,
     )
     session.add(workspace)
     await session.flush()

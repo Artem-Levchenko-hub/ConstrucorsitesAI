@@ -153,6 +153,23 @@ async def materialize(
     revision: str,
     files: dict[str, str],
 ) -> None:
+    await materialize_source(
+        manager, candidate, project, owner, lease, revision, files, checkpoint_preview=True,
+    )
+
+
+async def materialize_source(
+    manager: DockerCellResourceManager,
+    candidate: UUID,
+    project: UUID,
+    owner: UUID,
+    lease: UUID,
+    revision: str,
+    files: dict[str, str],
+    *,
+    checkpoint_preview: bool = False,
+) -> None:
+    """Install pinned, trusted source into a fresh cell under its caller's lifetime lock."""
     normalized = ws._normalize_agent_write_files(files)
     if normalized != files or _workspace_revision(normalized) != revision:
         raise CellIdentityConflict("draft source identity changed")
@@ -160,21 +177,36 @@ async def materialize(
     manifest = MachineManifest.from_files(files)
     if manifest is None:
         raise CellResourceError("draft does not have a portable runtime manifest")
-    member = manager.state_store.root.parent / "owner-checkpoint-members" / f"{candidate}.json"
     state = manager.state_store.load(candidate)
-    if state is not None and not member.is_file():
+    member = manager.state_store.root.parent / "owner-checkpoint-members" / f"{candidate}.json"
+    if checkpoint_preview and state is not None and not member.is_file():
         raise CellIdentityConflict("existing cell is not a checkpoint preview")
+    if not checkpoint_preview and (member.exists() or member.is_symlink()):
+        raise CellIdentityConflict("a checkpoint preview is not a normal project cell")
     previous = check_candidate(state, candidate, project, owner) if state else None
     if previous and previous.active_generation_run_id not in (None, lease):
         raise CellIdentityConflict("isolated preview lease changed")
     ensure_id = uuid5(lease, "ensure")
     previous_ensure = previous.operation(ensure_id) if previous else None
+    if not checkpoint_preview and previous is not None and previous_ensure is None:
+        raise CellIdentityConflict("existing project cell does not belong to this installation")
     epoch = (
         previous_ensure.fencing_epoch
         if previous_ensure
         else (previous.fencing_epoch + 1 if previous else 1)
     )
-    if not member.is_file():
+    release_id = uuid5(lease, "release")
+    if previous is not None and (released := previous.operation(release_id)) is not None:
+        if (
+            released.kind != "release"
+            or released.generation_run_id != lease
+            or previous.active_generation_run_id is not None
+            or not released.replay_completed_same_envelope(revision, epoch + 1)
+        ):
+            raise CellIdentityConflict("source installation release is unresolved")
+        await resume_candidate(manager, candidate, project, owner)
+        return
+    if checkpoint_preview and not member.is_file():
         write_controller_json(member, {"workspace_id": str(candidate)}, durable=True)
     await manager.ensure(
         WorkspaceSpec(candidate, project, owner, manager.profile.profile_version, lease),
@@ -240,12 +272,24 @@ async def materialize(
                 }
             ),
         )
-        for i, command in enumerate(_build_commands(manifest, files)):
+        if checkpoint_preview:
+            commands = [
+                (command, request.timeout_seconds) for command in _build_commands(manifest, files)
+            ]
+        else:
+            commands = [
+                ("cd " + shlex.quote(task.cwd) + " && " + shlex.join(task.argv),
+                 task.timeout_seconds)
+                for task in manifest.tasks
+                if task.role in {"fast_check", "full_build", "build", "test"}
+            ]
+        for i, (command, timeout) in enumerate(commands):
             command_request = request.model_copy(
                 update={
                     "cmd": command,
                     "task_role": None,
                     "operation_id": uuid5(lease, f"build-{i}"),
+                    "timeout_seconds": timeout,
                 }
             )
             result = await runtime.guarded_execute(state, manifest, command_request)
@@ -256,7 +300,7 @@ async def materialize(
     # resume consumes only this candidate's own runtime and database.
     await manager.release_generation(
         candidate,
-        LifecycleMutation(uuid5(lease, "release"), epoch + 1, revision),
+        LifecycleMutation(release_id, epoch + 1, revision),
         generation_run_id=lease,
     )
     await resume_candidate(manager, candidate, project, owner)

@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -92,6 +93,7 @@ async def create_project(
 
 async def prepare_new_project(
     payload: ProjectCreate, session: SessionDep, current_user: OptionalUserDep,
+    *, module_sources: Callable[[UUID, MaxProjectConfigPayload], dict[str, str]] | None = None,
 ) -> tuple[Project, str]:
     if current_user is None:
         raise ApiError(
@@ -138,6 +140,7 @@ async def prepare_new_project(
         name=payload.name,
         slug=slug,
         template=payload.template,
+        source="modules" if module_sources is not None else "native",
         design_preset_id=preset_id,
         project_cell_enabled=True,
     )
@@ -171,10 +174,15 @@ async def prepare_new_project(
         managed_kit_version=MAX_MANAGED_KIT_VERSION,
     ))
 
-    template_dir = TEMPLATES_DIR / payload.template
-    commit_sha = await asyncio.to_thread(
-        repo_svc.init_repo, project.id, template_dir, payload.template
-    )
+    if module_sources is None:
+        commit_sha = await asyncio.to_thread(
+            repo_svc.init_repo, project.id, TEMPLATES_DIR / payload.template, payload.template
+        )
+    else:
+        files = module_sources(project.id, config)
+        commit_sha = await asyncio.to_thread(
+            repo_svc.init_from_files, project.id, files, "Install MAX module source"
+        )
 
     return project, commit_sha
 

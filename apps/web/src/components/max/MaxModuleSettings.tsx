@@ -1,0 +1,116 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { describeApiError } from "@/lib/api/errors";
+import {
+  getModuleAssistant, getModuleTheme, saveModuleAssistant, saveModuleTheme, suggestModuleTheme,
+  type AssistantProfile, type AssistantSettings, type ModuleTheme, type ModuleThemeState,
+} from "@/lib/api/max-module-projects";
+import styles from "./max-module-composer.module.css";
+
+function ThemeForm({ id, initial, changed }: { id: string; initial: ModuleThemeState; changed: () => void }) {
+  const [theme, setTheme] = useState(initial.theme);
+  const [version, setVersion] = useState(initial.version);
+  const [brief, setBrief] = useState("");
+  const [intent, setIntent] = useState<{ brief: string; id: string }>();
+  const [pending, setPending] = useState(false);
+  const [status, setStatus] = useState("");
+  const change = <K extends keyof ModuleTheme>(field: K, value: ModuleTheme[K]) => setTheme(current => ({ ...current, [field]: value }));
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    try {
+      const saved = await saveModuleTheme(id, { theme, version });
+      setVersion(saved.version);
+      setStatus("Оформление сохранено.");
+      changed();
+    } catch (error) { setStatus(describeApiError(error)); }
+    finally { setPending(false); }
+  }
+
+  async function suggest() {
+    const text = brief.trim();
+    if (text.length < 3 || pending) return;
+    const requestId = intent?.brief === text ? intent.id : crypto.randomUUID();
+    setIntent({ brief: text, id: requestId });
+    setPending(true);
+    try {
+      setTheme(await suggestModuleTheme(id, text, requestId));
+      setStatus("Предложение готово. Сохраните его, чтобы применить.");
+      setIntent(undefined);
+    } catch (error) { setStatus(describeApiError(error)); }
+    finally { setPending(false); }
+  }
+
+  return <form className={styles.projectForm} onSubmit={save}>
+    <div className={styles.themeSample} style={{ backgroundColor: theme.surface, borderRadius: theme.radius }}>
+      <strong>Экран клиента</strong><span style={{ backgroundColor: theme.accent, borderRadius: theme.radius }}>Главное действие</span>
+    </div>
+    <div className={styles.formGrid}>
+      <label>Акцент<input type="color" value={theme.accent} onChange={event => change("accent", event.target.value)} /></label>
+      <label>Фон карточек<input type="color" value={theme.surface} onChange={event => change("surface", event.target.value)} /></label>
+      <label>Скругление<select value={theme.radius} onChange={event => change("radius", Number(event.target.value) as ModuleTheme["radius"])}>
+        {[4, 8, 12, 16, 20].map(value => <option key={value} value={value}>{value} px</option>)}
+      </select></label>
+      <label>Шрифт заголовков<select value={theme.font} onChange={event => change("font", event.target.value as ModuleTheme["font"])}>
+        <option value="system">Системный</option><option value="sans">Без засечек</option><option value="serif">С засечками</option>
+      </select></label>
+    </div>
+    <label>Пожелания к оформлению<textarea value={brief} onChange={event => setBrief(event.target.value)} maxLength={600} placeholder="Сдержанная палитра, тёмно-зелёные кнопки, мягкие углы" /></label>
+    <div className={styles.createRow}>
+      <Button type="submit" disabled={pending}>Сохранить оформление</Button>
+      <Button type="button" variant="outline" disabled={pending || brief.trim().length < 3} onClick={() => void suggest()}>Предложить стиль с ИИ</Button>
+    </div>
+    {status && <small role="status">{status}</small>}
+  </form>;
+}
+
+function AssistantForm({ id, initial }: { id: string; initial: AssistantSettings }) {
+  const [profile, setProfile] = useState<AssistantProfile>(initial.profile ?? { provider: "aitunnel", model: "", instructions: "", enabled: true });
+  const [key, setKey] = useState("");
+  const [savedKey, setSavedKey] = useState(initial.key_saved);
+  const [pending, setPending] = useState(false);
+  const [status, setStatus] = useState("");
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    try {
+      const saved = await saveModuleAssistant(id, profile, key.trim());
+      setSavedKey(saved.key_saved);
+      setKey("");
+      setStatus("Настройки помощника сохранены.");
+    } catch (error) { setStatus(describeApiError(error)); }
+    finally { setPending(false); }
+  }
+
+  return <form className={styles.projectForm} onSubmit={save}>
+    <div className={styles.formGrid}>
+      <label>Провайдер<select value={profile.provider} onChange={event => setProfile(current => ({ ...current, provider: event.target.value as AssistantProfile["provider"] }))}>
+        <option value="aitunnel">AITunnel</option><option value="llmgw">LLMGW</option>
+      </select></label>
+      <label>Идентификатор модели<input value={profile.model} required maxLength={120} onChange={event => setProfile(current => ({ ...current, model: event.target.value }))} /></label>
+    </div>
+    <label>{savedKey ? "Новый ключ провайдера" : "Ключ провайдера"}<input type="password" autoComplete="new-password" value={key} maxLength={512} onChange={event => setKey(event.target.value)} /></label>
+    <label>Инструкция помощнику<textarea value={profile.instructions} required maxLength={2000} onChange={event => setProfile(current => ({ ...current, instructions: event.target.value }))} placeholder="Ты помощник фитнес-тренера. Отвечай…" /></label>
+    <label className={styles.inlineCheck}><input type="checkbox" checked={profile.enabled} onChange={event => setProfile(current => ({ ...current, enabled: event.target.checked }))} /> Показывать чат в приложении</label>
+    <Button type="submit" disabled={pending}>Сохранить помощника</Button>
+    {status && <small role="status">{status}</small>}
+  </form>;
+}
+
+export function MaxModuleSettings({ id, assistant, changed }: { id: string; assistant: boolean; changed: () => void }) {
+  const theme = useQuery({ queryKey: ["max-module-theme", id], queryFn: ({ signal }) => getModuleTheme(id, signal) });
+  const chat = useQuery({ queryKey: ["max-module-assistant", id], queryFn: ({ signal }) => getModuleAssistant(id, signal), enabled: assistant });
+  return <div className={styles.projectSettings}>
+    <details className={styles.settings}><summary>Оформление</summary>
+      {theme.data ? <ThemeForm id={id} initial={theme.data} changed={changed} /> : <p>{theme.error ? describeApiError(theme.error) : "Загружаем настройки…"}</p>}
+    </details>
+    {assistant && <details className={styles.settings}><summary>ИИ-помощник</summary>
+      {chat.data ? <AssistantForm id={id} initial={chat.data} /> : <p>{chat.error ? describeApiError(chat.error) : "Загружаем настройки…"}</p>}
+    </details>}
+  </div>;
+}

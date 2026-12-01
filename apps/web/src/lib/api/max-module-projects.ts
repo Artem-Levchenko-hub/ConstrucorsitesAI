@@ -1,0 +1,54 @@
+import type { ComposerSelection } from "@/lib/max-composer";
+import { apiFetch } from "./client";
+import type { MaxPreviewSession } from "./types";
+
+export type ModuleProject = {
+  id: string;
+  name: string;
+  composition: ComposerSelection;
+  state: "pending" | "preparing" | "capacity" | "failed" | "ready";
+};
+
+const root = "/api/max/module-projects";
+const path = (id: string) => `${root}/${encodeURIComponent(id)}`;
+
+export function createModuleProject(input: { name: string; request_id: string; composition: ComposerSelection }) {
+  return apiFetch<ModuleProject>(root, { method: "POST", json: input });
+}
+
+export function getModuleProject(id: string, signal?: AbortSignal) {
+  return apiFetch<ModuleProject>(path(id), { cache: "no-store", signal });
+}
+
+export function installModuleProject(id: string) {
+  return apiFetch<ModuleProject>(`${path(id)}/install`, { method: "POST" });
+}
+
+export function openModulePreview(id: string) {
+  return apiFetch<MaxPreviewSession>(`${path(id)}/preview`, { method: "POST", timeoutMs: 65_000 });
+}
+
+export type ModuleTheme = { accent: string; surface: string; radius: 4 | 8 | 12 | 16 | 20; font: "system" | "sans" | "serif" };
+export type ModuleThemeState = { theme: ModuleTheme; version: number };
+export type AssistantProfile = { provider: "aitunnel" | "llmgw"; model: string; instructions: string; enabled: boolean };
+export type AssistantSettings = { profile: AssistantProfile | null; key_saved: boolean };
+
+export function getModuleTheme(id: string, signal?: AbortSignal) {
+  return apiFetch<ModuleThemeState>(`${path(id)}/theme`, { cache: "no-store", signal });
+}
+export function saveModuleTheme(id: string, state: ModuleThemeState) {
+  return apiFetch<ModuleThemeState>(`${path(id)}/theme`, { method: "PUT", json: state });
+}
+export function suggestModuleTheme(id: string, brief: string, requestId: string) {
+  return apiFetch<ModuleTheme>(`${path(id)}/theme/suggest`, {
+    method: "POST", json: { brief, request_id: requestId }, timeoutMs: 55_000,
+  });
+}
+export function getModuleAssistant(id: string, signal?: AbortSignal) {
+  return apiFetch<AssistantSettings>(`${path(id)}/assistant`, { cache: "no-store", signal });
+}
+export function saveModuleAssistant(id: string, profile: AssistantProfile, key: string) {
+  return apiFetch<AssistantSettings>(`${path(id)}/assistant`, {
+    method: "PUT", json: { ...profile, ...(key ? { api_key: key } : {}) },
+  });
+}

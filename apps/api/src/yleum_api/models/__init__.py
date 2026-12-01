@@ -54,6 +54,7 @@ from yleum_api.models.lead import Lead
 from yleum_api.models.max_analytics import MaxAnalyticsEvent
 from yleum_api.models.max_booking import MaxBookingAppointment, MaxBookingSlot, MaxBookingSolution
 from yleum_api.models.max_integration import MaxIntegration
+from yleum_api.models.max_module_project import MaxModuleProject
 from yleum_api.models.max_project_config import MaxProjectConfig
 from yleum_api.models.max_staff import (
     MaxStaffAudit,
@@ -154,6 +155,7 @@ __all__ = [
     "MaxBookingSlot",
     "MaxBookingSolution",
     "MaxIntegration",
+    "MaxModuleProject",
     "MaxProjectConfig",
     "MaxStaffAudit",
     "MaxStaffInvitation",

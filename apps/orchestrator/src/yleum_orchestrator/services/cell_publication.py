@@ -227,6 +227,8 @@ class CellPublicationService:
             wire = request.model_dump(mode="json")
             if request.restoration_operation_id is None:
                 wire.pop("restoration_operation_id")  # Preserve durable legacy retry digests.
+            if request.module_install_id is None:
+                wire.pop("module_install_id")
             digest = hashlib.sha256(json.dumps(wire, sort_keys=True).encode()).hexdigest()
             for item in saved["history"]:
                 if item["idempotency_key"] == request.idempotency_key:
@@ -605,6 +607,16 @@ class CellPublicationService:
             if _workspace_revision(files) != request.source_revision:
                 raise CellIdentityConflict("publication source revision changed")
             self._verify_restoration_source(request, source)
+            if request.module_install_id is not None:
+                from yleum_orchestrator.routers.module_install import Binding, require_ready_install
+
+                require_ready_install(
+                    Binding(
+                        workspace_id=request.workspace_id, project_id=request.project_id,
+                        owner_id=request.owner_id, snapshot_id=request.snapshot_id,
+                        commit_sha=request.commit_sha, source_revision=request.source_revision,
+                    ), request.module_install_id, request.accepted_fencing_epoch,
+                )
             manifest = MachineManifest.model_validate(machine_state["manifest"])
             seeded = self._data_seeded(self._read(request.project_id))
             source_roles_installed = source._metadata().get("project_database_role_protocol") == 1
@@ -613,7 +625,10 @@ class CellPublicationService:
             # runtime epoch. Only its validated immutable warm archive may cross
             # that boundary; live capture and first data seeding still cannot.
             expected_epoch = request.accepted_fencing_epoch or request.fencing_epoch
-            if sealed is None and machine_state.get("epoch") != expected_epoch:
+            if (
+                sealed is None and request.module_install_id is None
+                and machine_state.get("epoch") != expected_epoch
+            ):
                 raise CellIdentityConflict("publication accepted machine epoch changed")
             if sealed is not None:
                 # P12: the accepted version was packaged at finalization; the
@@ -647,6 +662,10 @@ class CellPublicationService:
                     # detached and the source pair could not be trusted.
                     trace.stage("source_wake")
                     await adapter.resume_preview(source_state, epoch=serving_epoch)
+                if request.module_install_id is not None:
+                    serving_epoch, machine_epoch = serving_resume_epochs(adapter, source_state)
+                    if serving_epoch is None or machine_epoch != serving_epoch:
+                        raise CellIdentityConflict("module installation serving epoch changed")
                 trace.stage("source_schema")
                 source_schema = await machine_effect(PublishedMachineBackend.schema_digest, source)
                 await self._preflight_before_capture(

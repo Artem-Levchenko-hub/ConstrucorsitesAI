@@ -20,6 +20,8 @@ const upstreamOperations = {
   "lead-status": ["leads/status", "POST"],
   "lead-receipt": ["leads/receipt", "POST"],
   catalog: ["catalog", "GET"],
+  "module-catalog": ["catalog/source", "POST"],
+  "module-transaction": ["modules/transaction", "POST"],
   orders: ["orders", "POST"],
   "order-list": ["orders", "GET"],
   "order-status": ["orders/status", "POST"],
@@ -76,6 +78,7 @@ export async function POST(request: NextRequest, context: Context) {
   }
   const ai = operation === "ai";
   const booking = operation.startsWith("booking-");
+  const moduleOperation = operation === "module-catalog" || operation === "module-transaction";
   if (ai && !isSameOriginJson(request)) {
     return NextResponse.json(
       { error: { code: "forbidden", message: "Откройте ИИ-функцию из самого приложения" } },
@@ -84,6 +87,9 @@ export async function POST(request: NextRequest, context: Context) {
   }
   if (booking && !isSameOriginJson(request)) {
     return NextResponse.json({ error: { code: "forbidden", message: "Откройте онлайн-запись в MAX" } }, { status: 403 });
+  }
+  if (moduleOperation && !isSameOriginJson(request)) {
+    return NextResponse.json({ error: { code: "forbidden", message: "Откройте приложение внутри MAX" } }, { status: 403 });
   }
   const parsed: unknown = await request.json().catch(() => null);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -114,7 +120,9 @@ export async function POST(request: NextRequest, context: Context) {
   }
   const checkout = operation === "order-checkout" || operation === "order-checkout-status" ||
     operation === "order-checkout-receipt";
-  const boundActor = checkout || booking;
+  const moduleChat = ai && (body.payload as { context?: { task?: unknown } } | undefined)
+    ?.context?.task === "module_chat_v1";
+  const boundActor = checkout || booking || moduleChat || moduleOperation;
   if (boundActor && (!user || !/^[1-9][0-9]{0,19}$/.test(user.id))) {
     return NextResponse.json({ error: { code: "unauthorized", message: "Откройте приложение внутри MAX" } }, { status: 401 });
   }
@@ -154,7 +162,7 @@ export async function POST(request: NextRequest, context: Context) {
       method,
       path: upstreamPath,
       body_sha256: createHash("sha256").update(upstreamBody).digest("hex"),
-      ...(ai || booking ? { same_origin: true } : {}),
+      ...(ai || booking || moduleOperation ? { same_origin: true } : {}),
     })).toString("base64url");
     const key = createHmac("sha256", token)
       .update("omnia:integration-assertion:v1").digest();
@@ -178,7 +186,7 @@ export async function POST(request: NextRequest, context: Context) {
       status: upstream.status,
       headers: {
         "Content-Type": upstream.headers.get("content-type") || "application/json",
-        ...(checkout ? { "Cache-Control": "private, no-store" } : {}),
+        ...(checkout || moduleOperation ? { "Cache-Control": "private, no-store" } : {}),
       },
     });
   } catch {
