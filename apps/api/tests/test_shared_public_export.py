@@ -104,6 +104,12 @@ BOOKING_OVERRIDES = json.loads(
         / "orchestrator/tests/fixtures/max_template_booking_overrides.json"
     ).read_text(encoding="utf-8")
 )
+MODULE_INTEGRATION_OVERRIDES = json.loads(
+    (
+        Path(__file__).resolve().parents[2]
+        / "orchestrator/tests/fixtures/max_template_module_integration_overrides.json"
+    ).read_text(encoding="utf-8")
+)
 
 
 @pytest.mark.parametrize("template", GOLDEN["templates"])
@@ -161,6 +167,7 @@ def test_actual_export_smoke_with_clean_mounted_templates_outside_checkout(tmp_p
             expected.update(CHECKOUT_RECEIPT_OVERRIDES)
             expected.update(AITUNNEL_APP_AI_OVERRIDES)
             expected.update(BOOKING_OVERRIDES)
+            expected.update(MODULE_INTEGRATION_OVERRIDES)
         for relative in expected:
             shared_public = relative in {
                 "public/omnia-inspector.js",
@@ -186,52 +193,12 @@ def test_actual_export_smoke_with_clean_mounted_templates_outside_checkout(tmp_p
     shutil.copy2(api / "scripts/verify_shared_public_export.py", script)
     fixtures = api.parent / "orchestrator/tests/fixtures"
     env = os.environ | {"PYTHONPATH": str(source_root), "PYTHONDONTWRITEBYTECODE": "1"}
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(script),
-            str(fixtures / "shared_public_git_golden.json"),
-            str(fixtures / "shared_public_readme_overrides.json"),
-            str(fixtures / "max_template_dependency_overrides.json"),
-            str(fixtures / "max_template_action_write_overrides.json"),
-            str(fixtures / "max_template_support_overrides.json"),
-            str(fixtures / "max_template_preview_renewal_overrides.json"),
-            str(fixtures / "max_template_analytics_overrides.json"),
-            str(fixtures / "max_template_consent_overrides.json"),
-            "--owner-management-overrides",
-            str(fixtures / "max_template_owner_management_overrides.json"),
-            "--checkout-receipt-overrides",
-            str(fixtures / "max_template_checkout_receipt_overrides.json"),
-            "--catalog-overrides",
-            str(fixtures / "max_template_catalog_overrides.json"),
-            "--aitunnel-app-ai-overrides",
-            str(fixtures / "max_template_aitunnel_app_ai_overrides.json"),
-            "--booking-overrides",
-            str(fixtures / "max_template_booking_overrides.json"),
-            "--compliance-overrides",
-            str(fixtures / "max_template_compliance_overrides.json"),
-        ],
-        cwd=tmp_path,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.count("complete export hashes and generated override passed") == 1
-
-    # Dependency overrides must never turn into an SDK/source-hash bypass.
-    untrusted = tmp_path / "untrusted-dependency-overrides.json"
-    bad_overrides = dict(DEPENDENCY_OVERRIDES)
-    sdk_relative = "src/lib/omnia/integration-client.ts"
-    bad_overrides[sdk_relative] = {"sha256": "0" * 64, "mode": "100644"}
-    untrusted.write_text(json.dumps(bad_overrides), encoding="utf-8")
     args = [
         sys.executable,
         str(script),
         str(fixtures / "shared_public_git_golden.json"),
         str(fixtures / "shared_public_readme_overrides.json"),
-        str(untrusted),
+        str(fixtures / "max_template_dependency_overrides.json"),
         str(fixtures / "max_template_action_write_overrides.json"),
         str(fixtures / "max_template_support_overrides.json"),
         str(fixtures / "max_template_preview_renewal_overrides.json"),
@@ -247,11 +214,26 @@ def test_actual_export_smoke_with_clean_mounted_templates_outside_checkout(tmp_p
         str(fixtures / "max_template_aitunnel_app_ai_overrides.json"),
         "--booking-overrides",
         str(fixtures / "max_template_booking_overrides.json"),
+        "--module-integration-overrides",
+        str(fixtures / "max_template_module_integration_overrides.json"),
         "--compliance-overrides",
         str(fixtures / "max_template_compliance_overrides.json"),
     ]
-    rejected = subprocess.run(
+    result = subprocess.run(
         args, cwd=tmp_path, env=env, text=True, capture_output=True, timeout=30
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.count("complete export hashes and generated override passed") == 1
+
+    # Dependency overrides must never turn into an SDK/source-hash bypass.
+    untrusted = tmp_path / "untrusted-dependency-overrides.json"
+    bad_overrides = dict(DEPENDENCY_OVERRIDES)
+    sdk_relative = "src/lib/omnia/integration-client.ts"
+    bad_overrides[sdk_relative] = {"sha256": "0" * 64, "mode": "100644"}
+    untrusted.write_text(json.dumps(bad_overrides), encoding="utf-8")
+    rejected = subprocess.run(
+        [*args[:4], str(untrusted), *args[5:]],
+        cwd=tmp_path, env=env, text=True, capture_output=True, timeout=30,
     )
     assert rejected.returncode != 0
     assert "unexpected MAX dependency override paths" in rejected.stderr
