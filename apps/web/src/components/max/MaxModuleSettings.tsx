@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
+import { getIntegrationCatalog, saveModuleReceiptSettings } from "@/lib/api/app-integrations";
 import {
   getModuleAssistant, getModuleTheme, saveModuleAssistant, saveModuleTheme, suggestModuleTheme,
   type AssistantProfile, type AssistantSettings, type ModuleTheme, type ModuleThemeState,
@@ -102,7 +103,52 @@ function AssistantForm({ id, initial }: { id: string; initial: AssistantSettings
   </form>;
 }
 
-export function MaxModuleSettings({ id, assistant, changed }: { id: string; assistant: boolean; changed: () => void }) {
+const vatRates = [
+  "", "Без НДС", "0%", "10%", "20%", "10/110", "20/120",
+  "5%", "7%", "5/105", "7/107", "22%", "22/122",
+];
+
+function ReceiptSettings({ id }: { id: string }) {
+  const [vat, setVat] = useState<number>();
+  const [test, setTest] = useState<boolean>();
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState("");
+  const settings = useQuery({ queryKey: ["module-payment-settings", id], queryFn: () => getIntegrationCatalog(id) });
+  const connection = settings.data?.connections.find(item => item.provider === "yookassa" && item.bound_to_project);
+  const savedRate = connection?.binding_config?.receipt_vat_code;
+  const rate = vat ?? (typeof savedRate === "number" ? savedRate : 0);
+  const sandbox = connection?.public_config.shop_mode === "test";
+  const testOnly = test ?? (connection?.binding_config?.test_payments_only === true || sandbox);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    try {
+      await saveModuleReceiptSettings(id, rate, testOnly);
+      setResult("Настройки чека предоплаты сохранены.");
+      void settings.refetch();
+    } catch (error) { setResult(describeApiError(error)); }
+    finally { setPending(false); }
+  }
+
+  if (settings.isPending) return <p>Загружаем настройки…</p>;
+  if (settings.error) return <p role="alert">{describeApiError(settings.error)}</p>;
+  if (!connection) return <p>Подключите магазин ЮKassa в разделе «Подключения».</p>;
+  return <form className={styles.projectForm} onSubmit={save}>
+    <label>Ставка НДС для позиций чека<select required value={rate || ""} onChange={event => setVat(Number(event.target.value))}>
+      <option value="">Выберите ставку вашего магазина</option>
+      {vatRates.slice(1).map((label, index) => <option value={index + 1} key={label}>{label}</option>)}
+    </select></label>
+    <label className={styles.inlineCheck}><input type="checkbox" checked={testOnly}
+      disabled={!sandbox && !testOnly} onChange={event => setTest(event.target.checked)} /> Только тестовые платежи</label>
+    <Button type="submit" disabled={!rate || pending}>Сохранить настройки чека</Button>
+    {result && <p role="status">{result}</p>}
+  </form>;
+}
+
+export function MaxModuleSettings({ id, assistant, onlinePayments, changed }: {
+  id: string; assistant: boolean; onlinePayments: boolean; changed: () => void;
+}) {
   const theme = useQuery({ queryKey: ["max-module-theme", id], queryFn: ({ signal }) => getModuleTheme(id, signal) });
   const chat = useQuery({ queryKey: ["max-module-assistant", id], queryFn: ({ signal }) => getModuleAssistant(id, signal), enabled: assistant });
   return <div className={styles.projectSettings}>
@@ -111,6 +157,9 @@ export function MaxModuleSettings({ id, assistant, changed }: { id: string; assi
     </details>
     {assistant && <details className={styles.settings}><summary>ИИ-помощник</summary>
       {chat.data ? <AssistantForm id={id} initial={chat.data} /> : <p>{chat.error ? describeApiError(chat.error) : "Загружаем настройки…"}</p>}
+    </details>}
+    {onlinePayments && <details className={styles.settings}><summary>Чеки ЮKassa</summary>
+      <ReceiptSettings id={id} />
     </details>}
   </div>;
 }

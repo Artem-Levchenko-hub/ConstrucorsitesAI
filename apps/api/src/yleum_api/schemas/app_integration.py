@@ -98,6 +98,13 @@ class IntegrationConnectRequest(BaseModel):
         return normalized
 
 
+class ModulePaymentReceiptSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    receipt_vat_code: int = Field(strict=True, ge=1, le=12)
+    test_payments_only: StrictBool
+
+
 class PlatformAIState(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: StrictBool

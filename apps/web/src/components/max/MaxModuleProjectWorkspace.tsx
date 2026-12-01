@@ -71,7 +71,10 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
           </Button>}
         </div>
       </div>}
-      {state === "ready" && record && <MaxModuleSettings id={id} assistant={record.composition.modules.includes("assistant")} changed={() => setPreviewUrl(undefined)} />}
+      {state === "ready" && record && <MaxModuleSettings id={id}
+        assistant={record.composition.modules.includes("assistant")}
+        onlinePayments={record.composition.integrations.includes("yookassa")}
+        changed={() => setPreviewUrl(undefined)} />}
       {previewUrl && <iframe title="Предпросмотр модульного приложения" className={styles.installedPreview} src={previewUrl} referrerPolicy="no-referrer" />}
     </div></main>
   </div>;

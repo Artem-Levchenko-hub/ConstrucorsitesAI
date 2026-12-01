@@ -20,7 +20,7 @@ import httpx
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Header, Request, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationError, model_validator
 from sqlalchemy import select, text
 
 from yleum_api.core.config import get_settings
@@ -75,6 +75,7 @@ from yleum_api.services.integration_responses import (
     response_object,
 )
 from yleum_api.services.max_module_assistant import request_assistant_answer
+from yleum_api.services.max_module_payment_receipts import ModuleReceiptLine, prepayment_receipt
 from yleum_api.services.runtime_ai_idempotency import has_aitunnel_request, reserve_runtime_ai
 from yleum_api.services.runtime_nutrition_ai import (
     LEGACY_MEAL_PLAN_DAYS,
@@ -752,9 +753,28 @@ async def _create_yookassa_payment(
     connection: AccountIntegration,
     context: RuntimeContext,
     payload: RuntimePaymentRequest,
+    *,
+    test_only: bool = False,
 ) -> dict[str, Any]:
     project_id = context.project_id
     credentials = await _secrets(session, connection)
+    if test_only:
+        try:
+            profile = await integration_providers.verify_yookassa_oauth_shop(
+                connection.public_config.get("shop_id"), credentials.get("access_token"),
+            )
+        except integration_providers.IntegrationProviderError as exc:
+            raise integration_operations.SafePreDispatchError(
+                "integration_configuration_required",
+                "Проверьте подключение тестового магазина.",
+                409,
+            ) from exc
+        if profile.get("shop_mode") != "test":
+            raise integration_operations.SafePreDispatchError(
+                "integration_configuration_required",
+                "Для этого приложения нужен тестовый магазин.",
+                409,
+            )
     auth: tuple[str, str] | None = None
     headers = {
         "Accept": "application/json",
@@ -807,7 +827,10 @@ async def _create_yookassa_payment(
         ) from exc
     if response.status_code >= 300:
         raise _provider_failure("ЮKassa", response)
-    return response_object(response)
+    result = response_object(response)
+    if test_only and result.get("test") is not True:
+        raise invalid_response()
+    return result
 
 
 @router.post("/{project_id}/payments/status", response_model=RuntimePaymentPublic)
@@ -888,6 +911,15 @@ class ModuleTransactionRequest(BaseModel):
     action: Literal["payment-start", "payment-status", "notify"]
     kind: Literal["order", "booking"]
     subject: UUID
+    receipt_email: Annotated[EmailStr, Field(max_length=254)] | None = Field(
+        default=None, repr=False,
+    )
+
+    @model_validator(mode="after")
+    def receipt_only_at_start(self) -> ModuleTransactionRequest:
+        if self.receipt_email is not None and self.action != "payment-start":
+            raise ValueError("email is only accepted when starting payment")
+        return self
 
 
 class ModulePaymentClaim(BaseModel):
@@ -896,6 +928,12 @@ class ModulePaymentClaim(BaseModel):
     id: UUID
     amount: str = Field(pattern=r"^[1-9][0-9]{0,13}$")
     state: Literal["pending", "succeeded", "canceled"]
+    lines: list[ModuleReceiptLine] | None = Field(default=None, max_length=81)
+
+
+class ModulePaymentResult(RuntimePaymentPublic):
+    test: bool | None = None
+    receipt_registration: Literal["pending", "succeeded", "canceled"] | None = None
 
 
 _MODULE_NOTICES = {
@@ -931,7 +969,7 @@ async def _module_target(
 
 def _validate_module_payment(
     value: dict[str, Any], context: RuntimeContext, claim: ModulePaymentClaim,
-) -> RuntimePaymentPublic:
+) -> ModulePaymentResult:
     payment = payment_response(value)
     metadata = value.get("metadata")
     money = value.get("amount")
@@ -947,7 +985,15 @@ def _validate_module_payment(
         or (payment.status == "succeeded" and value.get("paid") is not True)
     ):
         raise invalid_response()
-    return payment
+    test = value.get("test")
+    receipt_status = value.get("receipt_registration")
+    return ModulePaymentResult.model_validate({
+        **payment.model_dump(),
+        "test": test if type(test) is bool else None,
+        "receipt_registration": (
+            receipt_status if receipt_status in ("pending", "succeeded", "canceled") else None
+        ),
+    })
 
 
 @router.post("/{project_id}/modules/transaction")
@@ -997,14 +1043,34 @@ async def module_transaction(
     if connection is None:
         raise ApiError("payment_integration_required", "Подключите ЮKassa в студии Yleum", 409)
     payment_start = payload.action == "payment-start"
+    binding_config = await session.scalar(
+        select(ProjectIntegrationBinding.config).where(
+            ProjectIntegrationBinding.project_id == project_id,
+            ProjectIntegrationBinding.integration_id == connection.id,
+            ProjectIntegrationBinding.provider == provider,
+        )
+    ) or {}
+    test_only = binding_config.get("test_payments_only") is True
+    receipt_vat = binding_config.get("receipt_vat_code")
+    if payment_start and (payload.receipt_email or receipt_vat is not None):
+        if not payload.receipt_email:
+            raise ApiError(
+                "validation_failed", "Введите электронную почту для чека.", 422
+            )
+        if type(receipt_vat) is not int or not 1 <= receipt_vat <= 12:
+            raise ApiError(
+                "integration_configuration_required",
+                "Кафе ещё настраивает чеки для онлайн-оплаты.",
+                409,
+            )
     raw_claim = await rpc("module-payment-reserve" if payment_start else "module-payment-current")
     try:
         claim = ModulePaymentClaim.model_validate(raw_claim)
     except ValidationError as exc:
         raise invalid_response() from exc
-    if claim.state == "succeeded":
+    if claim.state == "succeeded" and payment_start:
         return {"status": "succeeded"}
-    if claim.state != "pending":
+    if claim.state not in {"pending", "succeeded"}:
         raise invalid_response()
 
     async def settle(state: str) -> None:
@@ -1012,30 +1078,50 @@ async def module_transaction(
 
     if payment_start:
         destination = urlsplit(target.target.url)
+        receipt = None
+        if payload.receipt_email and receipt_vat is not None:
+            receipt = prepayment_receipt(
+                email=payload.receipt_email, lines=claim.lines or [],
+                amount_minor=claim.amount, vat_code=receipt_vat,
+                is_booking=payload.kind == "booking",
+            )
         payment_request = RuntimePaymentRequest.model_validate({
             "amount": Decimal(claim.amount) / 100,
             "description": "Заказ в MAX" if payload.kind == "order" else "Запись в MAX",
             "return_url": f"https://{destination.netloc}/#payments-title",
             "idempotency_key": str(claim.id),
             "metadata": {"module_intent": str(claim.id)},
+            "receipt": receipt,
         })
 
         async def start_payment() -> dict[str, Any]:
-            result = await _create_yookassa_payment(session, connection, context, payment_request)
+            result = await _create_yookassa_payment(
+                session, connection, context, payment_request, test_only=test_only,
+            )
             return _validate_module_payment(result, context, claim).model_dump()
 
+        dispatch = identity | {"amount": claim.amount}
+        if receipt is not None:
+            # Keep the first receipt destination and tax data tied to this
+            # attempt without storing the buyer's email in the operation log.
+            receipt_bytes = json.dumps(receipt, sort_keys=True, ensure_ascii=True).encode()
+            dispatch["fiscal_details"] = hmac.new(
+                get_settings().jwt_secret.get_secret_value().encode(),
+                b"module-fiscal-details\0" + claim.id.bytes + receipt_bytes,
+                hashlib.sha256,
+            ).hexdigest()
         try:
             receipt = await integration_operations.execute_once(
                 session, project_id=project_id, integration_id=connection.id, provider=provider,
                 max_user_id=context.max_user_id, kind="module-payment", client_key=str(claim.id),
-                payload=identity | {"amount": claim.amount},
+                payload=dispatch,
                 send=start_payment,
             )
         except ApiError as exc:
             if exc.code == "integration_request_rejected":
                 await settle("canceled")
             raise
-        payment = RuntimePaymentPublic.model_validate(receipt)
+        payment = ModulePaymentResult.model_validate(receipt)
     else:
         recorded = (await session.scalars(select(IntegrationOperation).filter_by(
             project_id=project_id, integration_id=connection.id, provider=provider,
@@ -1049,11 +1135,16 @@ async def module_transaction(
             RuntimePaymentStatusRequest(payment_id=recorded.result["id"]),
         )
         payment = _validate_module_payment(result, context, claim)
-    if payment.status in {"succeeded", "canceled"}:
+    if test_only and payment.test is not True:
+        raise invalid_response()
+    if claim.state == "succeeded" and payment.status != "succeeded":
+        raise invalid_response()
+    if claim.state == "pending" and payment.status in {"succeeded", "canceled"}:
         await settle(payment.status)
     return {
         "status": payment.status,
         "confirmation_url": payment.confirmation_url if payment_start else None,
+        "receipt_registration": payment.receipt_registration,
     }
 
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PoolClient } from "pg";
 import { ManagementError } from "@/lib/omnia/management-resources";
 import composition from "@/lib/modular/composition.json";
 import { inProjectTransaction } from "@/lib/modular/transaction";
@@ -21,6 +22,23 @@ const request = identity.extend({
   op: z.enum(["module-notice", "module-payment-reserve", "module-payment-current"]),
 }).strict();
 type Claim = { id: string; state: "pending" | "succeeded" | "canceled"; amount: string };
+type ReceiptLine = { name: string; quantity: number; unit_minor: string };
+
+async function receiptLines(client: PoolClient, kind: "order" | "booking", subject: string, amount: string) {
+  const { rows } = kind === "order" ? await client.query<ReceiptLine>(`
+    select name, quantity, price_minor::text as unit_minor
+    from module_order_items where order_id = $1 and price_minor > 0 order by item_id limit 81
+  `, [subject]) : await client.query<ReceiptLine>(`
+    select slot.service as name, 1 as quantity, slot.price_minor::text as unit_minor
+    from module_bookings booking join module_booking_slots slot on slot.id = booking.slot_id
+    where booking.id = $1 and slot.price_minor > 0
+  `, [subject]);
+  const total = rows.reduce((sum, line) => sum + line.quantity * Number(line.unit_minor), 0);
+  if (!rows.length || rows.length > 80 || total !== Number(amount)) {
+    throw new ManagementError("quote_changed", 409);
+  }
+  return rows;
+}
 
 export async function handleModuleIntegration(raw: unknown) {
   if (!raw || typeof raw !== "object" || !("op" in raw) || typeof raw.op !== "string" || !operations.has(raw.op)) return;
@@ -70,13 +88,18 @@ export async function handleModuleIntegration(raw: unknown) {
       await client.query("update module_online_payments set state = $1 where id = $2", [state, intent]);
       return { id: intent, state, amount };
     }
-    if (claim) return claim;
-    if (op === "module-payment-current") throw new ManagementError("not_found", 404);
+    if (op === "module-payment-current") {
+      if (!claim) throw new ManagementError("not_found", 404);
+      return claim;
+    }
+    if (claim?.state === "succeeded") return claim;
+    const lines = await receiptLines(client, kind, subject, row.amount);
+    if (claim) return { ...claim, lines };
     const paid = await client.query("select 1 from module_payments where kind = $1 and subject_id = $2", [kind, subject]);
     if (paid.rowCount) throw new ManagementError("quote_changed", 409);
     const added = await client.query<Claim>(`insert into module_online_payments (kind, subject_id, customer_id, amount_minor)
       values ($1,$2,$3,$4) returning id, state, amount_minor::text as amount`, [kind, subject, actor, row.amount]);
-    return added.rows[0];
+    return { ...added.rows[0], lines };
   });
   return Response.json(result, { headers: { "Cache-Control": "no-store" } });
 }

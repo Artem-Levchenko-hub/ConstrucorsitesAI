@@ -131,6 +131,13 @@ export function verifyAppIntegration(
   );
 }
 
+export function saveModuleReceiptSettings(projectId: Uuid, vatCode: number, testOnly: boolean) {
+  return apiFetch<AppIntegration>(`${path(projectId)}/yookassa/receipt-settings`, {
+    method: "PUT",
+    json: { receipt_vat_code: vatCode, test_payments_only: testOnly },
+  });
+}
+
 export function bindAppIntegration(
   projectId: Uuid,
   provider: string,

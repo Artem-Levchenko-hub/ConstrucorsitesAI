@@ -7,11 +7,13 @@ import styles from "@/app/module-app.module.css";
 
 type Action = "payment-start" | "payment-status" | "notify";
 
-async function transaction({ actor, kind, subject }: ModuleTransactionProps, action: Action) {
+async function transaction({ actor, kind, subject }: ModuleTransactionProps, action: Action, receiptEmail?: string) {
   const response = await fetch("/api/omnia/integrations/module-transaction", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ expectedActor: actor, payload: { kind, subject, action } }),
+    body: JSON.stringify({ expectedActor: actor, payload: {
+      kind, subject, action, ...(receiptEmail ? { receipt_email: receiptEmail } : {}),
+    } }),
   });
   const result = await response.json();
   if (!response.ok) {
@@ -34,12 +36,15 @@ export function OnlinePayment(props: ModuleTransactionProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [link, setLink] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
 
   async function check(action: "payment-start" | "payment-status") {
     setBusy(true);
     setMessage("");
     try {
-      const { status, confirmation_url } = await transaction(props, action);
+      const { status, confirmation_url } = await transaction(
+        props, action, action === "payment-start" ? email.trim() : undefined,
+      );
       if (status === "succeeded") {
         setLink(null);
         setMessage("Оплата подтверждена.");
@@ -58,12 +63,21 @@ export function OnlinePayment(props: ModuleTransactionProps) {
     }
   }
 
-  return <div className={styles.form}>
+  return <form className={styles.form} onSubmit={event => {
+    event.preventDefault();
+    if (!busy && !link) void check("payment-start");
+  }}>
     {link ? <a href={link} target="_blank" rel="noopener noreferrer">Перейти к оплате</a>
-      : <button type="button" disabled={busy} onClick={() => void check("payment-start")}>Оплатить онлайн</button>}
+      : <>
+        <label>Эл. почта для чека
+          <input type="email" autoComplete="email" required maxLength={254} value={email}
+            onChange={event => setEmail(event.currentTarget.value)} />
+        </label>
+        <button type="submit" disabled={busy}>Оплатить онлайн</button>
+      </>}
     <button type="button" disabled={busy} onClick={() => void check("payment-status")}>Проверить оплату</button>
     {message && <p role="status">{message}</p>}
-  </div>;
+  </form>;
 }
 
 export function MaxReceipt(props: ModuleTransactionProps) {

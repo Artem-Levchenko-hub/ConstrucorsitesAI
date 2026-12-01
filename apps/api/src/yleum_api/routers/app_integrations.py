@@ -33,6 +33,7 @@ from yleum_api.schemas.app_integration import (
     IntegrationPackApplyPublic,
     IntegrationPackPublic,
     IntegrationProviderPublic,
+    ModulePaymentReceiptSettings,
     NutritionAIKeyUpdate,
     PlatformAIState,
 )
@@ -558,6 +559,42 @@ async def bind_existing_integration(
             status.HTTP_404_NOT_FOUND,
         )
     binding = await _bind(session, project_id, connection)
+    await session.commit()
+    await session.refresh(binding)
+    return _connection_public(connection, binding)
+
+
+@router.put(
+    "/api/projects/{project_id}/app-integrations/yookassa/receipt-settings",
+    response_model=AppIntegrationPublic,
+)
+async def save_module_payment_receipt_settings(
+    project_id: UUID,
+    payload: ModulePaymentReceiptSettings,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> AppIntegrationPublic:
+    project = await _owned_max_project(session, project_id, current_user.id)
+    if project.source != "modules":
+        raise ApiError("not_found", "Настройки чеков недоступны", 404)
+    require_existing_max_account_access(current_user)
+    await assert_integrations_allowed(session, current_user.id)
+    await lock_account_provider(session, current_user.id, "yookassa")
+    connection = await _account_connection(session, current_user.id, "yookassa")
+    binding = await _binding(session, project_id, "yookassa")
+    if (
+        connection is None or connection.status != "active"
+        or binding is None or not binding.enabled or binding.integration_id != connection.id
+        or binding.status != "ready"
+    ):
+        raise ApiError("payment_integration_required", "Сначала подключите магазин ЮKassa.", 409)
+    if payload.test_payments_only and (
+        connection.auth_mode != "oauth" or connection.public_config.get("shop_mode") != "test"
+    ):
+        raise ApiError(
+            "integration_configuration_required", "Сначала проверьте тестовый магазин.", 409
+        )
+    binding.config = binding.config | payload.model_dump()
     await session.commit()
     await session.refresh(binding)
     return _connection_public(connection, binding)
