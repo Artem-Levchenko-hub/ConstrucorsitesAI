@@ -1,0 +1,6 @@
+{
+  "src/app/api/omnia/integrations/[...path]/route.ts": {
+    "sha256": "cf4431011d2d1a6f4a0b0d92dfed73e6722101c7b04f38d0bd0c6a79a3a0adb8",
+    "mode": "100644"
+  }
+}

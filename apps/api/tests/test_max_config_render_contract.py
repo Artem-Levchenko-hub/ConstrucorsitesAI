@@ -93,6 +93,13 @@ _BOOKING_OVERRIDES = json.loads(
     ).read_text(encoding="utf-8")
 )
 assert set(_BOOKING_OVERRIDES) == {"src/app/api/omnia/integrations/[...path]/route.ts"}
+_MODULE_INTEGRATION_OVERRIDES = json.loads(
+    (
+        Path(__file__).parents[2]
+        / "orchestrator/tests/fixtures/max_template_module_integration_overrides.json"
+    ).read_text(encoding="utf-8")
+)
+assert _MODULE_INTEGRATION_OVERRIDES.keys() == _BOOKING_OVERRIDES.keys()
 
 
 _LEGACY_PREVIEW_HASHES = {
@@ -191,7 +198,12 @@ def _normalize_managed_order_receipts(files):
     }
     assert legacy["revision"] == "a67b7cd7856326178ffea99e39aae90c6ee389a6"
     assert set(legacy["files"]) == set(frozen)
-    current_entries = _CHECKOUT_RECEIPT_OVERRIDES | _AITUNNEL_APP_AI_OVERRIDES | _BOOKING_OVERRIDES
+    current_entries = (
+        _CHECKOUT_RECEIPT_OVERRIDES
+        | _AITUNNEL_APP_AI_OVERRIDES
+        | _BOOKING_OVERRIDES
+        | _MODULE_INTEGRATION_OVERRIDES
+    )
     normalized = dict(files)
     for path, baseline_hash in frozen.items():
         actual = files[path]
