@@ -51,6 +51,7 @@ from yleum_api.schemas.integration_runtime import (
 )
 from yleum_api.schemas.max_module_apps import AssistantContext, AssistantProfile, ModuleComposition
 from yleum_api.services import (
+    integration_operations,
     integration_providers,
     max_client,
     max_management,
@@ -67,7 +68,6 @@ from yleum_api.services.integration_consent import (
     record_consent,
     require_consent,
 )
-from yleum_api.services.integration_operations import execute_once
 from yleum_api.services.integration_responses import (
     invalid_response,
     lead_id,
@@ -617,7 +617,7 @@ async def _run_authenticated_ai(
     request: Request,
 ) -> RuntimeAIPublic:
     project_id = context.project_id
-    if project.source == "modules":
+    if getattr(project, "source", None) == "modules":
         return await _run_module_assistant(session, project, context, payload)
     if payload.context.get("task") == NUTRITION_TASK:
         encrypted_key = _require_aitunnel_key(
@@ -985,7 +985,7 @@ async def module_transaction(
                 ) from exc
             return {"status": "sent"}
 
-        return await execute_once(
+        return await integration_operations.execute_once(
             session, project_id=project_id, integration_id=None, provider=provider,
             max_user_id=context.max_user_id, kind="module-notice",
             client_key=f"{payload.kind}:{payload.subject}:{notice_status}",
@@ -1025,7 +1025,7 @@ async def module_transaction(
             return _validate_module_payment(result, context, claim).model_dump()
 
         try:
-            receipt = await execute_once(
+            receipt = await integration_operations.execute_once(
                 session, project_id=project_id, integration_id=connection.id, provider=provider,
                 max_user_id=context.max_user_id, kind="module-payment", client_key=str(claim.id),
                 payload=identity | {"amount": claim.amount},
@@ -1128,7 +1128,7 @@ async def create_runtime_lead(
             credentials = await _secrets(session, connection)
             return await _send_runtime_lead(connection, credentials, context, payload, config)
         operation_key = payload.idempotency_key
-        result = await execute_once(
+        result = await integration_operations.execute_once(
             session,
             project_id=project_id,
             integration_id=connection.id,
@@ -1191,7 +1191,7 @@ async def create_runtime_lead(
                 return {"id": result["id"], "details_status": "recorded"}
 
             try:
-                await execute_once(
+                await integration_operations.execute_once(
                     session,
                     project_id=project_id,
                     integration_id=connection.id,
@@ -1393,7 +1393,7 @@ async def create_runtime_order(
                 )
                 return await submit_customer_order(client, prepared)
 
-            result = await execute_once(
+            result = await integration_operations.execute_once(
                 session,
                 project_id=project_id,
                 integration_id=connection.id,
