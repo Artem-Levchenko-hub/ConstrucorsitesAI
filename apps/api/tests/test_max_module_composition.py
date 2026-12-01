@@ -1,5 +1,8 @@
 import json
+import os
 from itertools import combinations
+from pathlib import Path
+from subprocess import run
 from typing import get_args
 from uuid import UUID
 
@@ -163,6 +166,46 @@ def test_source_package_matrix_has_no_imports_to_disabled_module_code():
             assert (f'from "./{module}/view"' in views) == enabled
             assert (f"src/lib/modular/{module}/view.tsx" in package.files) == enabled
     assert len(canonical) == 15
+
+
+@pytest.mark.parametrize(
+    "integrations", [[], ["yookassa"], ["max-notifications"]],
+    ids=["offline", "online-payment", "notifications-with-offline-payment"],
+)
+def test_complete_module_package_typechecks_for_optional_integrations(
+    tmp_path, integrations,
+):
+    template = Path(__file__).resolve().parents[2] / "orchestrator/templates/max-miniapp-nextjs"
+    dependencies = Path(os.environ.get(
+        "QA_MAX_MODULE_NODE_MODULES", str(template / "node_modules"),
+    )).resolve()
+    compiler = dependencies / "typescript/lib/tsc.js"
+    if not compiler.is_file():
+        pytest.skip("The locked MAX template dependencies are not installed")
+    package = assemble_module_sources(
+        UUID(int=1),
+        MaxProjectConfigPayload.default_for("Модульное кафе"),
+        ModuleComposition(
+            preset="cafe", modules=list(get_args(ModuleId)), integrations=integrations,
+        ),
+    )
+    for path, content in package.files.items():
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    run(
+        [
+            "node", "-e",
+            "require('node:fs').symlinkSync(process.argv[1], process.argv[2], 'junction')",
+            str(dependencies), str(tmp_path / "node_modules"),
+        ],
+        check=True, timeout=15,
+    )
+    result = run(
+        ["node", str(compiler), "--noEmit", "--pretty", "false"],
+        cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_module_sources_round_trip_in_separate_project_repositories():

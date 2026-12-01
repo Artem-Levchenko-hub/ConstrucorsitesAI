@@ -51,7 +51,7 @@ export async function recordPayment(actor: ModuleActor, sources: PaymentSources,
     `, [subject, actor.role, actor.id]);
     const amount = result.rows[0];
     if (!amount) return "unavailable";
-    if (composition.composition.integrations.includes("yookassa")) {
+    if (composition.composition.integrations.some(id => id === "yookassa")) {
       const online = await client.query(`select 1 from module_online_payments
         where kind = $1 and subject_id = $2 and state = 'pending'`, [kind, subject]);
       if (online.rowCount) return "online-pending";

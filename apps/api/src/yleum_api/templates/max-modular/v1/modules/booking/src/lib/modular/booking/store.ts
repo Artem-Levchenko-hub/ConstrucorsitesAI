@@ -99,7 +99,7 @@ export async function updateBooking(actor: ModuleActor, value: FormDataEntryValu
   const booking = uuid.safeParse(value);
   if (!booking.success) return "invalid";
   const paymentRequired = composition.install_order.includes("payments");
-  const onlinePayment = composition.composition.integrations.includes("yookassa");
+  const onlinePayment = composition.composition.integrations.some(id => id === "yookassa");
   return inProjectTransaction(async client => {
     const paid = "exists (select 1 from module_payments p where p.kind = 'booking' and p.subject_id = booking.id)";
     const condition = !paymentRequired ? "" : actor.role === "customer"
