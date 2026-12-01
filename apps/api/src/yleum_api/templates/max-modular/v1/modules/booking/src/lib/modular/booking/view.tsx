@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { requireModuleAdmin, resolveModuleActor, type ModuleTransactionControl, type ModuleViewProps } from "@/lib/modular/actor";
-import { addBookingSlot, listBookableServices, listBookingSlots, reserveSlot, updateBooking } from "./store";
+import {
+  addBookingSlot, listBookableServices, listBookingSlots, listCatalogBookingAvailability, reserveSlot, updateBooking,
+} from "./store";
 import { BookingTimeInput } from "./time-input";
 import styles from "@/app/module-app.module.css";
 
@@ -31,6 +33,21 @@ const bookingFeedback: Record<string, string> = {
   unavailable: "Это время больше недоступно. Проверьте расписание.",
   forbidden: "Откройте запись из клиентского кабинета.",
 };
+
+function formatBookingTime(startsAt: Date, timeZone: string) {
+  return new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+    timeZone, timeZoneName: "short",
+  }).format(startsAt);
+}
+
+export async function loadCatalogBookingTimes(itemIds: string[]) {
+  const slots = await listCatalogBookingAvailability(itemIds);
+  return new Map(slots.map(({ item_id, starts_at, time_zone }) => [
+    item_id,
+    starts_at && time_zone ? { dateTime: starts_at.toISOString(), label: formatBookingTime(starts_at, time_zone) } : null,
+  ]));
+}
 
 export async function BookingSection({ actor, query, hasCatalog = false, Notification }:
   ModuleViewProps & { hasCatalog?: boolean; Notification?: ModuleTransactionControl }) {
@@ -70,10 +87,7 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
       const update = slot.status === "booked" && (actor.role === "customer" ? future : !future);
       return <li className={styles.item} key={slot.slot_id}>
         <h3>{slot.service}</h3>
-        <p><time dateTime={slot.starts_at.toISOString()}>{new Intl.DateTimeFormat("ru-RU", {
-          day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
-          timeZone: slot.time_zone, timeZoneName: "short",
-        }).format(slot.starts_at)}</time></p>
+        <p><time dateTime={slot.starts_at.toISOString()}>{formatBookingTime(slot.starts_at, slot.time_zone)}</time></p>
         {slot.status && <p>{slot.status === "completed" ? "Завершена" : "Подтверждена"}</p>}
         {(book || update) && <form className={styles.form} action={changeBooking}>
           <input type="hidden" name={book ? "slot" : "booking"} value={book ? slot.slot_id : slot.booking_id ?? ""} />

@@ -40,9 +40,25 @@ const feedback: Record<string, string> = {
 };
 
 type CartControl = ComponentType<{ item: CatalogItem }>;
-type Props = { items: CatalogItem[]; role: "customer" | "staff" | "admin"; status?: string; CartButton?: CartControl };
+type BookingTime = { dateTime: string; label: string };
+type BookingTimes = Map<string, BookingTime | null>;
+type Props = {
+  items: CatalogItem[];
+  role: ModuleViewProps["actor"]["role"];
+  status?: string;
+  CartButton?: CartControl;
+  bookingTimes?: BookingTimes;
+};
 
-function CatalogView({ items, role, status, CartButton }: Props) {
+function CustomerAvailability({ quantity, time }: { quantity: number; time?: BookingTime | null }) {
+  if (time) return <small>
+    <a className={styles.scheduleLink} href="#booking-title">Свободно <time dateTime={time.dateTime}>{time.label}</time></a>
+  </small>;
+  if (time === null) return <small>Свободного времени пока нет.</small>;
+  return quantity === 0 ? <small>Нет в наличии</small> : null;
+}
+
+function CatalogView({ items, role, status, CartButton, bookingTimes }: Props) {
   const edit = role === "admin";
   return <section aria-labelledby="catalog-title" className={styles.section}>
     <h2 id="catalog-title">{edit ? "Товары и услуги" : role === "staff" ? "Остатки каталога" : "Каталог"}</h2>
@@ -55,7 +71,7 @@ function CatalogView({ items, role, status, CartButton }: Props) {
         <div className={styles.values}>
           <strong>{rubles.format(item.price_minor / 100)}</strong>
           {role === "staff" && <small>{item.in_stock} шт. · {item.visible ? "В каталоге" : "Скрыт"}</small>}
-          {role === "customer" && item.in_stock === 0 && <small>Нет в наличии</small>}
+          {role === "customer" && <CustomerAvailability quantity={item.in_stock} time={bookingTimes?.get(item.id)} />}
           {role === "customer" && item.in_stock > 0 && CartButton && <CartButton item={item} />}
         </div>
       </>}
@@ -63,8 +79,9 @@ function CatalogView({ items, role, status, CartButton }: Props) {
   </section>;
 }
 
-export async function CatalogSection({ actor, query, CartButton, SourceControl }: ModuleViewProps & {
+export async function CatalogSection({ actor, query, CartButton, SourceControl, loadBookingTimes }: ModuleViewProps & {
   CartButton?: CartControl; SourceControl?: ComponentType<{ actor: string }>;
+  loadBookingTimes?: (itemIds: string[]) => Promise<BookingTimes>;
 }) {
   const after = typeof query.after === "string" ? query.after : null;
   const status = typeof query.catalog === "string" ? query.catalog : undefined;
@@ -72,9 +89,11 @@ export async function CatalogSection({ actor, query, CartButton, SourceControl }
   const items = await listCatalog(actor.role !== "customer", after);
   const visible = items.slice(0, pageSize);
   const next = items.length > pageSize ? visible.at(-1)?.id : undefined;
+  const bookingTimes = actor.role === "customer" && loadBookingTimes
+    ? await loadBookingTimes(visible.map(item => item.id)) : undefined;
   return <>
     {actor.role === "admin" && SourceControl && <SourceControl actor={actor.id} />}
-    <CatalogView role={actor.role} items={visible} status={status} CartButton={CartButton} />
+    <CatalogView role={actor.role} items={visible} status={status} CartButton={CartButton} bookingTimes={bookingTimes} />
     {(after || next) && <nav className={styles.pagination} aria-label="Страницы каталога">
       {after && <Link href="/">Начало каталога</Link>}
       {next && <Link href={`/?after=${next}`}>Следующая страница</Link>}

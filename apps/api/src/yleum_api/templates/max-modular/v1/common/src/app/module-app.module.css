@@ -25,6 +25,7 @@
 .item summary { cursor: pointer; font-weight: 650; }
 .section > .item { margin-bottom: 12px; }
 .values { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; }
+.scheduleLink { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 .25em; min-height: 44px; color: var(--module-accent); text-decoration: underline; }
 .form { display: grid; gap: 10px; margin-top: 14px; }
 .form label { display: grid; gap: 3px; font-size: .9rem; }
 .form input:not([type="checkbox"]), .form textarea, .form select { min-width: 0; width: 100%; padding: 8px; border: 1px solid #8e9b91; border-radius: 6px; background: white; color: #17201d; }

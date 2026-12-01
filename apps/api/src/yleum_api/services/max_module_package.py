@@ -131,11 +131,15 @@ def _json_source(data: dict[str, object]) -> str:
 
 def _render_views(plan: ModuleInstallPlan) -> str:
     modules = plan.install_order
+    catalog_booking = "catalog" in modules and "booking" in modules
     imports = []
     components = []
     for module in modules:
         name = f"{module.title()}Section"
-        imports.append(f'import {{ {name} }} from "./{module}/view";')
+        exports = name
+        if module == "booking" and catalog_booking:
+            exports += ", loadCatalogBookingTimes"
+        imports.append(f'import {{ {exports} }} from "./{module}/view";')
         extra = ""
         if module == "catalog" and "cart" in modules:
             imports.append('import { CatalogCartButton } from "./cart/view";')
@@ -143,9 +147,11 @@ def _render_views(plan: ModuleInstallPlan) -> str:
         if module == "catalog" and set(plan.composition.integrations) & _CATALOG_INTEGRATIONS:
             imports.append('import { CatalogImport } from "./catalog/import";')
             extra += " SourceControl={CatalogImport}"
+        if module == "catalog" and catalog_booking:
+            extra += " loadBookingTimes={loadCatalogBookingTimes}"
         if module == "cart" and "orders" in modules:
             extra = " hasOrderHistory"
-        if module == "booking" and "catalog" in modules:
+        if module == "booking" and catalog_booking:
             extra = " hasCatalog"
         if module == "analytics":
             extra = "".join(

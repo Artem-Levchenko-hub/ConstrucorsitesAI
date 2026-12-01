@@ -133,6 +133,7 @@ def test_module_package_combines_real_files_without_writing_unselected_modules()
     )
     views = package.files["src/lib/modular/views.tsx"]
     assert 'from "./cart/view"' in views and "CartButton={CatalogCartButton}" in views
+    assert "loadBookingTimes={loadCatalogBookingTimes}" in views
     assert "hasOrderHistory" in views
     assert "hasCatalog hasOrders hasBookings" in views
     assert {name for name in package.files if name.startswith("drizzle/01")} == {
@@ -146,6 +147,7 @@ def test_module_package_combines_real_files_without_writing_unselected_modules()
     )
     isolated_views = booking.files["src/lib/modular/views.tsx"]
     assert 'from "./booking/view"' in isolated_views
+    assert "loadCatalogBookingTimes" not in isolated_views
     assert 'from "./catalog/view"' not in isolated_views
     assert "drizzle/0110_module_catalog.sql" not in booking.files
 
@@ -161,8 +163,12 @@ def test_source_package_matrix_has_no_imports_to_disabled_module_code():
         )
         canonical.add(tuple(package.plan.composition.modules))
         views = package.files["src/lib/modular/views.tsx"]
+        plan_modules = package.plan.install_order
+        assert ("loadBookingTimes={loadCatalogBookingTimes}" in views) == {
+            "catalog", "booking",
+        }.issubset(plan_modules)
         for module in available:
-            enabled = module in package.plan.install_order
+            enabled = module in plan_modules
             assert (f'from "./{module}/view"' in views) == enabled
             assert (f"src/lib/modular/{module}/view.tsx" in package.files) == enabled
     assert len(canonical) == 15

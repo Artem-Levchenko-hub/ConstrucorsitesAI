@@ -48,6 +48,35 @@ export async function listBookableServices() {
   `)).rows;
 }
 
+export async function listCatalogBookingAvailability(itemIds: string[]) {
+  if (!itemIds.length) return [];
+  return (await pool.query<{ item_id: string; starts_at: Date | null; time_zone: string | null }>(`
+    select item.id as item_id, next_slot.starts_at, next_slot.time_zone
+    from module_catalog_items as item
+    left join lateral (
+      select slot.starts_at, slot.time_zone
+      from module_booking_slots as slot
+      where slot.service = item.name and slot.starts_at > now()
+        and not exists (
+          select 1 from module_bookings as booking
+          where booking.slot_id = slot.id and booking.status <> 'cancelled'
+        )
+      order by slot.starts_at, slot.id
+      limit 1
+    ) as next_slot on true
+    where item.id = any($1::uuid[])
+      -- Existing schedules take a copy of the service name. Leave ambiguous
+      -- names to the schedule instead of attaching them to a random product.
+      and not exists (
+        select 1 from module_catalog_items as other
+        where other.name = item.name and other.id <> item.id
+      )
+      and (next_slot.starts_at is not null or exists (
+        select 1 from module_booking_slots as slot where slot.service = item.name
+      ))
+  `, [itemIds])).rows;
+}
+
 export async function addBookingSlot(form: FormData, hasCatalog = false): Promise<"added" | "invalid" | "overlap"> {
   const input = bookingSlot.safeParse(Object.fromEntries(form));
   if (!input.success) return "invalid";
