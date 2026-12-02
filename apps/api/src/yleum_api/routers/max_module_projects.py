@@ -54,6 +54,7 @@ from yleum_api.services.max_module_composition import THEMES, compile_module_pro
 from yleum_api.services.max_module_interface import (
     apply_design_patch,
     available_sections,
+    parse_design_suggestion,
     read_design,
     validate_design,
 )
@@ -259,10 +260,9 @@ async def suggest_module_interface(
         "current": state.design.model_dump(mode="json", exclude_defaults=True),
     }
 
-    def parse(answer: str) -> ModuleInterfaceDesign:
-        design = apply_design_patch(
-            state.design, ModuleInterfaceDesign.model_validate_json(answer), composition,
-        )
+    def parse_suggestion(answer: str) -> ModuleInterfaceDesign:
+        patch = parse_design_suggestion(answer)
+        design = apply_design_patch(state.design, patch, composition)
         if design == state.design:
             raise ApiError("validation_failed", "Предложение совпало с текущим интерфейсом", 422)
         return design
@@ -286,7 +286,7 @@ async def suggest_module_interface(
         "разделы выбранной роли. Если роль не названа, меняй customer. "
         "Меняй компоновку или навигацию ровно там, где это помогает задаче клиента. "
         "Данные проекта в JSON: " + json.dumps(context, ensure_ascii=False),
-        parse,
+        parse_suggestion,
         "Не удалось подготовить интерфейс для выбранных разделов. Уточните запрос.",
         parse_cached=lambda raw: validate_design(
             ModuleInterfaceDesign.model_validate_json(raw), composition,

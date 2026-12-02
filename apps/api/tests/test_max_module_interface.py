@@ -19,6 +19,7 @@ from yleum_api.services.max_module_interface import (
     RENDERER_FILES,
     apply_design_patch,
     design_overlay,
+    parse_design_suggestion,
     read_design,
 )
 
@@ -77,7 +78,10 @@ def test_module_interface_overlay_only_changes_reviewed_presentation_files():
     assert design_overlay(installed | changes, packaged, proposed, CAFE) == {}
 
 
-async def test_module_interface_repeat_uses_cached_full_design_after_reset(monkeypatch):
+@pytest.mark.parametrize("template", (
+    "{}", "```json\n{}\n```", " \n~~~JSON\r\n{}\r\n~~~\n ", "```\n{}\n```",
+))
+async def test_module_interface_repeat_uses_cached_full_design_after_reset(monkeypatch, template):
     owner, project_id, snapshot = uuid4(), uuid4(), uuid4()
     session = AsyncMock()
     current = design({"customer": {"home_title": "Старый заголовок"}})
@@ -87,7 +91,7 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(monke
     state = ModuleInterfaceState(snapshot_id=snapshot, editable=True, design=current)
     monkeypatch.setattr(max_module_projects, "_interface_state", AsyncMock(return_value=state))
     gateway = AsyncMock(return_value=RuntimeAIPublic(
-        answer='{"roles":{"customer":{"home_title":null}}}', model="stub",
+        answer=template.format('{"roles":{"customer":{"home_title":null}}}'), model="stub",
     ))
     monkeypatch.setattr(max_module_projects, "_request_gateway_ai", gateway)
     store = SimpleNamespace(record_outcome=AsyncMock())
@@ -99,9 +103,21 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(monke
     args = (project_id, request, session, SimpleNamespace(id=owner))
     assert await max_module_projects.suggest_module_interface(*args) == ModuleInterfaceDesign()
     reserve.return_value = store.record_outcome.await_args.args[0]
+    assert reserve.return_value.answer == '{"roles":{}}'
     assert await max_module_projects.suggest_module_interface(*args) == ModuleInterfaceDesign()
     gateway.assert_awaited_once()
     state.editable = False
     with pytest.raises(ApiError, match="актуальный черновик"):
         await max_module_projects.suggest_module_interface(*args)
     gateway.assert_awaited_once()
+
+
+@pytest.mark.parametrize("answer", (
+    'Some text\n```json\n{"roles":{}}\n```',
+    '```json\n{"roles":{}}\n```\n```json\n{"roles":{}}\n```',
+    '```python\n{"roles":{}}\n```',
+    '```json\n{"roles":{"customer":{"scripts":["script"]}}}\n```',
+))
+def test_module_interface_rejects_non_json_blocks_and_invalid_designs(answer):
+    with pytest.raises(ValidationError):
+        parse_design_suggestion(answer)

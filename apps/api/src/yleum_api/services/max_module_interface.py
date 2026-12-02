@@ -1,5 +1,7 @@
 """The layout plan can arrange existing role views and plain text only."""
 
+import re
+
 from yleum_api.schemas.max_module_apps import (
     InterfaceRole,
     InterfaceSection,
@@ -12,6 +14,10 @@ RENDERER_FILES = (
     "src/app/page.tsx",
     "src/app/module-app.module.css",
     "src/lib/modular/interface.ts",
+)
+_JSON_CODE_BLOCK = re.compile(
+    r"(?P<fence>```|~~~)[ \t]*(?:json)?[ \t]*\r?\n(?P<body>.*?)\r?\n[ \t]*(?P=fence)",
+    re.IGNORECASE | re.DOTALL,
 )
 
 
@@ -40,6 +46,13 @@ def validate_design(
 
 def read_design(files: dict[str, str]) -> ModuleInterfaceDesign:
     return ModuleInterfaceDesign.model_validate_json(files.get(DESIGN_PATH, "{}"))
+
+
+def parse_design_suggestion(answer: str) -> ModuleInterfaceDesign:
+    """Read raw JSON or a single fenced JSON block from the model."""
+    answer = answer.strip()
+    block = _JSON_CODE_BLOCK.fullmatch(answer)
+    return ModuleInterfaceDesign.model_validate_json(block["body"] if block else answer)
 
 
 def apply_design_patch(
