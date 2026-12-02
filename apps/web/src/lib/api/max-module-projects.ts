@@ -1,4 +1,4 @@
-import type { ComposerSelection } from "@/lib/max-composer";
+import type { ComposerSelection, ModuleId } from "@/lib/max-composer";
 import { apiFetch } from "./client";
 import type { RestoreOperation } from "./restorations";
 import type { MaxPreviewSession } from "./types";
@@ -30,8 +30,9 @@ export function openModulePreview(id: string) {
   return apiFetch<MaxPreviewSession>(`${path(id)}/preview`, { method: "POST", timeoutMs: 65_000 });
 }
 
-export function getModuleUpdate(id: string, signal?: AbortSignal) {
-  return apiFetch<RestoreOperation | null>(`${path(id)}/updates/latest`, { cache: "no-store", signal });
+export function getModuleUpdate(id: string, signal?: AbortSignal, target: "composition" | "interface" = "composition") {
+  const suffix = target === "interface" ? "interface/update" : "updates/latest";
+  return apiFetch<RestoreOperation | null>(`${path(id)}/${suffix}`, { cache: "no-store", signal });
 }
 
 export function prepareModuleUpdate(id: string, input: {
@@ -65,6 +66,36 @@ export function suggestModuleTheme(id: string, brief: string, requestId: string)
     method: "POST", json: { brief, request_id: requestId }, timeoutMs: 55_000,
   });
 }
+export type InterfaceRole = "customer" | "staff" | "admin";
+export type InterfaceSection = ModuleId | "team";
+export type InterfaceScreen = { title?: string | null; description?: string | null; layout?: "list" | "cards" | null };
+export type InterfaceRoleDesign = {
+  navigation?: InterfaceSection[];
+  home_title?: string | null;
+  home_description?: string | null;
+  home_layout?: "standard" | "compact" | "sections-first";
+  primary?: InterfaceSection | null;
+  primary_label?: string | null;
+  screens?: Partial<Record<InterfaceSection, InterfaceScreen>>;
+};
+export type ModuleInterfaceDesign = { roles: Partial<Record<InterfaceRole, InterfaceRoleDesign>> };
+export type ModuleInterfaceState = {
+  snapshot_id: string; design: ModuleInterfaceDesign; editable: boolean;
+  prepared_design?: ModuleInterfaceDesign | null;
+};
+
+export function getModuleInterface(id: string, signal?: AbortSignal) {
+  return apiFetch<ModuleInterfaceState>(`${path(id)}/interface`, { cache: "no-store", signal });
+}
+
+export function suggestModuleInterface(id: string, input: { brief: string; expected_snapshot_id: string; request_id: string }) {
+  return apiFetch<ModuleInterfaceDesign>(`${path(id)}/interface/suggest`, { method: "POST", json: input, timeoutMs: 65_000 });
+}
+
+export function prepareModuleInterface(id: string, input: { design: ModuleInterfaceDesign; expected_snapshot_id: string; request_id: string }) {
+  return apiFetch<RestoreOperation>(`${path(id)}/interface/prepare`, { method: "POST", json: input, timeoutMs: 65_000 });
+}
+
 export function getModuleAssistant(id: string, signal?: AbortSignal) {
   return apiFetch<AssistantSettings>(`${path(id)}/assistant`, { cache: "no-store", signal });
 }

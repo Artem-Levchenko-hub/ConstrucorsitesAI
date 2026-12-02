@@ -9,6 +9,7 @@ from yleum_api.core.errors import ApiError
 from yleum_api.schemas.max_module_apps import ModuleComposition, ModuleId, ModuleInstallPlan
 from yleum_api.schemas.max_studio import MaxProjectConfigPayload
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
+from yleum_api.services.max_module_interface import DESIGN_PATH
 from yleum_api.services.max_project_kit import _template_file, render_max_starter_files
 
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent / "templates" / "max-modular" / "v1"
@@ -18,6 +19,7 @@ _BASE_FILES = (
     "src/app/page.tsx",
     "src/app/module-app.module.css",
     "src/lib/modular/navigation.ts",
+    "src/lib/modular/interface.ts",
     "src/lib/modular/actor.ts",
     "src/lib/modular/team.tsx",
     "src/lib/modular/money.ts",
@@ -120,6 +122,7 @@ def assemble_module_sources(
                 raise RuntimeError(f"Module source collision: {path}")
             files[path] = (package / path).read_text(encoding="utf-8")
     files["src/lib/modular/composition.json"] = _json_source(plan.model_dump(mode="json"))
+    files[DESIGN_PATH] = _json_source({})
     files["src/lib/modular/views.tsx"] = _render_views(plan)
     files["src/lib/modular/theme.json"] = _json_source(
         THEMES[plan.composition.preset].model_dump(mode="json")

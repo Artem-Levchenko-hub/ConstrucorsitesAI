@@ -15,12 +15,17 @@ from yleum_api.models.project import Project
 from yleum_api.models.project_cell import ProjectCellWorkspace
 from yleum_api.models.restoration import Restoration
 from yleum_api.models.snapshot import Snapshot
-from yleum_api.schemas.max_module_apps import ModuleComposition, ModuleInstallPlan
+from yleum_api.schemas.max_module_apps import (
+    ModuleComposition,
+    ModuleInstallPlan,
+    ModuleInterfaceDesign,
+)
 from yleum_api.schemas.max_studio import MaxProjectConfigPayload
 from yleum_api.schemas.restoration import RestoreApplyRequest, RestoreOperation, RestoreRequest
 from yleum_api.services import repo, restorations
 from yleum_api.services.generation_deployment_drain import require_generation_admission
 from yleum_api.services.max_module_composition import compile_module_project
+from yleum_api.services.max_module_interface import DESIGN_PATH, design_overlay, read_design
 from yleum_api.services.max_module_package import assemble_module_sources
 from yleum_api.services.max_project_kit import (
     MAX_RETIRED_MANAGED_FILES,
@@ -33,6 +38,7 @@ from yleum_api.services.restoration_runtime import RestorationRuntime
 
 UPDATE_LABEL = "Обновление интерфейса модульного приложения"
 _UPDATE_PREFIX = "module-interface-v1:"
+_DESIGN_PREFIX = restorations.MODULE_UPDATE_PREFIX + "interface:"
 _APP_VIEW_FILES = frozenset({"src/app/page.tsx", "src/app/module-app.module.css"})
 _MODULE_ROOT = "src/lib/modular/"
 _COMPOSITION = _MODULE_ROOT + "composition.json"
@@ -71,6 +77,7 @@ def composition_overlay(
         path: content for path, content in packaged.items()
         if (path in _APP_VIEW_FILES or path in _INTEGRATION_FILES or path.startswith(_MODULE_ROOT)
             or path.startswith("drizzle/01"))
+        and (path != DESIGN_PATH or path not in installed)
         and installed.get(path) != content
     }
 
@@ -125,13 +132,16 @@ async def finish_module_update(
     record.composition = desired.model_dump(mode="json")
 
 
-async def require_unpublished_module_update(session: AsyncSession, project_id: UUID) -> None:
-    published = await session.scalar(select(MaxIntegration.id).where(
+async def has_module_publication(session: AsyncSession, project_id: UUID) -> bool:
+    return await session.scalar(select(MaxIntegration.id).where(
         MaxIntegration.project_id == project_id, MaxIntegration.published_at.is_not(None),
-    ))
-    if published is not None:
+    )) is not None
+
+
+async def require_unpublished_module_update(session: AsyncSession, project_id: UUID) -> None:
+    if await has_module_publication(session, project_id):
         raise ApiError(
-            "conflict", "Обновление состава опубликованного приложения пока недоступно", 409,
+            "conflict", "Подготовка новой сборки доступна только для черновика", 409,
         )
 
 
@@ -157,7 +167,7 @@ def interface_overlay(
         path: content
         for path, content in packaged.items()
         if (path in _APP_VIEW_FILES or path.startswith(_MODULE_ROOT))
-        and path != _COMPOSITION
+        and path != _COMPOSITION and (path != DESIGN_PATH or path not in installed)
         and installed.get(path) != content
     }
 
@@ -170,21 +180,32 @@ async def prepare_module_update(
     runtime: RestorationRuntime,
     *,
     desired: ModuleComposition | None = None,
+    design: ModuleInterfaceDesign | None = None,
     request_id: UUID | None = None,
 ) -> RestoreOperation:
     await require_generation_admission(session)
     await assert_no_active_migration(session, project_id)
-    key = f"{restorations.MODULE_UPDATE_PREFIX}{request_id}" if request_id else None
+    requested_update = desired is not None or design is not None
+    if requested_update != (request_id is not None) or (desired is not None and design is not None):
+        raise ValueError("Invalid module update intent")
+    prefix = _DESIGN_PREFIX if design is not None else restorations.MODULE_UPDATE_PREFIX
+    key = f"{prefix}{request_id}" if request_id is not None else None
     existing = await _find_update(session, project_id, owner_id, key) if key else None
     if existing is not None:
         source = await session.get(Snapshot, existing.source_snapshot_id)
         if (
-            desired is None or expected_snapshot_id != existing.base_draft_snapshot_id
+            expected_snapshot_id != existing.base_draft_snapshot_id
             or source is None or source.project_id != project_id
         ):
             raise ApiError("conflict", "Запрос обновления уже использован", 409)
         files = await asyncio.to_thread(repo.read_files, project_id, source.commit_sha)
-        if compile_module_project(desired).composition != _read_composition(files):
+        if (
+            (
+                desired is not None
+                and compile_module_project(desired).composition != _read_composition(files)
+            )
+            or (design is not None and design != read_design(files))
+        ):
             raise ApiError("conflict", "Запрос обновления уже использован", 409)
         return await restorations.get_restoration(session, project_id, owner_id, existing.id)
     project = await restorations.lock_restoration_admission(session, project_id, owner_id)
@@ -205,7 +226,7 @@ async def prepare_module_update(
     installed = await asyncio.to_thread(repo.read_files, project.id, base.commit_sha)
     await _verify_current_package(session, record, base, installed)
     composition = ModuleComposition.model_validate(record.composition)
-    if desired is None and composition.integrations:
+    if not requested_update and composition.integrations:
         raise ApiError(
             "conflict", "Обновление пакетов с интеграциями требует отдельной проверки", 409,
         )
@@ -218,12 +239,13 @@ async def prepare_module_update(
         raise ApiError("conflict", "Восстановление изменило бы сохранённые миграции", 409)
     package = assemble_module_sources(project.id, settings, desired or composition)
     try:
-        if desired is not None:
-            if request_id is None:
-                raise ValueError("Отсутствует номер запроса обновления.")
+        if requested_update:
             await require_unpublished_module_update(session, project.id)
             if _read_composition(installed) != composition:
                 raise ValueError("Состав приложения изменился. Обновите настройки.")
+        if design is not None:
+            changes = design_overlay(installed, package.files, design, composition)
+        elif desired is not None:
             changes = composition_overlay(installed, package.files)
         else:
             changes = interface_overlay(installed, package.files)
@@ -249,7 +271,7 @@ async def prepare_module_update(
         await session.flush()
     elif target.project_id != project.id or target.parent_id != base.id:
         raise ApiError("conflict", "Черновик версии не совпадает с исходным проектом", 409)
-    elif desired is not None and (
+    elif requested_update and (
         await asyncio.to_thread(repo.read_files, project.id, target.commit_sha)
     ) != installed | changes:
         raise ApiError("conflict", "Запрос обновления уже использован", 409)
@@ -261,7 +283,7 @@ async def prepare_module_update(
     # immutable candidate reachable independently of its operation.
     await session.commit()
     return await restorations.create_restoration(
-        session, project_id, owner_id, request, runtime, module_update=desired is not None,
+        session, project_id, owner_id, request, runtime, module_update=requested_update,
     )
 
 
@@ -322,11 +344,13 @@ async def _find_update(
 
 
 async def latest_module_update(
-    session: AsyncSession, project_id: UUID, owner_id: UUID,
+    session: AsyncSession, project_id: UUID, owner_id: UUID, *, interface: bool = False,
 ) -> RestoreOperation | None:
+    layout = Restoration.idempotency_key.startswith(_DESIGN_PREFIX)
     identifier = await session.scalar(select(Restoration.id).where(
         Restoration.project_id == project_id, Restoration.owner_id == owner_id,
         Restoration.idempotency_key.startswith(restorations.MODULE_UPDATE_PREFIX),
+        layout if interface else ~layout,
     ).order_by(Restoration.created_at.desc(), Restoration.id.desc()).limit(1))
     if identifier is None:
         return None

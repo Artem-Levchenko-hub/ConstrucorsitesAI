@@ -13,6 +13,7 @@ import {
 } from "@/lib/api/max-module-projects";
 import { integrations, modules, presets } from "@/lib/max-composer";
 import { MaxLaunchPanel } from "./MaxLaunchPanel";
+import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
 import { MaxStudioHeader } from "./MaxStudioHeader";
 import { MaxModuleAppearance, MaxModuleIntegrationSettings } from "./MaxModuleSettings";
 import { MaxModuleUpdate } from "./MaxModuleUpdate";
@@ -104,7 +105,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
   const base = `/max/modules/${escapedId}`;
   const projectPath = `/max/${escapedId}`;
   const key = ["max-module-project", id];
-  const [previewSession, setPreviewSession] = useState<{ section: PreviewPanel; url: string }>();
+  const [previewSession, setPreviewSession] = useState<{ section: PreviewPanel; snapshotId?: string | null; url: string }>();
   const project = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => getModuleProject(id, signal),
@@ -118,14 +119,15 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
     onSuccess: record => client.setQueryData<ModuleProject>(key, record),
   });
   const preview = useMutation({
-    mutationFn: (_section: PreviewPanel) => openModulePreview(id),
-    onSuccess: (result, panel) => setPreviewSession({ section: panel, url: result.url }),
+    mutationFn: (_target: { section: PreviewPanel; snapshotId?: string | null }) => openModulePreview(id),
+    onSuccess: (result, target) => setPreviewSession({ ...target, url: result.url }),
   });
   const record = project.data;
   const state = record?.state;
   const error = project.error ?? (state === "ready" ? preview.error : install.error);
   const previewPanel = section.id === "app" || section.id === "operations" ? section.id : undefined;
-  const frameUrl = previewSession?.section === previewPanel ? previewSession?.url : undefined;
+  const frameUrl = previewSession?.section === previewPanel && previewSession?.snapshotId === record?.snapshot_id
+    ? previewSession?.url : undefined;
 
   return <div data-max-studio className="max-studio-workspace">
     <MaxStudioHeader email={email} showLearning={false} />
@@ -153,11 +155,13 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
         </nav>
         <div className={styles.projectContent}>
           {section.id === "overview" && <WorkspaceOverview record={record} base={base} />}
+          {section.id === "app" && <MaxModuleInterfaceEditor key={record.snapshot_id} project={record} />}
           {previewPanel && <section className={styles.workPanel} aria-labelledby="module-preview-heading">
             <div className={styles.workPanelTitle}>
               <div><h2 id="module-preview-heading">{previewPanel === "operations" ? "Кабинет администратора" : "Живое приложение"}</h2>
                 <p>{previewPanel === "operations" ? "Изменения здесь сохраняются в данных проекта." : "Проверьте установленную сборку с правами владельца."}</p></div>
-              <Button variant={frameUrl ? "outline" : "primary"} disabled={preview.isPending} onClick={() => preview.mutate(previewPanel)}>
+              <Button variant={frameUrl ? "outline" : "primary"} disabled={preview.isPending}
+                onClick={() => preview.mutate({ section: previewPanel, snapshotId: record.snapshot_id })}>
                 {preview.isPending ? "Открываем…" : frameUrl ? "Обновить" : previewPanel === "operations" ? "Открыть кабинет" : "Открыть предпросмотр"}
               </Button>
             </div>

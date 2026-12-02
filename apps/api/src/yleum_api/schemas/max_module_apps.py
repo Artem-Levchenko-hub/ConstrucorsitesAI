@@ -127,6 +127,62 @@ class SuggestModuleTheme(StrictInput):
     request_id: UUID
 
 
+InterfaceRole = Literal["customer", "staff", "admin"]
+InterfaceSection = ModuleId | Literal["team"]
+InterfaceTitle = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)
+]
+InterfaceText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)
+]
+
+
+class ModuleScreenDesign(StrictInput):
+    title: InterfaceTitle | None = None
+    description: InterfaceText | None = None
+    layout: Literal["list", "cards"] | None = None
+
+
+class ModuleRoleDesign(StrictInput):
+    navigation: list[InterfaceSection] = Field(default_factory=list, max_length=8)
+    home_title: InterfaceTitle | None = None
+    home_description: InterfaceText | None = None
+    home_layout: Literal["standard", "compact", "sections-first"] = "standard"
+    primary: InterfaceSection | None = None
+    primary_label: InterfaceTitle | None = None
+    screens: dict[InterfaceSection, ModuleScreenDesign] = Field(default_factory=dict)
+
+    @field_validator("navigation")
+    @classmethod
+    def unique_navigation(cls, value: list[InterfaceSection]) -> list[InterfaceSection]:
+        if len(set(value)) != len(value):
+            raise ValueError("Разделы в навигации не должны повторяться")
+        return value
+
+
+class ModuleInterfaceDesign(StrictInput):
+    roles: dict[InterfaceRole, ModuleRoleDesign] = Field(default_factory=dict)
+
+
+class ModuleInterfaceState(StrictInput):
+    snapshot_id: UUID
+    design: ModuleInterfaceDesign
+    editable: bool
+    prepared_design: ModuleInterfaceDesign | None = None
+
+
+class SuggestModuleInterface(StrictInput):
+    brief: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1200)]
+    request_id: UUID
+    expected_snapshot_id: UUID
+
+
+class PrepareModuleInterface(StrictInput):
+    expected_snapshot_id: UUID
+    request_id: UUID
+    design: ModuleInterfaceDesign
+
+
 AssistantProvider = Literal["aitunnel", "llmgw"]
 
 

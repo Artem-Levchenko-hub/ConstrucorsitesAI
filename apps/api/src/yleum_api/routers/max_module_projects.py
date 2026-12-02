@@ -1,6 +1,8 @@
 """Owner API for projects assembled from deterministic module source packages."""
 
 import asyncio
+import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -32,10 +34,14 @@ from yleum_api.schemas.max_module_apps import (
     ModuleComposition,
     ModuleInstallBinding,
     ModuleInstallState,
+    ModuleInterfaceDesign,
+    ModuleInterfaceState,
     ModuleProjectPublic,
     ModuleTheme,
     ModuleThemeState,
+    PrepareModuleInterface,
     PrepareModuleUpdate,
+    SuggestModuleInterface,
     SuggestModuleTheme,
 )
 from yleum_api.schemas.max_studio import MaxPreviewSessionPublic, MaxProjectConfigPayload
@@ -45,6 +51,12 @@ from yleum_api.services import max_module_update, project_cell_runtime, repo, re
 from yleum_api.services import orchestrator_client as orch
 from yleum_api.services.generation_deployment_drain import require_generation_admission
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
+from yleum_api.services.max_module_interface import (
+    apply_design_patch,
+    available_sections,
+    read_design,
+    validate_design,
+)
 from yleum_api.services.max_module_package import assemble_module_sources
 from yleum_api.services.phone_verification import (
     phone_verification_required,
@@ -56,6 +68,42 @@ from yleum_api.services.restoration_runtime import HttpRestorationRuntime
 from yleum_api.services.runtime_ai_idempotency import reserve_runtime_ai
 
 router = APIRouter(prefix="/api/max/module-projects", tags=["max-module-projects"])
+async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
+    session: SessionDep,
+    project_id: UUID,
+    owner: UUID,
+    request: RuntimeAIRequest,
+    prompt: str,
+    parse: Callable[[str], Suggestion],
+    invalid_message: str,
+    *,
+    parse_cached: Callable[[str], Suggestion] | None = None,
+) -> Suggestion:
+    await session.rollback()
+    reservation = await reserve_runtime_ai(
+        get_redis, project_id=project_id, max_user_id=owner.int, payload=request,
+    )
+    try:
+        if isinstance(reservation, RuntimeAIPublic):
+            return (parse_cached or parse)(reservation.answer)
+        answer = await _request_gateway_ai(
+            owner_id=owner, project_id=project_id, system_prompt=prompt,
+            user_message=request.message,
+        )
+        result = parse(answer.answer)
+    except ValueError as exc:
+        error = ApiError("integration_response_invalid", invalid_message, 502)
+        if not isinstance(reservation, RuntimeAIPublic):
+            await reservation.record_outcome(error)
+        raise error from exc
+    except ApiError as exc:
+        if not isinstance(reservation, RuntimeAIPublic):
+            await reservation.record_outcome(exc)
+        raise
+    await reservation.record_outcome(
+        RuntimeAIPublic(answer=result.model_dump_json(), model=answer.model)
+    )
+    return result
 
 
 def _current_theme(config: MaxProjectConfigPayload, record: MaxModuleProject) -> ModuleTheme:
@@ -135,37 +183,115 @@ async def suggest_module_theme(
         idempotency_key=str(payload.request_id),
         json_mode=True,
     )
-    await session.rollback()
-    reservation = await reserve_runtime_ai(
-        get_redis, project_id=project_id, max_user_id=owner.int, payload=request
+    return await _suggest_appearance(
+        session, project_id, owner, request,
+        (
+            "Верни только JSON с четырьмя полями: accent и surface (цвета #RRGGBB), "
+            "radius (4, 8, 12, 16 или 20), font (system, sans или serif). "
+            "На accent должен читаться белый текст, на surface — текст #17201d. "
+            "Контраст обоих сочетаний не ниже 4.5:1. Учитывай только пожелания к оформлению."
+        ),
+        ModuleTheme.model_validate_json,
+        "Не удалось получить подходящую палитру",
     )
-    if isinstance(reservation, RuntimeAIPublic):
-        return ModuleTheme.model_validate_json(reservation.answer)
+
+
+async def _interface_state(
+    session: SessionDep, project: Project, workspace: ProjectCellWorkspace,
+) -> ModuleInterfaceState:
+    snapshot_id = project.current_snapshot_id
+    snapshot = await session.get(Snapshot, snapshot_id) if snapshot_id else None
+    if snapshot is None or snapshot.project_id != project.id:
+        raise ApiError("conflict", "Сначала завершите установку приложения", 409)
+    files = await asyncio.to_thread(repo.read_files, project.id, snapshot.commit_sha)
     try:
-        answer = await _request_gateway_ai(
-            owner_id=owner,
-            project_id=project_id,
-            system_prompt=(
-                "Верни только JSON с четырьмя полями: accent и surface (цвета #RRGGBB), "
-                "radius (4, 8, 12, 16 или 20), font (system, sans или serif). "
-                "На accent должен читаться белый текст, на surface — текст #17201d. "
-                "Контраст обоих сочетаний не ниже 4.5:1. Учитывай только пожелания к оформлению."
-            ),
-            user_message=payload.brief,
-        )
-        try:
-            theme = ModuleTheme.model_validate_json(answer.answer)
-        except ValidationError as exc:
-            raise ApiError(
-                "integration_response_invalid", "Не удалось получить подходящую палитру", 502
-            ) from exc
-    except ApiError as exc:
-        await reservation.record_outcome(exc)
-        raise
-    await reservation.record_outcome(
-        RuntimeAIPublic(answer=theme.model_dump_json(), model=answer.model)
+        design = read_design(files)
+    except ValueError as exc:
+        raise ApiError("conflict", "Не удалось прочитать текущие настройки экранов", 409) from exc
+    return ModuleInterfaceState(
+        snapshot_id=snapshot.id, design=design,
+        editable=(
+            workspace.state in {"ready", "stopped"}
+            and not await max_module_update.has_module_publication(session, project.id)
+        ),
     )
-    return theme
+
+
+@router.get("/{project_id}/interface", response_model=ModuleInterfaceState)
+async def get_module_interface(
+    project_id: UUID, session: SessionDep, current_user: CurrentUserDep, response: Response,
+) -> ModuleInterfaceState:
+    project, _, workspace = await _owned(session, project_id, current_user.id)
+    response.headers["Cache-Control"] = "no-store"
+    state = await _interface_state(session, project, workspace)
+    latest = await max_module_update.latest_module_update(
+        session, project_id, current_user.id, interface=True,
+    )
+    if latest and latest.base_draft_snapshot_id == state.snapshot_id and latest.state in {
+        "preparing", "checking", "reconciling", "ready", "needs_changes", "applying",
+    }:
+        candidate = await session.get(Snapshot, latest.source_snapshot_id)
+        if candidate is not None and candidate.project_id == project_id:
+            files = await asyncio.to_thread(repo.read_files, project_id, candidate.commit_sha)
+            state.prepared_design = read_design(files)
+    return state
+
+
+@router.post(
+    "/{project_id}/interface/suggest",
+    response_model=ModuleInterfaceDesign,
+    dependencies=[Depends(rate_limit_chat_question)],
+)
+async def suggest_module_interface(
+    project_id: UUID, payload: SuggestModuleInterface,
+    session: SessionDep, current_user: CurrentUserDep,
+) -> ModuleInterfaceDesign:
+    project, record, workspace = await _owned(session, project_id, current_user.id)
+    owner = project.owner_id
+    state = await _interface_state(session, project, workspace)
+    if not state.editable or state.snapshot_id != payload.expected_snapshot_id:
+        raise ApiError("conflict", "Откройте актуальный черновик приложения", 409)
+    composition = ModuleComposition.model_validate(record.composition)
+    allowed = available_sections(composition)
+    context = {
+        "preset": composition.preset,
+        "sections": {role: sorted(values) for role, values in allowed.items()},
+        "current": state.design.model_dump(mode="json", exclude_defaults=True),
+    }
+
+    def parse(answer: str) -> ModuleInterfaceDesign:
+        design = apply_design_patch(
+            state.design, ModuleInterfaceDesign.model_validate_json(answer), composition,
+        )
+        if design == state.design:
+            raise ApiError("validation_failed", "Предложение совпало с текущим интерфейсом", 422)
+        return design
+
+    return await _suggest_appearance(
+        session, project_id, owner,
+        RuntimeAIRequest(
+            message=payload.brief, context={
+                "task": "module_interface_v1", "snapshot": str(state.snapshot_id), **context,
+            },
+            idempotency_key=str(payload.request_id), json_mode=True,
+        ),
+        "Ты редактируешь компоновку существующего мобильного приложения. Верни только JSON "
+        'вида {"roles":{"customer":{...},"staff":{...},"admin":{...}}}. '
+        "Верни только те роли и поля, которые меняешь. Для каждой роли "
+        "доступны navigation (массив: первые три раздела видны в нижнем меню, остальные "
+        "доступны через «Ещё»), home_title, home_description, home_layout "
+        "(standard, compact, sections-first), primary (ID главного раздела), primary_label "
+        "и screens (объект по ID раздела с title, description и layout: list или cards). "
+        "Пиши заголовки и кнопки до 60 символов, описания до 160. Используй только "
+        "разделы выбранной роли. Если роль не названа, меняй customer. "
+        "Меняй компоновку или навигацию ровно там, где это помогает задаче клиента. "
+        "Данные проекта в JSON: " + json.dumps(context, ensure_ascii=False),
+        parse,
+        "Не удалось подготовить интерфейс для выбранных разделов. Уточните запрос.",
+        parse_cached=lambda raw: validate_design(
+            ModuleInterfaceDesign.model_validate_json(raw), composition,
+        ),
+    )
 
 
 def _assistant_settings(record: MaxModuleProject) -> AssistantSettings:
@@ -434,6 +560,31 @@ async def prepare_module_update(
         session, project_id, current_user.id, payload.expected_snapshot_id,
         HttpRestorationRuntime(),
         desired=payload.composition, request_id=payload.request_id,
+    )
+
+
+@router.get("/{project_id}/interface/update", response_model=RestoreOperation | None)
+async def get_module_interface_update(
+    project_id: UUID, session: SessionDep, current_user: CurrentUserDep, response: Response,
+) -> RestoreOperation | None:
+    await _owned(session, project_id, current_user.id)
+    response.headers["Cache-Control"] = "no-store"
+    return await max_module_update.latest_module_update(
+        session, project_id, current_user.id, interface=True,
+    )
+
+
+@router.post("/{project_id}/interface/prepare", response_model=RestoreOperation)
+async def prepare_module_interface(
+    project_id: UUID, payload: PrepareModuleInterface,
+    session: SessionDep, current_user: CurrentUserDep,
+) -> RestoreOperation:
+    await _owned(session, project_id, current_user.id)
+    if phone_verification_required(current_user):
+        require_verified_phone(current_user)
+    return await max_module_update.prepare_module_update(
+        session, project_id, current_user.id, payload.expected_snapshot_id,
+        HttpRestorationRuntime(), design=payload.design, request_id=payload.request_id,
     )
 
 

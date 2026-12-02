@@ -7,6 +7,8 @@ import {
 import { z } from "zod";
 import { getYleumServerAppConfig } from "@/lib/omnia/catalog-server";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
+import { arrangeNavigation, readRoleDesign, type RoleDesign } from "@/lib/modular/interface";
+import interfaceSource from "@/lib/modular/interface.json";
 import { activeSection, appNavigation, sectionHref, type Destination, type Section } from "@/lib/modular/navigation";
 import installed from "@/lib/modular/composition.json";
 import { ModuleTeam } from "@/lib/modular/team";
@@ -66,25 +68,30 @@ function AppNavigation({ entries, active }: { entries: Destination[]; active: Se
   </>;
 }
 
-function AppHome({ actor, query, entries, name, cafe }: ModuleViewProps & {
-  entries: Destination[]; name: string; cafe: boolean;
+function AppHome({ actor, query, entries, name, cafe, design }: ModuleViewProps & {
+  entries: Destination[]; name: string; cafe: boolean; design: RoleDesign;
 }) {
   const customer = actor.role === "customer";
   const available = entries.slice(1);
   const priorities: Section[] = customer ? ["catalog", "booking", "assistant"] : actor.role === "staff"
     ? ["orders", "cart", "booking"] : ["analytics", "orders", "booking"];
-  const primary = priorities.map(id => available.find(entry => entry.id === id)).find(Boolean) ?? available[0];
+  const primary = [design.primary, ...priorities]
+    .map(id => available.find(entry => entry.id === id)).find(Boolean) ?? available[0];
   const featured = primary?.id;
   const booking = customer && featured !== "booking" && available.some(entry => entry.id === "booking");
   const shortcuts = customer ? available : available.filter(entry => entry.id !== featured);
-  const primaryLabel = customer && featured === "catalog" ? (cafe ? "Посмотреть меню" : "Открыть каталог")
-    : customer && featured === "booking" ? "Выбрать время" : primary?.label;
+  const primaryLabel = design.primary_label ?? (
+    customer && featured === "catalog" ? (cafe ? "Посмотреть меню" : "Открыть каталог")
+      : customer && featured === "booking" ? "Выбрать время" : primary?.label
+  );
+  const description = design.home_description ?? (
+    customer && cafe && featured === "catalog" ? "Посмотрите меню и выберите, что хочется сегодня." : null
+  );
 
-  return <>
-    {customer ? <header className={styles.hero}>
+  const intro = customer ? <header className={styles.hero}>
       <div>
-        <h1>{name}</h1>
-        {cafe && featured === "catalog" && <p>Посмотрите меню и выберите, что хочется сегодня.</p>}
+        <h1>{design.home_title ?? name}</h1>
+        {description && <p>{description}</p>}
         {primary && <div className={styles.heroActions}>
           <Link className={styles.primary} href={sectionHref(primary.id)} prefetch={false}>
             {primaryLabel}<ArrowUpRight aria-hidden="true" />
@@ -95,10 +102,14 @@ function AppHome({ actor, query, entries, name, cafe }: ModuleViewProps & {
         </div>}
       </div>
       {primary && <span className={styles.heroMark} aria-hidden="true"><ArrowDownRight /></span>}
-    </header> : <h1 className={styles.workTitle}>{entries[0].label}</h1>}
-    {!customer && featured && featured !== "team" &&
-      <ModuleViews actor={actor} query={query} section={featured} />}
-    {shortcuts.length > 0 && <section className={styles.shortcuts} aria-labelledby="shortcuts-title">
+    </header> : <header className={styles.workIntro}>
+      <h1 className={styles.workTitle}>{design.home_title ?? entries[0].label}</h1>
+      {description && <p>{description}</p>}
+      {design.primary && primary && <Link className={styles.primary} href={sectionHref(primary.id)} prefetch={false}>
+        {primaryLabel}<ArrowUpRight aria-hidden="true" />
+      </Link>}
+    </header>;
+  const links = shortcuts.length > 0 && <section className={styles.shortcuts} aria-labelledby="shortcuts-title">
       <h2 id="shortcuts-title">{customer ? "Разделы" : "Рабочие разделы"}</h2>
       <div>{shortcuts.map(entry => {
         const Icon = icons[entry.id];
@@ -106,8 +117,15 @@ function AppHome({ actor, query, entries, name, cafe }: ModuleViewProps & {
           <Icon aria-hidden="true" /><span>{entry.label}</span><ChevronRight aria-hidden="true" />
         </Link>;
       })}</div>
-    </section>}
-  </>;
+    </section>;
+
+  return <div className={styles.homeLayout} data-home-layout={design.home_layout}>
+    {design.home_layout === "sections-first" && links}
+    {intro}
+    {!customer && featured && featured !== "team" &&
+      <ModuleViews actor={actor} query={query} section={featured} />}
+    {design.home_layout !== "sections-first" && links}
+  </div>;
 }
 
 type Props = { searchParams: Promise<ModuleViewProps["query"]> };
@@ -118,9 +136,11 @@ export default async function ModuleAppPage({ searchParams }: Props) {
 
   const [query, { config }] = await Promise.all([searchParams, getYleumServerAppConfig()]);
   const cafe = installed.composition.preset === "cafe";
-  const entries = appNavigation(installed.install_order, actor.role, cafe);
+  const design = readRoleDesign(interfaceSource, actor.role);
+  const entries = arrangeNavigation(appNavigation(installed.install_order, actor.role, cafe), design.navigation);
   const section = activeSection(query, entries);
   const entry = entries.find(({ id }) => id === section);
+  const screen = design.screens[section];
 
   return <div className={styles.main} style={colorStyle(config.brand_colors)} data-role={actor.role}>
     <div className={styles.shell}>
@@ -129,10 +149,13 @@ export default async function ModuleAppPage({ searchParams }: Props) {
         {actor.role !== "customer" && <span>{roleLabel[actor.role]}</span>}
       </header>
       <AppNavigation entries={entries} active={section} />
-      <main className={styles.content} id="module-content">
-        {section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} cafe={cafe} />
+      <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>
+        {section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} cafe={cafe} design={design} />
           : <>
-            <h1 className={styles.srOnly}>{entry?.label}</h1>
+            {screen?.title || screen?.description ? <header className={styles.screenIntro}>
+              <h1 className={styles.workTitle}>{screen.title ?? entry?.label}</h1>
+              {screen.description && <p>{screen.description}</p>}
+            </header> : <h1 className={styles.srOnly}>{entry?.label}</h1>}
             {section === "team" ? <ModuleTeam actor={actor} saved={query.team === "updated"} />
               : <ModuleViews actor={actor} query={query} section={section} />}
           </>}
