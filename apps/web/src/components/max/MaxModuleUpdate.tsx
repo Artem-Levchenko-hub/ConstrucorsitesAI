@@ -65,7 +65,8 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
     || compiled.selectedIntegrations.length !== project.composition.integrations.length;
   const state = operation?.state;
   const report = operation?.report;
-  const blocked = isWorking(state) || state === "ready" || state === "adapting";
+  const needsChanges = state === "needs_changes";
+  const blocked = isWorking(state) || state === "ready" || needsChanges || state === "adapting";
 
   return <section className={styles.workPanel} aria-labelledby="module-update-title">
     <h2 id="module-update-title">Обновить состав</h2>
@@ -76,7 +77,7 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
     {state === "completed" && <p role="status">Обновление применено.</p>}
     {state === "cancelled" && <p role="status">Обновление отменено.</p>}
     {state === "failed" && <p role="status">Подготовку можно запустить снова.</p>}
-    {state === "needs_changes" && <ul className={styles.updateBlockers}>
+    {needsChanges && <ul className={styles.updateBlockers}>
       {(report?.blockers.length ? report.blockers : ["Не удалось подтвердить совместимость сборки."])
         .map((reason, index) => <li key={index}>{reason}</li>)}
     </ul>}
@@ -84,7 +85,9 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
     {current.isError && <Button variant="outline" type="button" onClick={() => void current.refetch()}>Проверить состояние</Button>}
     {blocked ? <div className={styles.projectActions}>
       {operation?.can_apply && report && <Button type="button" disabled={busy} onClick={() => finish.mutate("apply")}>Применить обновление</Button>}
-      {operation?.can_cancel && <Button type="button" variant="outline" disabled={busy} onClick={() => finish.mutate("cancel")}>Отменить подготовку</Button>}
+      {operation?.can_cancel && <Button type="button" variant="outline" disabled={busy} onClick={() => finish.mutate("cancel")}>
+        {needsChanges ? "Закрыть проверку" : "Отменить подготовку"}
+      </Button>}
     </div> : !current.isPending && !current.isError && <form className={styles.projectForm}
       onSubmit={event => { event.preventDefault(); if (project.snapshot_id) prepare.mutate(project.snapshot_id); }}>
       {options.map(group => group.values.length > 0 && <fieldset className={styles.updateOptions} key={group.group} disabled={busy}>

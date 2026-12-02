@@ -1,0 +1,51 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+import { actOnModuleUpdate, type ModuleProject } from "@/lib/api/max-module-projects";
+import { MaxModuleUpdate } from "./MaxModuleUpdate";
+
+vi.mock("@/lib/api/max-module-projects", () => ({
+  actOnModuleUpdate: vi.fn(),
+  getModuleUpdate: vi.fn(),
+  prepareModuleUpdate: vi.fn(),
+}));
+
+it("closes a blocked preparation before allowing a new update", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const project: ModuleProject = {
+    id: "cafe",
+    name: "Кафе",
+    state: "ready",
+    snapshot_id: "existing",
+    composition: { preset: "cafe", modules: ["catalog"], integrations: [] },
+  };
+  const operation = { id: "update", state: "needs_changes", can_cancel: true, can_apply: false,
+    report: { blockers: ["Изменился состав данных."] } };
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(["max-module-update", project.id], operation);
+  const cancel = vi.mocked(actOnModuleUpdate);
+  cancel.mockResolvedValueOnce({ ...operation, state: "cancelled", can_cancel: false } as
+    Awaited<ReturnType<typeof actOnModuleUpdate>>);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}>
+      <MaxModuleUpdate project={project} />
+    </QueryClientProvider>));
+    expect(host.textContent).toContain("Изменился состав данных.");
+    expect(host.textContent).not.toContain("Подготовить обновление");
+    const close = host.querySelector("button");
+    expect(close?.textContent).toBe("Закрыть проверку");
+    await act(async () => {
+      close?.click();
+      await vi.waitFor(() => expect(cancel).toHaveBeenCalledWith(project.id, operation, "cancel"));
+    });
+    await act(async () => {
+      await vi.waitFor(() => expect(host.textContent).toContain("Подготовить обновление"));
+    });
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
