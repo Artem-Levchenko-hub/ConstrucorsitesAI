@@ -22,6 +22,7 @@ const design = z.object({
   roles: z.object({ admin: role.optional(), staff: role.optional(), customer: role.optional() }).strict().default({}),
 }).strict();
 
+export type ScreenDesign = z.infer<typeof screen>;
 export type RoleDesign = z.infer<typeof role>;
 
 export function readRoleDesign(source: unknown, actor: "admin" | "staff" | "customer"): RoleDesign {

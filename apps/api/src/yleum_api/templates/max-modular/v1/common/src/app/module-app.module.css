@@ -72,7 +72,7 @@
 .primary svg, .secondary svg { width: 16px; height: 16px; flex: none; }
 .heroMark { position: absolute; top: -30px; right: -32px; z-index: -1; color: var(--module-accent); opacity: .14; }
 .heroMark svg { width: clamp(154px, 27vw, 350px); height: auto; stroke-width: .8; }
-.shortcuts h2, .section h2 { margin: 0 0 14px; font-size: clamp(1.25rem, 4.5vw, 1.65rem); font-weight: 730; letter-spacing: -.02em; }
+.shortcuts h2, .section > h1, .section h2 { margin: 0 0 14px; font-size: clamp(1.25rem, 4.5vw, 1.65rem); font-weight: 730; letter-spacing: -.02em; }
 .shortcuts > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px 16px; }
 .shortcuts a { display: grid; grid-template-columns: 21px 1fr 16px; align-items: center; gap: 11px; min-height: 52px; border-top: 1px solid var(--line); padding: 8px 4px; font-weight: 620; }
 .shortcuts a:hover { color: var(--module-accent); text-decoration: underline; }

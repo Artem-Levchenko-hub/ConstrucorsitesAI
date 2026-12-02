@@ -156,6 +156,8 @@ def _render_views(plan: ModuleInstallPlan) -> str:
             extra += " loadBookingTimes={loadCatalogBookingTimes}"
         if module == "catalog" and plan.composition.preset == "cafe":
             extra += ' customerTitle="Меню"'
+        if module == "catalog":
+            extra += " page={props.catalogPage}"
         if module == "cart":
             extra = (" hasOrderHistory" if "orders" in modules else "") + (
                 " hasPayments" if "payments" in modules else ""
@@ -192,11 +194,13 @@ def _render_views(plan: ModuleInstallPlan) -> str:
     return "\n".join(
         [
             'import type { ModuleViewProps } from "./actor";',
+            'import type { ScreenDesign } from "./interface";',
             *imports,
             "",
             "export function ModuleViews(",
-            "  { actor, query, section }: ModuleViewProps & { section: string },",
+            "  props: ModuleViewProps & { section: string; catalogPage?: ScreenDesign },",
             ") {",
+            "  const { actor, query, section } = props;",
             "  switch (section) {",
             *components,
             "    default: return null;",

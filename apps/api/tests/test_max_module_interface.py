@@ -70,12 +70,18 @@ def test_module_interface_does_not_accept_source_or_duplicate_routes():
 def test_module_interface_overlay_only_changes_reviewed_presentation_files():
     installed = {"drizzle/table.sql": "original SQL", "src/lib/modular/cart/store.ts": "original"}
     packaged = dict.fromkeys(RENDERER_FILES, "checked renderer")
+    catalog = "src/lib/modular/catalog/view.tsx"
+    packaged[catalog] = "checked catalog renderer"
     packaged |= {"drizzle/table.sql": "new SQL", "src/lib/modular/cart/store.ts": "new"}
     proposed = design({"customer": {"primary": "cart"}})
     changes = design_overlay(installed, packaged, proposed, CAFE)
-    assert set(changes) == set(RENDERER_FILES) | {DESIGN_PATH}
+    assert set(changes) == set(RENDERER_FILES) | {DESIGN_PATH, catalog}
     assert read_design(changes) == proposed
     assert design_overlay(installed | changes, packaged, proposed, CAFE) == {}
+    refreshed = packaged | {catalog: "refreshed catalog renderer"}
+    assert design_overlay(installed | changes, refreshed, proposed, CAFE) == {
+        catalog: refreshed[catalog],
+    }
 
 
 @pytest.mark.parametrize("template", (

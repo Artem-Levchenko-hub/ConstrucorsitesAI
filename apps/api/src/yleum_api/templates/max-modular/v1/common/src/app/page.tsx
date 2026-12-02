@@ -151,6 +151,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
       <AppNavigation entries={entries} active={section} />
       <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>
         {section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} cafe={cafe} design={design} />
+          : section === "catalog" ? <ModuleViews actor={actor} query={query} section={section} catalogPage={screen ?? {}} />
           : <>
             {screen?.title || screen?.description ? <header className={styles.screenIntro}>
               <h1 className={styles.workTitle}>{screen.title ?? entry?.label}</h1>

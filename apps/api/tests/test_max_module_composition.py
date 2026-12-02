@@ -134,6 +134,7 @@ def test_module_package_combines_real_files_without_writing_unselected_modules()
     views = package.files["src/lib/modular/views.tsx"]
     assert 'from "./cart/view"' in views and "CartButton={CatalogCartButton}" in views
     assert "loadBookingTimes={loadCatalogBookingTimes}" in views
+    assert 'customerTitle="Меню" page={props.catalogPage}' in views
     assert "hasOrderHistory" in views
     assert "hasCatalog hasOrders hasBookings" in views
     assert {name for name in package.files if name.startswith("drizzle/01")} == {
@@ -149,6 +150,7 @@ def test_module_package_combines_real_files_without_writing_unselected_modules()
     isolated_views = booking.files["src/lib/modular/views.tsx"]
     assert 'from "./booking/view"' in isolated_views
     assert "loadCatalogBookingTimes" not in isolated_views
+    assert "page={props.catalogPage}" not in isolated_views
     assert 'from "./catalog/view"' not in isolated_views
     assert "drizzle/0110_module_catalog.sql" not in booking.files
     assert "drizzle/0121_module_order_cancellations.sql" not in booking.files

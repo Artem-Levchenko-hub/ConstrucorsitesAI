@@ -14,7 +14,9 @@ RENDERER_FILES = (
     "src/app/page.tsx",
     "src/app/module-app.module.css",
     "src/lib/modular/interface.ts",
+    "src/lib/modular/views.tsx",
 )
+_CATALOG_RENDERER = "src/lib/modular/catalog/view.tsx"
 _JSON_CODE_BLOCK = re.compile(
     r"(?P<fence>```|~~~)[ \t]*(?:json)?[ \t]*\r?\n(?P<body>.*?)\r?\n[ \t]*(?P=fence)",
     re.IGNORECASE | re.DOTALL,
@@ -86,8 +88,9 @@ def design_overlay(
     composition: ModuleComposition,
 ) -> dict[str, str]:
     validate_design(design, composition)
-    if read_design(installed) == design:
-        return {}
     files = {path: packaged[path] for path in RENDERER_FILES}
-    files[DESIGN_PATH] = design.model_dump_json(exclude_defaults=True) + "\n"
+    if "catalog" in composition.modules:
+        files[_CATALOG_RENDERER] = packaged[_CATALOG_RENDERER]
+    if read_design(installed) != design:
+        files[DESIGN_PATH] = design.model_dump_json(exclude_defaults=True) + "\n"
     return {path: content for path, content in files.items() if installed.get(path) != content}
