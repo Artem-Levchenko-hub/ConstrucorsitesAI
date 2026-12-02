@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -114,6 +115,26 @@ def test_completed_restoration_publication_has_distinct_provenance():
     assert result["source_revision"] == "b" * 64
     assert result["accepted_fencing_epoch"] == 7 and result["fencing_epoch"] == 8
     assert not set(result) & {"proof_key", "build_ref", "schema_data_digest", "verification_ref"}
+
+
+async def test_module_publication_uses_restoration_receipt_for_the_new_snapshot(monkeypatch):
+    from yleum_api.services import cell_publication, restorations
+
+    data = restored_evidence()
+    data["project"].source = "modules"
+    session = AsyncMock()
+    session.get.side_effect = [data["snapshot"], data["version"]]
+    session.scalar.side_effect = [data["restoration"]]
+    monkeypatch.setattr(cell_publication.project_cell_runtime, "_active_generation",
+                        AsyncMock(return_value=None))
+    monkeypatch.setattr(restorations, "assert_no_active_restoration", AsyncMock())
+    original_install = AsyncMock(side_effect=AssertionError("stale installation receipt"))
+    monkeypatch.setattr(cell_publication, "load_module_install_evidence", original_install)
+    result = await cell_publication.load_publication_evidence(
+        session, data["project"], data["workspace"],
+    )
+    assert result["restoration_operation_id"] == str(data["restoration"].id)
+    original_install.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

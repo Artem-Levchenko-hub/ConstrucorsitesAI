@@ -55,6 +55,7 @@ from yleum_orchestrator.services.restoration_catalog import (
     candidate_contract,
     catalog_contract,
     describe_live_catalog,
+    same_guard_declarations,
 )
 from yleum_orchestrator.services.restoration_data_contract import (
     ContractAssessment,
@@ -1767,6 +1768,19 @@ class CodeRestorationEngine:
                     current_contract, catalog_blockers, unsupported = await machine_effect(
                         describe_live_catalog, source
                     )
+                    if (
+                        any(table.observed_guard_digests for table in current_contract.tables)
+                        and not same_guard_declarations(current_files, files)
+                    ):
+                        return {
+                            "state": "needs_changes",
+                            "candidate_id": None,
+                            "report": preparation_report(
+                                blockers=["Изменились объявления ограничений базы."],
+                                inventory=inventory,
+                                capabilities=capabilities,
+                            ),
+                        }
                     inventory = inventory.model_copy(
                         update={"schema_analysis": "partial" if unsupported else "complete"}
                     )

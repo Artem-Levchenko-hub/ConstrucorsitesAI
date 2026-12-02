@@ -189,8 +189,6 @@ async def load_publication_evidence(
         if project.current_snapshot_id
         else None
     )
-    if project.source == "modules":
-        return await load_module_install_evidence(session, project, workspace, snapshot)
     restoration = (
         await session.scalar(
             select(Restoration).where(
@@ -213,6 +211,8 @@ async def load_publication_evidence(
             restoration=restoration,
             version=version,
         )
+    if project.source == "modules":
+        return await load_module_install_evidence(session, project, workspace, snapshot)
     candidate = await session.scalar(
         select(ProjectCellCandidate).where(
             ProjectCellCandidate.workspace_id == workspace.id,

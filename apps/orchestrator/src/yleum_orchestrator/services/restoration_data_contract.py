@@ -12,6 +12,7 @@ from typing import Annotated, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 Identifier = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z_][a-zA-Z0-9_]{0,62}$")]
+GuardDigest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
 class StrictContract(BaseModel):
@@ -64,6 +65,9 @@ class DataTable(StrictContract):
     foreign_keys: list[DataForeignKey] = Field(default_factory=list)
     primary_key: list[Identifier] = Field(default_factory=list)
     unique_keys: list[list[Identifier]] = Field(default_factory=list)
+    observed_guard_digests: dict[Identifier, GuardDigest] = Field(
+        default_factory=dict, exclude_if=lambda value: not value,
+    )
 
     @model_validator(mode="after")
     def validate_table(self) -> Self:

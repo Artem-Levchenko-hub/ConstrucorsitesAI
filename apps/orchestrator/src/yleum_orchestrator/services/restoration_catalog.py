@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from copy import deepcopy
@@ -146,6 +147,15 @@ SELECT pg_catalog.json_build_object('event_triggers', EXISTS(
    ON ci.oid OPERATOR(pg_catalog.=) i.indexrelid WHERE i.indrelid OPERATOR(pg_catalog.=) c.oid AND
    (i.indexprs IS NOT NULL OR i.indpred IS NOT NULL OR NOT i.indisvalid
     OR i.indnullsnotdistinct)) AS custom_indexes,
+ (SELECT coalesce(pg_catalog.json_object_agg(
+     ci.relname, pg_catalog.pg_get_indexdef(i.indexrelid)), '{}')
+   FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class ci
+   ON ci.oid OPERATOR(pg_catalog.=) i.indexrelid WHERE i.indrelid OPERATOR(pg_catalog.=) c.oid
+   AND i.indpred IS NOT NULL AND i.indexprs IS NULL
+   AND i.indisvalid AND i.indisready AND i.indislive AND NOT i.indnullsnotdistinct
+   AND (ci.relname OPERATOR(pg_catalog.=) 'module_catalog_visible_order'
+     OR ci.relname OPERATOR(pg_catalog.=) 'module_booking_single_reservation'))
+   AS known_partial_indexes,
  (SELECT coalesce(pg_catalog.json_agg(k.conname ORDER BY k.conname),'[]')
    FROM pg_catalog.pg_constraint k WHERE k.conrelid OPERATOR(pg_catalog.=) c.oid AND
    ((k.contype OPERATOR(pg_catalog.<>) 'p' AND k.contype OPERATOR(pg_catalog.<>) 'u'
@@ -248,6 +258,68 @@ def contract_from_catalog(payload: dict[str, Any]) -> tuple[DataContract, list[s
     return contract, blockers
 
 
+_MODULE_INDEX_DEFINITIONS = {
+    ("module_catalog_items", "module_catalog_visible_order"):
+        "CREATE INDEX module_catalog_visible_order ON module_catalog_items USING btree (id)"
+        " WHERE visible",
+    ("module_bookings", "module_booking_single_reservation"):
+        "CREATE UNIQUE INDEX module_booking_single_reservation ON module_bookings USING btree"
+        " (slot_id) WHERE (status <> 'cancelled'::text)",
+}
+_OWNER_GUARD_SOURCE_SHA = "a266de0dd283467c8c77a5512a72790e7695be3bce76d77c561bc6bde5f863da"
+_OWNER_GUARD_TRIGGER = {
+    "name": "max_managed_snapshot_immutable",
+    "function": "max_guard_managed_snapshot",
+    "schema": "public",
+    "owner": "omnia_project_owner",
+    "security_definer": False,
+    "language": "plpgsql",
+    "config": None,
+    "return_type": "trigger",
+    "enabled": "O",
+    "type": 27,  # row, before, delete and update
+    "arguments": 0,
+    "predicate": False,
+    "columns": "",
+}
+
+
+def _known_guard_digest(table: str, trigger: dict[str, Any]) -> str | None:
+    if table != "max_business_actions":
+        return None
+    meta = {key: value for key, value in trigger.items() if key != "source"}
+    source = trigger.get("source")
+    if meta != _OWNER_GUARD_TRIGGER or not isinstance(source, str):
+        return None
+    if hashlib.sha256(source.encode()).hexdigest() != _OWNER_GUARD_SOURCE_SHA:
+        return None
+    return hashlib.sha256(json.dumps(trigger, sort_keys=True).encode()).hexdigest()
+
+
+def same_guard_declarations(current: dict[str, str], candidate: dict[str, str]) -> bool:
+    def declarations(files: dict[str, str]) -> dict[str, str]:
+        return {
+            path: value for path, value in files.items()
+            if _MIGRATION_FILE.fullmatch(path) or path == "src/lib/db/schema.ts"
+        }
+
+    return declarations(current) == declarations(candidate)
+
+
+def _verified_index_digests(table: dict[str, Any]) -> dict[str, str]:
+    known = table.pop("known_partial_indexes", {})
+    if not isinstance(known, dict):
+        return {}
+    accepted = {}
+    for (relation, index), definition in _MODULE_INDEX_DEFINITIONS.items():
+        if relation != table["name"]:
+            continue
+        qualified = definition.replace(f" ON {relation} ", f" ON public.{relation} ")
+        if known.get(index) in (definition, qualified):
+            accepted[index] = hashlib.sha256(qualified.encode()).hexdigest()
+    return accepted
+
+
 def describe_catalog(
     payload: dict[str, Any],
 ) -> tuple[DataContract, list[str], list[dict[str, str]]]:
@@ -265,7 +337,16 @@ def describe_catalog(
         unsupported.append({"kind": "relation", "object": "public"})
     for table in tables:
         name = table["name"]
-        triggers = table.pop("triggers", [])
+        verified = _verified_index_digests(table)
+        triggers = []
+        for trigger in table.pop("triggers", []):
+            digest = _known_guard_digest(name, trigger)
+            if digest is None:
+                triggers.append(trigger)
+            else:
+                verified[trigger["name"]] = digest
+        if verified:
+            table["observed_guard_digests"] = verified
         if triggers:
             blockers.append("custom_triggers:" + name)
             unsupported.extend(
@@ -278,6 +359,8 @@ def describe_catalog(
             ("custom_column_behavior", "column_behavior"),
         ):
             objects = _named(table.pop(flag, False))
+            if flag == "custom_indexes":
+                objects = [index for index in objects if index not in verified]
             if objects:
                 blockers.append(flag + ":" + name)
                 unsupported.extend(
@@ -569,6 +652,8 @@ def candidate_contract(backend: Any, files: dict[str, str]) -> DataContract:
         # Declared CHECKs are compared with the live catalog in assess_contract.
         data = DataContract.model_validate_json(explicit).model_dump()
         for table in data["tables"]:
+            if table.get("observed_guard_digests"):
+                raise ValueError("historical declarations cannot supply catalog guard evidence")
             for column in table["columns"]:
                 column["type"] = normalize_type(column["type"])
         return DataContract.model_validate(data)

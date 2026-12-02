@@ -1,6 +1,8 @@
 """Catalog evidence is observed; historical declarations cannot invent live semantics."""
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -146,6 +148,46 @@ def test_enabled_event_trigger_blocks_even_empty_database():
 
     _, blockers = contract_from_catalog({"tables": [], "event_triggers": True})
     assert blockers == ["enabled_event_triggers"]
+
+
+def test_module_guards_are_bound_to_the_exact_observed_catalog():
+    from yleum_orchestrator.services.restoration_catalog import (
+        _OWNER_GUARD_TRIGGER,
+        describe_catalog,
+        same_guard_declarations,
+    )
+
+    migration_path = "drizzle/0003_owner_management.sql"
+    managed_sql = (
+        Path(__file__).resolve().parents[1] / "templates/max-miniapp-nextjs" / migration_path
+    ).read_text(encoding="utf-8")
+    function = re.search(r"max_guard_managed_snapshot\(\).*?\$\$(.*?)\$\$", managed_sql, re.S)
+    assert function is not None
+    index = "module_booking_single_reservation"
+    data = catalog_payload()
+    table = data["tables"][0]
+    table.update(name="module_bookings", custom_indexes=[index], known_partial_indexes={
+        index: f"CREATE UNIQUE INDEX {index} ON public.module_bookings USING btree"
+        " (slot_id) WHERE (status <> 'cancelled'::text)",
+    })
+    guard = {**_OWNER_GUARD_TRIGGER, "source": function[1]}
+    data["tables"].append({
+        **catalog_payload()["tables"][0], "name": "max_business_actions", "triggers": [guard],
+    })
+
+    live, blockers, unsupported = describe_catalog(data)
+    assert blockers == unsupported == []
+    assert set(live.tables[0].observed_guard_digests) == {index}
+    assert set(live.tables[1].observed_guard_digests) == {guard["name"]}
+    guard["enabled"] = "D"
+    table["known_partial_indexes"][index] += " AND true"
+    changed, blockers, _ = describe_catalog(data)
+    assert changed != live
+    assert blockers == ["custom_indexes:module_bookings", "custom_triggers:max_business_actions"]
+    assert same_guard_declarations({migration_path: managed_sql}, {
+        migration_path: managed_sql, "src/app/page.tsx": "new interface",
+    })
+    assert not same_guard_declarations({migration_path: managed_sql}, {})
 
 
 def test_live_catalog_never_invents_json_semantics():

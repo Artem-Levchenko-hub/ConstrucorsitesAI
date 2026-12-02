@@ -137,3 +137,28 @@ until service health **and worker heartbeats** confirm the intended recovery.
 
 Release-specific test counts, exact Git/image revisions and deployment health
 belong in the delivery evidence, not in this operating contract.
+
+## Updating the interface of a first-install module project
+
+The Core maintenance command `yleum_api.ops.module_interface_update` stages
+the current platform's module interface over the project's first installed
+snapshot. The app ID, module selection, runtime contract, dependencies and SQL
+migrations stay bound to the existing project. Packages assembled with runtime
+integrations require a separate path. There is no publication step.
+
+Invoke the command through the exact-revision [Core maintenance launcher](../../infra/release/generation-drain.md#observe-one-generation).
+Pass the owning project and owner UUIDs and the current installed snapshot.
+
+```text
+-m yleum_api.ops.module_interface_update prepare PROJECT OWNER SNAPSHOT
+-m yleum_api.ops.module_interface_update status PROJECT OWNER OPERATION
+-m yleum_api.ops.module_interface_update apply PROJECT OWNER SNAPSHOT OPERATION REPORT_REVISION
+-m yleum_api.ops.module_interface_update cancel PROJECT OWNER OPERATION
+```
+
+Confirm the database inventory on the source, then check the candidate report.
+Apply only a ready exact operation with `preserve_current` database strategy.
+Any discrepancy requires observation of the same operation before retrying.
+Confirm the observed activation, original database volume, retained rows and
+fresh preview. A completed restoration supplies publication evidence for its
+own snapshot. The installation receipt still describes the initial snapshot.
