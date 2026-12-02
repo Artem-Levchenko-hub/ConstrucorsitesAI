@@ -41,6 +41,8 @@ from yleum_orchestrator.services.machine_environment import MachineEnvironmentRe
 from yleum_orchestrator.services.module_additions import (
     apply_additions,
     copy_before_additions,
+    inventory_without_module_journal,
+    module_journal_rows,
     planned_module_additions,
     source_migration_inventory,
     verify_added_catalog,
@@ -1980,6 +1982,14 @@ class CodeRestorationEngine:
                             "Состав или записи копии базы не совпали с исходной базой."
                         )
                     if module_additions:
+                        # The earlier proof binds the complete copy to the source. Additions
+                        # extend the controller's SQL journal, which has a separate row proof.
+                        before_journal = await machine_effect(module_journal_rows, candidate)
+                        before_additions = await machine_effect(
+                            exact_inventory_partition_digests,
+                            candidate,
+                            inventory_without_module_journal(copied_inventory),
+                        )
                         await machine_effect(
                             apply_additions, candidate, module_additions, module_sql, 1,
                         )
@@ -1990,12 +2000,16 @@ class CodeRestorationEngine:
                             observe_database, candidate, observed_on="candidate_copy",
                         )
                         preserved = await machine_effect(
-                            copy_before_additions, candidate, expanded_inventory, module_additions,
+                            copy_before_additions,
+                            candidate,
+                            expanded_inventory,
+                            module_additions,
+                            before_journal,
                         )
-                        verified_business, _ = await machine_effect(
+                        after_additions = await machine_effect(
                             exact_inventory_partition_digests, candidate, preserved,
                         )
-                        if verified_business != source_business:
+                        if after_additions != before_additions:
                             raise PreparationNeedsChanges(
                                 "Обновление изменило записи в копии базы."
                             )
