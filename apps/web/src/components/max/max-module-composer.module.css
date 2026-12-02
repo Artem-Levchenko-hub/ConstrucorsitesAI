@@ -220,6 +220,10 @@ p.demoNotice, p.demoMessage { padding: 7px 9px; border-radius: 5px; background: 
 .configurationRows { width: 100%; margin: 0; padding: 0; list-style: none; }
 .configurationRows li { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; min-height: 53px; padding: 7px 0; border-bottom: 1px solid var(--composer-line); }
 .configurationRows li > span { color: var(--composer-accent); font-size: .8rem; }
+.integrationFacts { width: 100%; margin: 0; border-top: 1px solid var(--composer-line); }
+.integrationFacts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--composer-line); }
+.integrationFacts dt { color: var(--composer-muted); }
+.integrationFacts dd { margin: 0; font-weight: 600; }
 .frameStage { display: grid; justify-items: center; width: 100%; min-width: 0; padding: 12px; border-radius: 12px; background: var(--composer-selected); }
 .installedPreview { display: block; width: min(100%, 380px); min-height: 660px; border: 1px solid var(--composer-line); border-radius: 14px; background: var(--composer-paper); }
 .frameStage[data-wide="true"] .installedPreview { width: 100%; }

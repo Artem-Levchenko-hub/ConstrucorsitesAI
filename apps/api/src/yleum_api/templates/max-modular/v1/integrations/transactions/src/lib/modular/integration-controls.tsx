@@ -1,11 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import type { ModuleTransactionProps } from "@/lib/modular/actor";
 import styles from "@/app/module-app.module.css";
 
 type Action = "payment-start" | "payment-status" | "notify";
+type TransactionResult = {
+  status: string;
+  confirmation_url?: string | null;
+  receipt_registration?: "pending" | "succeeded" | "canceled" | null;
+};
+
+const receiptMessages = {
+  pending: "Чек предоплаты формируется.",
+  succeeded: "Чек предоплаты зарегистрирован.",
+  canceled: "Чек предоплаты не зарегистрирован. Обратитесь в поддержку приложения.",
+};
 
 async function transaction({ actor, kind, subject }: ModuleTransactionProps, action: Action, receiptEmail?: string) {
   const response = await fetch("/api/omnia/integrations/module-transaction", {
@@ -15,46 +25,48 @@ async function transaction({ actor, kind, subject }: ModuleTransactionProps, act
       kind, subject, action, ...(receiptEmail ? { receipt_email: receiptEmail } : {}),
     } }),
   });
-  const result = await response.json();
+  const result = await response.json().catch(() => null);
   if (!response.ok) {
-    const message = result.error?.code === "integration_operation_unknown"
+    const message = result?.error?.code === "integration_operation_unknown"
       ? "Сервис ещё не подтвердил операцию. Перед повтором проверьте её статус."
-      : result.error?.message;
+      : result?.error?.message;
     throw new Error(typeof message === "string" ? message : "Сервис временно недоступен.");
   }
-  return result as { status: string; confirmation_url?: string };
+  if (!result || typeof result.status !== "string") throw new Error("Сервис временно недоступен.");
+  return result as TransactionResult;
 }
 
-function paymentLink(value: string | undefined) {
+function paymentLink(value: TransactionResult["confirmation_url"]) {
   if (!value) return null;
-  const url = new URL(value);
-  return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 export function OnlinePayment(props: ModuleTransactionProps) {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [link, setLink] = useState<string | null>(null);
+  const [payment, setPayment] = useState<TransactionResult>();
   const [email, setEmail] = useState("");
 
   async function check(action: "payment-start" | "payment-status") {
     setBusy(true);
     setMessage("");
     try {
-      const { status, confirmation_url } = await transaction(
+      const current = await transaction(
         props, action, action === "payment-start" ? email.trim() : undefined,
       );
-      if (status === "succeeded") {
-        setLink(null);
+      setPayment(current);
+      if (current.status === "succeeded") {
         setMessage("Оплата подтверждена.");
-        router.refresh();
-      } else if (status === "canceled") {
-        setLink(null);
-        setMessage("Платёж отменён. Можно создать новую ссылку.");
+      } else if (current.status === "canceled") {
+        setMessage("Платёж отменён. Можно получить новую ссылку.");
       } else {
-        if (action === "payment-start") setLink(paymentLink(confirmation_url));
-        setMessage("Ожидаем подтверждения оплаты.");
+        setMessage(current.status === "pending" && paymentLink(current.confirmation_url)
+          ? "Ссылка на текущий платёж готова." : "Ожидаем подтверждения оплаты.");
       }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Не удалось проверить оплату.");
@@ -63,20 +75,29 @@ export function OnlinePayment(props: ModuleTransactionProps) {
     }
   }
 
+  const canStart = !payment || payment.status === "canceled";
+  const link = payment?.status === "pending" ? paymentLink(payment.confirmation_url) : null;
+  const receiptStatus = payment?.status === "succeeded" ? payment.receipt_registration : null;
   return <form className={styles.form} onSubmit={event => {
     event.preventDefault();
-    if (!busy && !link) void check("payment-start");
+    if (!busy && canStart) void check("payment-start");
   }}>
-    {link ? <a href={link} target="_blank" rel="noopener noreferrer">Перейти к оплате</a>
-      : <>
+    {link && <a className={styles.primary} href={link} target="_blank" rel="noopener noreferrer">Продолжить оплату</a>}
+    {canStart && <>
         <label>Эл. почта для чека
           <input type="email" autoComplete="email" required maxLength={254} value={email}
             onChange={event => setEmail(event.currentTarget.value)} />
         </label>
         <button type="submit" disabled={busy}>Оплатить онлайн</button>
       </>}
-    <button type="button" disabled={busy} onClick={() => void check("payment-status")}>Проверить оплату</button>
-    {message && <p role="status">{message}</p>}
+    {(payment?.status !== "succeeded" || receiptStatus === "pending") &&
+      <button className={styles.paymentStatus} type="button" disabled={busy} onClick={() => void check("payment-status")}>
+        {receiptStatus === "pending" ? "Проверить чек" : "Проверить оплату"}
+      </button>}
+    {(message || receiptStatus) && <div role="status">
+      {message && <p>{message}</p>}
+      {receiptStatus && <p>{receiptMessages[receiptStatus]}</p>}
+    </div>}
   </form>;
 }
 

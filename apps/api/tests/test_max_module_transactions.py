@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import httpx
@@ -176,3 +177,68 @@ async def test_module_sandbox_payment_includes_receipt_and_reports_registration(
     state = _validate_module_payment(result, context, claim)
     assert state.test is True
     assert state.receipt_registration == "succeeded"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "confirmation"), [
+    ("pending", "fresh"), ("pending", "omitted"), ("pending", "withdrawn"),
+    ("waiting_for_capture", "fresh"), ("succeeded", "fresh"), ("canceled", "fresh"),
+])
+async def test_module_status_reads_existing_payment(monkeypatch, status, confirmation):
+    context = RuntimeContext(uuid4(), 301, same_origin=True)
+    buyer = str(context.max_user_id)
+    claim = ModulePaymentClaim(id=uuid4(), amount="40000", state="pending")
+    provider_id = str(uuid4())
+    checkout = "https://yoomoney.ru/checkout/current"
+    original = "https://yoomoney.ru/checkout/original"
+    connection = SimpleNamespace(id=uuid4(), public_config={"shop_mode": "test"})
+    owner = uuid4()
+    target = object()
+    saved = SimpleNamespace(result={
+        "id": provider_id, "status": "pending", "confirmation_url": original,
+    })
+    session = SimpleNamespace(
+        scalar=AsyncMock(return_value={"test_payments_only": False, "receipt_vat_code": 1}),
+        scalars=AsyncMock(return_value=SimpleNamespace(one_or_none=Mock(return_value=saved))),
+    )
+    monkeypatch.setattr(integration_runtime, "_runtime_context", AsyncMock(return_value=context))
+    monkeypatch.setattr(integration_runtime, "_module_target", AsyncMock(
+        return_value=(SimpleNamespace(owner_id=owner), target),
+    ))
+    monkeypatch.setattr(integration_runtime, "_connections", AsyncMock(
+        return_value={"yookassa": connection},
+    ))
+    dispatch = AsyncMock()
+    monkeypatch.setattr(integration_runtime.integration_operations, "execute_once", dispatch)
+    rpc = AsyncMock(return_value=claim.model_dump())
+    monkeypatch.setattr(integration_runtime.max_management, "_rpc", rpc)
+    provider_result = {
+        "id": provider_id, "status": status, "paid": status == "succeeded", "test": True,
+        "receipt_registration": "pending",
+        "amount": {"currency": "RUB", "value": "400.00"},
+        "metadata": {"omnia_project_id": str(context.project_id), "max_user_id": buyer,
+                     "module_intent": str(claim.id)},
+    }
+    if confirmation != "omitted":
+        provider_result["confirmation"] = (
+            {"confirmation_url": checkout} if confirmation == "fresh" else None
+        )
+    read_payment = AsyncMock(return_value=provider_result)
+    monkeypatch.setattr(integration_runtime, "_read_yookassa_payment", read_payment)
+    subject = uuid4()
+    result = await integration_runtime.module_transaction(
+        context.project_id, ModuleTransactionRequest(
+            kind="order", subject=subject, action="payment-status",
+        ), session, object(),
+    )
+    expected_url = {"fresh": checkout, "omitted": original}.get(confirmation)
+    assert result == {"status": status, "receipt_registration": "pending",
+                      "confirmation_url": expected_url if status == "pending" else None}
+    dispatch.assert_not_awaited()
+    assert read_payment.await_args.args[3].payment_id == provider_id
+    payment_lookup = session.scalars.await_args.args[0].compile().params
+    assert {context.project_id, connection.id, buyer, str(claim.id)} <= set(payment_lookup.values())
+    request = rpc.await_args_list[0].args[3]
+    assert request == {"op": "module-payment-current", "actor": buyer, "kind": "order",
+                       "subject": str(subject)}
+    assert rpc.await_count == (2 if status in {"succeeded", "canceled"} else 1)

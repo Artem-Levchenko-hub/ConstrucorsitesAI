@@ -89,7 +89,7 @@ function InstalledModules({ record, projectPath }: { record: ModuleProject; proj
       <Button asChild variant="outline"><Link href={`${projectPath}/integrations?tab=services`}>Открыть настройки сервисов</Link></Button>
     </section>
     <MaxModuleIntegrationSettings id={record.id} assistant={composition.modules.includes("assistant")}
-      onlinePayments={composition.integrations.includes("yookassa")} />
+      payments={composition.modules.includes("payments")} onlinePayments={composition.integrations.includes("yookassa")} />
   </>;
 }
 

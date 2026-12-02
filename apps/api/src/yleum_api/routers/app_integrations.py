@@ -588,13 +588,14 @@ async def save_module_payment_receipt_settings(
         or binding.status != "ready"
     ):
         raise ApiError("payment_integration_required", "Сначала подключите магазин ЮKassa.", 409)
-    if payload.test_payments_only and (
-        connection.auth_mode != "oauth" or connection.public_config.get("shop_mode") != "test"
-    ):
+    test_shop = (
+        connection.auth_mode == "oauth" and connection.public_config.get("shop_mode") == "test"
+    )
+    if payload.test_payments_only and not test_shop:
         raise ApiError(
             "integration_configuration_required", "Сначала проверьте тестовый магазин.", 409
         )
-    binding.config = binding.config | payload.model_dump()
+    binding.config = binding.config | payload.model_dump() | {"test_payments_only": test_shop}
     await session.commit()
     await session.refresh(binding)
     return _connection_public(connection, binding)

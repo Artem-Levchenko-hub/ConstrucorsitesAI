@@ -111,42 +111,55 @@ const vatRates = [
 
 function ReceiptSettings({ id }: { id: string }) {
   const [vat, setVat] = useState<number>();
-  const [test, setTest] = useState<boolean>();
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState("");
-  const settings = useQuery({ queryKey: ["module-payment-settings", id], queryFn: () => getIntegrationCatalog(id) });
+  const settings = useQuery({ queryKey: ["app-integrations", id], queryFn: () => getIntegrationCatalog(id) });
   const connection = settings.data?.connections.find(item => item.provider === "yookassa" && item.bound_to_project);
+  const ready = connection?.status === "active" && connection.binding_status === "ready";
   const savedRate = connection?.binding_config?.receipt_vat_code;
   const rate = vat ?? (typeof savedRate === "number" ? savedRate : 0);
-  const sandbox = connection?.public_config.shop_mode === "test";
-  const testOnly = test ?? (connection?.binding_config?.test_payments_only === true || sandbox);
+  const shopMode = connection?.public_config.shop_mode;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
     try {
-      await saveModuleReceiptSettings(id, rate, testOnly);
+      await saveModuleReceiptSettings(id, rate, shopMode === "test");
       setResult("Настройки чека предоплаты сохранены.");
       void settings.refetch();
     } catch (error) { setResult(describeApiError(error)); }
     finally { setPending(false); }
   }
 
-  if (settings.isPending) return <p>Загружаем настройки…</p>;
-  if (settings.error) return <p role="alert">{describeApiError(settings.error)}</p>;
-  if (!connection) return <p><Link className={styles.inlineLink} href={`/max/${encodeURIComponent(id)}/integrations?tab=services`}>
-    Подключите магазин ЮKassa
-  </Link>, чтобы настроить чек.</p>;
-  return <form className={styles.projectForm} onSubmit={save}>
-    <label>Ставка НДС для позиций чека<select required value={rate || ""} onChange={event => setVat(Number(event.target.value))}>
-      <option value="">Выберите ставку вашего магазина</option>
-      {vatRates.slice(1).map((label, index) => <option value={index + 1} key={label}>{label}</option>)}
-    </select></label>
-    <label className={styles.inlineCheck}><input type="checkbox" checked={testOnly}
-      disabled={!sandbox && !testOnly} onChange={event => setTest(event.target.checked)} /> Только тестовые платежи</label>
-    <Button type="submit" disabled={!rate || pending}>Сохранить настройки чека</Button>
-    {result && <p role="status">{result}</p>}
-  </form>;
+  if (settings.isPending) return <p role="status">Проверяем подключение магазина…</p>;
+  if (settings.error) return <div className={styles.projectForm}>
+    <p role="alert">{describeApiError(settings.error)}</p>
+    <Button type="button" variant="outline" disabled={settings.isFetching} onClick={() => void settings.refetch()}>
+      Проверить снова
+    </Button>
+  </div>;
+  const store = !connection ? "Не подключён" : !ready ? "Требует проверки"
+    : shopMode === "test" ? "Тестовый" : shopMode === "live" ? "Боевой" : "Подключён, режим не подтверждён";
+  const receipt = typeof savedRate === "number" ? vatRates[savedRate] : undefined;
+  return <>
+    <dl className={styles.integrationFacts}>
+      <div><dt>Магазин</dt><dd>{store}</dd></div>
+      <div><dt>НДС для чека предоплаты</dt><dd>{receipt || "Ставка не выбрана"}</dd></div>
+    </dl>
+    {!ready ? <Button variant="outline" asChild>
+      <Link href={`/max/${encodeURIComponent(id)}/integrations?tab=services`}>
+        {connection ? "Проверить подключение" : "Подключить магазин"}
+      </Link>
+    </Button> : <form className={styles.projectForm} onSubmit={save}>
+      {shopMode === "test" && <p>Магазин принимает только тестовые платежи.</p>}
+      <label>Ставка НДС для позиций чека<select required value={rate || ""} onChange={event => setVat(Number(event.target.value))}>
+        <option value="">Выберите ставку вашего магазина</option>
+        {vatRates.slice(1).map((label, index) => <option value={index + 1} key={label}>{label}</option>)}
+      </select></label>
+      <Button type="submit" disabled={!rate || pending}>Сохранить настройки чека</Button>
+      {result && <p role="status">{result}</p>}
+    </form>}
+  </>;
 }
 
 export function MaxModuleAppearance({ id, changed }: { id: string; changed: () => void }) {
@@ -157,8 +170,8 @@ export function MaxModuleAppearance({ id, changed }: { id: string; changed: () =
   </section>;
 }
 
-export function MaxModuleIntegrationSettings({ id, assistant, onlinePayments }: {
-  id: string; assistant: boolean; onlinePayments: boolean;
+export function MaxModuleIntegrationSettings({ id, assistant, payments, onlinePayments }: {
+  id: string; assistant: boolean; payments: boolean; onlinePayments: boolean;
 }) {
   const chat = useQuery({ queryKey: ["max-module-assistant", id], queryFn: ({ signal }) => getModuleAssistant(id, signal), enabled: assistant });
   return <>
@@ -166,8 +179,10 @@ export function MaxModuleIntegrationSettings({ id, assistant, onlinePayments }: 
       <h2 id="module-assistant-title">ИИ-помощник</h2>
       {chat.data ? <AssistantForm id={id} initial={chat.data} /> : <p>{chat.error ? describeApiError(chat.error) : "Загружаем настройки…"}</p>}
     </section>}
-    {onlinePayments && <section className={styles.workPanel} aria-labelledby="module-receipt-title">
-      <h2 id="module-receipt-title">Чеки ЮKassa</h2>
+    {payments && <section className={styles.workPanel} aria-labelledby="module-receipt-title">
+      <h2 id="module-receipt-title">Оплата через ЮKassa</h2>
+      <p>{onlinePayments ? "ЮKassa входит в сборку. Сверьте магазин и чек перед публикацией."
+        : "ЮKassa не входит в эту сборку. Здесь можно подготовить магазин и чек для следующей версии."}</p>
       <ReceiptSettings id={id} />
     </section>}
   </>;

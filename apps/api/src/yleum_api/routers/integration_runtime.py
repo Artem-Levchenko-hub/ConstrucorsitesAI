@@ -1050,7 +1050,10 @@ async def module_transaction(
             ProjectIntegrationBinding.provider == provider,
         )
     ) or {}
-    test_only = binding_config.get("test_payments_only") is True
+    test_only = (
+        binding_config.get("test_payments_only") is True
+        or connection.public_config.get("shop_mode") == "test"
+    )
     receipt_vat = binding_config.get("receipt_vat_code")
     if payment_start and (payload.receipt_email or receipt_vat is not None):
         if not payload.receipt_email:
@@ -1134,6 +1137,15 @@ async def module_transaction(
             session, connection, context,
             RuntimePaymentStatusRequest(payment_id=recorded.result["id"]),
         )
+        # Some status responses omit confirmation. Reuse the original redirect for
+        # this exact payment only while the provider still reports it as pending.
+        if (
+            result.get("status") == "pending" and "confirmation" not in result
+            and recorded.result.get("status") == "pending"
+        ):
+            result = result | {
+                "confirmation": {"confirmation_url": recorded.result.get("confirmation_url")},
+            }
         payment = _validate_module_payment(result, context, claim)
     if test_only and payment.test is not True:
         raise invalid_response()
@@ -1143,7 +1155,9 @@ async def module_transaction(
         await settle(payment.status)
     return {
         "status": payment.status,
-        "confirmation_url": payment.confirmation_url if payment_start else None,
+        # A fresh status lookup is bound to the same buyer, quote and provider ID.
+        # Returning its pending redirect lets the buyer resume without starting again.
+        "confirmation_url": payment.confirmation_url if payment.status == "pending" else None,
         "receipt_registration": payment.receipt_registration,
     }
 
