@@ -283,6 +283,7 @@ def test_only_old_orphan_seals_deleted(tmp_path, monkeypatch, capsys):
     old_with_fresh_seal = archive(tmp_path, "d")
     recent_seal = seal(old_with_fresh_seal, age=60)
     (tmp_path / "history.json").write_text(json.dumps({"archive": referenced.name}))
+    prepare_workspace_lock(tmp_path)
     assert run(tmp_path, monkeypatch) == 0
     assert not orphan.exists() and not orphan_seal.exists()
     assert not old_with_fresh_seal.exists()
