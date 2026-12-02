@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, CalendarDays, Check, ChevronRight, Minus, Plus, ShoppingBag } from "lucide-react";
+import { ArrowDownRight, ArrowRight, CalendarDays, Check, ChevronRight, Minus, Plus, ShoppingBag } from "lucide-react";
 import { composerRoles, type ComposerRole, type ModuleId, type PresetId, type compileComposition } from "@/lib/max-composer";
 import { demoCart, demoOrderStatus, demoPresets, demoTimes, formatDemoPrice, type DemoBooking, type DemoOrder } from "@/lib/max-composer-demo";
 import styles from "./max-module-composer.module.css";
 
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Админ" } satisfies Record<ComposerRole, string>;
-const roleTitle = { customer: "Миниприложение", staff: "Рабочий кабинет", admin: "Управление" };
+const roleTitle = { customer: "Главная", staff: "Моя смена", admin: "Сегодня" };
 const roleModuleLabel = { customer: "Разделы клиента", staff: "Разделы сотрудника", admin: "Разделы администратора" };
 
 type Props = {
@@ -17,7 +17,7 @@ type Props = {
 
 export function MaxModulePreview({ preset, composition }: Props) {
   const [role, setRole] = useState<ComposerRole>("customer");
-  const [selected, setSelected] = useState<ModuleId>("catalog");
+  const [selected, setSelected] = useState<ModuleId | "home">("home");
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [orders, setOrders] = useState<DemoOrder[]>([]);
   const [bookings, setBookings] = useState<DemoBooking[]>([]);
@@ -29,10 +29,17 @@ export function MaxModulePreview({ preset, composition }: Props) {
   const [notice, setNotice] = useState("");
 
   const demo = demoPresets[preset];
-  const active = composition.selectedModules.find(module => module.id === selected) ?? composition.selectedModules[0];
   const isCustomer = role === "customer";
   const isAdmin = role === "admin";
   const has = (id: ModuleId) => composition.selectedModules.some(module => module.id === id);
+  const visible = composition.selectedModules.filter(module => isCustomer || module.id !== "cart" || !has("orders"));
+  const active = visible.find(module => module.id === selected);
+  function viewLabel(module: typeof visible[number]) {
+    return module.id === "catalog" && preset === "cafe" && role !== "staff" ? "Меню" : module.views[role];
+  }
+  const preferred: ModuleId[] = isCustomer ? ["catalog", "booking", "assistant"] : isAdmin
+    ? ["analytics", "orders", "booking"] : ["orders", "cart", "booking"];
+  const primary = preferred.map(id => visible.find(module => module.id === id)).find(Boolean) ?? visible[0];
   const cart = demoCart(demo.items, quantities).filter(item => !unavailable.includes(item.id));
   const count = cart.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
@@ -42,7 +49,7 @@ export function MaxModulePreview({ preset, composition }: Props) {
   ];
   const revenue = receipts.filter(entry => entry.paid).reduce((sum, entry) => sum + entry.total, 0);
 
-  function navigate(module: ModuleId) {
+  function navigate(module: ModuleId | "home") {
     setSelected(module);
     setNotice("");
   }
@@ -58,6 +65,11 @@ export function MaxModulePreview({ preset, composition }: Props) {
     if (has("payments")) navigate("payments");
     else if (has("orders")) navigate("orders");
     setNotice("Тестовый заказ принят.");
+  }
+
+  function advanceOrder(order: DemoOrder) {
+    setOrders(current => current.map(entry => entry.id === order.id ? { ...entry,
+      status: entry.status === "accepted" ? "ready" : "completed" } : entry));
   }
 
   function reserve() {
@@ -79,24 +91,32 @@ export function MaxModulePreview({ preset, composition }: Props) {
       <div><h2 id="module-preview-title">Предпросмотр</h2><p>Интерактивное демо на тестовых данных</p></div>
       <div className={styles.roleTabs} role="group" aria-label="Роль в предпросмотре">
         {composerRoles.map(option => <button key={option} type="button" aria-pressed={role === option}
-          onClick={() => { setRole(option); setNotice(""); }}>{roleLabel[option]}</button>)}
+          onClick={() => { setRole(option); navigate("home"); }}>{roleLabel[option]}</button>)}
       </div>
     </div>
     <div className={styles.canvas}>
       <div className={styles.miniApp}>
-        <header className={styles.appBar}><span>{roleTitle[role]}</span>{isCustomer && has("cart") && (
+        <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>{demo.title}</button>{isCustomer && has("cart") && (
           <button type="button" aria-label={`Корзина, товаров ${count}`} onClick={() => navigate("cart")}>
             <ShoppingBag aria-hidden="true" />{count > 0 && <span>{count}</span>}
           </button>
         )}</header>
-        <div className={styles.appIntro}><strong>{demo.title}</strong><p>{isCustomer ? demo.description : isAdmin
-          ? "Управляйте модулями и настройками бизнеса." : "Заказы и записи текущей смены."}</p></div>
-        {active && <nav aria-label={roleModuleLabel[role]} className={styles.previewModules}>
-          {composition.selectedModules.map(module => <button key={module.id} type="button"
-            aria-pressed={active.id === module.id} onClick={() => navigate(module.id)}>{module.views[role]}</button>)}
-        </nav>}
         <div className={styles.appBody}>
-          {active ? <h3>{active.views[role]}</h3> : <p>Подключите модуль, чтобы увидеть его экран.</p>}
+          {active ? <h3>{viewLabel(active)}</h3> : <>
+            <div className={styles.appIntro}>
+              <ArrowDownRight aria-hidden="true" />
+              <strong>{isCustomer ? demo.title : roleTitle[role]}</strong>
+              <p>{isCustomer ? demo.description : isAdmin ? "Обзор работы приложения." : "Задачи текущей смены."}</p>
+              {primary && <button className={styles.previewPrimary} type="button" onClick={() => navigate(primary.id)}>
+                {viewLabel(primary)}<ArrowRight aria-hidden="true" />
+              </button>}
+            </div>
+            {visible.length > 0 ? <div className={styles.demoShortcuts}>
+              {visible.map(module => <button key={module.id} type="button" onClick={() => navigate(module.id)}>
+                {viewLabel(module)}<ChevronRight aria-hidden="true" />
+              </button>)}
+            </div> : <p>Подключите модуль, чтобы увидеть его экран.</p>}
+          </>}
           {active?.id === "catalog" && <ul className={styles.demoList}>
             {demo.items.map(item => <li key={item.id}>
               <span><strong>{item.name}</strong><small>{unavailable.includes(item.id) ? "Нет в наличии" : item.detail}</small></span>
@@ -118,11 +138,8 @@ export function MaxModulePreview({ preset, composition }: Props) {
             </li>)}</ul><button className={styles.previewPrimary} type="button" onClick={placeOrder}>
               Оформить заказ <strong>{formatDemoPrice(subtotal)}</strong></button></>
               : <p>Корзина пока пуста. Добавьте товар в каталоге.</p>}
-          </> : isAdmin ? <p>Способ получения — самовывоз. Сумма рассчитывается по ценам каталога.</p>
-            : <OrderList orders={orders.filter(order => order.status === "accepted")} />)}
-          {active?.id === "orders" && <OrderList orders={orders} advance={isCustomer ? undefined : order =>
-            setOrders(current => current.map(entry => entry.id === order.id ? { ...entry,
-              status: order.status === "accepted" ? "ready" : "completed" } : entry))} />}
+          </> : <OrderList orders={isAdmin ? orders : orders.filter(order => order.status !== "completed")} advance={advanceOrder} />)}
+          {active?.id === "orders" && <OrderList orders={orders} advance={isCustomer ? undefined : advanceOrder} />}
           {active?.id === "booking" && <>
             {isAdmin && <label className={styles.demoSetting}><input type="checkbox" checked={!dayClosed}
               onChange={event => setDayClosed(!event.target.checked)} /> Принимать записи на сегодня</label>}
@@ -161,6 +178,11 @@ export function MaxModulePreview({ preset, composition }: Props) {
           </>)}
           {notice && <p className={styles.demoNotice} role="status"><Check aria-hidden="true" />{notice}</p>}
         </div>
+        {visible.length > 0 && <nav aria-label={roleModuleLabel[role]} className={styles.previewModules}>
+          <button type="button" aria-pressed={!active} onClick={() => navigate("home")}>{roleTitle[role]}</button>
+          {visible.map(module => <button key={module.id} type="button" aria-pressed={active?.id === module.id}
+            onClick={() => navigate(module.id)}>{viewLabel(module)}</button>)}
+        </nav>}
       </div>
     </div>
   </section>;

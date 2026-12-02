@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { resolveModuleActor, type ModuleTransactionControl, type ModuleViewProps } from "@/lib/modular/actor";
 import { rubles } from "@/lib/modular/money";
+import { sectionHref } from "@/lib/modular/navigation";
 import { listPayments, recordPayment, type PaymentSources } from "./store";
 import styles from "@/app/module-app.module.css";
 
@@ -9,7 +10,7 @@ async function submitPayment(sources: PaymentSources, form: FormData) {
   const actor = await resolveModuleActor();
   if (!actor) redirect("/");
   const status = await recordPayment(actor, sources, form);
-  redirect(`/?payment=${status}#payments-title`);
+  redirect(sectionHref("payments", { payment: status }, "payments-title"));
 }
 
 const labels = { customer: "Оплата", staff: "Приём оплаты", admin: "Журнал оплаты" };

@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { resolveModuleActor, type ModuleActor, type ModuleTransactionControl, type ModuleViewProps } from "@/lib/modular/actor";
 import { rubles } from "@/lib/modular/money";
+import { sectionHref } from "@/lib/modular/navigation";
 import type { CatalogItem } from "@/lib/modular/catalog/store";
 import { advanceOrder, changeCart, checkout, listOrders, loadCart, type Order } from "./store";
 import styles from "@/app/module-app.module.css";
@@ -11,7 +13,7 @@ async function cartAction(form: FormData) {
   const actor = await resolveModuleActor();
   if (!actor) redirect("/");
   const state = form.has("request") ? await checkout(actor, form) : await changeCart(actor, form);
-  redirect(`/?cart=${state}#cart-title`);
+  redirect(sectionHref("cart", { cart: state }, "cart-title"));
 }
 
 async function fulfillOrder(form: FormData) {
@@ -20,7 +22,7 @@ async function fulfillOrder(form: FormData) {
   if (!actor) redirect("/");
   const status = await advanceOrder(actor, form);
   const from = form.get("from") === "orders" ? "orders" : "cart";
-  redirect(`/?${from}=${status}#${from}-title`);
+  redirect(sectionHref(from, { [from]: status }, `${from}-title`));
 }
 
 export function CatalogCartButton({ item }: { item: CatalogItem }) {
@@ -59,8 +61,8 @@ const feedback: Record<string, string> = {
   unavailable: "Действие недоступно. Проверьте актуальные данные.",
 };
 
-export async function CartSection({ actor, query, hasOrderHistory, Notification }:
-  ModuleViewProps & { hasOrderHistory?: boolean; Notification?: ModuleTransactionControl }) {
+export async function CartSection({ actor, query, hasOrderHistory, hasPayments, Notification }:
+  ModuleViewProps & { hasOrderHistory?: boolean; hasPayments?: boolean; Notification?: ModuleTransactionControl }) {
   const status = typeof query.cart === "string" && Object.hasOwn(feedback, query.cart) ? feedback[query.cart] : undefined;
   const customer = actor.role === "customer";
   const cart = customer ? await loadCart(actor) : null;
@@ -84,8 +86,13 @@ export async function CartSection({ actor, query, hasOrderHistory, Notification 
         <input type="hidden" name="quote" value={cart.quote} />
         <button type="submit" disabled={!cart.available}>Оформить · {rubles.format(cart.amount / 100)}</button>
       </form>
-    </> : <p>Выберите товары в каталоге.</p>)}
-    {hasOrderHistory ? <p><a href="#orders-title">Открыть список заказов</a></p>
+    </> : <p><Link className={styles.scheduleLink} href={sectionHref("catalog")} prefetch={false}>
+      {query.cart === "placed" ? "Вернуться в каталог" : "Выбрать товары в каталоге"}
+    </Link></p>)}
+    {customer && hasPayments && query.cart === "placed" && <p>
+      <Link className={styles.primary} href={sectionHref("payments")} prefetch={false}>Перейти к оплате</Link>
+    </p>}
+    {hasOrderHistory ? <p><Link className={styles.scheduleLink} href={sectionHref("orders")} prefetch={false}>Открыть список заказов</Link></p>
       : <OrderList orders={queue} actor={actor} from="cart" Notification={Notification} />}
   </section>;
 }

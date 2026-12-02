@@ -1,7 +1,14 @@
 import type { CSSProperties } from "react";
+import Link from "next/link";
+import {
+  ArrowDownRight, ArrowUpRight, BarChart3, CalendarDays, ChevronRight, ClipboardList, CreditCard,
+  Ellipsis, House, MessageCircle, Package, ShoppingBag, UsersRound,
+} from "lucide-react";
 import { z } from "zod";
 import { getYleumServerAppConfig } from "@/lib/omnia/catalog-server";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
+import { activeSection, appNavigation, sectionHref, type Destination, type Section } from "@/lib/modular/navigation";
+import installed from "@/lib/modular/composition.json";
 import { ModuleTeam } from "@/lib/modular/team";
 import { ModuleViews } from "@/lib/modular/views";
 import theme from "@/lib/modular/theme.json";
@@ -29,7 +36,79 @@ function colorStyle(saved: string): CSSProperties {
   } as CSSProperties;
 }
 
-const roleLabel = { customer: "Витрина", staff: "Кабинет сотрудника", admin: "Управление" };
+const roleLabel = { staff: "Сотрудник", admin: "Администратор" };
+
+const icons = {
+  home: House, catalog: Package, cart: ShoppingBag, orders: ClipboardList, booking: CalendarDays,
+  payments: CreditCard, analytics: BarChart3, assistant: MessageCircle, team: UsersRound,
+};
+
+function NavigationLink({ entry, active }: { entry: Destination; active: Section }) {
+  const Icon = icons[entry.id];
+  return <Link href={sectionHref(entry.id)} prefetch={false} aria-current={active === entry.id ? "page" : undefined}>
+    <Icon aria-hidden="true" /><span>{entry.label}</span>
+  </Link>;
+}
+
+function AppNavigation({ entries, active }: { entries: Destination[]; active: Section }) {
+  const overflow = entries.slice(4);
+  return <>
+    <nav className={styles.sideNav} aria-label="Разделы приложения">
+      {entries.map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
+    </nav>
+    <nav className={styles.dock} aria-label="Разделы приложения">
+      {entries.slice(0, 4).map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
+      {overflow.length > 0 && <details key={active} className={styles.more} data-current={overflow.some(entry => entry.id === active)}>
+        <summary><Ellipsis aria-hidden="true" /><span>Ещё</span></summary>
+        <div>{overflow.map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}</div>
+      </details>}
+    </nav>
+  </>;
+}
+
+function AppHome({ actor, query, entries, name, cafe }: ModuleViewProps & {
+  entries: Destination[]; name: string; cafe: boolean;
+}) {
+  const customer = actor.role === "customer";
+  const available = entries.slice(1);
+  const priorities: Section[] = customer ? ["catalog", "booking", "assistant"] : actor.role === "staff"
+    ? ["orders", "cart", "booking"] : ["analytics", "orders", "booking"];
+  const primary = priorities.map(id => available.find(entry => entry.id === id)).find(Boolean) ?? available[0];
+  const featured = primary?.id;
+  const booking = customer && featured !== "booking" && available.some(entry => entry.id === "booking");
+  const shortcuts = customer ? available : available.filter(entry => entry.id !== featured);
+  const primaryLabel = customer && featured === "catalog" ? (cafe ? "Посмотреть меню" : "Открыть каталог")
+    : customer && featured === "booking" ? "Выбрать время" : primary?.label;
+
+  return <>
+    {customer ? <header className={styles.hero}>
+      <div>
+        <h1>{name}</h1>
+        {cafe && featured === "catalog" && <p>Посмотрите меню и выберите, что хочется сегодня.</p>}
+        {primary && <div className={styles.heroActions}>
+          <Link className={styles.primary} href={sectionHref(primary.id)} prefetch={false}>
+            {primaryLabel}<ArrowUpRight aria-hidden="true" />
+          </Link>
+          {booking && <Link className={styles.secondary} href={sectionHref("booking")} prefetch={false}>
+            Выбрать время <ChevronRight aria-hidden="true" />
+          </Link>}
+        </div>}
+      </div>
+      {primary && <span className={styles.heroMark} aria-hidden="true"><ArrowDownRight /></span>}
+    </header> : <h1 className={styles.workTitle}>{entries[0].label}</h1>}
+    {!customer && featured && featured !== "team" &&
+      <ModuleViews actor={actor} query={query} section={featured} />}
+    {shortcuts.length > 0 && <section className={styles.shortcuts} aria-labelledby="shortcuts-title">
+      <h2 id="shortcuts-title">{customer ? "Разделы" : "Рабочие разделы"}</h2>
+      <div>{shortcuts.map(entry => {
+        const Icon = icons[entry.id];
+        return <Link key={entry.id} href={sectionHref(entry.id)} prefetch={false}>
+          <Icon aria-hidden="true" /><span>{entry.label}</span><ChevronRight aria-hidden="true" />
+        </Link>;
+      })}</div>
+    </section>}
+  </>;
+}
 
 type Props = { searchParams: Promise<ModuleViewProps["query"]> };
 
@@ -37,15 +116,27 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const actor = await resolveModuleActor();
   if (!actor) return <main className={styles.main} style={colorStyle("")}><p>Откройте приложение в MAX.</p></main>;
 
-  const query = await searchParams;
-  const { config } = await getYleumServerAppConfig();
+  const [query, { config }] = await Promise.all([searchParams, getYleumServerAppConfig()]);
+  const cafe = installed.composition.preset === "cafe";
+  const entries = appNavigation(installed.install_order, actor.role, cafe);
+  const section = activeSection(query, entries);
+  const entry = entries.find(({ id }) => id === section);
 
-  return <main className={styles.main} style={colorStyle(config.brand_colors)}>
-    <header className={styles.title}>
-      <p>{roleLabel[actor.role]}</p>
-      <h1>{config.app_name}</h1>
-    </header>
-    <ModuleViews actor={actor} query={query} />
-    <ModuleTeam actor={actor} saved={query.team === "updated"} />
-  </main>;
+  return <div className={styles.main} style={colorStyle(config.brand_colors)} data-role={actor.role}>
+    <div className={styles.shell}>
+      <header className={styles.brand}>
+        <Link href="/" prefetch={false}>{config.app_name}</Link>
+        {actor.role !== "customer" && <span>{roleLabel[actor.role]}</span>}
+      </header>
+      <AppNavigation entries={entries} active={section} />
+      <main className={styles.content} id="module-content">
+        {section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} cafe={cafe} />
+          : <>
+            <h1 className={styles.srOnly}>{entry?.label}</h1>
+            {section === "team" ? <ModuleTeam actor={actor} saved={query.team === "updated"} />
+              : <ModuleViews actor={actor} query={query} section={section} />}
+          </>}
+      </main>
+    </div>
+  </div>;
 }

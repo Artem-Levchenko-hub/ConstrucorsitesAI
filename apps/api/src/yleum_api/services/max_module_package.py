@@ -17,6 +17,7 @@ _BASE_FILES = (
     "drizzle/0100_module_team.sql",
     "src/app/page.tsx",
     "src/app/module-app.module.css",
+    "src/lib/modular/navigation.ts",
     "src/lib/modular/actor.ts",
     "src/lib/modular/team.tsx",
     "src/lib/modular/money.ts",
@@ -149,8 +150,12 @@ def _render_views(plan: ModuleInstallPlan) -> str:
             extra += " SourceControl={CatalogImport}"
         if module == "catalog" and catalog_booking:
             extra += " loadBookingTimes={loadCatalogBookingTimes}"
-        if module == "cart" and "orders" in modules:
-            extra = " hasOrderHistory"
+        if module == "catalog" and plan.composition.preset == "cafe":
+            extra += ' customerTitle="Меню"'
+        if module == "cart":
+            extra = (" hasOrderHistory" if "orders" in modules else "") + (
+                " hasPayments" if "payments" in modules else ""
+            )
         if module == "booking" and catalog_booking:
             extra = " hasCatalog"
         if module == "analytics":
@@ -177,16 +182,21 @@ def _render_views(plan: ModuleInstallPlan) -> str:
             if 'import { MaxReceipt } from "./integration-controls";' not in imports:
                 imports.append('import { MaxReceipt } from "./integration-controls";')
             extra += " Notification={MaxReceipt}"
-        components.append(f"    <{name} actor={{actor}} query={{query}}{extra} />")
+        components.append(
+            f'    case "{module}": return <{name} actor={{actor}} query={{query}}{extra} />;'
+        )
     return "\n".join(
         [
             'import type { ModuleViewProps } from "./actor";',
             *imports,
             "",
-            "export function ModuleViews({ actor, query }: ModuleViewProps) {",
-            "  return <>",
+            "export function ModuleViews(",
+            "  { actor, query, section }: ModuleViewProps & { section: string },",
+            ") {",
+            "  switch (section) {",
             *components,
-            "  </>;",
+            "    default: return null;",
+            "  }",
             "}",
             "",
         ]

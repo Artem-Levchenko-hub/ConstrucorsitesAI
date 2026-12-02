@@ -170,16 +170,28 @@ def test_source_package_matrix_has_no_imports_to_disabled_module_code():
         for module in available:
             enabled = module in plan_modules
             assert (f'from "./{module}/view"' in views) == enabled
+            assert (f'case "{module}":' in views) == enabled
             assert (f"src/lib/modular/{module}/view.tsx" in package.files) == enabled
     assert len(canonical) == 15
 
 
 @pytest.mark.parametrize(
-    "integrations", [[], ["yookassa"], ["max-notifications"]],
-    ids=["offline", "online-payment", "notifications-with-offline-payment"],
+    "selection",
+    [
+        ModuleComposition(preset="cafe", modules=list(get_args(ModuleId))),
+        ModuleComposition(
+            preset="cafe", modules=list(get_args(ModuleId)), integrations=["yookassa"],
+        ),
+        ModuleComposition(
+            preset="cafe", modules=["orders", "payments", "analytics"],
+            integrations=["max-notifications"],
+        ),
+        ModuleComposition(preset="beauty", modules=["booking"]),
+    ],
+    ids=["offline", "online-payment", "without-booking", "booking-only"],
 )
 def test_complete_module_package_typechecks_for_optional_integrations(
-    tmp_path, integrations,
+    tmp_path, selection,
 ):
     template = Path(__file__).resolve().parents[2] / "orchestrator/templates/max-miniapp-nextjs"
     dependencies = Path(os.environ.get(
@@ -191,9 +203,7 @@ def test_complete_module_package_typechecks_for_optional_integrations(
     package = assemble_module_sources(
         UUID(int=1),
         MaxProjectConfigPayload.default_for("Модульное кафе"),
-        ModuleComposition(
-            preset="cafe", modules=list(get_args(ModuleId)), integrations=integrations,
-        ),
+        selection,
     )
     for path, content in package.files.items():
         target = tmp_path / path

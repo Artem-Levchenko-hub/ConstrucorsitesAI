@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import type { ComponentType } from "react";
 import { requireModuleAdmin, type ModuleViewProps } from "@/lib/modular/actor";
 import { rubles } from "@/lib/modular/money";
+import { sectionHref } from "@/lib/modular/navigation";
 import { listCatalog, saveCatalogItem, type CatalogItem } from "./store";
 import styles from "@/app/module-app.module.css";
 
@@ -11,7 +12,7 @@ async function updateCatalog(form: FormData) {
   "use server";
   await requireModuleAdmin();
   const result = await saveCatalogItem(form);
-  redirect(`/?catalog=${result}`);
+  redirect(sectionHref("catalog", { catalog: result }, "catalog-title"));
 }
 
 function EditCatalogItem({ item }: { item?: CatalogItem }) {
@@ -46,22 +47,25 @@ type Props = {
   items: CatalogItem[];
   role: ModuleViewProps["actor"]["role"];
   status?: string;
+  customerTitle: string;
   CartButton?: CartControl;
   bookingTimes?: BookingTimes;
 };
 
 function CustomerAvailability({ quantity, time }: { quantity: number; time?: BookingTime | null }) {
   if (time) return <small>
-    <a className={styles.scheduleLink} href="#booking-title">Свободно <time dateTime={time.dateTime}>{time.label}</time></a>
+    <Link className={styles.scheduleLink} href={sectionHref("booking", undefined, "booking-title")} prefetch={false}>
+      Свободно <time dateTime={time.dateTime}>{time.label}</time>
+    </Link>
   </small>;
   if (time === null) return <small>Свободного времени пока нет.</small>;
   return quantity === 0 ? <small>Нет в наличии</small> : null;
 }
 
-function CatalogView({ items, role, status, CartButton, bookingTimes }: Props) {
+function CatalogView({ items, role, status, customerTitle, CartButton, bookingTimes }: Props) {
   const edit = role === "admin";
   return <section aria-labelledby="catalog-title" className={styles.section}>
-    <h2 id="catalog-title">{edit ? "Товары и услуги" : role === "staff" ? "Остатки каталога" : "Каталог"}</h2>
+    <h2 id="catalog-title">{edit ? "Товары и услуги" : role === "staff" ? "Остатки каталога" : customerTitle}</h2>
     {edit && status && Object.hasOwn(feedback, status) && <p role="status">{feedback[status]}</p>}
     {edit && <details className={styles.item}><summary>Добавить товар</summary><EditCatalogItem /></details>}
     {items.length === 0 && <p>Каталог пока пуст.</p>}
@@ -79,7 +83,8 @@ function CatalogView({ items, role, status, CartButton, bookingTimes }: Props) {
   </section>;
 }
 
-export async function CatalogSection({ actor, query, CartButton, SourceControl, loadBookingTimes }: ModuleViewProps & {
+export async function CatalogSection({ actor, query, customerTitle = "Каталог", CartButton, SourceControl, loadBookingTimes }: ModuleViewProps & {
+  customerTitle?: string;
   CartButton?: CartControl; SourceControl?: ComponentType<{ actor: string }>;
   loadBookingTimes?: (itemIds: string[]) => Promise<BookingTimes>;
 }) {
@@ -93,10 +98,10 @@ export async function CatalogSection({ actor, query, CartButton, SourceControl, 
     ? await loadBookingTimes(visible.map(item => item.id)) : undefined;
   return <>
     {actor.role === "admin" && SourceControl && <SourceControl actor={actor.id} />}
-    <CatalogView role={actor.role} items={visible} status={status} CartButton={CartButton} bookingTimes={bookingTimes} />
+    <CatalogView role={actor.role} items={visible} status={status} customerTitle={customerTitle} CartButton={CartButton} bookingTimes={bookingTimes} />
     {(after || next) && <nav className={styles.pagination} aria-label="Страницы каталога">
-      {after && <Link href="/">Начало каталога</Link>}
-      {next && <Link href={`/?after=${next}`}>Следующая страница</Link>}
+      {after && <Link href={sectionHref("catalog")} prefetch={false}>Начало каталога</Link>}
+      {next && <Link href={sectionHref("catalog", { after: next })} prefetch={false}>Следующая страница</Link>}
     </nav>}
   </>;
 }

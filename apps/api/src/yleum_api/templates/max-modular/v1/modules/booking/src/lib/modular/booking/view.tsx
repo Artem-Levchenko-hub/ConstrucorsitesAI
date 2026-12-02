@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireModuleAdmin, resolveModuleActor, type ModuleTransactionControl, type ModuleViewProps } from "@/lib/modular/actor";
+import { sectionHref } from "@/lib/modular/navigation";
 import {
   addBookingSlot, listBookableServices, listBookingSlots, listCatalogBookingAvailability, reserveSlot, updateBooking,
 } from "./store";
@@ -10,7 +11,7 @@ async function createSlot(hasCatalog: boolean, form: FormData) {
   "use server";
   await requireModuleAdmin();
   const result = await addBookingSlot(form, hasCatalog);
-  redirect(`/?booking=${result}#booking-title`);
+  redirect(sectionHref("booking", { booking: result }, "booking-title"));
 }
 
 async function changeBooking(form: FormData) {
@@ -20,10 +21,10 @@ async function changeBooking(form: FormData) {
   const result = form.has("slot")
     ? await reserveSlot(actor, form.get("slot"))
     : await updateBooking(actor, form.get("booking"));
-  redirect(`/?booking=${result}#booking-title`);
+  redirect(sectionHref("booking", { booking: result }, "booking-title"));
 }
 
-const title = { customer: "Запись", staff: "Моя смена", admin: "Расписание" };
+const title = { customer: "Выбрать время", staff: "Записи", admin: "Расписание" };
 const bookingFeedback: Record<string, string> = {
   added: "Время добавлено в расписание.",
   invalid: "Проверьте заполнение полей.",

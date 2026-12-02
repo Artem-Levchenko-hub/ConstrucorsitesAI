@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { pool } from "@/lib/db";
 import { requireModuleAdmin, type ModuleActor } from "@/lib/modular/actor";
+import { sectionHref } from "@/lib/modular/navigation";
 import styles from "@/app/module-app.module.css";
 
 async function updateMember(form: FormData) {
@@ -17,7 +18,7 @@ async function updateMember(form: FormData) {
       on conflict (max_user_id) do update set role = excluded.role where $3 or module_team.role = 'staff'`,
     [id, requested, isOwnerPreview]);
   }
-  redirect("/?team=updated#module-team");
+  redirect(sectionHref("team", { team: "updated" }, "module-team"));
 }
 
 export async function ModuleTeam({ actor, saved }: { actor: ModuleActor; saved: boolean }) {

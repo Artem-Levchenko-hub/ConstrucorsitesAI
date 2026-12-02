@@ -100,7 +100,7 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
       <div className={`max-projects-content ${styles.workspace}`}>
         <MaxStudioTabs active="modules" />
         <header className={styles.heading}>
-          <div><h1>Сборка из модулей</h1><p>Выберите основу и посмотрите, как приложение будет выглядеть для разных ролей.</p></div>
+          <div><h1>Сборка из модулей</h1><p>Выберите сценарий бизнеса и проверьте, как он работает для клиента, сотрудника и администратора.</p></div>
           <form onSubmit={create} className={styles.save}>
             <label htmlFor="module-project-name">Название приложения</label>
             <div className={styles.createRow}>
@@ -114,7 +114,7 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
         </header>
         <div className={styles.layout}>
           <section aria-labelledby="preset-title" className={styles.presets}>
-            <h2 id="preset-title">Начните с пресета</h2>
+            <h2 id="preset-title">Для какого бизнеса?</h2>
             <div className={styles.presetList} role="group" aria-label="Пресет приложения">
               {presets.map(preset => {
                 const Icon = presetIcons[preset.id];
@@ -145,7 +145,7 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
             <section aria-labelledby="composer-integrations-title" className={styles.settings}>
               <header><h2 id="composer-integrations-title">Интеграции</h2>{composition.selectedIntegrations.length > 0 && (
                 <span>Выбрано {composition.selectedIntegrations.length}</span>)}</header>
-              <p>Выберите сервисы заранее. Настройки подключения понадобятся при установке.</p>
+              <p>Сервисы добавятся в сборку. Подключить аккаунты можно в кабинете проекта.</p>
               <div className={styles.settingsList}>{integrations.map(integration => <label key={integration.id} className={styles.setting}>
                 <Link2 aria-hidden="true" /><span><strong>{integration.name}</strong><small>{integration.summary}</small></span>
                 <input type="checkbox" aria-label={integration.name} checked={selection.integrations.includes(integration.id)}

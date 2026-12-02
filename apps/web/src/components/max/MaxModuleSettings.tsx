@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import { getIntegrationCatalog, saveModuleReceiptSettings } from "@/lib/api/app-integrations";
@@ -133,7 +134,9 @@ function ReceiptSettings({ id }: { id: string }) {
 
   if (settings.isPending) return <p>Загружаем настройки…</p>;
   if (settings.error) return <p role="alert">{describeApiError(settings.error)}</p>;
-  if (!connection) return <p>Подключите магазин ЮKassa в разделе «Подключения».</p>;
+  if (!connection) return <p><Link className={styles.inlineLink} href={`/max/${encodeURIComponent(id)}/integrations?tab=services`}>
+    Подключите магазин ЮKassa
+  </Link>, чтобы настроить чек.</p>;
   return <form className={styles.projectForm} onSubmit={save}>
     <label>Ставка НДС для позиций чека<select required value={rate || ""} onChange={event => setVat(Number(event.target.value))}>
       <option value="">Выберите ставку вашего магазина</option>
@@ -146,20 +149,26 @@ function ReceiptSettings({ id }: { id: string }) {
   </form>;
 }
 
-export function MaxModuleSettings({ id, assistant, onlinePayments, changed }: {
-  id: string; assistant: boolean; onlinePayments: boolean; changed: () => void;
-}) {
+export function MaxModuleAppearance({ id, changed }: { id: string; changed: () => void }) {
   const theme = useQuery({ queryKey: ["max-module-theme", id], queryFn: ({ signal }) => getModuleTheme(id, signal) });
+  return <section className={styles.workPanel} aria-labelledby="module-appearance-title">
+    <h2 id="module-appearance-title">Оформление</h2>
+    {theme.data ? <ThemeForm id={id} initial={theme.data} changed={changed} /> : <p>{theme.error ? describeApiError(theme.error) : "Загружаем настройки…"}</p>}
+  </section>;
+}
+
+export function MaxModuleIntegrationSettings({ id, assistant, onlinePayments }: {
+  id: string; assistant: boolean; onlinePayments: boolean;
+}) {
   const chat = useQuery({ queryKey: ["max-module-assistant", id], queryFn: ({ signal }) => getModuleAssistant(id, signal), enabled: assistant });
-  return <div className={styles.projectSettings}>
-    <details className={styles.settings}><summary>Оформление</summary>
-      {theme.data ? <ThemeForm id={id} initial={theme.data} changed={changed} /> : <p>{theme.error ? describeApiError(theme.error) : "Загружаем настройки…"}</p>}
-    </details>
-    {assistant && <details className={styles.settings}><summary>ИИ-помощник</summary>
+  return <>
+    {assistant && <section className={styles.workPanel} aria-labelledby="module-assistant-title">
+      <h2 id="module-assistant-title">ИИ-помощник</h2>
       {chat.data ? <AssistantForm id={id} initial={chat.data} /> : <p>{chat.error ? describeApiError(chat.error) : "Загружаем настройки…"}</p>}
-    </details>}
-    {onlinePayments && <details className={styles.settings}><summary>Чеки ЮKassa</summary>
+    </section>}
+    {onlinePayments && <section className={styles.workPanel} aria-labelledby="module-receipt-title">
+      <h2 id="module-receipt-title">Чеки ЮKassa</h2>
       <ReceiptSettings id={id} />
-    </details>}
-  </div>;
+    </section>}
+  </>;
 }

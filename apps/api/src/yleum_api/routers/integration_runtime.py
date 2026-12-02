@@ -1088,7 +1088,7 @@ async def module_transaction(
         payment_request = RuntimePaymentRequest.model_validate({
             "amount": Decimal(claim.amount) / 100,
             "description": "Заказ в MAX" if payload.kind == "order" else "Запись в MAX",
-            "return_url": f"https://{destination.netloc}/#payments-title",
+            "return_url": f"https://{destination.netloc}/?section=payments#payments-title",
             "idempotency_key": str(claim.id),
             "metadata": {"module_intent": str(claim.id)},
             "receipt": receipt,
