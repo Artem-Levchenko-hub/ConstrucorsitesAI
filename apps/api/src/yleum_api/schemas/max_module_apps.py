@@ -87,6 +87,18 @@ class ModuleProjectPublic(StrictInput):
     name: str
     composition: ModuleComposition
     state: ModuleInstallState
+    snapshot_id: UUID | None = None
+
+
+class PrepareModuleUpdate(StrictInput):
+    request_id: UUID
+    expected_snapshot_id: UUID
+    composition: ModuleComposition
+
+
+class ApplyModuleUpdate(StrictInput):
+    expected_snapshot_id: UUID
+    report_revision: int = Field(ge=1)
 
 
 class ModuleInstallBinding(StrictInput):

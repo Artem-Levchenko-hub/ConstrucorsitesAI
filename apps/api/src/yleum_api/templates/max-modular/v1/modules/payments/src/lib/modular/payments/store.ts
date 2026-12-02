@@ -2,7 +2,7 @@ import { z } from "zod";
 import { pool } from "@/lib/db";
 import type { ModuleActor } from "@/lib/modular/actor";
 import composition from "@/lib/modular/composition.json";
-import { inProjectTransaction } from "@/lib/modular/transaction";
+import { inProjectTransaction, orderWasCancelled } from "@/lib/modular/transaction";
 
 export type PaymentSources = { hasOrders?: boolean; hasBookings?: boolean };
 type Payment = {
@@ -17,7 +17,8 @@ const orders = `select 'order'::text as kind, o.id as subject,
     'Заказ № ' || left(o.id::text, 8) as title, o.total_minor::text as amount,
     p.method, o.created_at as created
   from module_orders o left join module_payments p on p.kind = 'order' and p.subject_id = o.id
-  where ($2 <> 'customer' or o.customer_id = $1) and o.total_minor > 0`;
+  where ($2 <> 'customer' or o.customer_id = $1) and o.total_minor > 0
+    and not exists (select 1 from module_order_cancellations c where c.order_id = o.id)`;
 const bookings = `select 'booking'::text as kind, b.id as subject, s.service as title,
     s.price_minor::text as amount, p.method, b.created_at as created
   from module_bookings b join module_booking_slots s on s.id = b.slot_id
@@ -50,7 +51,7 @@ export async function recordPayment(actor: ModuleActor, sources: PaymentSources,
         and ($2 = 'admin' or s.staff_id = $3) for update of b
     `, [subject, actor.role, actor.id]);
     const amount = result.rows[0];
-    if (!amount) return "unavailable";
+    if (!amount || (kind === "order" && await orderWasCancelled(client, subject))) return "unavailable";
     if (composition.composition.integrations.some(id => id === "yookassa")) {
       const online = await client.query(`select 1 from module_online_payments
         where kind = $1 and subject_id = $2 and state = 'pending'`, [kind, subject]);

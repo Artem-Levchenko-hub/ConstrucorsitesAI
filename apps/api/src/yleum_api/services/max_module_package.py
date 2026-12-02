@@ -31,6 +31,7 @@ _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
     ),
     "cart": (
         "drizzle/0120_module_cart.sql",
+        "drizzle/0121_module_order_cancellations.sql",
         "src/lib/modular/cart/store.ts",
         "src/lib/modular/cart/view.tsx",
     ),

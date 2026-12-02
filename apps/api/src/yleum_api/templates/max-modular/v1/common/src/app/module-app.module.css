@@ -133,7 +133,10 @@
 .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .form button { justify-self: start; min-height: 44px; padding: 6px 16px; border-radius: var(--module-radius); background: var(--module-accent); color: white; font: inherit; font-weight: 650; }
 .form button:disabled { opacity: .58; }
-.form button.paymentStatus { border: 1px solid var(--line); background: var(--paper); color: var(--module-accent); }
+.form button.secondaryAction { border: 1px solid var(--line); background: var(--paper); color: var(--module-accent); }
+.orderCancel { margin-top: 8px; }
+.orderCancel summary { min-height: 44px; align-content: center; color: var(--muted); }
+.orderCancel[open] p { margin-top: 4px; }
 .pagination { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 16px; }
 .pagination a { color: var(--module-accent); text-decoration: underline; }
 .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; padding: 0; }

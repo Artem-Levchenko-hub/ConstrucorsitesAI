@@ -91,7 +91,7 @@ export function OnlinePayment(props: ModuleTransactionProps) {
         <button type="submit" disabled={busy}>Оплатить онлайн</button>
       </>}
     {(payment?.status !== "succeeded" || receiptStatus === "pending") &&
-      <button className={styles.paymentStatus} type="button" disabled={busy} onClick={() => void check("payment-status")}>
+      <button className={styles.secondaryAction} type="button" disabled={busy} onClick={() => void check("payment-status")}>
         {receiptStatus === "pending" ? "Проверить чек" : "Проверить оплату"}
       </button>}
     {(message || receiptStatus) && <div role="status">

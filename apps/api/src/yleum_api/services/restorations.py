@@ -79,6 +79,11 @@ CONTROLLER_WAIT_STATES = frozenset({"preparing", "checking", "applying", "reconc
 _RECONCILE_DELAYS_SECONDS = (3, 5, 10, 20, 30)
 AUTOMATIC_EXECUTION_POLICY = "automatic_when_safe"
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+MODULE_UPDATE_PREFIX = "module-update-v1:"
+
+
+def _restoration_source_exported(operation: Restoration) -> bool:
+    return bool(operation.request_payload.get("planned_commit_sha"))
 
 
 def reconcile_delay_seconds(attempts: int) -> int:
@@ -1639,8 +1644,13 @@ async def create_restoration(
     runtime: RestorationRuntime,
     *,
     _source_attempt: int = 0,
+    module_update: bool = False,
 ) -> RestoreOperation:
     project = await _owned_project_for_admission(session, project_id, owner_id)
+    if request.idempotency_key.startswith(MODULE_UPDATE_PREFIX) != module_update or (
+        module_update and (project.source != "modules" or request.execution_policy != "manual")
+    ):
+        raise ApiError("conflict", "Недопустимый способ обновления модулей", 409)
     digest = restoration_request_digest(project_id, owner_id, request)
     existing = await session.scalar(
         select(Restoration).where(
@@ -1702,6 +1712,7 @@ async def create_restoration(
             request,
             runtime,
             _source_attempt=_source_attempt + 1,
+            module_update=module_update,
         )
     await _require_idle_cell(session, workspace)
     operation = Restoration(
@@ -1724,7 +1735,7 @@ async def create_restoration(
         phase="prepare",
         revision=1,
         runtime_revision=0,
-        request_payload={},
+        request_payload={"module_update": True} if module_update else {},
         reconcile_attempts=0,
     )
     schedule_reconcile(operation)  # A crash before dispatch is resumed by the worker.
@@ -1806,7 +1817,8 @@ async def _prepare(
         return public_operation(operation)
     if project.current_snapshot_id != operation.base_draft_snapshot_id:
         raise ApiError("conflict", "The draft changed before restoration preparation", 409)
-    if not operation.request_payload:
+    if not _restoration_source_exported(operation):
+        module_update = operation.request_payload.get("module_update") is True
         try:
             from yleum_api.models.max_project_config import MaxProjectConfig
             from yleum_api.schemas.max_studio import MaxProjectConfigPayload
@@ -1817,7 +1829,7 @@ async def _prepare(
             )
 
             config = await session.get(MaxProjectConfig, project_id)
-            platform_files = (
+            platform_files = {} if module_update else (
                 render_portable_max_managed_files(
                     MaxProjectConfigPayload.model_validate(config.config), project_id
                 )
@@ -1830,7 +1842,7 @@ async def _prepare(
                 operation.base_commit_sha,
                 operation.id,
                 overrides=platform_files,
-                deletes=tuple(sorted(MAX_RETIRED_MANAGED_FILES)),
+                deletes=() if module_update else tuple(sorted(MAX_RETIRED_MANAGED_FILES)),
             )
         except (ValueError, RuntimeError, OSError):
             operation.state = "failed"
@@ -1852,6 +1864,8 @@ async def _prepare(
             "files": prepared["files"],
             "current_files": prepared["current_files"],
         }
+        if module_update:
+            operation.request_payload = {**operation.request_payload, "module_update": True}
         await session.commit()
     else:
         await session.commit()
@@ -1886,7 +1900,7 @@ async def advance_restoration(
         and isinstance(operation.activation_request, dict)
         and operation.phase.startswith("activation_")
     )
-    pending_export = not operation.request_payload and operation.state == "preparing"
+    pending_export = not _restoration_source_exported(operation) and operation.state == "preparing"
     if auto_apply:
         report = public_operation(operation).report
         if report is None:
@@ -1969,6 +1983,10 @@ async def apply_restoration(
             return response
         return await _dispatch(session, project_id, owner_id, operation_id, runtime, "apply")
     await lock_restoration_admission(session, project_id, owner_id, operation_id=operation_id)
+    if operation.request_payload.get("module_update") is True:
+        from yleum_api.services.max_module_update import require_unpublished_module_update
+
+        await require_unpublished_module_update(session, project_id)
     if (
         request.expected_draft_snapshot_id != operation.base_draft_snapshot_id
         or project.current_snapshot_id != operation.base_draft_snapshot_id
@@ -2093,7 +2111,7 @@ async def cancel_restoration(
         return await get_restoration(session, project_id, owner_id, operation_id)
     if not public_operation(operation).can_cancel:
         raise ApiError("conflict", "Restoration can no longer be cancelled", 409)
-    if not operation.request_payload:
+    if not _restoration_source_exported(operation):
         operation.state, operation.phase = "cancelled", "cancel"
         _touch(operation)
         await session.commit()
@@ -2383,6 +2401,10 @@ async def _complete(session: AsyncSession, project: Project, operation: Restorat
         or snapshot.parent_id != operation.base_draft_snapshot_id
     ):
         raise ValueError("restoration snapshot identity mismatch")
+    if operation.request_payload.get("module_update") is True:
+        from yleum_api.services.max_module_update import finish_module_update
+
+        await finish_module_update(session, project, operation, snapshot)
     project.current_snapshot_id = snapshot.id
     version = await record_restored_version(session, project, snapshot, source)
     operation.applied_snapshot_id, operation.applied_version_id = snapshot.id, version.id

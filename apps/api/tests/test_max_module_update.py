@@ -4,8 +4,13 @@ from uuid import uuid4
 import pytest
 
 from yleum_api.core.errors import ApiError
+from yleum_api.models.max_module_project import MaxModuleProject
 from yleum_api.models.restoration import Restoration
+from yleum_api.models.snapshot import Snapshot
+from yleum_api.schemas.max_module_apps import ModuleComposition
 from yleum_api.services import max_module_update
+from yleum_api.services.max_module_composition import compile_module_project
+from yleum_api.services.promotion_permit import workspace_revision_digest
 
 
 def sources():
@@ -31,6 +36,64 @@ def test_module_update_only_stages_the_interface_overlay():
         "src/lib/modular/navigation.ts": "new navigation",
     }
     assert previous["src/app/page.tsx"] == "old page"
+
+
+def test_module_update_adds_canonical_dependencies_and_preserves_old_migrations():
+    def composition(modules, integrations):
+        return compile_module_project(ModuleComposition(
+            preset="cafe", modules=modules, integrations=integrations,
+        )).model_dump_json()
+
+    installed = sources() | {
+        "src/lib/modular/composition.json": composition(["booking"], []),
+        "drizzle/0003_owner_management.sql": "platform schema",
+    }
+    new_composition = composition(["booking"], ["yookassa"])
+    next_files = installed | {
+        "src/lib/modular/composition.json": new_composition,
+        "drizzle/0151_module_online_payments.sql": "additional table",
+        "src/app/api/omnia/owner/route.ts": "module integration bridge",
+        "package.json": '{"name":"do not replace"}',
+    }
+    assert max_module_update.composition_overlay(installed, next_files) == {
+        path: next_files[path] for path in (
+            "src/lib/modular/composition.json",
+            "drizzle/0151_module_online_payments.sql",
+            "src/app/api/omnia/owner/route.ts",
+        )
+    }
+    with pytest.raises(ValueError, match="миграции"):
+        max_module_update.composition_overlay(
+            installed, next_files | {"drizzle/0140_module_booking.sql": ""},
+        )
+    with pytest.raises(ValueError, match="Можно добавить"):
+        max_module_update.composition_overlay(
+            installed, next_files | {
+                "src/lib/modular/composition.json": composition(["catalog"], []),
+            },
+        )
+
+
+async def test_active_module_package_requires_exact_restore_receipt():
+    project, owner, workspace, install_snapshot, active = (uuid4() for _ in range(5))
+    record = MaxModuleProject(
+        project_id=project, owner_id=owner, workspace_id=workspace, snapshot_id=install_snapshot,
+        source_revision="a" * 64,
+    )
+    base = Snapshot(id=active, project_id=project, commit_sha="b" * 40)
+    session = AsyncMock()
+    session.scalar.return_value = Restoration(
+        idempotency_key="module-interface-v1:" + "a" * 64,
+        source_binding={"database_strategy": "preserve_current"},
+        runtime_result={"observed": {
+            "applied": True, "source_revision": workspace_revision_digest(sources()),
+        }},
+    )
+    await max_module_update._verify_current_package(session, record, base, sources())
+    with pytest.raises(ApiError, match="проверенной версией"):
+        await max_module_update._verify_current_package(
+            session, record, base, sources() | {"unexpected": "content"},
+        )
 
 
 @pytest.mark.parametrize(

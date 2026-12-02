@@ -206,8 +206,11 @@ class RestorationIdentity(BaseModel):
 
 class CodeRestorationPrepare(RestorationIdentity):
     # Optional only so journals admitted by an older controller remain parseable.
-    # CodeRestorationService rejects a new operation unless this is exactly v2.
+    # New operations require a supported source binding.
     binding_contract_version: Literal[2, 3] | None = None
+    module_update: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
     files: list[RestorationSourceFile] = Field(min_length=1, max_length=20_000, repr=False)
     current_files: list[RestorationCurrentFile] = Field(
         default_factory=list, max_length=20_000, repr=False

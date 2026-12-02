@@ -16,6 +16,7 @@ export async function collectModuleMetrics(actor: ModuleActor, sources: Analytic
         coalesce(sum(total_minor) filter (where status = 'collected'), 0)::text as collected_amount
       from module_orders
       where created_at >= now() - interval '30 days' and ($2 <> 'customer' or customer_id = $1)
+        and not exists (select 1 from module_order_cancellations c where c.order_id = module_orders.id)
     `, [actor.id, actor.role]) : null,
     hasBookings ? pool.query<{ confirmed: string; completed: string }>(`
       select count(*) filter (where booking.status = 'booked') as confirmed,

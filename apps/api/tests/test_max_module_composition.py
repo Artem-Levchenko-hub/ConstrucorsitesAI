@@ -140,6 +140,7 @@ def test_module_package_combines_real_files_without_writing_unselected_modules()
         "drizzle/0100_module_team.sql",
         "drizzle/0110_module_catalog.sql",
         "drizzle/0120_module_cart.sql",
+        "drizzle/0121_module_order_cancellations.sql",
         "drizzle/0140_module_booking.sql",
     }
     booking = assemble_module_sources(
@@ -150,6 +151,7 @@ def test_module_package_combines_real_files_without_writing_unselected_modules()
     assert "loadCatalogBookingTimes" not in isolated_views
     assert 'from "./catalog/view"' not in isolated_views
     assert "drizzle/0110_module_catalog.sql" not in booking.files
+    assert "drizzle/0121_module_order_cancellations.sql" not in booking.files
 
 
 def test_source_package_matrix_has_no_imports_to_disabled_module_code():

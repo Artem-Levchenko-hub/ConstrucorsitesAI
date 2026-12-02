@@ -1,5 +1,6 @@
 import type { ComposerSelection } from "@/lib/max-composer";
 import { apiFetch } from "./client";
+import type { RestoreOperation } from "./restorations";
 import type { MaxPreviewSession } from "./types";
 
 export type ModuleProject = {
@@ -7,6 +8,7 @@ export type ModuleProject = {
   name: string;
   composition: ComposerSelection;
   state: "pending" | "preparing" | "capacity" | "failed" | "ready";
+  snapshot_id?: string | null;
 };
 
 const root = "/api/max/module-projects";
@@ -26,6 +28,25 @@ export function installModuleProject(id: string) {
 
 export function openModulePreview(id: string) {
   return apiFetch<MaxPreviewSession>(`${path(id)}/preview`, { method: "POST", timeoutMs: 65_000 });
+}
+
+export function getModuleUpdate(id: string, signal?: AbortSignal) {
+  return apiFetch<RestoreOperation | null>(`${path(id)}/updates/latest`, { cache: "no-store", signal });
+}
+
+export function prepareModuleUpdate(id: string, input: {
+  request_id: string; expected_snapshot_id: string; composition: ComposerSelection;
+}) {
+  return apiFetch<RestoreOperation>(`${path(id)}/updates`, { method: "POST", json: input, timeoutMs: 65_000 });
+}
+
+export function actOnModuleUpdate(id: string, operation: RestoreOperation, action: "apply" | "cancel") {
+  const json = action === "apply"
+    ? { expected_snapshot_id: operation.base_draft_snapshot_id, report_revision: operation.report?.revision }
+    : undefined;
+  return apiFetch<RestoreOperation>(`${path(id)}/updates/${operation.id}/${action}`, {
+    method: "POST", json, timeoutMs: 45_000,
+  });
 }
 
 export type ModuleTheme = { accent: string; surface: string; radius: 4 | 8 | 12 | 16 | 20; font: "system" | "sans" | "serif" };

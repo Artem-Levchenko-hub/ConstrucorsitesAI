@@ -154,7 +154,8 @@ SELECT pg_catalog.json_build_object('event_triggers', EXISTS(
    AND i.indpred IS NOT NULL AND i.indexprs IS NULL
    AND i.indisvalid AND i.indisready AND i.indislive AND NOT i.indnullsnotdistinct
    AND (ci.relname OPERATOR(pg_catalog.=) 'module_catalog_visible_order'
-     OR ci.relname OPERATOR(pg_catalog.=) 'module_booking_single_reservation'))
+     OR ci.relname OPERATOR(pg_catalog.=) 'module_booking_single_reservation'
+     OR ci.relname OPERATOR(pg_catalog.=) 'module_online_payment_single_current'))
    AS known_partial_indexes,
  (SELECT coalesce(pg_catalog.json_agg(k.conname ORDER BY k.conname),'[]')
    FROM pg_catalog.pg_constraint k WHERE k.conrelid OPERATOR(pg_catalog.=) c.oid AND
@@ -265,6 +266,9 @@ _MODULE_INDEX_DEFINITIONS = {
     ("module_bookings", "module_booking_single_reservation"):
         "CREATE UNIQUE INDEX module_booking_single_reservation ON module_bookings USING btree"
         " (slot_id) WHERE (status <> 'cancelled'::text)",
+    ("module_online_payments", "module_online_payment_single_current"):
+        "CREATE UNIQUE INDEX module_online_payment_single_current ON module_online_payments"
+        " USING btree (kind, subject_id) WHERE (state <> 'canceled'::text)",
 }
 _OWNER_GUARD_SOURCE_SHA = "a266de0dd283467c8c77a5512a72790e7695be3bce76d77c561bc6bde5f863da"
 _OWNER_GUARD_TRIGGER = {

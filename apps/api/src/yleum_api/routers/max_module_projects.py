@@ -24,6 +24,7 @@ from yleum_api.routers.projects import attach_first_snapshot, prepare_new_projec
 from yleum_api.schemas.integration_runtime import RuntimeAIPublic, RuntimeAIRequest
 from yleum_api.schemas.max_module_apps import (
     MODULE_THEME_PREFIX,
+    ApplyModuleUpdate,
     AssistantProfile,
     AssistantSettings,
     AssistantSettingsUpdate,
@@ -34,17 +35,24 @@ from yleum_api.schemas.max_module_apps import (
     ModuleProjectPublic,
     ModuleTheme,
     ModuleThemeState,
+    PrepareModuleUpdate,
     SuggestModuleTheme,
 )
 from yleum_api.schemas.max_studio import MaxPreviewSessionPublic, MaxProjectConfigPayload
 from yleum_api.schemas.project import ProjectCreate
+from yleum_api.schemas.restoration import RestoreOperation
+from yleum_api.services import max_module_update, project_cell_runtime, repo, restorations
 from yleum_api.services import orchestrator_client as orch
-from yleum_api.services import project_cell_runtime, repo
 from yleum_api.services.generation_deployment_drain import require_generation_admission
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
 from yleum_api.services.max_module_package import assemble_module_sources
+from yleum_api.services.phone_verification import (
+    phone_verification_required,
+    require_verified_phone,
+)
 from yleum_api.services.project_cells import get_or_create_workspace
 from yleum_api.services.promotion_permit import workspace_revision_digest
+from yleum_api.services.restoration_runtime import HttpRestorationRuntime
 from yleum_api.services.runtime_ai_idempotency import reserve_runtime_ai
 
 router = APIRouter(prefix="/api/max/module-projects", tags=["max-module-projects"])
@@ -221,6 +229,7 @@ def _view(
         id=project.id,
         name=project.name,
         state=state,
+        snapshot_id=project.current_snapshot_id,
         composition=ModuleComposition.model_validate(record.composition),
     )
 
@@ -400,6 +409,57 @@ async def install_module_project(
     current_user: CurrentUserDep,
 ) -> ModuleProjectPublic:
     return await _installation(session, project_id, current_user.id, start=True)
+
+
+@router.get("/{project_id}/updates/latest", response_model=RestoreOperation | None)
+async def get_latest_module_update(
+    project_id: UUID, session: SessionDep, current_user: CurrentUserDep, response: Response,
+) -> RestoreOperation | None:
+    await _owned(session, project_id, current_user.id)
+    response.headers["Cache-Control"] = "no-store"
+    return await max_module_update.latest_module_update(session, project_id, current_user.id)
+
+
+@router.post("/{project_id}/updates", response_model=RestoreOperation)
+async def prepare_module_update(
+    project_id: UUID,
+    payload: PrepareModuleUpdate,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> RestoreOperation:
+    await _owned(session, project_id, current_user.id)
+    if phone_verification_required(current_user):
+        require_verified_phone(current_user)
+    return await max_module_update.prepare_module_update(
+        session, project_id, current_user.id, payload.expected_snapshot_id,
+        HttpRestorationRuntime(),
+        desired=payload.composition, request_id=payload.request_id,
+    )
+
+
+@router.post("/{project_id}/updates/{operation_id}/apply", response_model=RestoreOperation)
+async def apply_module_update(
+    project_id: UUID, operation_id: UUID, payload: ApplyModuleUpdate, session: SessionDep,
+    current_user: CurrentUserDep,
+) -> RestoreOperation:
+    await _owned(session, project_id, current_user.id)
+    if phone_verification_required(current_user):
+        require_verified_phone(current_user)
+    return await max_module_update.apply_module_update(
+        session, project_id, current_user.id, operation_id, payload.expected_snapshot_id,
+        payload.report_revision, HttpRestorationRuntime(),
+    )
+
+
+@router.post("/{project_id}/updates/{operation_id}/cancel", response_model=RestoreOperation)
+async def cancel_module_update(
+    project_id: UUID, operation_id: UUID, session: SessionDep, current_user: CurrentUserDep,
+) -> RestoreOperation:
+    await _owned(session, project_id, current_user.id)
+    await max_module_update.owned_update(session, project_id, current_user.id, operation_id)
+    return await restorations.cancel_restoration(
+        session, project_id, current_user.id, operation_id, HttpRestorationRuntime(),
+    )
 
 
 @router.post("/{project_id}/preview", response_model=MaxPreviewSessionPublic)

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { PoolClient } from "pg";
 import { ManagementError } from "@/lib/omnia/management-resources";
 import composition from "@/lib/modular/composition.json";
-import { inProjectTransaction } from "@/lib/modular/transaction";
+import { inProjectTransaction, orderWasCancelled } from "@/lib/modular/transaction";
 
 const operations = new Set(["module-notice", "module-payment-reserve", "module-payment-current", "module-payment-settle", "module-catalog-admin"]);
 const maxActor = z.string().regex(/^[1-9][0-9]{0,18}$/);
@@ -68,8 +68,9 @@ export async function handleModuleIntegration(raw: unknown) {
     `, [subject, actor]);
     const row = records.rows[0];
     if (!row) throw new ManagementError("not_found", 404);
-    if (op === "module-notice") return { status: row.status };
-    if (row.status === "cancelled" || Number(row.amount) <= 0 || Number(row.amount) > 100_000_000) {
+    const status = kind === "order" && await orderWasCancelled(client, subject) ? "cancelled" : row.status;
+    if (op === "module-notice") return { status };
+    if (status === "cancelled" || Number(row.amount) <= 0 || Number(row.amount) > 100_000_000) {
       throw new ManagementError("quote_changed", 409);
     }
     const current = await client.query<Claim>(`select id, state, amount_minor::text as amount

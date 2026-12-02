@@ -15,6 +15,7 @@ import { integrations, modules, presets } from "@/lib/max-composer";
 import { MaxLaunchPanel } from "./MaxLaunchPanel";
 import { MaxStudioHeader } from "./MaxStudioHeader";
 import { MaxModuleAppearance, MaxModuleIntegrationSettings } from "./MaxModuleSettings";
+import { MaxModuleUpdate } from "./MaxModuleUpdate";
 import styles from "./max-module-composer.module.css";
 
 const statuses = {
@@ -88,6 +89,7 @@ function InstalledModules({ record, projectPath }: { record: ModuleProject; proj
       </ul> : <p>В сборку не добавлены сервисы.</p>}
       <Button asChild variant="outline"><Link href={`${projectPath}/integrations?tab=services`}>Открыть настройки сервисов</Link></Button>
     </section>
+    <MaxModuleUpdate key={record.snapshot_id} project={record} />
     <MaxModuleIntegrationSettings id={record.id} assistant={composition.modules.includes("assistant")}
       payments={composition.modules.includes("payments")} onlinePayments={composition.integrations.includes("yookassa")} />
   </>;

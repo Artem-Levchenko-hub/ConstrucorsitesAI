@@ -38,6 +38,13 @@ from yleum_orchestrator.schemas.code_restoration import (
 from yleum_orchestrator.services.cell_admission import CellAdmissionGate
 from yleum_orchestrator.services.cell_state import legacy_release_serving_epoch
 from yleum_orchestrator.services.machine_environment import MachineEnvironmentRef
+from yleum_orchestrator.services.module_additions import (
+    apply_additions,
+    copy_before_additions,
+    planned_module_additions,
+    source_migration_inventory,
+    verify_added_catalog,
+)
 from yleum_orchestrator.services.next_compilation_capture import full_build_tasks
 from yleum_orchestrator.services.project_machine import (
     machine_budget,
@@ -1514,6 +1521,8 @@ class CodeRestorationEngine:
         observed_database_state: RestorationDatabaseState = "unknown"
         empty_sql_migrations: list[tuple[str, str]] | None = None
         external_core_tables: set[str] = set()
+        module_additions: dict[str, str] = {}
+        module_sql: dict[str, str] = {}
         with machine_budget(870):
             async with manager.operation_lock.hold(request.workspace_id):
                 try:
@@ -1539,6 +1548,12 @@ class CodeRestorationEngine:
                         source_bytes, [item.model_dump() for item in request.current_files]
                     )
                     current_manifest = validate_supported_runtime(current_files)
+                    if request.module_update:
+                        if request.binding_contract_version != 3:
+                            raise ValueError("Обновление модулей требует проверку рабочей базы.")
+                        module_additions = planned_module_additions(current_files, files)
+                        if module_additions:
+                            module_sql = source_migration_inventory(files)
                 except (PreparationNeedsChanges, ValueError) as error:
                     return {
                         "state": "needs_changes",
@@ -1678,7 +1693,7 @@ class CodeRestorationEngine:
                 empty_witness = None
                 live_before = None
                 source_business = source_technical = ""
-                if request.binding_contract_version == 3:
+                if request.binding_contract_version == 3 and not request.module_update:
                     source_machine_state = machine.state()
                     provisional = await machine_effect(
                         observe_live_source,
@@ -1770,6 +1785,7 @@ class CodeRestorationEngine:
                     )
                     if (
                         any(table.observed_guard_digests for table in current_contract.tables)
+                        and not request.module_update
                         and not same_guard_declarations(current_files, files)
                     ):
                         return {
@@ -1922,11 +1938,6 @@ class CodeRestorationEngine:
                     # Template MAX tables are served by the CURRENT trusted core, not
                     # by this project's dedicated database. No app role gains access.
                     old_contract = _project_data_contract(old_contract)
-                    assessment = assess_contract(old_contract, current_contract)
-                    checks = [
-                        *checks_from_diagnostics(assessment.diagnostics),
-                        *delete_warnings(assessment.blocked_deletes),
-                    ]
                     # The copy lives only in this candidate's own isolated database.
                     await machine_effect(
                         self._restore_project_database, candidate, dump, epoch=1
@@ -1936,6 +1947,11 @@ class CodeRestorationEngine:
                         raise PreparationNeedsChanges(
                             "Структура копии данных не совпала с проверенной базой."
                         )
+                    assessment = assess_contract(old_contract, copied)
+                    checks = [
+                        *checks_from_diagnostics(assessment.diagnostics),
+                        *delete_warnings(assessment.blocked_deletes),
+                    ]
                     copied_inventory = await machine_effect(
                         observe_database, candidate, observed_on="candidate_copy"
                     )
@@ -1963,6 +1979,31 @@ class CodeRestorationEngine:
                         raise PreparationNeedsChanges(
                             "Состав или записи копии базы не совпали с исходной базой."
                         )
+                    if module_additions:
+                        await machine_effect(
+                            apply_additions, candidate, module_additions, module_sql, 1,
+                        )
+                        expanded = await machine_effect(
+                            verify_added_catalog, candidate, current_contract, module_additions,
+                        )
+                        expanded_inventory = await machine_effect(
+                            observe_database, candidate, observed_on="candidate_copy",
+                        )
+                        preserved = await machine_effect(
+                            copy_before_additions, candidate, expanded_inventory, module_additions,
+                        )
+                        verified_business, _ = await machine_effect(
+                            exact_inventory_partition_digests, candidate, preserved,
+                        )
+                        if verified_business != source_business:
+                            raise PreparationNeedsChanges(
+                                "Обновление изменило записи в копии базы."
+                            )
+                        assessment = assess_contract(old_contract, expanded)
+                        checks = [
+                            *checks_from_diagnostics(assessment.diagnostics),
+                            *delete_warnings(assessment.blocked_deletes),
+                        ]
                 # Empty rows do not make incompatible schema safe for future writes.
                 if assessment.blockers:
                     raise PreparationNeedsChanges(
@@ -2139,6 +2180,9 @@ class CodeRestorationEngine:
                     ),
                     "database_digest": database_digest,
                 }
+                if module_additions:
+                    prepared["module_additions"] = module_additions
+                    prepared["module_sql"] = module_sql
                 write_controller_json(prepared_path, prepared)
                 return prepared
             except RestorationExecutionCancelled:
@@ -2931,6 +2975,8 @@ for path,digest,mode in json.load(sys.stdin):
                         "new_code_volume": volume,
                         "new_database_volume": database_volume,
                         "witness": prepared.get("empty_witness"),
+                        **({"module_additions": prepared["module_additions"]}
+                           if prepared.get("module_additions") else {}),
                     }
                 ),
                 "state": "intent",
@@ -3251,6 +3297,12 @@ for path,digest,mode in json.load(sys.stdin):
         # PONR must precede it as well as the later service writer starts.
         before_writers()
         await machine_effect(backend.ensure, manifest, epoch)
+        if additions := prepared.get("module_additions"):
+            await machine_effect(apply_additions, backend, additions, prepared["module_sql"], epoch)
+            await machine_effect(
+                verify_added_catalog, backend,
+                DataContract.model_validate(prepared["live_contract"]), additions,
+            )
         await self._start(backend, manifest, epoch)
         await machine_effect(adapter._start_boundary, state, manifest, backend, epoch)
         await self._complete_fence(manager, state, epoch, volume)
