@@ -113,8 +113,8 @@ class ApiShardTests(unittest.TestCase):
         metadata = json.loads(Path(__file__).with_name("api-test-timings.json").read_text(encoding="utf-8"))
         self.assertEqual(len(required), 68)
         self.assertEqual(required, metadata["release_critical_files"])
-        self.assertEqual(metadata["source_revision"], "597d9ffa3dae023a5b8b0860da1ec54b47af4dfd")
-        self.assertEqual(metadata["workflow_run_id"], 44693844149)
+        self.assertEqual(metadata["source_revision"], "42e41ae584ee681eb1111a87192958e30fc3910f")
+        self.assertEqual(metadata["workflow_run_id"], 46883404416)
         api = repo / "apps/api"
         names = sorted("tests/" + path.name for path in (api / "tests").glob("test_*.py"))
         weights = module.load_weights(Path(__file__).with_name("api-test-timings.json"), api, names)
