@@ -412,6 +412,15 @@ _PORTABLE_QUIESCENCE_MODULE_INTERFACE_UPDATE_SOURCES = {
     **_PORTABLE_QUIESCENCE_MODULE_INSTALL_SOURCES,
     "services.code_restoration_engine": "31935a1e5ef1c1c88d141b7d13f434784fe11028d5a18345bbc784a605827ca2",
 }
+# Module schema additions run inside the restoration operation lock and the
+# same terminal journal. Include the exact verifier and writer dependencies.
+_PORTABLE_QUIESCENCE_MODULE_ADDITIONS_SOURCES = {
+    **_PORTABLE_QUIESCENCE_MODULE_INTERFACE_UPDATE_SOURCES,
+    "services.code_restoration_engine": "9655ab63ea595ae86c763d119de629a4004c6fcfead133020004fc80f159d670",
+    "schemas.code_restoration": "643e1b5dcb2bc5148606fae1b7200129e9824e25a109cd9fddb50c56d3dd8651",
+    "services.restoration_catalog": "635ffa974199e1179ddf0f07c0651189cffdbe5eb1424d275e13edabef0fa614",
+    "services.module_additions": "d16badb92ec29306ef9372f2328a770a7ef0c799986cfdef94b4db9059e399fa",
+}
 _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_SHELL_DISPATCH_EVIDENCE_SOURCES,
     _PORTABLE_QUIESCENCE_SHELL_TIMEOUT_OBSERVER_SOURCES,
@@ -421,6 +430,7 @@ _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_PREVIEW_COMPILE_SOURCES,
     _PORTABLE_QUIESCENCE_MODULE_INSTALL_SOURCES,
     _PORTABLE_QUIESCENCE_MODULE_INTERFACE_UPDATE_SOURCES,
+    _PORTABLE_QUIESCENCE_MODULE_ADDITIONS_SOURCES,
 )
 _PORTABLE_QUIESCENCE_SOURCE_BUNDLES = tuple(
     {
@@ -479,6 +489,7 @@ _PORTABLE_QUIESCENCE_FAST_CHECK_SOURCES = (
 _PORTABLE_QUIESCENCE_CONDITIONAL_SOURCE_NAMES = frozenset(
     {
         "schemas.cell_publication",
+        "schemas.code_restoration",
         "schemas.workspace",
         "core.cell_resources",
         "core.project_machine",
@@ -492,6 +503,7 @@ _PORTABLE_QUIESCENCE_CONDITIONAL_SOURCE_NAMES = frozenset(
         "services.checkpoint_preview",
         "services.checkpoint_preview_runtime",
         "services.code_restoration_engine",
+        "services.restoration_catalog",
         "services.next_compilation_capture",
         "services.next_compilation_receipt",
         "services.publication_identity",
