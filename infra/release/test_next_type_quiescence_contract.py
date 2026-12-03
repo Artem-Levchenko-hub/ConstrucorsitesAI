@@ -206,6 +206,23 @@ class NextTypeSourceClosureTests(unittest.TestCase):
         ):
             self.checker._require_reviewed_portable_sources({**historical_install, router: current[router]})
 
+    def test_module_catalog_preview_preserves_the_previous_complete_source_set(self):
+        previous = self.checker._PORTABLE_QUIESCENCE_MODULE_INSTALL_STATUS_SOURCES
+        current = self.checker._PORTABLE_QUIESCENCE_MODULE_CATALOG_PREVIEW_SOURCES
+        catalog_sources = {"routers.module_catalog", "services.module_catalog_preview"}
+        self.assertEqual(set(current) - set(previous), catalog_sources)
+        self.assertEqual({name for name in previous if current[name] != previous[name]}, {"main"})
+        for sources in (previous, current):
+            self.checker._require_reviewed_portable_sources(sources)
+            self.assertIn(sources, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        for name in catalog_sources:
+            with self.subTest(name=name), self.assertRaisesRegex(
+                self.checker.PhysicalDrainError, "quiescence_unsupported_source",
+            ):
+                self.checker._require_reviewed_portable_sources(
+                    {key: value for key, value in current.items() if key != name}
+                )
+
     def test_partial_unknown_and_mixed_successors_do_not_inherit_authority(self):
         for key in self.current:
             for change in ("missing", "foreign"):

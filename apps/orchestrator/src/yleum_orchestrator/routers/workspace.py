@@ -123,10 +123,6 @@ from yleum_orchestrator.services.machine_startup import (
     require_prepare_identity_clear,
     require_startup_admission,
 )
-from yleum_orchestrator.services.module_catalog_preview import (
-    ModuleCatalogPage,
-    read_module_catalog,
-)
 from yleum_orchestrator.services.project_machine import machine_effect, machine_remaining_seconds
 from yleum_orchestrator.services.source_write_journal import require_source_writes_clear
 from yleum_orchestrator.services.workspace_provider_factory import (
@@ -1766,42 +1762,6 @@ async def create_workspace_owner_preview_session(
             )
         response.headers["Cache-Control"] = "no-store"
         return await _draft_preview_session(manager, state)
-
-
-@router.get("/workspaces/{workspace_id}/draft/catalog", response_model=ModuleCatalogPage)
-async def workspace_module_catalog(
-    workspace_id: UUID,
-    project_id: UUID,
-    owner_id: UUID,
-    response: Response,
-    after: UUID | None = None,
-    x_internal_token: Annotated[str | None, Header()] = None,
-) -> ModuleCatalogPage:
-    verify_internal_token(x_internal_token)
-    manager = _require_docker_resource_manager(_workspace_provider(workspace_id))
-    try:
-        async with manager.operation_lock.hold(workspace_id):
-            state, _ = await _workspace_volume_identity(manager, workspace_id)
-            if (state.project_id, state.owner_id) != (project_id, owner_id):
-                raise CellIdentityConflict("workspace owner identity mismatch")
-            if not _portable_active(manager, workspace_id) or state.active_generation_run_id:
-                raise CellResourceError("catalog database is unavailable")
-            runtime = _require_portable_runtime(manager)
-            _, backend = await asyncio.to_thread(runtime.parts, state, readonly=True)
-            catalog = await asyncio.to_thread(read_module_catalog, backend, after)
-    except CellIdentityConflict:
-        raise OrchestratorError(
-            code="conflict", message="workspace owner identity mismatch", status_code=409,
-        ) from None
-    except OrchestratorError:
-        raise
-    except Exception:
-        # Docker/SQL diagnostics must not echo any project rows to the caller.
-        raise OrchestratorError(
-            code="container_failure", message="catalog database is unavailable", status_code=503,
-        ) from None
-    response.headers["Cache-Control"] = "no-store"
-    return catalog
 
 
 async def _draft_preview_session(

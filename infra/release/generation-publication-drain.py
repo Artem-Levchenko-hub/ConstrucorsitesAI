@@ -433,6 +433,14 @@ _PORTABLE_QUIESCENCE_MODULE_INSTALL_STATUS_SOURCES = {
     **_PORTABLE_QUIESCENCE_MODULE_ADDITIONS_JOURNAL_SOURCES,
     "routers.module_install": "0d7289b9fdf36680127b944d9dd8f437b5d1aadea4033863406e9713e72505ad",
 }
+# The new route takes the existing workspace lock and issues one bounded,
+# read-only query under the project runtime role. The writer sources are unchanged.
+_PORTABLE_QUIESCENCE_MODULE_CATALOG_PREVIEW_SOURCES = {
+    **_PORTABLE_QUIESCENCE_MODULE_INSTALL_STATUS_SOURCES,
+    "main": "78e6ac9f14a0efc489fb5ae23e8fe0dec7fb9e3b851e81eb14335fdd89bfd535",
+    "routers.module_catalog": "f619f228889fd2705206c36e975cd6ac08a8aab0a31547f2d9c9ad4f758e3af4",
+    "services.module_catalog_preview": "50b40d819da6052b1897c6fcf0e7a5646d5a4bb478b9d567193e5f91c816cc19",
+}
 _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_SHELL_DISPATCH_EVIDENCE_SOURCES,
     _PORTABLE_QUIESCENCE_SHELL_TIMEOUT_OBSERVER_SOURCES,
@@ -445,6 +453,7 @@ _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_MODULE_ADDITIONS_SOURCES,
     _PORTABLE_QUIESCENCE_MODULE_ADDITIONS_JOURNAL_SOURCES,
     _PORTABLE_QUIESCENCE_MODULE_INSTALL_STATUS_SOURCES,
+    _PORTABLE_QUIESCENCE_MODULE_CATALOG_PREVIEW_SOURCES,
 )
 _PORTABLE_QUIESCENCE_SOURCE_BUNDLES = tuple(
     {
@@ -523,6 +532,8 @@ _PORTABLE_QUIESCENCE_CONDITIONAL_SOURCE_NAMES = frozenset(
         "services.publication_identity",
         "services.hibernate",
         "main",
+        "routers.module_catalog",
+        "services.module_catalog_preview",
     }
 )
 _PORTABLE_QUIESCENCE_SOURCE_NAMES = tuple(

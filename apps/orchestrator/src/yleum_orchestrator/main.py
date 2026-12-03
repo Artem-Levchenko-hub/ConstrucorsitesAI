@@ -30,6 +30,7 @@ from yleum_orchestrator.routers import (
     font_validation,
     health,
     ingress,
+    module_catalog,
     module_install,
     publication_artifacts,
     publication_migration,
@@ -183,6 +184,7 @@ def create_app() -> FastAPI:
     app.include_router(ingress.router)
     app.include_router(workspace.router)
     app.include_router(module_install.router)
+    app.include_router(module_catalog.router)
     app.include_router(cell_publication.router)
     app.include_router(publication_artifacts.router)
     app.include_router(publication_migration.router)
