@@ -223,6 +223,33 @@ class NextTypeSourceClosureTests(unittest.TestCase):
                     {key: value for key, value in current.items() if key != name}
                 )
 
+    def test_cafe_upgrade_requires_the_complete_reviewed_package(self):
+        previous = self.checker._PORTABLE_QUIESCENCE_MODULE_CATALOG_PREVIEW_SOURCES
+        current = self.checker._PORTABLE_QUIESCENCE_CAFE_WORKFLOWS_SOURCES
+        self.assertEqual(set(current) - set(previous), {
+            "services.module_packages", "services.publication_module_migrations",
+        })
+        self.assertIn("services.module_packages", self.checker._PORTABLE_QUIESCENCE_SOURCE_NAMES)
+        self.assertNotIn(
+            "services.publication_module_migrations", self.checker._PORTABLE_QUIESCENCE_SOURCE_NAMES,
+        )
+        for sources in (previous, current):
+            self.checker._require_reviewed_portable_sources(sources)
+            self.assertIn(sources, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        for name, digest in current.items():
+            if previous.get(name) == digest:
+                continue
+            for replacement in (None, previous.get(name, "0" * 64)):
+                mixed = dict(current)
+                if replacement is None:
+                    del mixed[name]
+                else:
+                    mixed[name] = replacement
+                with self.subTest(name=name, replacement=replacement), self.assertRaisesRegex(
+                    self.checker.PhysicalDrainError, "quiescence_unsupported_source",
+                ):
+                    self.checker._require_reviewed_portable_sources(mixed)
+
     def test_partial_unknown_and_mixed_successors_do_not_inherit_authority(self):
         for key in self.current:
             for change in ("missing", "foreign"):

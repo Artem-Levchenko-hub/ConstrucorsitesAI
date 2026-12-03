@@ -441,6 +441,15 @@ _PORTABLE_QUIESCENCE_MODULE_CATALOG_PREVIEW_SOURCES = {
     "routers.module_catalog": "f619f228889fd2705206c36e975cd6ac08a8aab0a31547f2d9c9ad4f758e3af4",
     "services.module_catalog_preview": "50b40d819da6052b1897c6fcf0e7a5646d5a4bb478b9d567193e5f91c816cc19",
 }
+# Draft and publication upgrades share the new package registry. Pin both consumers.
+_PORTABLE_QUIESCENCE_CAFE_WORKFLOWS_SOURCES = {
+    **_PORTABLE_QUIESCENCE_MODULE_CATALOG_PREVIEW_SOURCES,
+    "routers.module_catalog": "af7837ca302370b62f57f92e9a908d344c51223ef7d846e6ee4075baa7557651",
+    "services.module_additions": "0d6acc88d82a8306a2c7c4596fb59cb1f8c8bc932830c6d7dbcbb83a2116be98",
+    "services.module_catalog_preview": "e040e8b0a91b3580e9f5ae33406476b46164e582b2f3771e0301074c2857a60d",
+    "services.module_packages": "c2f19c978828906cd3aeec1da7d0f9713317db26a20be453954b6b60663d7565",
+    "services.publication_module_migrations": "3ec9d7afc98686f1227ff550eea2d6d2beeda9731d250b1a872fcf59a26cdcc7",
+}
 _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_SHELL_DISPATCH_EVIDENCE_SOURCES,
     _PORTABLE_QUIESCENCE_SHELL_TIMEOUT_OBSERVER_SOURCES,
@@ -454,6 +463,7 @@ _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_MODULE_ADDITIONS_JOURNAL_SOURCES,
     _PORTABLE_QUIESCENCE_MODULE_INSTALL_STATUS_SOURCES,
     _PORTABLE_QUIESCENCE_MODULE_CATALOG_PREVIEW_SOURCES,
+    _PORTABLE_QUIESCENCE_CAFE_WORKFLOWS_SOURCES,
 )
 _PORTABLE_QUIESCENCE_SOURCE_BUNDLES = tuple(
     {
@@ -534,6 +544,7 @@ _PORTABLE_QUIESCENCE_CONDITIONAL_SOURCE_NAMES = frozenset(
         "main",
         "routers.module_catalog",
         "services.module_catalog_preview",
+        "services.publication_module_migrations",
     }
 )
 _PORTABLE_QUIESCENCE_SOURCE_NAMES = tuple(
