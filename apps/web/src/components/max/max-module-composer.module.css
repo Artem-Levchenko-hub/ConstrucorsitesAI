@@ -211,6 +211,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
 .phoneGesture span { width: 31%; height: 3px; border-radius: 99px; background: var(--phone-case); }
 .miniApp {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   min-height: 0;
   min-width: 0;
@@ -218,7 +219,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
   background: var(--composer-paper);
   font-variant-numeric: tabular-nums;
 }
-.appBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 46px; padding: 0 14px; color: var(--preview-brand); font-size: .82rem; font-weight: 680; border-bottom: 1px solid var(--composer-line); }
+.appBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: 46px; padding: 0 14px; color: var(--preview-brand); font-size: .82rem; font-weight: 680; border-bottom: 1px solid var(--composer-line); }
 .appBar button { display: inline-flex; flex: none; min-height: 44px; align-items: center; justify-content: center; gap: 4px; padding-inline: 8px; border: 0; background: transparent; color: var(--preview-brand); cursor: pointer; }
 .appBar button:first-child { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; padding-left: 0; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .appBar button:last-child:not(:first-child) { min-width: 44px; margin-inline-end: -8px; }
