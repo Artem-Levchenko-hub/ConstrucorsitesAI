@@ -97,6 +97,11 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
   background: var(--preview-ground);
   padding: 16px;
 }
+.preview[data-project-preview="true"] { container-type: inline-size; }
+.preview[data-project-preview="true"] .canvas { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@container (max-width: 700px) {
+  .preview[data-project-preview="true"] .canvas { grid-template-columns: minmax(0, 1fr); }
+}
 .rolePreview { display: grid; grid-template-rows: auto 1fr; gap: 8px; min-width: 0; }
 .rolePreview > h3 { font-size: .875rem; font-weight: 650; }
 .miniApp {
@@ -106,13 +111,13 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
   min-width: 0;
   overflow: clip;
   border: 1px solid var(--composer-line);
-  border-radius: 12px;
+  border-radius: var(--preview-radius, 12px);
   background: var(--composer-paper);
   font-variant-numeric: tabular-nums;
 }
 .appBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 46px; padding: 0 14px; color: var(--preview-brand); font-size: .82rem; font-weight: 680; border-bottom: 1px solid var(--composer-line); }
 .appBar button { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 4px; padding-inline: 8px; border: 0; background: transparent; color: var(--preview-brand); cursor: pointer; }
-.appBar button:first-child { padding-left: 0; }
+.appBar button:first-child { padding-left: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
 .appBar button svg { width: 17px; height: 17px; }
 .screenHeadline { display: grid; gap: 4px; padding-top: 4px; }
 .workspace .screenHeadline h4 { max-width: 18ch; font-size: 1.4rem; font-weight: 650; line-height: 1.15; letter-spacing: -.024em; overflow-wrap: anywhere; }
@@ -178,9 +183,15 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
 .timeOptions button { padding-inline: 8px; border: 1px solid var(--composer-line); border-radius: 6px; }
 .timeOptions button[aria-pressed="true"] { background: var(--preview-tonal); border-color: var(--preview-brand); color: var(--preview-brand); }
 .appBody { display: grid; align-content: start; gap: 12px; min-height: 0; padding: 12px; font-size: .875rem; }
-.appBody h4 { font-size: 1rem; line-height: 1.3; font-weight: 650; }
+.appBody[data-home-layout="compact"] { gap: 6px; }
+.appBody h4 { font-family: var(--preview-heading-font, inherit); font-size: 1rem; line-height: 1.3; font-weight: 650; }
 .appBody p { color: var(--composer-muted); line-height: 1.5; }
 .demoList { margin: 0; padding: 0; list-style: none; }
+.demoList[data-layout="cards"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 8px; }
+.demoList[data-layout="cards"] > li { padding: 8px; border: 1px solid var(--composer-line); border-radius: var(--preview-radius, 8px); background: color-mix(in srgb, var(--preview-surface, var(--preview-tonal)) 14%, white); }
+.previewShortcuts { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.previewShortcuts button { min-height: 44px; padding-inline: 5px; font-size: .8rem; color: var(--preview-brand); text-align: left; }
+.previewShortcuts button:hover { text-decoration: underline; }
 .demoList li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; min-height: 58px; padding: 6px 0; }
 .demoList li + li { border-top: 1px solid var(--composer-line); }
 .demoList strong { display: block; font-weight: 670; overflow-wrap: anywhere; }
@@ -202,7 +213,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
 }
 .demoList .demoIcon { min-width: 44px; }
 .demoIcon svg, .previewPrimary svg, .bookingLine svg, .demoNotice svg { width: 16px; height: 16px; flex: none; }
-.previewPrimary { width: 100%; justify-content: space-between; min-height: 42px; padding-inline: 11px; background: var(--preview-brand); color: white; }
+.previewPrimary { width: 100%; justify-content: space-between; gap: 8px; min-height: 44px; padding-inline: 11px; border-radius: var(--preview-radius, 7px); background: var(--preview-accent, var(--preview-brand)); color: var(--preview-on-accent, white); text-align: left; }
 .appBody button:disabled { opacity: .48; cursor: default; }
 .demoSetting { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-weight: 620; }
 .demoSetting input:not([type="checkbox"]) { flex: 1 1 100%; min-width: 0; padding: 6px; border: 1px solid var(--composer-line); border-radius: 6px; }
@@ -300,8 +311,7 @@ p.demoNotice, p.demoMessage { padding: 7px 9px; border-radius: 5px; background: 
 .frameStage { display: grid; justify-items: center; width: 100%; min-width: 0; padding: 12px; border-radius: 12px; background: var(--composer-selected); }
 .previewWait { display: grid; align-content: center; justify-items: center; gap: 12px; min-height: 220px; text-align: center; }
 .previewWait svg { width: 20px; height: 20px; color: var(--composer-accent); }
-.installedPreview { display: block; width: min(100%, 380px); min-height: 660px; border: 1px solid var(--composer-line); border-radius: 14px; background: var(--composer-paper); }
-.frameStage[data-wide="true"] .installedPreview { width: 100%; }
+.installedPreview { display: block; width: 100%; min-height: 660px; border: 1px solid var(--composer-line); border-radius: 14px; background: var(--composer-paper); }
 .projectForm { display: grid; gap: .85rem; margin-top: .75rem; max-width: 46rem; }
 .workPanel .projectForm { margin-top: 0; width: 100%; }
 .projectForm label { display: grid; gap: .25rem; }

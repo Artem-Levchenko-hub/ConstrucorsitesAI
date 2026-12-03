@@ -1,18 +1,19 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import { getIntegrationCatalog, saveModuleReceiptSettings } from "@/lib/api/app-integrations";
 import {
-  getModuleAssistant, getModuleTheme, saveModuleAssistant, saveModuleTheme, suggestModuleTheme,
+  getModuleAssistant, moduleThemeQuery, saveModuleAssistant, saveModuleTheme, suggestModuleTheme,
   type AssistantProfile, type AssistantSettings, type ModuleTheme, type ModuleThemeState,
 } from "@/lib/api/max-module-projects";
 import styles from "./max-module-composer.module.css";
 
-function ThemeForm({ id, initial, changed }: { id: string; initial: ModuleThemeState; changed: () => void }) {
+function ThemeForm({ id, initial }: { id: string; initial: ModuleThemeState }) {
+  const client = useQueryClient();
   const [theme, setTheme] = useState(initial.theme);
   const [version, setVersion] = useState(initial.version);
   const [brief, setBrief] = useState("");
@@ -28,7 +29,7 @@ function ThemeForm({ id, initial, changed }: { id: string; initial: ModuleThemeS
       const saved = await saveModuleTheme(id, { theme, version });
       setVersion(saved.version);
       setStatus("Оформление сохранено.");
-      changed();
+      client.setQueryData(moduleThemeQuery(id).queryKey, saved);
     } catch (error) { setStatus(describeApiError(error)); }
     finally { setPending(false); }
   }
@@ -162,11 +163,11 @@ function ReceiptSettings({ id }: { id: string }) {
   </>;
 }
 
-export function MaxModuleAppearance({ id, changed }: { id: string; changed: () => void }) {
-  const theme = useQuery({ queryKey: ["max-module-theme", id], queryFn: ({ signal }) => getModuleTheme(id, signal) });
+export function MaxModuleAppearance({ id }: { id: string }) {
+  const theme = useQuery(moduleThemeQuery(id));
   return <section className={styles.workPanel} aria-labelledby="module-appearance-title">
     <h2 id="module-appearance-title">Оформление</h2>
-    {theme.data ? <ThemeForm id={id} initial={theme.data} changed={changed} /> : <p>{theme.error ? describeApiError(theme.error) : "Загружаем настройки…"}</p>}
+    {theme.data ? <ThemeForm id={id} initial={theme.data} /> : <p>{theme.error ? describeApiError(theme.error) : "Загружаем настройки…"}</p>}
   </section>;
 }
 

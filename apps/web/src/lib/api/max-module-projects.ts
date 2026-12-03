@@ -60,6 +60,13 @@ export type AssistantSettings = { profile: AssistantProfile | null; key_saved: b
 export function getModuleTheme(id: string, signal?: AbortSignal) {
   return apiFetch<ModuleThemeState>(`${path(id)}/theme`, { cache: "no-store", signal });
 }
+
+export function moduleThemeQuery(id: string) {
+  return {
+    queryKey: ["max-module-theme", id] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => getModuleTheme(id, signal),
+  };
+}
 export function saveModuleTheme(id: string, state: ModuleThemeState) {
   return apiFetch<ModuleThemeState>(`${path(id)}/theme`, { method: "PUT", json: state });
 }
@@ -88,6 +95,13 @@ export type ModuleInterfaceState = {
 
 export function getModuleInterface(id: string, signal?: AbortSignal) {
   return apiFetch<ModuleInterfaceState>(`${path(id)}/interface`, { cache: "no-store", signal });
+}
+
+export function moduleInterfaceQuery(project: ModuleProject) {
+  return {
+    queryKey: ["max-module-interface", project.id, project.snapshot_id] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => getModuleInterface(project.id, signal),
+  };
 }
 
 export function suggestModuleInterface(id: string, input: { brief: string; expected_snapshot_id: string; request_id: string }) {

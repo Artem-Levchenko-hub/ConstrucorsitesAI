@@ -7,12 +7,13 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, BriefcaseBusiness, Check, C
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import {
-  getModuleProject, installModuleProject, moduleProjectQueryKey, openModulePreview,
+  getModuleProject, installModuleProject, moduleInterfaceQuery, moduleProjectQueryKey, moduleThemeQuery, openModulePreview,
   type ModuleProject,
 } from "@/lib/api/max-module-projects";
-import { integrations, modules, presets } from "@/lib/max-composer";
+import { compileComposition, integrations, modules, presets } from "@/lib/max-composer";
 import { MaxLaunchPanel } from "./MaxLaunchPanel";
 import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
+import { MaxModulePreview } from "./MaxModulePreview";
 import { MaxStudioHeader } from "./MaxStudioHeader";
 import { MaxModuleAppearance, MaxModuleIntegrationSettings } from "./MaxModuleSettings";
 import { MaxModuleUpdate } from "./MaxModuleUpdate";
@@ -52,7 +53,6 @@ const panels = [
   { id: "publish", label: "Публикация", icon: Rocket },
 ] as const;
 type Panel = typeof panels[number]["id"];
-type PreviewPanel = Extract<Panel, "app" | "operations">;
 
 function projectPanel(path: string, panel: Panel) {
   return panel === "overview" ? path : `${path}?view=${panel}`;
@@ -137,15 +137,16 @@ function InstalledModules({ record, projectPath }: { record: ModuleProject; proj
   </>;
 }
 
-function modulePreviewKey(record: ModuleProject) {
-  return ["max-module-live-preview", record.id, record.snapshot_id] as const;
+function ModuleProjectPreview({ record }: { record: ModuleProject }) {
+  const design = useQuery(moduleInterfaceQuery(record));
+  const theme = useQuery(moduleThemeQuery(record.id));
+  return <MaxModulePreview projectName={record.name} preset={record.composition.preset}
+    composition={compileComposition(record.composition)} design={design.data?.design} theme={theme.data?.theme} />;
 }
 
-function ModuleLivePreview({ record, panel }: { record: ModuleProject; panel: PreviewPanel }) {
-  const operations = panel === "operations";
-  const title = operations ? "Кабинет администратора" : "Живое приложение";
+function ModuleAdminCabinet({ record }: { record: ModuleProject }) {
   const session = useQuery({
-    queryKey: modulePreviewKey(record),
+    queryKey: ["max-module-live-preview", record.id, record.snapshot_id],
     queryFn: () => openModulePreview(record.id),
     refetchOnMount: "always",
     refetchOnWindowFocus: false,
@@ -154,17 +155,17 @@ function ModuleLivePreview({ record, panel }: { record: ModuleProject; panel: Pr
   });
   return <section className={styles.workPanel} aria-labelledby="module-preview-heading">
     <div>
-      <h2 id="module-preview-heading">{title}</h2>
-      {operations && <p>Изменения здесь сохраняются в данных проекта.</p>}
+      <h2 id="module-preview-heading">Кабинет администратора</h2>
+      <p>Изменения здесь сохраняются в данных проекта.</p>
     </div>
-    <div className={styles.frameStage} data-wide={operations}>
+    <div className={styles.frameStage}>
       {session.isFetching || session.isPending ? <div className={styles.previewWait} role="status">
         <LoaderCircle aria-hidden="true" className={styles.installationSpinner} />
-        <p>{operations ? "Подключаем кабинет" : "Готовим живое приложение"}</p>
+        <p>Подключаем кабинет</p>
       </div> : session.isError ? <div className={styles.previewWait}>
         <p role="alert">{describeApiError(session.error, "Не удалось подключиться к приложению.")}</p>
         <Button size="lg" variant="outline" onClick={() => void session.refetch()}>Повторить подключение</Button>
-      </div> : <iframe title={title} className={styles.installedPreview} src={session.data.url} referrerPolicy="no-referrer" />}
+      </div> : <iframe title="Кабинет администратора" className={styles.installedPreview} src={session.data.url} referrerPolicy="no-referrer" />}
     </div>
   </section>;
 }
@@ -196,7 +197,6 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
   const state = record?.state;
   const error = state === "ready" ? project.error
     : state === "preparing" ? null : install.error;
-  const previewPanel = section.id === "app" || section.id === "operations" ? section.id : undefined;
 
   return <div data-max-studio className="max-studio-workspace">
     <MaxStudioHeader email={email} showLearning={false} />
@@ -225,11 +225,10 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
         </nav>
         <div className={styles.projectContent}>
           {section.id === "overview" && <WorkspaceOverview record={record} base={base} />}
-          {previewPanel && <ModuleLivePreview key={`${previewPanel}:${record.id}:${record.snapshot_id}`} record={record} panel={previewPanel} />}
+          {section.id === "app" && <ModuleProjectPreview key={`${record.id}:${record.snapshot_id}`} record={record} />}
+          {section.id === "operations" && <ModuleAdminCabinet key={`${record.id}:${record.snapshot_id}`} record={record} />}
           {section.id === "app" && <MaxModuleInterfaceEditor key={record.snapshot_id} project={record} />}
-          {section.id === "app" && <MaxModuleAppearance id={id} changed={() => {
-            void client.invalidateQueries({ queryKey: modulePreviewKey(record), exact: true });
-          }} />}
+          {section.id === "app" && <MaxModuleAppearance key={record.id} id={record.id} />}
           {section.id === "modules" && <InstalledModules record={record} projectPath={projectPath} />}
           {section.id === "publish" && <section className={styles.workPanel} aria-labelledby="module-publish-heading">
             <div className={styles.workPanelTitle}>

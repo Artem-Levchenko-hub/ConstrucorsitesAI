@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { ArrowRight, CalendarDays, Check, ChevronRight, Ellipsis, Minus, Plus, ShoppingBag } from "lucide-react";
+import type { ModuleInterfaceDesign, ModuleTheme } from "@/lib/api/max-module-projects";
 import { composerRoles, type ComposerRole, type ModuleId, type PresetId, type compileComposition } from "@/lib/max-composer";
 import { demoCart, demoOrderStatus, demoPresets, demoTimes, formatDemoPrice, type DemoBooking, type DemoOrder } from "@/lib/max-composer-demo";
 import styles from "./max-module-composer.module.css";
@@ -13,7 +14,25 @@ const roleModuleLabel = { customer: "Разделы клиента", staff: "Р�
 type Props = {
   preset: PresetId;
   composition: ReturnType<typeof compileComposition>;
+  projectName?: string;
+  design?: ModuleInterfaceDesign;
+  theme?: ModuleTheme;
 };
+
+function previewTheme(theme?: ModuleTheme): CSSProperties | undefined {
+  if (!theme) return undefined;
+  const luminance = [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
+    const channel = parseInt(theme.accent.slice(1 + index * 2, 3 + index * 2), 16) / 255;
+    return sum + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  }, 0);
+  return {
+    "--preview-accent": theme.accent,
+    "--preview-on-accent": luminance > 0.179 ? "#000" : "#fff",
+    "--preview-surface": theme.surface,
+    "--preview-radius": `${theme.radius}px`,
+    "--preview-heading-font": { system: "system-ui, sans-serif", sans: "Arial, sans-serif", serif: "Georgia, serif" }[theme.font],
+  } as CSSProperties;
+}
 
 function useDemoBusiness() {
   const [quantities, setQuantities] = useState<Record<string, number>>({});
@@ -28,10 +47,12 @@ function useDemoBusiness() {
 
 export function MaxModulePreview(props: Props) {
   const business = useDemoBusiness();
-  return <section className={styles.preview} aria-labelledby="module-preview-title" data-preset={props.preset}>
+  return <section className={styles.preview} aria-labelledby="module-preview-title" data-preset={props.preset}
+    data-project-preview={props.projectName !== undefined} style={previewTheme(props.theme)}>
     <header className={styles.previewHeader}>
       <h2 id="module-preview-title">Предпросмотр</h2>
-      <p>Попробуйте заказ или запись. Изменения появятся во всех трёх экранах.</p>
+      <p>{props.projectName !== undefined ? "Тестовые данные · действия видны во всех трёх экранах"
+        : "Попробуйте заказ или запись. Изменения появятся во всех трёх экранах."}</p>
     </header>
     <div className={styles.canvas}>
       {composerRoles.map(role => <section key={role} className={styles.rolePreview} aria-labelledby={`preview-role-${role}`}>
@@ -39,11 +60,11 @@ export function MaxModulePreview(props: Props) {
         <DemoScreen {...props} role={role} business={business} />
       </section>)}
     </div>
-    <p className={styles.previewNote}>Демо использует тестовые данные</p>
+    {props.projectName === undefined && <p className={styles.previewNote}>Демо использует тестовые данные</p>}
   </section>;
 }
 
-function DemoScreen({ preset, composition, role, business }: Props & {
+function DemoScreen({ preset, composition, projectName, design, role, business }: Props & {
   role: ComposerRole;
   business: ReturnType<typeof useDemoBusiness>;
 }) {
@@ -55,11 +76,13 @@ function DemoScreen({ preset, composition, role, business }: Props & {
     unavailable, setUnavailable, dayClosed, setDayClosed, assistantRole, setAssistantRole } = business;
 
   const demo = demoPresets[preset];
+  const roleDesign = design?.roles[role];
   const isCustomer = role === "customer";
   const isAdmin = role === "admin";
   const has = (id: ModuleId) => composition.selectedModules.some(module => module.id === id);
   const visible = composition.selectedModules.filter(module => isCustomer || module.id !== "cart" || !has("orders"));
   const active = visible.find(module => module.id === selected);
+  const screen = active && roleDesign?.screens?.[active.id];
   function viewLabel(module: typeof visible[number]) {
     if (module.id === "catalog") {
       if (preset === "cafe" && role !== "staff") return "Меню";
@@ -69,13 +92,18 @@ function DemoScreen({ preset, composition, role, business }: Props & {
   }
   const preferred: ModuleId[] = isCustomer ? ["catalog", "booking", "assistant"] : isAdmin
     ? ["analytics", "orders", "booking"] : ["orders", "cart", "booking"];
-  const primary = preferred.map(id => visible.find(module => module.id === id)).find(Boolean) ?? visible[0];
+  const configuredNav = roleDesign?.navigation?.flatMap(id => visible.filter(module => module.id === id));
+  const primary = [roleDesign?.primary, ...preferred].map(id => visible.find(module => module.id === id)).find(Boolean)
+    ?? configuredNav?.[0] ?? visible[0];
   const catalogAction = preset === "cafe" ? "Открыть меню"
     : preset === "beauty" ? "Посмотреть услуги" : "Открыть каталог";
-  const primaryLabel = isCustomer && primary?.id === "catalog" ? catalogAction
+  const defaultAction = isCustomer && primary?.id === "catalog" ? catalogAction
     : isCustomer && primary?.id === "booking" ? "Выбрать время" : primary && viewLabel(primary);
-  const nav = [...new Set([primary, ...visible])].filter(module => module !== undefined);
+  const primaryLabel = roleDesign?.primary_label ?? defaultAction;
+  const nav = [...new Set([...(configuredNav?.length ? configuredNav : [primary]), ...visible])]
+    .filter(module => module !== undefined);
   const extraNav = nav.slice(2);
+  const homeDescription = roleDesign?.home_description ?? (isCustomer ? demo.description : undefined);
 
   const cart = demoCart(demo.items, quantities).filter(item => !unavailable.includes(item.id));
   const count = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -125,18 +153,25 @@ function DemoScreen({ preset, composition, role, business }: Props & {
   }
 
   return <div className={styles.miniApp} data-role={role}>
-    <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>{demo.title}</button>{isCustomer && has("cart") && (
+    <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>{projectName ?? demo.title}</button>{isCustomer && has("cart") && (
       <button type="button" aria-label={`Корзина, товаров ${count}`} onClick={() => navigate("cart")}>
         <ShoppingBag aria-hidden="true" />{count > 0 && <span>{count}</span>}
       </button>
     )}</header>
-    <div className={styles.appBody}>
-      {active ? <h4>{viewLabel(active)}</h4> : <>
+    <div className={styles.appBody} data-home-layout={!active ? roleDesign?.home_layout : undefined}>
+      {active ? <header className={styles.screenHeadline}>
+        <h4>{screen?.title ?? viewLabel(active)}</h4>
+        {screen?.description && <p>{screen.description}</p>}
+      </header> : <>
+        {roleDesign?.home_layout === "sections-first" && nav.length > 0 && <div className={styles.previewShortcuts}
+          role="group" aria-label="Разделы на главной">
+          {nav.map(module => <ModuleButton key={module.id} label={viewLabel(module)} active={false} open={() => navigate(module.id)} />)}
+        </div>}
         <header className={styles.screenHeadline}>
-          <h4>{isCustomer
+          <h4>{roleDesign?.home_title ?? (isCustomer
             ? (primary?.id === "catalog" ? viewLabel(primary) : primary?.id === "booking" ? "Запись онлайн" : roleTitle[role])
-            : isAdmin ? "Сводка" : "Моя смена"}</h4>
-          {isCustomer && <p>{demo.description}</p>}
+            : isAdmin ? "Сводка" : "Моя смена")}</h4>
+          {homeDescription && <p>{homeDescription}</p>}
         </header>
         {isCustomer && primary?.id === "catalog" && <ul className={styles.menuSample}>
           {demo.items.filter(item => !unavailable.includes(item.id)).slice(0, 2).map(item =>
@@ -162,7 +197,7 @@ function DemoScreen({ preset, composition, role, business }: Props & {
             {preset === "cafe" ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
           </button>}
       </>}
-      {active?.id === "catalog" && <ul className={styles.demoList}>
+      {active?.id === "catalog" && <ul className={styles.demoList} data-layout={screen?.layout}>
         {demo.items.map(item => <li key={item.id}>
           <span><strong>{item.name}</strong><small>{unavailable.includes(item.id) ? "Нет в наличии" : item.detail}</small></span>
           <span className={styles.demoActions}><strong>{formatDemoPrice(item.price)}</strong>

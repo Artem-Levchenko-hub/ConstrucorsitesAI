@@ -3,13 +3,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import {
-  actOnModuleUpdate, prepareModuleInterface, suggestModuleInterface,
+  actOnModuleUpdate, moduleInterfaceQuery, prepareModuleInterface, suggestModuleInterface,
   type ModuleInterfaceDesign, type ModuleProject,
 } from "@/lib/api/max-module-projects";
 import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
 
-vi.mock("@/lib/api/max-module-projects", () => ({
-  getModuleInterface: vi.fn(),
+vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
   getModuleUpdate: vi.fn(),
   actOnModuleUpdate: vi.fn(),
   prepareModuleInterface: vi.fn(),
@@ -27,7 +27,7 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
     screens: { catalog: { title: "Завтраки", layout: "cards" } },
   } } };
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  client.setQueryData(["max-module-interface", project.id, project.snapshot_id], {
+  client.setQueryData(moduleInterfaceQuery(project).queryKey, {
     snapshot_id: project.snapshot_id, design: { roles: {} }, editable: true,
   });
   client.setQueryData(["max-module-interface-update", project.id], null);

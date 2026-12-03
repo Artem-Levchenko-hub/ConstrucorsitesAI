@@ -2,7 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { installModuleProject, moduleProjectQueryKey, openModulePreview, type ModuleProject } from "@/lib/api/max-module-projects";
+import {
+  installModuleProject, moduleInterfaceQuery, moduleProjectQueryKey, moduleThemeQuery, openModulePreview,
+  type ModuleInterfaceState, type ModuleProject, type ModuleThemeState,
+} from "@/lib/api/max-module-projects";
 import { MaxModuleProjectWorkspace } from "./MaxModuleProjectWorkspace";
 
 const navigation = vi.hoisted(() => ({ view: "" }));
@@ -61,50 +64,69 @@ it("waits through an active install and only offers continuation when it was int
   }
 });
 
-it("opens the selected live screen automatically and offers a retry only after a connection error", async () => {
+it("shows all three configured roles on the installed project and opens the live cabinet only in management", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const project: ModuleProject = {
     id: "live-cafe", name: "Кафе", state: "ready", snapshot_id: "existing",
-    composition: { preset: "cafe", modules: ["catalog"], integrations: [] },
+    composition: { preset: "cafe", modules: ["catalog", "cart", "orders", "booking"], integrations: [] },
   };
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData(moduleProjectQueryKey(project.id), project);
+  client.setQueryData<ModuleInterfaceState>(moduleInterfaceQuery(project).queryKey, {
+    snapshot_id: "existing", editable: true,
+    design: { roles: { customer: {
+      home_title: "Завтрак в кафе", primary: "booking", primary_label: "Столик на двоих",
+      navigation: ["cart", "booking"], screens: { catalog: { title: "Блюда", layout: "cards" } },
+    } } },
+    prepared_design: { roles: { customer: { home_title: "Не применено" } } },
+  });
+  client.setQueryData<ModuleThemeState>(moduleThemeQuery(project.id).queryKey, {
+    version: 1, theme: { accent: "#345642", surface: "#eee5dc", radius: 8, font: "system" },
+  });
   const request = vi.mocked(openModulePreview);
   let connect: (value: Awaited<ReturnType<typeof openModulePreview>>) => void = () => {};
-  request.mockReturnValueOnce(new Promise(resolve => { connect = resolve; }))
-    .mockRejectedValueOnce(new Error("Preview unavailable"))
-    .mockResolvedValueOnce({ url: "https://example.test/second", expires_at: "2027-01-01T10:00:00Z" });
+  request.mockRejectedValueOnce(new Error("Preview unavailable"))
+    .mockReturnValueOnce(new Promise(resolve => { connect = resolve; }));
   const host = document.createElement("div");
   const root = createRoot(host);
   const render = () => root.render(<StrictMode><QueryClientProvider client={client}>
     <MaxModuleProjectWorkspace id={project.id} email="owner@example.test" />
   </QueryClientProvider></StrictMode>);
   try {
-    navigation.view = "operations";
-    await act(async () => render());
-    expect(request).toHaveBeenCalledExactlyOnceWith(project.id);
-    expect(host.textContent).toContain("Подключаем кабинет");
-    expect(host.querySelector("button")).toBeNull();
-    await act(async () => connect({ url: "https://example.test/first", expires_at: "2027-01-01T10:00:00Z" }));
-    await vi.waitFor(async () => {
-      await act(async () => {});
-      expect(host.querySelector("iframe")?.title).toBe("Кабинет администратора");
-    });
     navigation.view = "app";
     await act(async () => render());
+    const screens = [...host.querySelectorAll('section[aria-labelledby^="preview-role-"]')];
+    expect(screens.map(screen => screen.querySelector("h3")?.textContent)).toEqual(["Клиент", "Сотрудник", "Администратор"]);
+    expect(screens[0].querySelector("h4")?.textContent).toBe("Завтрак в кафе");
+    expect(screens[0].textContent).toContain("Столик на двоих");
+    expect(screens[0].querySelector('nav button:nth-child(2)')?.textContent).toBe("Корзина");
+    expect(host.textContent).not.toContain("Не применено");
+    expect(host.querySelector<HTMLElement>("[data-project-preview=true]")?.style.getPropertyValue("--preview-accent")).toBe("#345642");
     expect(host.querySelector("iframe")).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+    const menuButton = [...screens[0].querySelectorAll("nav button")].find(button => button.textContent === "Меню");
+    expect(menuButton).toBeDefined();
+    await act(async () => menuButton?.click());
+    expect(screens[0].querySelector("h4")?.textContent).toBe("Блюда");
+    expect(screens[0].querySelector("ul[data-layout=cards]")?.textContent).toContain("Капучино");
+
+    navigation.view = "operations";
+    await act(async () => render());
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(host.querySelector("button")?.textContent).toBe("Повторить подключение");
     });
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledExactlyOnceWith(project.id);
     await act(async () => { host.querySelector("button")?.click(); });
+    expect(host.textContent).toContain("Подключаем кабинет");
+    expect(host.querySelector("button")).toBeNull();
+    await act(async () => connect({ url: "https://example.test/cabinet", expires_at: "2027-01-01T10:00:00Z" }));
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect(host.querySelector("iframe")?.getAttribute("src")).toBe("https://example.test/second");
+      expect(host.querySelector("iframe")?.getAttribute("src")).toBe("https://example.test/cabinet");
     });
-    expect(host.querySelector("iframe")?.title).toBe("Живое приложение");
-    expect(request).toHaveBeenCalledTimes(3);
+    expect(host.querySelector("iframe")?.title).toBe("Кабинет администратора");
+    expect(request).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
     client.clear();

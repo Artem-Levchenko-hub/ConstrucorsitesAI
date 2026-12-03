@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import {
-  getModuleInterface, prepareModuleInterface, suggestModuleInterface,
+  moduleInterfaceQuery, prepareModuleInterface, suggestModuleInterface,
   type InterfaceRole, type InterfaceRoleDesign, type InterfaceSection, type ModuleInterfaceState,
   type ModuleProject,
 } from "@/lib/api/max-module-projects";
@@ -166,10 +166,7 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
 }
 
 export function MaxModuleInterfaceEditor({ project }: { project: ModuleProject }) {
-  const current = useQuery({
-    queryKey: ["max-module-interface", project.id, project.snapshot_id],
-    queryFn: ({ signal }) => getModuleInterface(project.id, signal),
-  });
+  const current = useQuery(moduleInterfaceQuery(project));
   return <section className={styles.workPanel} aria-labelledby="module-interface-title">
     <h2 id="module-interface-title">Редактор экранов</h2>
     <p>Опишите, как расположить разделы, блоки и основные действия.</p>
