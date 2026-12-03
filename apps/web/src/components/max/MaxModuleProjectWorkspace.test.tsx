@@ -104,7 +104,10 @@ it("shows all three configured roles on the installed project and opens the live
     expect(host.querySelector<HTMLElement>("[data-project-preview=true]")?.style.getPropertyValue("--preview-accent")).toBe("#345642");
     expect(host.querySelector("iframe")).toBeNull();
     expect(request).not.toHaveBeenCalled();
-    const menuButton = [...screens[0].querySelectorAll("nav button")].find(button => button.textContent === "Меню");
+    const moreButton = [...screens[0].querySelectorAll<HTMLButtonElement>("nav button")].find(button => button.textContent === "Ещё");
+    expect(moreButton).toBeDefined();
+    await act(async () => moreButton?.click());
+    const menuButton = [...screens[0].querySelectorAll("button")].find(button => button.textContent === "Меню");
     expect(menuButton).toBeDefined();
     await act(async () => menuButton?.click());
     expect(screens[0].querySelector("h4")?.textContent).toBe("Блюда");

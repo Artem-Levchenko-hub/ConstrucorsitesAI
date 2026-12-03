@@ -1,7 +1,10 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
-import { ArrowRight, CalendarDays, Check, ChevronRight, Ellipsis, Minus, Plus, ShoppingBag } from "lucide-react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  ArrowRight, BarChart3, BatteryFull, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard,
+  Ellipsis, House, MessageCircle, Minus, Package, Plus, ShoppingBag, Signal, Wifi,
+} from "lucide-react";
 import type { ModuleInterfaceDesign, ModuleTheme } from "@/lib/api/max-module-projects";
 import { composerRoles, type ComposerRole, type ModuleId, type PresetId, type compileComposition } from "@/lib/max-composer";
 import { demoCart, demoOrderStatus, demoPresets, demoTimes, formatDemoPrice, type DemoBooking, type DemoOrder } from "@/lib/max-composer-demo";
@@ -10,6 +13,14 @@ import styles from "./max-module-composer.module.css";
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Администратор" } satisfies Record<ComposerRole, string>;
 const roleTitle = { customer: "Главная", staff: "Моя смена", admin: "Сегодня" };
 const roleModuleLabel = { customer: "Разделы клиента", staff: "Разделы сотрудника", admin: "Разделы администратора" };
+const sectionIcons = {
+  catalog: Package, cart: ShoppingBag, orders: ClipboardList, booking: CalendarDays,
+  payments: CreditCard, analytics: BarChart3, assistant: MessageCircle,
+} satisfies Record<ModuleId, typeof Package>;
+const dockLabels = {
+  cart: "Корзина", orders: "Заказы", booking: "Записи", payments: "Оплата", analytics: "Статистика", assistant: "Чат",
+} satisfies Partial<Record<ModuleId, string>>;
+type PreviewPage = ModuleId | "home" | "more";
 
 type Props = {
   preset: PresetId;
@@ -51,8 +62,7 @@ export function MaxModulePreview(props: Props) {
     data-project-preview={props.projectName !== undefined} style={previewTheme(props.theme)}>
     <header className={styles.previewHeader}>
       <h2 id="module-preview-title">Предпросмотр</h2>
-      <p>{props.projectName !== undefined ? "Тестовые данные · действия видны во всех трёх экранах"
-        : "Попробуйте заказ или запись. Изменения появятся во всех трёх экранах."}</p>
+      <p>Прокручивайте каждый экран отдельно. Данные тестовые.</p>
     </header>
     <div className={styles.canvas}>
       {composerRoles.map(role => <section key={role} className={styles.rolePreview} aria-labelledby={`preview-role-${role}`}>
@@ -60,15 +70,29 @@ export function MaxModulePreview(props: Props) {
         <DemoScreen {...props} role={role} business={business} />
       </section>)}
     </div>
-    {props.projectName === undefined && <p className={styles.previewNote}>Демо использует тестовые данные</p>}
   </section>;
+}
+
+function PreviewPhone({ children }: { children: ReactNode }) {
+  return <div className={styles.previewPhone}>
+    <div className={styles.phoneDisplay}>
+      <div className={styles.phoneStatus} aria-hidden="true">
+        <span>09:41</span>
+        <span className={styles.phoneCamera} />
+        <span className={styles.phoneMeters}><Signal /><Wifi /><BatteryFull /></span>
+      </div>
+      {children}
+      <div className={styles.phoneGesture} aria-hidden="true"><span /></div>
+    </div>
+  </div>;
 }
 
 function DemoScreen({ preset, composition, projectName, design, role, business }: Props & {
   role: ComposerRole;
   business: ReturnType<typeof useDemoBusiness>;
 }) {
-  const [selected, setSelected] = useState<ModuleId | "home">("home");
+  const [selected, setSelected] = useState<PreviewPage>("home");
+  const scrollport = useRef<HTMLDivElement>(null);
   const [time, setTime] = useState<string | null>(null);
   const [answer, setAnswer] = useState(false);
   const [notice, setNotice] = useState("");
@@ -82,12 +106,14 @@ function DemoScreen({ preset, composition, projectName, design, role, business }
   const has = (id: ModuleId) => composition.selectedModules.some(module => module.id === id);
   const visible = composition.selectedModules.filter(module => isCustomer || module.id !== "cart" || !has("orders"));
   const active = visible.find(module => module.id === selected);
+  const moreOpen = selected === "more";
   const screen = active && roleDesign?.screens?.[active.id];
   function viewLabel(module: typeof visible[number]) {
     if (module.id === "catalog") {
       if (preset === "cafe" && role !== "staff") return "Меню";
       if (preset === "beauty" && isCustomer) return "Услуги";
     }
+    if (module.id === "booking" && role === "staff") return preset === "cafe" ? "Брони столиков" : "Записи";
     return module.views[role];
   }
   const preferred: ModuleId[] = isCustomer ? ["catalog", "booking", "assistant"] : isAdmin
@@ -103,6 +129,8 @@ function DemoScreen({ preset, composition, projectName, design, role, business }
   const nav = [...new Set([...(configuredNav?.length ? configuredNav : [primary]), ...visible])]
     .filter(module => module !== undefined);
   const extraNav = nav.slice(2);
+  const showMore = moreOpen && extraNav.length > 0;
+  const homeActive = !active && !showMore;
   const homeDescription = roleDesign?.home_description ?? (isCustomer ? demo.description : undefined);
 
   const cart = demoCart(demo.items, quantities).filter(item => !unavailable.includes(item.id));
@@ -115,9 +143,14 @@ function DemoScreen({ preset, composition, projectName, design, role, business }
   const revenue = receipts.filter(entry => entry.paid).reduce((sum, entry) => sum + entry.total, 0);
   const openOrders = orders.filter(order => order.status !== "completed");
 
-  function navigate(module: ModuleId | "home") {
+  function navigate(module: PreviewPage) {
     setSelected(module);
     setNotice("");
+    const body = scrollport.current;
+    if (body && module !== selected) {
+      if (body.contains(document.activeElement)) body.focus({ preventScroll: true });
+      body.scrollTop = 0;
+    }
   }
 
   function changeQuantity(id: string, delta: number) {
@@ -152,14 +185,23 @@ function DemoScreen({ preset, composition, projectName, design, role, business }
     setNotice("Демо-платёж отмечен оплаченным.");
   }
 
-  return <div className={styles.miniApp} data-role={role}>
+  return <PreviewPhone><div className={styles.miniApp} data-role={role}>
     <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>{projectName ?? demo.title}</button>{isCustomer && has("cart") && (
       <button type="button" aria-label={`Корзина, товаров ${count}`} onClick={() => navigate("cart")}>
         <ShoppingBag aria-hidden="true" />{count > 0 && <span>{count}</span>}
       </button>
     )}</header>
-    <div className={styles.appBody} data-home-layout={!active ? roleDesign?.home_layout : undefined}>
-      {active ? <header className={styles.screenHeadline}>
+    <div ref={scrollport} className={styles.appBody} role="region" aria-label={`Экран · ${roleLabel[role]}`} tabIndex={0}
+      data-home-layout={homeActive ? roleDesign?.home_layout : undefined}>
+      {showMore ? <>
+        <header className={styles.screenHeadline}><h4>Все разделы</h4></header>
+        <ul className={styles.moreSections}>{extraNav.map(module => {
+          const Icon = sectionIcons[module.id];
+          return <li key={module.id}><button type="button" onClick={() => navigate(module.id)}>
+            <Icon aria-hidden="true" /><span>{viewLabel(module)}</span><ChevronRight aria-hidden="true" />
+          </button></li>;
+        })}</ul>
+      </> : active ? <header className={styles.screenHeadline}>
         <h4>{screen?.title ?? viewLabel(active)}</h4>
         {screen?.description && <p>{screen.description}</p>}
       </header> : <>
@@ -197,7 +239,7 @@ function DemoScreen({ preset, composition, projectName, design, role, business }
             {preset === "cafe" ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
           </button>}
       </>}
-      {active?.id === "catalog" && <ul className={styles.demoList} data-layout={screen?.layout}>
+      {active?.id === "catalog" && <ul className={`${styles.demoList} ${styles.catalogDemoList}`} data-layout={screen?.layout}>
         {demo.items.map(item => <li key={item.id}>
           <span><strong>{item.name}</strong><small>{unavailable.includes(item.id) ? "Нет в наличии" : item.detail}</small></span>
           <span className={styles.demoActions}><strong>{formatDemoPrice(item.price)}</strong>
@@ -259,16 +301,26 @@ function DemoScreen({ preset, composition, projectName, design, role, business }
       {notice && <p className={styles.demoNotice} role="status"><Check aria-hidden="true" />{notice}</p>}
     </div>
     {visible.length > 0 && <nav aria-label={roleModuleLabel[role]} className={styles.previewModules}>
-      <button type="button" aria-pressed={!active} onClick={() => navigate("home")}>{roleTitle[role]}</button>
-      {nav.slice(0, 2).map(module => <ModuleButton key={module.id} label={viewLabel(module)}
-        active={active?.id === module.id} open={() => navigate(module.id)} />)}
-      {extraNav.length > 0 && <details className={styles.previewMore} data-current={extraNav.some(module => module.id === active?.id)}>
-        <summary>Ещё <Ellipsis aria-hidden="true" /></summary>
-        <div>{extraNav.map(module => <ModuleButton key={module.id} label={viewLabel(module)}
-          active={active?.id === module.id} open={() => navigate(module.id)} />)}</div>
-      </details>}
+      <DockButton icon={House} label={role === "staff" ? "Смена" : roleTitle[role]}
+        active={homeActive} open={() => navigate("home")} />
+      {nav.slice(0, 2).map(module => {
+        const label = module.id === "catalog" ? viewLabel(module)
+          : module.id === "orders" && role === "staff" ? "Выдача" : dockLabels[module.id];
+        return <DockButton key={module.id} icon={sectionIcons[module.id]} label={label}
+          active={active?.id === module.id} open={() => navigate(module.id)} />;
+      })}
+      {extraNav.length > 0 && <DockButton icon={Ellipsis} label="Ещё"
+        active={showMore || extraNav.some(module => module.id === active?.id)} open={() => navigate("more")} />}
     </nav>}
-  </div>;
+  </div></PreviewPhone>;
+}
+
+function DockButton({ icon: Icon, label, active, open }: {
+  icon: typeof Package; label: string; active: boolean; open: () => void;
+}) {
+  return <button type="button" aria-pressed={active} onClick={open}>
+    <Icon aria-hidden="true" /><span>{label}</span>
+  </button>;
 }
 
 function ModuleButton({ label, active, open }: { label: string; active: boolean; open: () => void }) {

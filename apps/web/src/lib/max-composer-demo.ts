@@ -18,6 +18,11 @@ const cafeItems: DemoItem[] = [
   { id: "cap", name: "Капучино", detail: "300 мл · кофейня на углу", price: 250 },
   { id: "croissant", name: "Миндальный круассан", detail: "120 г · своя выпечка", price: 320 },
   { id: "bowl", name: "Боул с курицей", detail: "340 г · до 16:00", price: 520 },
+  { id: "filter", name: "Фильтр-кофе", detail: "250 мл · зерно дня", price: 210 },
+  { id: "cheesecake", name: "Лимонный чизкейк", detail: "130 г · песочная основа", price: 360 },
+  { id: "toast", name: "Тост с грибами", detail: "220 г · на закваске", price: 430 },
+  { id: "tea", name: "Облепиховый чай", detail: "350 мл · с имбирём", price: 290 },
+  { id: "granola", name: "Гранола с ягодами", detail: "180 г · с йогуртом", price: 390 },
 ];
 
 export const demoPresets = {
