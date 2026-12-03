@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, BriefcaseBusiness, LayoutDashboard, Rocket, Smartphone } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, BriefcaseBusiness, Check, Circle, LayoutDashboard, LoaderCircle, Rocket, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import {
-  getModuleProject, installModuleProject, openModulePreview,
+  getModuleProject, installModuleProject, moduleProjectQueryKey, openModulePreview,
   type ModuleProject,
 } from "@/lib/api/max-module-projects";
 import { integrations, modules, presets } from "@/lib/max-composer";
@@ -19,12 +19,30 @@ import { MaxModuleAppearance, MaxModuleIntegrationSettings } from "./MaxModuleSe
 import { MaxModuleUpdate } from "./MaxModuleUpdate";
 import styles from "./max-module-composer.module.css";
 
-const statuses = {
-  pending: "Готово к установке",
-  preparing: "Устанавливаем модули",
-  capacity: "Ожидаем свободную среду",
-  failed: "Установка не завершена",
-  ready: "Сборка готова",
+const installationStates = {
+  pending: {
+    title: "Всё готово к установке",
+    detail: "Проект сохранён. Запустите установку, чтобы открыть приложение и управление.",
+    action: "Начать установку",
+  },
+  preparing: {
+    title: "Устанавливаем модули",
+    detail: "Подготавливаем приложение на сервере. Можно закрыть вкладку и вернуться позже.",
+  },
+  capacity: {
+    title: "Пока нет свободной среды",
+    detail: "Проект сохранён. Попробуйте продолжить установку чуть позже.",
+    action: "Попробовать снова",
+  },
+  interrupted: {
+    title: "Установка приостановлена",
+    detail: "Продолжите установку в этом же проекте.",
+    action: "Продолжить установку",
+  },
+  failed: {
+    title: "Установка не завершилась",
+    detail: "Проект сохранён. Обратитесь в поддержку, чтобы проверить установку.",
+  },
 };
 
 const panels = [
@@ -39,6 +57,30 @@ type PreviewPanel = Extract<Panel, "app" | "operations">;
 
 function projectPanel(path: string, panel: Panel) {
   return panel === "overview" ? path : `${path}?view=${panel}`;
+}
+
+function ModuleInstallation({ state, starting, start }: {
+  state: Exclude<ModuleProject["state"], "ready">;
+  starting: boolean;
+  start: () => void;
+}) {
+  const status = installationStates[state];
+  const active = starting || state === "preparing";
+  const InstallationIcon = active ? LoaderCircle : Circle;
+  return <section className={`${styles.workPanel} ${styles.installationPanel}`} aria-labelledby="module-install-title">
+    <div role="status" className={styles.installationStatus}>
+      <h2 id="module-install-title">{starting ? "Запускаем установку" : status.title}</h2>
+      <p>{starting ? "Отправляем запрос на сервер." : status.detail}</p>
+    </div>
+    <ol className={styles.installationSteps} aria-label="Этапы установки">
+      <li data-complete="true"><Check aria-hidden="true" />Проект создан</li>
+      <li aria-current="step"><InstallationIcon className={active ? styles.installationSpinner : undefined} aria-hidden="true" />Установка модулей</li>
+      <li><Circle aria-hidden="true" />Приложение готово</li>
+    </ol>
+    {"action" in status && <Button size="lg" disabled={starting} onClick={start}>
+      {starting ? "Запускаем…" : status.action}
+    </Button>}
+  </section>;
 }
 
 function WorkspaceOverview({ record, base }: { record: ModuleProject; base: string }) {
@@ -104,19 +146,21 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
   const escapedId = encodeURIComponent(id);
   const base = `/max/modules/${escapedId}`;
   const projectPath = `/max/${escapedId}`;
-  const key = ["max-module-project", id];
+  const key = moduleProjectQueryKey(id);
   const [previewSession, setPreviewSession] = useState<{ section: PreviewPanel; snapshotId?: string | null; url: string }>();
   const project = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => getModuleProject(id, signal),
     refetchInterval: query => {
       const state = query.state.data?.state;
-      return state === "pending" || state === "preparing" || state === "capacity" ? 4000 : false;
+      return state && state !== "ready" && state !== "failed" ? 4000 : false;
     },
   });
   const install = useMutation({
     mutationFn: () => installModuleProject(id),
+    onMutate: () => client.cancelQueries({ queryKey: key }),
     onSuccess: record => client.setQueryData<ModuleProject>(key, record),
+    onError: () => client.invalidateQueries({ queryKey: key }),
   });
   const preview = useMutation({
     mutationFn: (_target: { section: PreviewPanel; snapshotId?: string | null }) => openModulePreview(id),
@@ -124,7 +168,8 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
   });
   const record = project.data;
   const state = record?.state;
-  const error = project.error ?? (state === "ready" ? preview.error : install.error);
+  const error = state === "ready" ? (project.error ?? preview.error)
+    : state === "preparing" ? null : install.error;
   const previewPanel = section.id === "app" || section.id === "operations" ? section.id : undefined;
   const frameUrl = previewSession?.section === previewPanel && previewSession?.snapshotId === record?.snapshot_id
     ? previewSession?.url : undefined;
@@ -135,17 +180,18 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
       <Link href="/max/modules" className={styles.back}><ArrowLeft aria-hidden="true" /> Сборка из модулей</Link>
       <header className={styles.projectHeader}>
         <h1>{record?.name ?? "Модульное приложение"}</h1>
-        {state && <span className={styles.buildStatus} data-ready={state === "ready"} role="status">{statuses[state]}</span>}
+        {state === "ready" && <span className={styles.buildStatus} role="status">Сборка готова</span>}
       </header>
       {error && <p role="alert" className={styles.warning}>{describeApiError(error)}</p>}
-      {!record && project.isPending && <p role="status">Загружаем проект…</p>}
-      {record && state !== "ready" && <section className={styles.workPanel} aria-labelledby="module-install-title">
-        <h2 id="module-install-title">{statuses[record.state]}</h2>
-        <p>Разделы управления станут доступны после установки.</p>
-        {state !== "failed" && <Button disabled={install.isPending} onClick={() => install.mutate()}>
-          {install.isPending ? "Отправляем…" : state === "pending" ? "Начать установку" : "Продолжить установку"}
-        </Button>}
+      {record && record.state !== "ready" && <ModuleInstallation state={record.state} starting={install.isPending} start={() => install.mutate()} />}
+      {!record && <section className={`${styles.workPanel} ${styles.installationPanel}`} aria-labelledby="module-load-title">
+        <h2 id="module-load-title" role="status">{project.isFetching ? "Проверяем состояние проекта" : "Не удалось загрузить проект"}</h2>
+        {project.isError && <p>{describeApiError(project.error)}</p>}
+        {project.isError && <Button size="lg" disabled={project.isFetching} onClick={() => void project.refetch()}>Проверить ещё раз</Button>}
       </section>}
+      {state === "preparing" && project.isRefetchError && <p role="status" className={styles.warning}>
+        Временно не удаётся проверить статус. Попробуем снова автоматически.
+      </p>}
       {record && state === "ready" && <div className={styles.projectLayout}>
         <nav className={styles.projectNav} aria-label="Управление модульным приложением">
           {panels.map(({ id: panel, label, icon: Icon }) => <Link key={panel} href={projectPanel(base, panel)}

@@ -51,7 +51,7 @@ class InstallRequest(BaseModel):
     files: dict[str, str] = Field(min_length=1, repr=False)
 
 
-InstallState = Literal["pending", "preparing", "capacity", "failed", "ready"]
+InstallState = Literal["pending", "preparing", "capacity", "interrupted", "failed", "ready"]
 
 
 class Receipt(BaseModel):
@@ -89,6 +89,19 @@ def _bound_receipt(binding: Binding) -> Receipt | None:
     if record is not None and record.binding != binding:
         raise OrchestratorError("conflict", "Module installation identity changed", 409)
     return record
+
+
+def _installation_status(binding: Binding) -> Receipt:
+    receipt = _bound_receipt(binding)
+    if receipt is not None and receipt.state in {"ready", "failed"}:
+        return receipt
+    job = _jobs.get(binding.workspace_id)
+    if job is not None and not job.done():
+        return Receipt(binding=binding, state="preparing")
+    if receipt is not None and receipt.state == "preparing":
+        # A controller restart can leave the receipt behind without its in-process job.
+        return Receipt(binding=binding, state="interrupted")
+    return receipt or Receipt(binding=binding, state="pending")
 
 
 def _manager(workspace_id: UUID) -> DockerCellResourceManager:
@@ -148,13 +161,15 @@ async def _install(binding: Binding, files: dict[str, str]) -> None:
 
 def _schedule(binding: Binding, files: dict[str, str]) -> None:
     workspace = binding.workspace_id
-    if workspace in _jobs:
+    current = _jobs.get(workspace)
+    if current is not None and not current.done():
         return
     task = asyncio.create_task(_install(binding, files), name=f"module-install-{workspace}")
     _jobs[workspace] = task
 
     def finish(completed: asyncio.Task[None]) -> None:
-        _jobs.pop(workspace, None)
+        if _jobs.get(workspace) is completed:
+            _jobs.pop(workspace)
         if not completed.cancelled() and (error := completed.exception()) is not None:
             log.warning(
                 "module_install_dispatch_failed",
@@ -182,9 +197,9 @@ async def start_module_install(
         commit_sha=request.commit_sha,
         source_revision=request.source_revision,
     )
-    previous = _bound_receipt(binding)
-    if previous is not None and previous.state in {"ready", "failed"}:
-        return previous
+    status = _installation_status(binding)
+    if status.state in {"ready", "failed"}:
+        return status
     _schedule(binding, request.files)
     return Receipt(binding=binding, state="preparing")
 
@@ -210,7 +225,7 @@ async def module_install_status(
         commit_sha=commit_sha,
         source_revision=source_revision,
     )
-    return _bound_receipt(binding) or Receipt(binding=binding, state="pending")
+    return _installation_status(binding)
 
 
 def require_ready_install(binding: Binding, lease: UUID, accepted_epoch: int | None) -> None:

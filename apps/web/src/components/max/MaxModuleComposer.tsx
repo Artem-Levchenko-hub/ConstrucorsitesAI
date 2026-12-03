@@ -2,10 +2,11 @@
 
 import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { BarChart3, CalendarDays, Coffee, CreditCard, Link2, MessageSquare, Package, ReceiptText, Scissors, ShoppingCart, Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
-import { createModuleProject, installModuleProject } from "@/lib/api/max-module-projects";
+import { createModuleProject, installModuleProject, moduleProjectQueryKey } from "@/lib/api/max-module-projects";
 import {
   compileComposition, integrations, modules, presets, restoreComposition, selectionForPreset,
   type ComposerSelection, type IntegrationId, type ModuleId,
@@ -30,6 +31,7 @@ function toggled<T>(items: T[], id: T, enabled: boolean) {
 
 export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey: string }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<ComposerSelection | null>(null);
@@ -85,7 +87,8 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
       const project = await createModuleProject({
         name: title, request_id: id, composition: packageSelection,
       });
-      await installModuleProject(project.id).catch(() => undefined);
+      const installed = await installModuleProject(project.id).catch(() => undefined);
+      if (installed) queryClient.setQueryData(moduleProjectQueryKey(project.id), installed);
       router.push(`/max/modules/${encodeURIComponent(project.id)}`);
       try { window.sessionStorage.removeItem(intentKey); } catch {}
     } catch (error) {

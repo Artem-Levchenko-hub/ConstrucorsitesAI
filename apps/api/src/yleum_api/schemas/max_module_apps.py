@@ -79,7 +79,7 @@ class CreateModuleProject(StrictInput):
     composition: ModuleComposition
 
 
-ModuleInstallState = Literal["pending", "preparing", "capacity", "failed", "ready"]
+ModuleInstallState = Literal["pending", "preparing", "capacity", "interrupted", "failed", "ready"]
 
 
 class ModuleProjectPublic(StrictInput):

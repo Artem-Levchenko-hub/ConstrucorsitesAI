@@ -29,18 +29,21 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
     monkeypatch.setattr(
         orchestrator_placement, "choose_orchestrator", AsyncMock(return_value="commerce"),
     )
-    ready = False
+    successful_starts = 0
 
     async def transport(binding, *, host, files=None):
-        nonlocal ready
+        nonlocal successful_starts
         assert host == "commerce"
         assert binding.owner_id == owner.id
         if files is not None:
             assert workspace_revision_digest(files) == binding.source_revision
             assert "drizzle/0140_module_booking.sql" in files
             assert str(binding.project_id) in files["src/lib/max/session.ts"]
-            ready = True
+            successful_starts += 1
             return ModuleInstallReceipt(binding=binding, state="preparing")
+        if successful_starts == 1:
+            return ModuleInstallReceipt(binding=binding, state="interrupted")
+        ready = successful_starts > 1
         return ModuleInstallReceipt(
             binding=binding,
             state="ready" if ready else "pending",
@@ -72,10 +75,14 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
     app.dependency_overrides[get_current_user] = lambda: owner
     response = await client.post(f"{path}/install")
     assert response.status_code == 200 and response.json()["state"] == "preparing", response.text
+    interrupted = await client.get(path)
+    assert interrupted.status_code == 200 and interrupted.json()["state"] == "interrupted"
+    resumed = await client.post(f"{path}/install")
+    assert resumed.status_code == 200 and resumed.json()["state"] == "preparing"
     status = await client.get(path)
     assert status.status_code == 200 and status.json()["state"] == "ready", status.text
     assert (await client.post(f"{path}/install")).json() == status.json()
-    assert installer.await_count == 2
+    assert installer.await_count == 4
     assert await db_session.scalar(select(func.count()).select_from(MaxModuleProject)) == 1
     assert await db_session.scalar(select(func.count()).select_from(GenerationRun)) == 0
 

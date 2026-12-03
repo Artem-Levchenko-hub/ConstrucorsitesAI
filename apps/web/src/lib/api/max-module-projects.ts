@@ -7,12 +7,14 @@ export type ModuleProject = {
   id: string;
   name: string;
   composition: ComposerSelection;
-  state: "pending" | "preparing" | "capacity" | "failed" | "ready";
+  state: "pending" | "preparing" | "capacity" | "interrupted" | "failed" | "ready";
   snapshot_id?: string | null;
 };
 
 const root = "/api/max/module-projects";
 const path = (id: string) => `${root}/${encodeURIComponent(id)}`;
+
+export const moduleProjectQueryKey = (id: string) => ["max-module-project", id] as const;
 
 export function createModuleProject(input: { name: string; request_id: string; composition: ComposerSelection }) {
   return apiFetch<ModuleProject>(root, { method: "POST", json: input });

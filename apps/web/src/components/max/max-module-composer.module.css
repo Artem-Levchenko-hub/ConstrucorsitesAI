@@ -191,8 +191,7 @@ p.demoNotice, p.demoMessage { padding: 7px 9px; border-radius: 5px; background: 
 }
 .projectHeader h1 { font-size: 1.9rem; font-weight: 730; line-height: 1.16; letter-spacing: -.03em; overflow-wrap: anywhere; }
 .buildStatus { display: inline-flex; align-items: center; gap: 7px; font-size: .83rem; color: var(--composer-muted); }
-.buildStatus::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #886b35; }
-.buildStatus[data-ready="true"]::before { background: var(--composer-accent); }
+.buildStatus::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--composer-accent); }
 .projectLayout { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: 24px; }
 .projectNav { display: grid; gap: 4px; position: sticky; top: 16px; }
 .projectNav a { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 7px 10px; border-radius: 8px; color: var(--composer-ink); font-size: .88rem; font-weight: 640; }
@@ -203,6 +202,27 @@ p.demoNotice, p.demoMessage { padding: 7px 9px; border-radius: 5px; background: 
 .workPanel > * { min-width: 0; }
 .workPanel > :global(.max-launch-panel) { width: 100%; }
 .workPanel p { color: var(--composer-muted); }
+.installationPanel { width: min(100%, 47rem); gap: 18px; }
+.installationStatus { display: grid; gap: 5px; }
+.installationPanel p { max-inline-size: 64ch; line-height: 1.5; }
+.installationSteps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 10px 16px;
+  width: 100%;
+  margin: 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--composer-line);
+  list-style: none;
+}
+.installationSteps li { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--composer-muted); font-size: .88rem; }
+.installationSteps svg { width: 16px; height: 16px; flex: none; }
+.installationSteps li[data-complete="true"] svg, .installationSteps li[aria-current="step"] svg { color: var(--composer-accent); }
+.installationSteps li[aria-current="step"] { color: var(--composer-ink); font-weight: 650; }
+@media (prefers-reduced-motion: no-preference) {
+  .installationSpinner { animation: module-installation-spin 1.2s linear infinite; }
+}
+@keyframes module-installation-spin { to { transform: rotate(360deg); } }
 .workPanelTitle { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; width: 100%; gap: 8px 18px; }
 .workPanelTitle p { margin-top: 4px; }
 .projectSummary { position: relative; isolation: isolate; overflow: clip; display: flex; align-items: end; min-height: 190px; padding: 26px; border-radius: 12px; background: var(--composer-selected); }
