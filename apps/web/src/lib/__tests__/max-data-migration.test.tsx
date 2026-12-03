@@ -41,6 +41,16 @@ it("requires preparation and a separate explicit confirmation of the exact plan"
   await settle(() => expect(container.textContent).toContain("Публикация после проверки"));
 });
 
+it("describes the tables added by the new module before confirmation", async () => {
+  api.status.mockResolvedValue({ ...prepared, fields: [], tables: ["module_online_payments"] });
+  await mount();
+  await settle(() => expect(container.textContent).toContain("Какие таблицы добавятся"));
+  expect(container.textContent).toContain("module_online_payments");
+  expect(api.confirm).not.toHaveBeenCalled();
+  await click("Применить изменения данных");
+  expect(api.confirm).toHaveBeenCalledWith("p", "op", prepared.plan_sha256);
+});
+
 it.each([
   { snapshot_id: "older" }, { project_id: "other" }, { backup_verified: false },
   { effect_possible: true }, { expires_at: "2000-01-01T00:00:00Z" },

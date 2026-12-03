@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -46,13 +47,13 @@ export function useModuleUpdate(projectId: string, target: "composition" | "inte
   });
   const state = operation?.state;
   const blocked = isWorking(state) || state === "ready" || state === "needs_changes" || state === "adapting";
-  return { current, operation, blocked, finish, remember };
+  return { current, operation, blocked, finish, remember, projectId };
 }
 
 export function ModuleUpdateProgress({ update, busy, error, applyLabel = "Применить обновление" }: {
   update: ReturnType<typeof useModuleUpdate>; busy: boolean; error?: unknown; applyLabel?: string;
 }) {
-  const { current, operation, blocked, finish } = update;
+  const { current, operation, blocked, finish, projectId } = update;
   const state = operation?.state;
   const report = operation?.report;
   const needsChanges = state === "needs_changes";
@@ -61,7 +62,11 @@ export function ModuleUpdateProgress({ update, busy, error, applyLabel = "При
     {current.isPending && <p role="status">Проверяем состояние обновления…</p>}
     {isWorking(state) && <p role="status">{waiting[state]}…</p>}
     {state === "ready" && operation?.can_apply && <p role="status">Проверка пройдена. Можно применить обновление.</p>}
-    {state === "completed" && <p role="status">Обновление применено.</p>}
+    {state === "completed" && <>
+      <p role="status">Обновление применено.</p>
+      <p>Изменения готовы в черновике. Чтобы их увидели клиенты, опубликуйте новую версию.</p>
+      <Button asChild variant="outline"><Link href={`/max/modules/${encodeURIComponent(projectId)}?view=publish`}>К публикации</Link></Button>
+    </>}
     {state === "cancelled" && <p role="status">Обновление отменено.</p>}
     {state === "failed" && <p role="status">Подготовку можно запустить снова.</p>}
     {needsChanges && <ul className={styles.updateBlockers}>

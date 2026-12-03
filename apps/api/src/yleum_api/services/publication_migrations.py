@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yleum_api.core.errors import ApiError
 from yleum_api.models.project import Project
 from yleum_api.models.project_cell import ProjectCellWorkspace
+from yleum_api.models.restoration import Restoration
 from yleum_api.schemas.publication_migrations import MigrationStatus
 from yleum_api.services import orchestrator_client, project_cell_runtime
 from yleum_api.services.cell_publication import load_publication_evidence
@@ -75,8 +76,16 @@ async def publication_evidence(session: AsyncSession, project: Project,
     if not selection.selected or selection.workspace is None:
         raise ApiError("conflict", "Проверка изменения данных недоступна для этого приложения", 409)
     evidence = await load_publication_evidence(session, project, selection.workspace)
-    if evidence.get("restoration_operation_id") is not None:
-        raise ApiError("conflict", "Сначала завершите публикацию восстановленной версии", 409)
+    restoration_id = evidence.get("restoration_operation_id")
+    if restoration_id is not None:
+        restoration = await session.get(Restoration, UUID(restoration_id))
+        if (
+            project.source != "modules"
+            or restoration is None
+            or restoration.request_payload.get("module_update") is not True
+            or (restoration.source_binding or {}).get("database_strategy") != "preserve_current"
+        ):
+            raise ApiError("conflict", "Сначала завершите публикацию восстановленной версии", 409)
     # load_publication_evidence returns a safe projection without runtime secrets/config.
     evidence["idempotency_key"] = "migration-evidence-" + str(project.current_snapshot_id)
     return evidence

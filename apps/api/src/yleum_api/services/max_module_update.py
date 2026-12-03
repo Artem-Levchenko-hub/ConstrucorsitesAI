@@ -8,7 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yleum_api.core.errors import ApiError
-from yleum_api.models.max_integration import MaxIntegration
 from yleum_api.models.max_module_project import MaxModuleProject
 from yleum_api.models.max_project_config import MaxProjectConfig
 from yleum_api.models.project import Project
@@ -132,19 +131,6 @@ async def finish_module_update(
     record.composition = desired.model_dump(mode="json")
 
 
-async def has_module_publication(session: AsyncSession, project_id: UUID) -> bool:
-    return await session.scalar(select(MaxIntegration.id).where(
-        MaxIntegration.project_id == project_id, MaxIntegration.published_at.is_not(None),
-    )) is not None
-
-
-async def require_unpublished_module_update(session: AsyncSession, project_id: UUID) -> None:
-    if await has_module_publication(session, project_id):
-        raise ApiError(
-            "conflict", "Подготовка новой сборки доступна только для черновика", 409,
-        )
-
-
 def interface_overlay(
     installed: dict[str, str], packaged: dict[str, str]
 ) -> dict[str, str]:
@@ -184,7 +170,6 @@ async def prepare_module_update(
     request_id: UUID | None = None,
 ) -> RestoreOperation:
     await require_generation_admission(session)
-    await assert_no_active_migration(session, project_id)
     requested_update = desired is not None or design is not None
     if requested_update != (request_id is not None) or (desired is not None and design is not None):
         raise ValueError("Invalid module update intent")
@@ -209,6 +194,7 @@ async def prepare_module_update(
             raise ApiError("conflict", "Запрос обновления уже использован", 409)
         return await restorations.get_restoration(session, project_id, owner_id, existing.id)
     project = await restorations.lock_restoration_admission(session, project_id, owner_id)
+    await assert_no_active_migration(session, project.id)
     record = await session.get(MaxModuleProject, project.id)
     config = await session.get(MaxProjectConfig, project.id)
     base = await session.get(Snapshot, expected_snapshot_id)
@@ -239,10 +225,8 @@ async def prepare_module_update(
         raise ApiError("conflict", "Восстановление изменило бы сохранённые миграции", 409)
     package = assemble_module_sources(project.id, settings, desired or composition)
     try:
-        if requested_update:
-            await require_unpublished_module_update(session, project.id)
-            if _read_composition(installed) != composition:
-                raise ValueError("Состав приложения изменился. Обновите настройки.")
+        if requested_update and _read_composition(installed) != composition:
+            raise ValueError("Состав приложения изменился. Обновите настройки.")
         if design is not None:
             changes = design_overlay(installed, package.files, design, composition)
         elif desired is not None:
@@ -297,7 +281,6 @@ async def apply_module_update(
     runtime: RestorationRuntime,
 ) -> RestoreOperation:
     await require_generation_admission(session)
-    await assert_no_active_migration(session, project_id)
     operation = await owned_update(session, project_id, owner_id, operation_id)
     if (
         operation.base_draft_snapshot_id != expected_snapshot_id
@@ -308,6 +291,9 @@ async def apply_module_update(
         or operation.selected_branch not in {None, "exact"}
     ):
         raise ApiError("conflict", "Не подтверждено обновление с сохранением рабочей базы", 409)
+    if (operation.request_payload or {}).get("module_update") is not True:
+        # Older module refreshes do not carry the controller's module-update marker.
+        await assert_no_active_migration(session, project_id)
     return await restorations.apply_restoration(
         session, project_id, owner_id, operation_id,
         RestoreApplyRequest(

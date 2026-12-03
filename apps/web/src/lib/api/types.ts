@@ -811,6 +811,7 @@ export type PublicationMigration = {
   state: "preparing" | "prepared" | "applying" | "reconciling" | "applied" | "failed" | "stale" | "blocked";
   plan_sha256: string | null;
   fields: { table: string; name: string; type: string }[];
+  tables?: string[];
   backup_verified: boolean;
   error_code: string | null;
   expires_at: string | null;

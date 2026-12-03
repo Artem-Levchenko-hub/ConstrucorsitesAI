@@ -1,4 +1,5 @@
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -7,9 +8,11 @@ from yleum_api.core.errors import ApiError
 from yleum_api.models.max_module_project import MaxModuleProject
 from yleum_api.models.restoration import Restoration
 from yleum_api.models.snapshot import Snapshot
-from yleum_api.schemas.max_module_apps import ModuleComposition
+from yleum_api.schemas.max_module_apps import ModuleComposition, ModuleInterfaceDesign
+from yleum_api.schemas.max_studio import MaxProjectConfigPayload
 from yleum_api.services import max_module_update
 from yleum_api.services.max_module_composition import compile_module_project
+from yleum_api.services.max_module_package import assemble_module_sources
 from yleum_api.services.promotion_permit import workspace_revision_digest
 
 
@@ -140,3 +143,58 @@ async def test_module_update_apply_requires_the_original_database(monkeypatch, s
     request = apply.await_args.args[4]
     assert request.expected_draft_snapshot_id == snapshot
     assert request.report_revision == 7
+
+
+async def test_published_module_interface_prepares_a_separate_exact_draft(monkeypatch):
+    p, owner, ws, snapshot = (uuid4() for _ in range(4))
+    project = SimpleNamespace(
+        id=p, source="modules", template="max_miniapp", current_snapshot_id=snapshot,
+    )
+    settings = MaxProjectConfigPayload.default_for("Кафе")
+    package = assemble_module_sources(
+        p, settings, ModuleComposition(preset="cafe", modules=["catalog"]),
+    )
+    record = MaxModuleProject(
+        project_id=p, owner_id=owner, workspace_id=ws, snapshot_id=snapshot,
+        source_revision=workspace_revision_digest(package.files),
+        composition=package.plan.composition.model_dump(mode="json"),
+    )
+    session = AsyncMock()
+    session.add = Mock()
+    session.scalar.return_value = uuid4()  # Any published-integration lookup finds a row.
+    session.get.side_effect = [
+        record, SimpleNamespace(owner_id=owner, config=settings.model_dump(mode="json")),
+        Snapshot(id=snapshot, project_id=p, commit_sha="a" * 40),
+        SimpleNamespace(owner_id=owner, project_id=p, state="ready", deleted_at=None),
+        None,
+    ]
+    monkeypatch.setattr(max_module_update, "require_generation_admission", AsyncMock())
+    monkeypatch.setattr(max_module_update, "assert_no_active_migration", AsyncMock())
+    monkeypatch.setattr(max_module_update, "_find_update", AsyncMock(return_value=None))
+    monkeypatch.setattr(
+        max_module_update.restorations, "lock_restoration_admission",
+        AsyncMock(return_value=project),
+    )
+    monkeypatch.setattr(max_module_update.repo, "read_files", lambda *_: package.files)
+    prepared = {}
+
+    def stage(*_, overrides):
+        prepared.update(overrides)
+        return {"commit_sha": "b" * 40}
+
+    monkeypatch.setattr(max_module_update.repo, "prepare_restore_commit", stage)
+    monkeypatch.setattr(max_module_update, "record_manual_version", AsyncMock(
+        return_value=SimpleNamespace(id=uuid4()),
+    ))
+    create = AsyncMock()
+    monkeypatch.setattr(max_module_update.restorations, "create_restoration", create)
+    design = ModuleInterfaceDesign.model_validate({"roles": {"customer": {"home_title": "Меню"}}})
+
+    await max_module_update.prepare_module_update(
+        session, p, owner, snapshot, AsyncMock(), design=design, request_id=uuid4(),
+    )
+
+    assert project.current_snapshot_id == snapshot
+    assert set(prepared) == {"src/lib/modular/interface.json"}
+    assert create.await_args.kwargs == {"module_update": True}
+    assert create.await_args.args[3].expected_draft_snapshot_id == snapshot

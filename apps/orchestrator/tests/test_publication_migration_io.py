@@ -340,7 +340,7 @@ def test_apply_owner_drift_is_checked_before_intent_and_before_commit(monkeypatc
         "live_catalog": [], "target_catalog": [], "pending_migrations": {},
     }
     request = SimpleNamespace(owner_id=p.binding.owner_id, project_id=p.binding.project_id,
-                              snapshot_id=p.binding.snapshot_id)
+                              snapshot_id=p.binding.snapshot_id, restoration_operation_id=None)
     source = SimpleNamespace(client=None, _project_postgres=lambda: None)
     result = io._apply(request, prepared, writes.append, source, None, {},
                        {"schema_digest": p.binding.target_schema_sha256})

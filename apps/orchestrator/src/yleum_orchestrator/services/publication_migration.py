@@ -223,6 +223,7 @@ class PublicationMigrationService:
             state=record["state"],
             plan_sha256=prepared.get("plan_sha256"),
             fields=prepared.get("public_fields", []),
+            tables=prepared.get("public_tables", []),
             backup_verified=prepared.get("backup_verified") is True,
             expires_at=prepared.get("expires_at"),
             effect_possible=record["effect_possible"],

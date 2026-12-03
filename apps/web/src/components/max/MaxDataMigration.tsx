@@ -83,8 +83,13 @@ export function MaxDataMigration({ projectId, snapshotId }: { projectId: string;
       : busy ? <p role="status"><Loader2 className="inline size-4 animate-spin" /> {record?.state === "applying" ? "Применяем проверенные изменения…" : "Создаём резервную копию и проверяем обновление на её копии…"} Можно закрыть окно — проверка продолжится.</p>
       : canConfirm ? <>
         <p>Копия восстановлена и проверена. Пробное обновление сохранило существующие записи.</p>
-        <p>Добавятся необязательные поля: {record!.fields.length}. Существующие поля не меняются.</p>
-        <details><summary>Какие данные добавятся</summary><ul>{record!.fields.map(field => <li className="break-all" key={`${field.table}.${field.name}`}>{field.table}: {field.name}</li>)}</ul></details>
+        {record?.tables?.length ? <>
+          <p>Для новых модулей добавятся отдельные таблицы. Существующие таблицы сохранятся.</p>
+          <details><summary>Какие таблицы добавятся</summary><ul>{record.tables.map(table => <li className="break-all" key={table}>{table}</li>)}</ul></details>
+        </> : <>
+          <p>Добавятся необязательные поля: {record!.fields.length}. Существующие поля не меняются.</p>
+          <details><summary>Какие данные добавятся</summary><ul>{record!.fields.map(field => <li className="break-all" key={`${field.table}.${field.name}`}>{field.table}: {field.name}</li>)}</ul></details>
+        </>}
         <p>Подтверждение относится только к этой версии. После изменения данных потребуется отдельная публикация.</p>
         <Button onClick={() => confirm.mutate({ operation: record!.operation_id, plan: record!.plan_sha256! })}>Применить изменения данных</Button>
       </> : <>

@@ -1,4 +1,4 @@
-"""Kubernetes nullable-column publication IO; controller owns admission/journal locks."""
+"""Kubernetes publication migration IO; controller owns admission and journal locks."""
 
 from __future__ import annotations
 
@@ -15,6 +15,10 @@ from pglast.stream import RawStream
 
 from yleum_orchestrator.schemas.cell_publication import CellDeployRequest
 from yleum_orchestrator.services.machine_environment import MachineEnvironmentStore
+from yleum_orchestrator.services.project_database_roles import (
+    PROJECT_OWNER_ROLE,
+    PROJECT_RUNTIME_ROLE,
+)
 from yleum_orchestrator.services.project_database_schema_proof import legacy_schema_digest
 from yleum_orchestrator.services.project_machine import machine_effect
 from yleum_orchestrator.services.project_migrations import LEGACY_PATHS
@@ -59,6 +63,10 @@ from yleum_orchestrator.services.publication_migration_pg import (
 from yleum_orchestrator.services.publication_migration_schema import (
     read_schema_dump,
     require_schema_dump,
+)
+from yleum_orchestrator.services.publication_module_migrations import (
+    ModulePublicationPlan,
+    plan_module_publication,
 )
 
 
@@ -105,34 +113,37 @@ def _begin_backup_snapshot(session: Any) -> None:
         ) is True, "migration_owner_lock_release_unconfirmed")
 
 
+def _pending_files(files: dict[str, str], applied: dict[str, str]) -> dict[str, str]:
+    for path, checksum in applied.items():
+        require(
+            path in files and hashlib.sha256(files[path].encode()).hexdigest() == checksum,
+            "migration_applied_source_changed",
+        )
+    pending = {
+        p: s
+        for p, s in sorted(files.items())
+        if p.startswith("drizzle/") and p.endswith(".sql") and p not in applied
+        and p not in LEGACY_PATHS
+    }
+    require(
+        0 < len(pending) <= 64 and sum(len(s.encode()) for s in pending.values()) <= 65536,
+        "migration_pending_source_budget",
+    )
+    require(
+        all(re.fullmatch(r"drizzle/[^/\\]+\.sql", path) for path in pending),
+        "migration_pending_source_path",
+    )
+    return pending
+
+
 def verify_pending(
     files: dict[str, str], applied: dict[str, str], plan: AdditivePlan
 ) -> dict[str, str]:
-    """The ordinary startup runner must replay additions as exact no-ops, no other SQL."""
+    """The ordinary startup runner must replay nullable-column additions as no-ops."""
     try:
-        for path, checksum in applied.items():
-            require(
-                path in files and hashlib.sha256(files[path].encode()).hexdigest() == checksum,
-                "migration_applied_source_changed",
-            )
-        pending = {
-            p: s
-            for p, s in sorted(files.items())
-            if p.startswith("drizzle/")
-            and p.endswith(".sql")
-            and p not in applied
-            and p not in LEGACY_PATHS
-        }
-        require(
-            0 < len(pending) <= 64 and sum(len(s.encode()) for s in pending.values()) <= 65536,
-            "migration_pending_source_budget",
-        )
+        pending = _pending_files(files, applied)
         normalized = []
-        for path, sql in pending.items():
-            require(
-                re.fullmatch(r"drizzle/[^/\\]+\.sql", path) is not None,
-                "migration_pending_source_path",
-            )
+        for sql in pending.values():
             for raw in parse_sql(sql):
                 node = raw.stmt
                 require(
@@ -194,14 +205,17 @@ def _receipt(
     )
 
 
+def _unpack_binding(saved: dict[str, Any]) -> MigrationBinding:
+    values = dict(saved["binding"])
+    for name in ("owner_id", "project_id", "snapshot_id", "pvc_uid"):
+        values[name] = UUID(values[name])
+    return MigrationBinding(**values)
+
+
 def _unpack_plan(saved: dict[str, Any]) -> AdditivePlan:
     try:
-        values = dict(saved["binding"])
-        for name in ("owner_id", "project_id", "snapshot_id", "pvc_uid"):
-            values[name] = UUID(values[name])
-        binding = MigrationBinding(**values)
         return AdditivePlan(
-            binding,
+            _unpack_binding(saved),
             tuple(saved["statements"]),
             tuple((name, tuple(cols)) for name, cols in saved["catalog"]),
         )
@@ -259,13 +273,52 @@ def _ledger(pg: Any) -> dict[str, str]:
     return dict(result)
 
 
+def _transition_sql(statements: tuple[str, ...], module: ModulePublicationPlan | None) -> str:
+    sql = ";".join(statements) + ";"
+    if module is None:
+        return sql
+    # Match the ownership and default runtime grants of the project database.
+    return (
+        f"SET LOCAL ROLE {PROJECT_OWNER_ROLE}; SET LOCAL search_path=public,pg_catalog;"
+        f"{sql} RESET ROLE; SET LOCAL search_path=pg_catalog,public;"
+    )
+
+
+def _record_module_migrations(
+    session: Any, module: ModulePublicationPlan, applied: dict[str, str],
+) -> None:
+    # The paths and hashes come only from the compiled package allowlist.
+    # Journal them in the DDL transaction so normal startup never repeats CREATE.
+    tables = ",".join(f"'{name}'" for name in module.new_tables)
+    privileges = " AND ".join(
+        f"pg_catalog.has_table_privilege('{PROJECT_RUNTIME_ROLE}',c.oid,'{privilege}')"
+        for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE")
+    )
+    require(
+        session.json(
+            f"SELECT to_json(count(*) = {len(module.new_tables)} AND bool_and("
+            f"pg_catalog.pg_get_userbyid(c.relowner) = '{PROJECT_OWNER_ROLE}' AND "
+            f"{privileges})) FROM pg_catalog.pg_class c "
+            "JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
+            f"WHERE n.nspname='public' AND c.relname IN ({tables});"
+        ) is True,
+        "migration_module_runtime_grants_unconfirmed",
+    )
+    values = ",".join(f"('{path}','{checksum}')" for path, checksum in module.migrations)
+    session.sql(f"INSERT INTO public.{LEDGER}(name,sha256) VALUES {values};")
+    require(
+        _ledger(session) == applied | dict(module.migrations),
+        "migration_module_ledger_changed",
+    )
+
+
 class PublicationMigrationIO:
     def __init__(self, publication_service: Any) -> None:
         self.service = publication_service
 
     async def _source(
         self, request: CellDeployRequest, manager: Any
-    ) -> tuple[Any, Any, dict[str, str], dict[str, Any]]:
+    ) -> tuple[Any, Any, dict[str, str], dict[str, Any] | None]:
         from yleum_orchestrator.core.project_machine import MachineManifest
         from yleum_orchestrator.routers.runtime import _workspace_revision
         from yleum_orchestrator.routers.workspace import _read_agent_workspace_files
@@ -289,13 +342,28 @@ class PublicationMigrationIO:
         files = await _read_agent_workspace_files(manager, source.workspace_volume)
         require(_workspace_revision(files) == request.source_revision, "migration_source_changed")
         self.service._verify_restoration_source(request, source)
+        if request.restoration_operation_id is not None:
+            require(
+                "src/lib/modular/composition.json" in files
+                and (source._metadata().get("restoration_proof") or {}).get("database_strategy")
+                == "preserve_current",
+                "migration_module_activation_required",
+            )
         manifest = MachineManifest.model_validate(machine.state()["manifest"])
         sealed = self.service._checkpoint_seal(request, source, adapter, manifest)
-        require(sealed is not None, "migration_accepted_seal_unavailable")
-        store = MachineEnvironmentStore(
-            adapter.root / "artifacts", source.workspace_id, source, max_bytes=source.disk_bytes
-        )
-        await machine_effect(store.validate, sealed["reference"], manifest_digest=manifest.digest())
+        if sealed is None:
+            # Module restorations have an exact activation receipt but discard the
+            # previous environment seal. Observe their current schema under this lock.
+            require(
+                request.restoration_operation_id is not None, "migration_accepted_seal_unavailable",
+            )
+        else:
+            store = MachineEnvironmentStore(
+                adapter.root / "artifacts", source.workspace_id, source, max_bytes=source.disk_bytes
+            )
+            await machine_effect(
+                store.validate, sealed["reference"], manifest_digest=manifest.digest()
+            )
         return source, manifest, files, sealed
 
     async def prepare(self, request: CellDeployRequest, operation_id: UUID) -> dict[str, Any]:
@@ -340,7 +408,7 @@ class PublicationMigrationIO:
         source: Any,
         manifest: Any,
         files: dict[str, str],
-        sealed: dict[str, Any],
+        sealed: dict[str, Any] | None,
     ) -> dict[str, Any]:
         from yleum_orchestrator.services.published_machine_backend import data_contract_digest
 
@@ -361,7 +429,8 @@ class PublicationMigrationIO:
         public_schema_owner = read_public_schema_owner(source_pg)
         source_dump = read_schema_dump(source_pg)
         source_schema = legacy_schema_digest(source_dump)
-        require_schema(source_schema, sealed["schema_digest"])
+        if sealed is not None:
+            require_schema(source_schema, sealed["schema_digest"])
         source_tables = read_catalog(source_pg)
         live_dump = read_schema_dump(target)
         live_schema = legacy_schema_digest(live_dump)
@@ -425,6 +494,7 @@ class PublicationMigrationIO:
                     "build": request.build_ref,
                     "proof": request.proof_key,
                     "verification": request.verification_ref,
+                    **({"activation": source_bound} if request.restoration_operation_id else {}),
                 }
             ),
             UUID(storage["pvc_uid"]),
@@ -434,6 +504,7 @@ class PublicationMigrationIO:
             contract,
             backup_receipt["sha256"],
         )
+        module = None
         sandbox = RestoreSandbox(source.client, request.project_id, operation, storage["image"])
         with sandbox as restored:
             restore_backup(restored, packed, public_schema_owner=public_schema_owner)
@@ -442,17 +513,27 @@ class PublicationMigrationIO:
                 read_catalog(restored) == live_tables and row_proofs(restored, live_tables) == rows,
                 "migration_backup_restore_mismatch",
             )
-            plan = resolve_additive(
-                binding,
-                _receipt(binding, live_tables, "published"),
-                _receipt(binding, source_tables, "source"),
-                backup_verified=True,
-            )
-            pending = verify_pending(files, applied, plan)
+            if request.restoration_operation_id is not None:
+                package_files = _pending_files(files, applied)
+                module = plan_module_publication(binding, package_files, live_tables, source_tables)
+                plan_sha256 = module.sha256
+                pending = dict(module.migrations)
+                statements = tuple(package_files.values())
+                catalog: tuple[tuple[str, tuple[str, ...]], ...] = ()
+            else:
+                plan = resolve_additive(
+                    binding,
+                    _receipt(binding, live_tables, "published"),
+                    _receipt(binding, source_tables, "source"),
+                    backup_verified=True,
+                )
+                plan_sha256 = plan.sha256
+                pending = verify_pending(files, applied, plan)
+                statements, catalog = plan.statements, plan.catalog
             restored.sql(
                 "BEGIN; SET LOCAL statement_timeout='30s'; "
-                + ";".join(plan.statements)
-                + ";COMMIT;"
+                + _transition_sql(statements, module)
+                + "COMMIT;"
             )
             require_schema_dump(read_schema_dump(restored), source_dump, stage="trial_migration")
             require(
@@ -460,6 +541,8 @@ class PublicationMigrationIO:
                 and row_proofs(restored, live_tables) == rows,
                 "migration_sandbox_effect_changed",
             )
+            if module:
+                _record_module_migrations(restored, module, applied)
         require(sandbox.cleaned, "migration_verifier_cleanup_unconfirmed")
         require(
             target.identify() == storage and legacy_globals_hash(target.globals()) == globals_hash,
@@ -470,7 +553,7 @@ class PublicationMigrationIO:
         _require_public_schema_owner(source_pg, public_schema_owner)
         with target.session() as session:
             _require_public_schema_owner(session, public_schema_owner)
-        public_fields = [
+        public_fields = [] if module else [
             {"table": old.name, "name": c.name, "type": c.sql_type}
             for old, new in zip(live_tables, source_tables, strict=True)
             for c in new.columns[len(old.columns) :]
@@ -487,9 +570,10 @@ class PublicationMigrationIO:
             "storage": storage,
             "globals_sha256": globals_hash,
             "binding": binding.projection(),
-            "statements": list(plan.statements),
-            "catalog": [[n, list(c)] for n, c in plan.catalog],
-            "plan_sha256": plan.sha256,
+            "statements": [] if module else list(statements),
+            "catalog": [[n, list(c)] for n, c in catalog],
+            "plan_sha256": plan_sha256,
+            **({"public_tables": list(module.new_tables)} if module else {}),
             "live_catalog": [asdict(t) for t in live_tables],
             "target_catalog": [asdict(t) for t in source_tables],
             "pending_migrations": pending,
@@ -543,7 +627,7 @@ class PublicationMigrationIO:
         source: Any,
         manifest: Any,
         files: dict[str, str],
-        sealed: dict[str, Any],
+        sealed: dict[str, Any] | None,
     ) -> dict[str, Any]:
         from yleum_orchestrator.services.published_machine_backend import data_contract_digest
 
@@ -560,21 +644,40 @@ class PublicationMigrationIO:
                 and datetime.now(UTC) < datetime.fromisoformat(prepared["expires_at"]),
                 "migration_prepared_stale",
             )
-            plan = _unpack_plan(prepared)
-            statements = authorize_plan(
-                plan,
-                current=plan.binding,
-                owner_id=request.owner_id,
-                project_id=request.project_id,
-                snapshot_id=request.snapshot_id,
-                acknowledged_plan_sha256=prepared["plan_sha256"],
-                explicit_migration_intent=True,
-            )
+            live_tables = _unpack_catalog(prepared["live_catalog"])
+            expected_tables = _unpack_catalog(prepared["target_catalog"])
+            module = None
+            if request.restoration_operation_id is not None:
+                binding = _unpack_binding(prepared)
+                pending = {path: files[path] for path in prepared["pending_migrations"]}
+                module = plan_module_publication(binding, pending, live_tables, expected_tables)
+                require(
+                    module.sha256 == prepared["plan_sha256"]
+                    and list(module.new_tables) == prepared["public_tables"]
+                    and dict(module.migrations) == prepared["pending_migrations"]
+                    and binding.owner_id == request.owner_id
+                    and binding.project_id == request.project_id
+                    and binding.snapshot_id == request.snapshot_id,
+                    "migration_module_plan_changed",
+                )
+                statements = tuple(pending[path] for path, _ in module.migrations)
+            else:
+                plan = _unpack_plan(prepared)
+                binding = plan.binding
+                statements = authorize_plan(
+                    plan,
+                    current=binding,
+                    owner_id=request.owner_id,
+                    project_id=request.project_id,
+                    snapshot_id=request.snapshot_id,
+                    acknowledged_plan_sha256=prepared["plan_sha256"],
+                    explicit_migration_intent=True,
+                )
             require(
                 prepared["backup_verified"] is True
                 and prepared["sandbox_cleanup_verified"] is True
-                and prepared["sandbox_before_sha256"] == plan.binding.live_schema_sha256
-                and prepared["sandbox_after_sha256"] == plan.binding.target_schema_sha256,
+                and prepared["sandbox_before_sha256"] == binding.live_schema_sha256
+                and prepared["sandbox_after_sha256"] == binding.target_schema_sha256,
                 "migration_backup_proof_missing",
             )
             PrivateBackup(self.service.root, fingerprint_key(self.service.root)).load(
@@ -584,24 +687,23 @@ class PublicationMigrationIO:
                 prepared["backup_aad"],
             )
             require(
-                data_contract_digest(manifest) == plan.binding.data_contract_sha256,
+                data_contract_digest(manifest) == binding.data_contract_sha256,
                 "migration_data_contract_changed",
             )
             source_pg = DockerPG(source.client, source._project_postgres())
             _require_public_schema_owner(source_pg, public_schema_owner)
-            require_schema(source_pg.full_schema(), sealed["schema_digest"])
-            require_schema(sealed["schema_digest"], plan.binding.target_schema_sha256)
+            require_schema(source_pg.full_schema(), binding.target_schema_sha256)
+            if sealed is not None:
+                require_schema(sealed["schema_digest"], binding.target_schema_sha256)
             target, _ = self._target(request, prepared)
             require(target.identify() == prepared["storage"], "migration_storage_changed")
-            require_schema(target.full_schema(), plan.binding.live_schema_sha256)
+            require_schema(target.full_schema(), binding.live_schema_sha256)
             with target.session() as session:
                 _require_public_schema_owner(session, public_schema_owner)
             require(
                 legacy_globals_hash(target.globals()) == prepared["globals_sha256"],
                 "migration_globals_changed",
             )
-            live_tables = _unpack_catalog(prepared["live_catalog"])
-            expected_tables = _unpack_catalog(prepared["target_catalog"])
             with target.session() as session:
                 session.sql(
                     "BEGIN; SET LOCAL statement_timeout='30s'; SET LOCAL lock_timeout='5s'; "
@@ -620,10 +722,14 @@ class PublicationMigrationIO:
                 )
                 require(read_catalog(session) == live_tables, "migration_live_catalog_changed")
                 before_rows = row_proofs(session, live_tables)
-                require(
-                    verify_pending(files, _ledger(session), plan) == prepared["pending_migrations"],
-                    "migration_pending_source_changed",
-                )
+                applied = _ledger(session)
+                if module:
+                    unchanged = _pending_files(files, applied) == pending
+                else:
+                    unchanged = (
+                        verify_pending(files, applied, plan) == prepared["pending_migrations"]
+                    )
+                require(unchanged, "migration_pending_source_changed")
                 current_identity = pg_identity(session)
                 require(
                     all(prepared["storage"].get(k) == v for k, v in current_identity.items()),
@@ -653,17 +759,19 @@ class PublicationMigrationIO:
                 persist(patch)  # Durable exact xid BEFORE any DDL.
                 context.update(patch)
                 intent_sent = True
-                session.sql(";".join(statements) + ";")
+                session.sql(_transition_sql(statements, module))
                 require(
                     read_catalog(session) == expected_tables
                     and row_proofs(session, live_tables) == before_rows,
                     "migration_transaction_postcondition_failed",
                 )
+                if module:
+                    _record_module_migrations(session, module, applied)
                 _require_public_schema_owner(session, public_schema_owner, standalone=False)
                 patch = {
                     "precommit_verified": True,
                     "precommit_rows_sha256": digest(before_rows),
-                    "precommit_plan_sha256": plan.sha256,
+                    "precommit_plan_sha256": prepared["plan_sha256"],
                 }
                 persist(patch)  # Durable validated postconditions BEFORE COMMIT.
                 context.update(patch)
@@ -710,6 +818,15 @@ class PublicationMigrationIO:
                     _require_public_schema_owner(
                         session, _prepared_public_schema_owner(prepared), standalone=False,
                     )
+                    if prepared.get("public_tables"):
+                        applied = _ledger(session)
+                        require(
+                            all(
+                                applied.get(path) == checksum
+                                for path, checksum in prepared["pending_migrations"].items()
+                            ),
+                            "migration_module_ledger_changed",
+                        )
                 # Keep the roles lock until the no-owner schema observation finishes.
                 matches = (
                     status == "committed"

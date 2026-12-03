@@ -234,7 +234,7 @@ def test_fault_journal_uses_private_directory_and_preserves_mode_guard(tmp_path)
 
 
 @pytest.fixture
-def real_migration(tmp_path, monkeypatch):
+def real_migration(tmp_path, monkeypatch, request):
     # Validate explicit local-only authority before opening Docker or importing POSIX code.
     image = os.environ.get("QA_PUBLICATION_MIGRATION_PG_IMAGE", "")
     assert re.fullmatch(r"(?:(?:docker\.io/)?library/)?postgres@sha256:[0-9a-f]{64}", image), (
@@ -246,7 +246,7 @@ def real_migration(tmp_path, monkeypatch):
     ), "remote Docker endpoints are forbidden in this test"
     import docker
 
-    from tests.test_cell_publication import request
+    from tests.test_cell_publication import request as deploy_request
     from tests.test_project_machine_manifest import payload
     from tests.test_publication_migration_backup_docker import (
         configure_isolated_settings,
@@ -288,7 +288,15 @@ def real_migration(tmp_path, monkeypatch):
     try:
         assert client.ping() and client.info()["OSType"] == "linux"
         assert image in client.images.get(image).attrs["RepoDigests"]
-        value = request(project_id=uuid4(), owner_id=uuid4(), snapshot_id=uuid4())
+        modular = getattr(request, "param", False)
+        provenance = {
+            "restoration_operation_id": uuid4(), "accepted_fencing_epoch": 1,
+            "proof_key": None, "schema_data_digest": None,
+            "build_ref": None, "verification_ref": None,
+        } if modular else {}
+        value = deploy_request(
+            project_id=uuid4(), owner_id=uuid4(), snapshot_id=uuid4(), **provenance,
+        )
         source_sandbox = RestoreSandbox(client, value.project_id, uuid4(), image)
         target_sandbox = RestoreSandbox(client, value.project_id, uuid4(), image)
         with source_sandbox as source_pg, target_sandbox as target_pg:
@@ -296,11 +304,29 @@ def real_migration(tmp_path, monkeypatch):
             assert_isolated(target_sandbox)
             source_pg.sql(BASE_SQL)
             target_pg.sql(BASE_SQL)
-            source_pg.sql(ADDITIONS)
+            if modular:
+                from tests.test_module_publication_migrations import package_files
+
+                path = "drizzle/0151_module_online_payments.sql"
+                files = {path: package_files()[path]}
+                for pg in (source_pg, target_pg):
+                    pg.sql(
+                        "CREATE ROLE omnia_project_owner NOLOGIN;"
+                        "CREATE ROLE omnia_project_runtime NOLOGIN;"
+                        "ALTER SCHEMA public OWNER TO omnia_project_owner;"
+                        "GRANT USAGE ON SCHEMA public TO omnia_project_runtime;"
+                        "ALTER DEFAULT PRIVILEGES FOR ROLE omnia_project_owner IN SCHEMA public "
+                        "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO omnia_project_runtime;"
+                    )
+                source_pg.sql(
+                    "BEGIN; SET LOCAL ROLE omnia_project_owner; " + files[path] + " COMMIT;"
+                )
+            else:
+                source_pg.sql(ADDITIONS)
+                files = {"drizzle/0020_pickup.sql": ADDITIONS}
             target = OwnedTarget(target_pg, image)
             assert target.identify()["pg_version"] == "16"
             manifest = MachineManifest.model_validate(payload())
-            files = {"drizzle/0020_pickup.sql": ADDITIONS}
             source = SimpleNamespace(client=client, _project_postgres=lambda: source_pg.container)
             active = {
                 "release_id": str(uuid4()),
@@ -324,7 +350,8 @@ def real_migration(tmp_path, monkeypatch):
 
             class IO(PublicationMigrationIO):
                 async def _source(self, *_):
-                    return source, manifest, files, {"schema_digest": source_pg.full_schema()}
+                    seal = None if modular else {"schema_digest": source_pg.full_schema()}
+                    return source, manifest, files, seal
 
                 def _target(self, request=None, prepared=None):
                     # The real Kubernetes identity adapter is separately unit tested.
@@ -360,6 +387,7 @@ def real_migration(tmp_path, monkeypatch):
                 image=image,
                 failed_require_codes=failed_require_codes,
                 persist_status=persist_status,
+                files=files,
             )
         assert source_sandbox.cleaned and target_sandbox.cleaned
         # Include verifier containers created by the production prepare path.
@@ -441,6 +469,40 @@ async def test_real_prepare_apply_preserves_old_rows_and_concurrent_insert(real_
     assert case.live.json("SELECT count(*) FROM public.orders WHERE pickup IS NOT NULL;") == 0
     case.live.sql("INSERT INTO public.orders(id,amount,pickup) VALUES(6,100,'scheduled');")
     assert case.live.json("SELECT to_json(pickup) FROM public.orders WHERE id=6;") == "scheduled"
+
+
+@pytest.mark.parametrize("real_migration", [True], indirect=True)
+async def test_real_module_update_recovers_commit_and_keeps_new_orders(real_migration):
+    from yleum_orchestrator.services.publication_migration_io import _ledger
+    from yleum_orchestrator.services.publication_migration_pg import (
+        LEDGER,
+        read_catalog,
+        row_proofs,
+    )
+
+    case = real_migration
+    old = read_catalog(case.live)
+    original_schema = case.live.full_schema()
+    status = await case.controller.prepare(case.request, str(uuid4()))
+    await case.controller.drain()
+    status = case.controller.get(case.request.project_id, case.request.owner_id)
+    assert status.state == "prepared" and status.backup_verified, case.failed_require_codes
+    assert status.tables == ["module_online_payments"] and status.fields == []
+    assert case.live.full_schema() == original_schema
+    case.live.sql("INSERT INTO public.orders VALUES(5,250,'placed after backup');")
+    before = row_proofs(case.live, old)
+    case.target.fault = "commit_ack"
+    await case.controller.confirm(case.request, status.operation_id, status.plan_sha256, True)
+    await case.controller.drain()
+    outcome = case.controller.get(case.request.project_id, case.request.owner_id)
+    assert outcome.state == "applied" and not outcome.effect_possible, case.failed_require_codes
+    assert case.target.lost_acks == 1
+    assert case.live.full_schema() == case.source.full_schema()
+    assert set(_ledger(case.live)) == case.files.keys()
+    after = row_proofs(case.live, old)
+    assert {k: v for k, v in after.items() if k != LEDGER} == {
+        k: v for k, v in before.items() if k != LEDGER
+    }
 
 
 @pytest.mark.parametrize("reader_mode", ["standalone", "backup_snapshot", "reconcile"])

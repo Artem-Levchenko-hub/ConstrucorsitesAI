@@ -125,3 +125,35 @@ async def test_confirmation_forwards_only_current_server_evidence(monkeypatch):
     upstream.assert_awaited_once_with(project_id, operation_id, {
         "publication": evidence, "plan_sha256": "a" * 64, "explicit_intent": True,
     })
+
+
+@pytest.mark.parametrize(("source", "update", "strategy", "allowed"), [
+    ("modules", True, "preserve_current", True),
+    ("modules", False, "preserve_current", False),
+    ("modules", True, "replace_verified_empty", False),
+    ("ai", True, "preserve_current", False),
+])
+async def test_only_exact_module_updates_can_migrate_a_restored_draft(
+    monkeypatch, source, update, strategy, allowed,
+):
+    project = SimpleNamespace(id=uuid4(), current_snapshot_id=uuid4(), source=source)
+    owner = SimpleNamespace(id=uuid4())
+    operation = uuid4()
+    session = AsyncMock()
+    session.get.return_value = SimpleNamespace(
+        request_payload={"module_update": update}, source_binding={"database_strategy": strategy},
+    )
+    evidence = {"restoration_operation_id": str(operation)}
+    monkeypatch.setattr(migrations, "load_publication_evidence", AsyncMock(return_value=evidence))
+    monkeypatch.setattr(
+        migrations.project_cell_runtime, "resolve_project_cell_public_selection",
+        AsyncMock(return_value=SimpleNamespace(selected=True, workspace=object())),
+    )
+    if allowed:
+        result = await migrations.publication_evidence(session, project, owner)
+        assert result["restoration_operation_id"] == str(operation)
+        assert result["idempotency_key"] == f"migration-evidence-{project.current_snapshot_id}"
+    else:
+        with pytest.raises(ApiError) as error:
+            await migrations.publication_evidence(session, project, owner)
+        assert error.value.status_code == 409

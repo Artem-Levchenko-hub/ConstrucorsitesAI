@@ -1,7 +1,7 @@
 """Owner-visible migration proof; never SQL, storage locations or business rows."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
@@ -23,6 +23,9 @@ class MigrationStatus(BaseModel):
                    "failed", "stale", "blocked"]
     plan_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     fields: list[MigrationField] = Field(default_factory=list, max_length=64)
+    tables: list[Annotated[str, Field(pattern=r"^module_[a-z0-9_]{1,56}$")]] = Field(
+        default_factory=list, max_length=16,
+    )
     backup_verified: StrictBool = False
     error_code: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,100}$")
     expires_at: datetime | None = None

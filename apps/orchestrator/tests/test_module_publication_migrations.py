@@ -1,0 +1,169 @@
+"""Published module additions preserve orders and bookings in a disposable PostgreSQL."""
+
+import asyncio
+import json
+import os
+from pathlib import Path
+
+import asyncpg
+import pytest
+
+from yleum_orchestrator.services.project_migrations import migration_sql
+from yleum_orchestrator.services.publication_migration_io import (
+    _ledger,
+    _pending_files,
+    _record_module_migrations,
+    _transition_sql,
+)
+from yleum_orchestrator.services.publication_migration_pg import (
+    MigrationIOError,
+    read_catalog,
+    row_proofs,
+)
+from yleum_orchestrator.services.publication_module_migrations import (
+    _PACKAGES,
+    plan_module_publication,
+)
+
+from .test_publication_additive_resolver import binding
+from .test_publication_additive_resolver_postgres import owned_additive_database
+
+TEMPLATES = (
+    Path(__file__).resolve().parents[2] / "api/src/yleum_api/templates/max-modular/v1"
+)
+
+
+def package_files():
+    return {
+        f"drizzle/{path.name}": path.read_text(encoding="utf-8")
+        for path in sorted(TEMPLATES.rglob("*.sql"), key=lambda path: path.name)
+    }
+
+
+def test_module_migration_allowlist_matches_the_package_files():
+    from hashlib import sha256
+
+    files = package_files()
+    files.pop("drizzle/0100_module_team.sql")  # Always in the initial installation.
+    assert {path: sha256(sql.encode()).hexdigest() for path, sql in files.items()} == {
+        path: checksum for path, (checksum, _) in _PACKAGES.items()
+    }
+
+
+class Session:
+    def __init__(self, connection):
+        self.connection = connection
+        self.loop = asyncio.get_running_loop()
+
+    def run(self, coro):
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(10)
+
+    def json(self, sql):
+        value = self.run(self.connection.fetchval(sql))
+        return json.loads(value) if isinstance(value, str) else value
+
+    def sql(self, sql):
+        if sql.startswith("SELECT encode("):
+            rows = self.run(self.connection.fetch(sql))
+            return b"".join((str(row[0]) + "\n").encode() for row in rows)
+        self.run(self.connection.execute(sql))
+        return b""
+
+
+async def install(connection, files):
+    await connection.execute("""
+        DO $$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnia_project_owner') THEN
+            CREATE ROLE omnia_project_owner NOLOGIN;
+            CREATE ROLE omnia_project_runtime NOLOGIN;
+          END IF;
+        END $$;
+        ALTER SCHEMA public OWNER TO omnia_project_owner;
+        GRANT USAGE ON SCHEMA public TO omnia_project_runtime;
+        ALTER DEFAULT PRIVILEGES FOR ROLE omnia_project_owner IN SCHEMA public
+          GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO omnia_project_runtime;
+        SET ROLE omnia_project_owner;
+    """)
+    await connection.execute(migration_sql(
+        files, verify_only=False, database_identity="a" * 64,
+    ))
+    await connection.execute("RESET ROLE")
+
+
+@pytest.mark.skipif(
+    os.environ.get("QA_ADDITIVE_POSTGRES_ADMIN_URL") is None,
+    reason="requires explicit disposable loopback PostgreSQL",
+)
+async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
+    admin = os.environ["QA_ADDITIVE_POSTGRES_ADMIN_URL"]
+    files = package_files()
+    payment_paths = {
+        "drizzle/0150_module_payments.sql", "drizzle/0151_module_online_payments.sql",
+    }
+    initial = {path: sql for path, sql in files.items() if path not in payment_paths}
+    async with (
+        owned_additive_database(admin) as live_url,
+        owned_additive_database(admin) as draft_url,
+    ):
+        live, draft = await asyncpg.connect(live_url), await asyncpg.connect(draft_url)
+        try:
+            await install(live, initial)
+            await install(draft, files)
+            await live.execute("""
+                INSERT INTO module_orders (customer_id, checkout_id, total_minor)
+                  VALUES ('customer', gen_random_uuid(), 22000);
+                WITH reserved AS (
+                  INSERT INTO module_booking_slots
+                    (service,staff_id,starts_at,ends_at,time_zone,price_minor)
+                  VALUES ('Table', 'staff', now(), now()+interval '1 hour', 'UTC', 0)
+                  RETURNING id
+                )
+                INSERT INTO module_bookings (slot_id,customer_id)
+                  SELECT id, 'customer' FROM reserved;
+            """)
+            published, proposed = Session(live), Session(draft)
+            old = await asyncio.to_thread(read_catalog, published)
+            target = await asyncio.to_thread(read_catalog, proposed)
+            digest = await asyncio.to_thread(row_proofs, published, old)
+            applied = await asyncio.to_thread(_ledger, published)
+            pending = _pending_files(files, applied)
+            plan = plan_module_publication(binding(), pending, old, target)
+            assert set(pending) == payment_paths
+            assert plan.new_tables == ("module_online_payments", "module_payments")
+            assert digest["module_orders"]["count"] == digest["module_bookings"]["count"] == 1
+            edited_files = {path: sql + "\n" for path, sql in pending.items()}
+            with pytest.raises(ValueError, match="package_unverified"):
+                plan_module_publication(plan.binding, edited_files, old, target)
+            with pytest.raises(ValueError, match="catalog_changed"):
+                plan_module_publication(
+                    plan.binding, pending, old, target[1:],
+                )
+
+            statements = tuple(pending[path] for path, _ in plan.migrations)
+            await live.execute("BEGIN")
+            await live.execute(_transition_sql(statements, plan))
+            await live.execute("REVOKE INSERT ON module_payments FROM omnia_project_runtime")
+            with pytest.raises(MigrationIOError, match="runtime_grants_unconfirmed"):
+                await asyncio.to_thread(_record_module_migrations, published, plan, applied)
+            await live.execute("ROLLBACK")
+            assert await asyncio.to_thread(read_catalog, published) == old
+            assert await asyncio.to_thread(_ledger, published) == applied
+
+            await live.execute("BEGIN")
+            await live.execute(_transition_sql(statements, plan))
+            assert await asyncio.to_thread(read_catalog, published) == target
+            assert await asyncio.to_thread(row_proofs, published, old) == digest
+            await asyncio.to_thread(_record_module_migrations, published, plan, applied)
+            await live.execute("COMMIT")
+            assert await asyncio.to_thread(_ledger, published) == applied | dict(plan.migrations)
+            # Normal startup verifies the journal and skips the already applied CREATEs.
+            await live.execute("SET ROLE omnia_project_owner")
+            await live.execute(migration_sql(files, verify_only=False, database_identity="a" * 64))
+            await live.execute("RESET ROLE")
+            final = await asyncio.to_thread(row_proofs, published, old)
+            assert {k: v for k, v in final.items() if k != "__omnia_project_migrations"} == {
+                k: v for k, v in digest.items() if k != "__omnia_project_migrations"
+            }
+        finally:
+            await live.close()
+            await draft.close()

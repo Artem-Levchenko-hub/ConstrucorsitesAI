@@ -1984,9 +1984,9 @@ async def apply_restoration(
         return await _dispatch(session, project_id, owner_id, operation_id, runtime, "apply")
     await lock_restoration_admission(session, project_id, owner_id, operation_id=operation_id)
     if operation.request_payload.get("module_update") is True:
-        from yleum_api.services.max_module_update import require_unpublished_module_update
+        from yleum_api.services.publication_migrations import assert_no_active_migration
 
-        await require_unpublished_module_update(session, project_id)
+        await assert_no_active_migration(session, project_id)
     if (
         request.expected_draft_snapshot_id != operation.base_draft_snapshot_id
         or project.current_snapshot_id != operation.base_draft_snapshot_id

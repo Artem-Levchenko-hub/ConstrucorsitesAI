@@ -211,10 +211,7 @@ async def _interface_state(
         raise ApiError("conflict", "Не удалось прочитать текущие настройки экранов", 409) from exc
     return ModuleInterfaceState(
         snapshot_id=snapshot.id, design=design,
-        editable=(
-            workspace.state in {"ready", "stopped"}
-            and not await max_module_update.has_module_publication(session, project.id)
-        ),
+        editable=workspace.state in {"ready", "stopped"},
     )
 
 
