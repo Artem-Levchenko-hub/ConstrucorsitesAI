@@ -60,11 +60,11 @@
 .setting:has(input:disabled), .setting input:disabled { cursor: default; }
 .setting .depends { color: var(--composer-accent); }
 p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radius: 6px; }
+.layout > .preview { grid-area: preview; }
 .preview {
   --preview-ground: #f0f2ed;
   --preview-brand: #164b40;
   --preview-tonal: #e9f2ee;
-  grid-area: preview;
   min-width: 0;
   align-self: start;
   overflow: clip;
@@ -261,7 +261,7 @@ p.demoNotice, p.demoMessage { padding: 7px 9px; border-radius: 5px; background: 
 .projectNav a { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 7px 10px; border-radius: 8px; color: var(--composer-ink); font-size: .88rem; font-weight: 640; }
 .projectNav a:is(:hover, [aria-current="page"]) { background: var(--composer-selected); color: var(--composer-accent); }
 .projectNav svg, .workspaceLinks svg { width: 17px; height: 17px; flex: none; }
-.projectContent { display: grid; gap: 16px; min-width: 0; }
+.projectContent { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .workPanel { display: grid; gap: 12px; justify-items: start; min-width: 0; padding: clamp(14px, 3vw, 22px); border: 1px solid var(--composer-line); border-radius: 12px; background: var(--composer-paper); }
 .workPanel > * { min-width: 0; }
 .workPanel > :global(.max-launch-panel) { width: 100%; }
