@@ -127,6 +127,16 @@ it("shows all three configured roles on the installed project and opens the live
     expect(screens[0].textContent).toContain("Латте с фисташкой");
     expect(screens[0].textContent).toContain("МедовикНет в наличии");
     expect(screens[0].querySelector('[aria-label="Добавить «Медовик»"]')).toBeNull();
+    const item = [...screens[0].querySelectorAll("button")].find(button => button.textContent === "Медовик");
+    expect(item).toBeDefined();
+    await act(async () => item?.click());
+    expect(screens[0].querySelector("h4")?.textContent).toBe("Медовик");
+    expect(screens[0].textContent).toContain("290 ₽");
+    const addSoldOut = [...screens[0].querySelectorAll("button")].find(button => button.textContent === "Добавить в корзину");
+    expect(addSoldOut?.disabled).toBe(true);
+    const back = [...screens[0].querySelectorAll("button")].find(button => button.textContent === "Назад в меню");
+    await act(async () => back?.click());
+    expect(screens[0].querySelector("h4")?.textContent).toBe("Блюда");
     const add = screens[0].querySelector<HTMLButtonElement>('[aria-label="Добавить «Латте с фисташкой»"]')!;
     await act(async () => add.click());
     expect(add.disabled).toBe(true);

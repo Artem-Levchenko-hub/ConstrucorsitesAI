@@ -1,8 +1,8 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import {
-  BarChart3, CalendarDays, ChevronRight, ClipboardList, CreditCard,
-  Ellipsis, House, MessageCircle, Package, ShoppingBag, UsersRound,
+  ArrowRight, BarChart3, CalendarDays, ChevronRight, ClipboardList, CreditCard,
+  Ellipsis, House, MessageCircle, Package, ShoppingBag, Sparkles, UsersRound,
 } from "lucide-react";
 import { z } from "zod";
 import { getYleumServerAppConfig } from "@/lib/omnia/catalog-server";
@@ -38,7 +38,7 @@ function colorStyle(saved: string): CSSProperties {
   } as CSSProperties;
 }
 
-const roleLabel = { staff: "Сотрудник", admin: "Администратор" };
+const roleLabel = { customer: "MAX", staff: "Сотрудник", admin: "Администратор" };
 
 const icons = {
   home: House, catalog: Package, cart: ShoppingBag, orders: ClipboardList, booking: CalendarDays,
@@ -53,13 +53,13 @@ function NavigationLink({ entry, active }: { entry: Destination; active: Section
 }
 
 function AppNavigation({ entries, active }: { entries: Destination[]; active: Section }) {
-  const overflow = entries.slice(4);
+  const overflow = entries.slice(3);
   return <>
     <nav className={styles.sideNav} aria-label="Разделы приложения">
       {entries.map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
     </nav>
     <nav className={styles.dock} aria-label="Разделы приложения">
-      {entries.slice(0, 4).map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
+      {entries.slice(0, 3).map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
       {overflow.length > 0 && <details key={active} className={styles.more} data-current={overflow.some(entry => entry.id === active)}>
         <summary><Ellipsis aria-hidden="true" /><span>Ещё</span></summary>
         <div>{overflow.map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}</div>
@@ -76,7 +76,7 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
   const beauty = preset === "beauty";
   const available = entries.slice(1);
   const priorities: Section[] = customer ? ["catalog", "booking", "assistant"] : actor.role === "staff"
-    ? ["orders", "cart", "booking"] : ["analytics", "orders", "booking"];
+    ? ["orders", "cart", "booking", "catalog"] : ["analytics", "orders", "booking"];
   const primary = [design.primary, ...priorities]
     .map(id => available.find(entry => entry.id === id)).find(Boolean) ?? available[0];
   const featured = primary?.id;
@@ -84,18 +84,17 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
   const sectionsFirst = design.home_layout === "sections-first";
   const shortcuts = customer && sectionsFirst ? available
     : available.filter(entry => entry.id !== featured && (!booking || entry.id !== "booking"));
-  const catalogTitle = cafe ? "Меню" : beauty ? "Услуги" : "Каталог";
-  const customerTitle = featured === "catalog" ? (cafe && booking ? "Меню и столики" : catalogTitle)
+  const catalogTitle = cafe ? "Загляните в меню" : beauty ? "Услуги" : "Каталог";
+  const customerTitle = featured === "catalog" ? catalogTitle
     : featured === "booking" ? "Запись онлайн" : name;
   const homeTitle = design.home_title ?? (customer ? customerTitle : entries[0].label);
   const catalogAction = cafe ? "Посмотреть меню" : beauty ? "Посмотреть услуги" : "Открыть каталог";
   const defaultAction = customer && featured === "catalog" ? catalogAction
     : customer && featured === "booking" ? "Выбрать время" : primary?.label;
   const primaryLabel = design.primary_label ?? defaultAction;
-  const description = design.home_description ?? (
-    customer && cafe && featured === "catalog" && available.some(entry => entry.id === "cart")
-      ? "Выберите блюда для заказа." : null
-  );
+  const description = design.home_description ?? (booking && cafe && featured === "catalog"
+    ? "Посмотрите меню или выберите свободное время для столика."
+    : featured === "catalog" && customer && beauty ? "Посмотрите услуги и выберите подходящую." : null);
 
   const intro = customer ? <header className={styles.hero}>
       <div>
@@ -103,13 +102,14 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
         {description && <p>{description}</p>}
         {primary && <div className={styles.heroActions}>
           <Link className={styles.primary} href={sectionHref(primary.id)} prefetch={false}>
-            {primaryLabel}
+            {primaryLabel}<ArrowRight aria-hidden="true" size={16} />
           </Link>
           {booking && <Link className={styles.secondary} href={sectionHref("booking")} prefetch={false}>
             {cafe ? "Забронировать столик" : "Выбрать время"}
           </Link>}
         </div>}
       </div>
+      {cafe && featured === "catalog" && <span className={styles.heroCoffee} aria-hidden="true" />}
     </header> : <header className={styles.workIntro}>
       <h1 className={styles.workTitle}>{homeTitle}</h1>
       {description && <p>{description}</p>}
@@ -153,8 +153,8 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   return <div className={styles.main} style={colorStyle(config.brand_colors)} data-role={actor.role}>
     <div className={styles.shell}>
       <header className={styles.brand}>
-        <Link href="/" prefetch={false}>{config.app_name}</Link>
-        {actor.role !== "customer" && <span>{roleLabel[actor.role]}</span>}
+        <Link href="/" prefetch={false}><Sparkles aria-hidden="true" />{config.app_name}</Link>
+        <span>{roleLabel[actor.role]}</span>
       </header>
       <AppNavigation entries={entries} active={section} />
       <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>

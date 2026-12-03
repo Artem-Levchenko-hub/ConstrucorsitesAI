@@ -12,10 +12,12 @@ from yleum_api.services.max_module_composition import THEMES, compile_module_pro
 from yleum_api.services.max_module_interface import DESIGN_PATH
 from yleum_api.services.max_project_kit import _template_file, render_max_starter_files
 
+COFFEE_ILLUSTRATION = "public/module-coffee.svg"
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent / "templates" / "max-modular" / "v1"
 _BASE_FILES = (
     ".omnia/cell.json",
     "drizzle/0100_module_team.sql",
+    COFFEE_ILLUSTRATION,
     "src/app/page.tsx",
     "src/app/module-app.module.css",
     "src/lib/modular/navigation.ts",

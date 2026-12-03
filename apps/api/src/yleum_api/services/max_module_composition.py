@@ -28,7 +28,7 @@ INTEGRATIONS: dict[IntegrationId, tuple[ModuleId, ...]] = {
 THEMES: dict[PresetId, ModuleTheme] = {
     "retail": ModuleTheme(accent="#164b40", surface="#e9f2ee", radius=12, font="system"),
     "beauty": ModuleTheme(accent="#59385d", surface="#f1e8f2", radius=16, font="system"),
-    "cafe": ModuleTheme(accent="#653d2b", surface="#f1eae3", radius=12, font="serif"),
+    "cafe": ModuleTheme(accent="#65432f", surface="#faf7f1", radius=12, font="serif"),
 }
 
 

@@ -25,7 +25,7 @@ from yleum_api.services import repo, restorations
 from yleum_api.services.generation_deployment_drain import require_generation_admission
 from yleum_api.services.max_module_composition import compile_module_project
 from yleum_api.services.max_module_interface import DESIGN_PATH, design_overlay, read_design
-from yleum_api.services.max_module_package import assemble_module_sources
+from yleum_api.services.max_module_package import COFFEE_ILLUSTRATION, assemble_module_sources
 from yleum_api.services.max_project_kit import (
     MAX_RETIRED_MANAGED_FILES,
     render_portable_max_managed_files,
@@ -38,7 +38,9 @@ from yleum_api.services.restoration_runtime import RestorationRuntime
 UPDATE_LABEL = "Обновление интерфейса модульного приложения"
 _UPDATE_PREFIX = "module-interface-v1:"
 _DESIGN_PREFIX = restorations.MODULE_UPDATE_PREFIX + "interface:"
-_APP_VIEW_FILES = frozenset({"src/app/page.tsx", "src/app/module-app.module.css"})
+_APP_VIEW_FILES = frozenset({
+    "src/app/page.tsx", "src/app/module-app.module.css", COFFEE_ILLUSTRATION,
+})
 _MODULE_ROOT = "src/lib/modular/"
 _COMPOSITION = _MODULE_ROOT + "composition.json"
 _INTEGRATION_FILES = frozenset({

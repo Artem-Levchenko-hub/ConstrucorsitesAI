@@ -2,8 +2,8 @@
 
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  ArrowRight, BarChart3, BatteryFull, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard,
-  Ellipsis, House, MessageCircle, Minus, Package, Plus, ShoppingBag, Signal, Wifi,
+  ArrowLeft, ArrowRight, BarChart3, BatteryFull, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard,
+  Ellipsis, House, MessageCircle, Minus, Package, Plus, ShoppingBag, Signal, Sparkles, Wifi,
 } from "lucide-react";
 import type { ModuleInterfaceDesign, ModuleTheme } from "@/lib/api/max-module-projects";
 import { composerRoles, type ComposerRole, type ModuleId, type PresetId, type compileComposition } from "@/lib/max-composer";
@@ -134,6 +134,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   restoreScene: () => void;
 }) {
   const [selected, setSelected] = useState<PreviewPage>("home");
+  const [detailId, setDetailId] = useState<string | null>(null);
   const scrollport = useRef<HTMLDivElement>(null);
   const [time, setTime] = useState<string | null>(null);
   const [answer, setAnswer] = useState(false);
@@ -155,6 +156,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const has = (id: ModuleId) => composition.selectedModules.some(module => module.id === id);
   const visible = composition.selectedModules.filter(module => isCustomer || module.id !== "cart" || !has("orders"));
   const active = visible.find(module => module.id === selected);
+  const detail = isCustomer && active?.id === "catalog" ? menu.find(item => item.id === detailId) : undefined;
   const moreOpen = selected === "more";
   const screen = active && roleDesign?.screens?.[active.id];
   function viewLabel(module: typeof visible[number]) {
@@ -180,7 +182,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const extraNav = nav.slice(2);
   const showMore = moreOpen && extraNav.length > 0;
   const homeActive = !active && !showMore;
+  const cafeHome = homeActive && isCustomer && preset === "cafe" && (has("catalog") || has("booking"));
   const homeDescription = roleDesign?.home_description ?? (isCustomer ? intro?.description || demo.description : undefined);
+  const productSamples = isCustomer && has("catalog") ? menu.filter(canAdd).slice(0, 2) : [];
 
   const cart = demoCart(items.filter(canAdd), quantities);
   const count = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -192,15 +196,25 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const revenue = receipts.filter(entry => entry.paid).reduce((sum, entry) => sum + entry.total, 0);
   const openOrders = orders.filter(order => order.status !== "completed");
 
+  function resetViewport() {
+    const body = scrollport.current;
+    if (!body) return;
+    if (body.contains(document.activeElement)) body.focus({ preventScroll: true });
+    body.scrollTop = 0;
+  }
+
+  function showItem(id: string | null) {
+    setDetailId(id);
+    setNotice("");
+    resetViewport();
+  }
+
   function navigate(module: PreviewPage) {
     setSelected(module);
+    setDetailId(null);
     setNotice("");
     if (scene !== "app") restoreScene();
-    const body = scrollport.current;
-    if (body && module !== selected) {
-      if (body.contains(document.activeElement)) body.focus({ preventScroll: true });
-      body.scrollTop = 0;
-    }
+    if (module !== selected || detail) resetViewport();
   }
 
   function changeQuantity(item: DemoItem, delta: number) {
@@ -240,8 +254,11 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
 
   return <PreviewPhone><div className={styles.miniApp} data-role={role}>
     <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>
-      {logo && <span className={styles.previewLogo} aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }} />}
-      {projectName || demo.title}</button>{isCustomer && has("cart") && (
+      {logo ? <span className={styles.previewLogo} aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }} />
+        : <Sparkles aria-hidden="true" />}
+      <span className={styles.appName}>{projectName || demo.title}</span></button>
+      {layout !== "draft" && <span className={styles.appRole}>{isCustomer ? "MAX" : isAdmin ? "Админ" : "Сотрудник"}</span>}
+      {isCustomer && has("cart") && (
       <button type="button" aria-label={`Корзина, товаров ${count}`} onClick={() => navigate("cart")}>
         <ShoppingBag aria-hidden="true" />{count > 0 && <span>{count}</span>}
       </button>
@@ -262,23 +279,24 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           </button></li>;
         })}</ul>
       </> : active ? <header className={styles.screenHeadline}>
-        <h4>{screen?.title ?? viewLabel(active)}</h4>
-        {screen?.description && <p>{screen.description}</p>}
+        {detail && <button className={styles.detailBack} type="button" onClick={() => showItem(null)}>
+          <ArrowLeft aria-hidden="true" />{preset === "cafe" ? "Назад в меню" : "Назад в каталог"}
+        </button>}
+        <h4>{detail?.name ?? screen?.title ?? viewLabel(active)}</h4>
+        {!detail && screen?.description && <p>{screen.description}</p>}
       </header> : <>
         {roleDesign?.home_layout === "sections-first" && nav.length > 0 && <div className={styles.previewShortcuts}
           role="group" aria-label="Разделы на главной">
           {nav.map(module => <ModuleButton key={module.id} label={viewLabel(module)} active={false} open={() => navigate(module.id)} />)}
         </div>}
-        <header className={`${styles.screenHeadline} ${layout === "draft" && isCustomer ? styles.previewIntro : ""}`}>
+        <header className={`${styles.screenHeadline} ${cafeHome ? styles.cafeHeadline : layout === "draft" && isCustomer ? styles.previewIntro : ""}`}>
           <h4>{roleDesign?.home_title ?? (isCustomer && intro?.title ? intro.title : isCustomer
-            ? (primary?.id === "catalog" ? viewLabel(primary) : primary?.id === "booking" ? "Запись онлайн" : roleTitle[role])
+            ? (cafeHome && has("catalog") ? "Загляните в меню"
+              : primary?.id === "catalog" ? viewLabel(primary) : primary?.id === "booking" ? "Запись онлайн" : roleTitle[role])
             : isAdmin ? "Сводка" : "Моя смена")}</h4>
           {homeDescription && <p>{homeDescription}</p>}
         </header>
-        {isCustomer && primary?.id === "catalog" && menu.some(canAdd) && <ul className={styles.menuSample}>
-          {menu.filter(canAdd).slice(0, 2).map(item =>
-            <li key={item.id}><strong>{item.name}</strong><span>{formatDemoPrice(item.price)}</span></li>)}
-        </ul>}
+        {!cafeHome && primary?.id === "catalog" && productSamples.length > 0 && <MenuSample items={productSamples} />}
         {isCustomer && primary?.id === "catalog" && project && showEmptyCatalog && <p>{emptyCatalog}</p>}
         {!isCustomer && <dl className={styles.homeFacts}>
           {has("cart") && <div><dt>{isAdmin ? "Заказы" : "Ждут выдачи"}</dt><dd>
@@ -299,11 +317,39 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           <button className={styles.previewSecondary} type="button" onClick={() => navigate("booking")}>
             {preset === "cafe" ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
           </button>}
+        {cafeHome && productSamples.length > 0 && <div className={styles.cafeFeature}>
+          <span className={styles.coffeeArt} aria-hidden="true" />
+          <MenuSample items={productSamples} />
+        </div>}
+        {roleDesign?.home_layout !== "sections-first" && nav.length > 0 && <div className={styles.homeSections}>
+          <h5>{isCustomer ? "Разделы приложения" : "Рабочие разделы"}</h5>
+          <ul className={styles.moreSections}>{nav.map(module => {
+            const Icon = sectionIcons[module.id];
+            return <li key={module.id}><button type="button" onClick={() => navigate(module.id)}>
+              <Icon aria-hidden="true" /><span>{viewLabel(module)}</span><ChevronRight aria-hidden="true" />
+            </button></li>;
+          })}</ul>
+        </div>}
       </>}
-      {active?.id === "catalog" && <>
+      {detail ? <div className={styles.productDetail}>
+        <div className={styles.detailArt} aria-hidden="true"><Package /></div>
+        {detail.detail && <p>{detail.detail}</p>}
+        <div className={styles.detailFacts}><strong>{formatDemoPrice(detail.price)}</strong>
+          {has("cart") && <span data-available={canAdd(detail)}>{canAdd(detail) ? "В наличии" : "Нет в наличии"}</span>}
+        </div>
+        {has("cart") && <button type="button" className={styles.previewPrimary}
+          disabled={!canAdd(detail) || (quantities[detail.id] ?? 0) >= previewQuantityLimit(detail)}
+          onClick={() => { changeQuantity(detail, 1); setNotice("Добавлено в корзину."); }}>
+          Добавить в корзину<Plus aria-hidden="true" />
+        </button>}
+        {has("booking") && !has("cart") && <button type="button" className={styles.previewPrimary} onClick={() => navigate("booking")}>
+          Выбрать время<ArrowRight aria-hidden="true" />
+        </button>}
+      </div> : active?.id === "catalog" && <>
         {menu.length > 0 ? <ul className={`${styles.demoList} ${styles.catalogDemoList}`} data-layout={screen?.layout}>
           {menu.map(item => <li key={item.id}>
-          <span><strong>{item.name}</strong>{(isHidden(item) || item.stock === 0 || item.detail) &&
+          <span>{isCustomer ? <button type="button" className={styles.productLink} onClick={() => showItem(item.id)}>{item.name}</button>
+            : <strong>{item.name}</strong>}{(isHidden(item) || item.stock === 0 || item.detail) &&
             <small>{isHidden(item) ? "Скрыто в предпросмотре" : item.stock === 0 ? "Нет в наличии" : item.detail}</small>}</span>
           <span className={styles.demoActions}><strong>{formatDemoPrice(item.price)}</strong>
             {isAdmin && <button type="button" onClick={() => setUnavailable(current => current.includes(item.id)
@@ -399,6 +445,12 @@ function DockButton({ icon: Icon, label, active, open }: {
 
 function ModuleButton({ label, active, open }: { label: string; active: boolean; open: () => void }) {
   return <button type="button" aria-pressed={active} onClick={open}>{label}</button>;
+}
+
+function MenuSample({ items }: { items: DemoItem[] }) {
+  return <ul className={styles.menuSample}>{items.map(item =>
+    <li key={item.id}><strong>{item.name}</strong><span>{formatDemoPrice(item.price)}</span></li>
+  )}</ul>;
 }
 
 function OrderList({ orders, advance }: { orders: DemoOrder[]; advance?: (order: DemoOrder) => void }) {

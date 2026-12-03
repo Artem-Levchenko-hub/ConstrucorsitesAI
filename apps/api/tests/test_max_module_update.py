@@ -12,7 +12,7 @@ from yleum_api.schemas.max_module_apps import ModuleComposition, ModuleInterface
 from yleum_api.schemas.max_studio import MaxProjectConfigPayload
 from yleum_api.services import max_module_update
 from yleum_api.services.max_module_composition import compile_module_project
-from yleum_api.services.max_module_package import assemble_module_sources
+from yleum_api.services.max_module_package import COFFEE_ILLUSTRATION, assemble_module_sources
 from yleum_api.services.promotion_permit import workspace_revision_digest
 
 
@@ -32,11 +32,13 @@ def test_module_update_only_stages_the_interface_overlay():
     latest = previous | {
         "src/app/page.tsx": "new page",
         "src/lib/modular/navigation.ts": "new navigation",
+        COFFEE_ILLUSTRATION: "<svg/>",
         "package.json": '{"name": "different-package"}',
     }
     assert max_module_update.interface_overlay(previous, latest) == {
         "src/app/page.tsx": "new page",
         "src/lib/modular/navigation.ts": "new navigation",
+        COFFEE_ILLUSTRATION: "<svg/>",
     }
     assert previous["src/app/page.tsx"] == "old page"
 
@@ -55,9 +57,10 @@ def test_module_package_refresh_keeps_the_existing_design_and_migrations():
     saved_design = '{"roles":{"customer":{"home_title":"Наше кафе"}}}'
     installed = packaged | {design: saved_design, path: "previous"}
     del installed[workflow]
+    del installed[COFFEE_ILLUSTRATION]
 
     changes = max_module_update.composition_overlay(installed, packaged)
-    assert changes == {workflow: packaged[workflow], path: packaged[path]}
+    assert changes == {name: packaged[name] for name in (workflow, path, COFFEE_ILLUSTRATION)}
     assert (installed | changes)[design] == installed[design]
     assert all(not name.startswith("drizzle/") for name in changes)
 

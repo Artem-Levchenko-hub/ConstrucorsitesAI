@@ -13,6 +13,7 @@ export type CatalogItem = {
 };
 
 const columns = "id, name, description, price_minor, in_stock, visible, revision";
+const catalogId = z.string().uuid();
 const stock = z.string().regex(/^\d{1,7}$/).transform(Number).pipe(z.number().max(1_000_000));
 
 const itemFields = z.object({
@@ -24,7 +25,7 @@ const itemFields = z.object({
 });
 
 const itemIdentity = z.object({
-  id: z.string().uuid(),
+  id: catalogId,
   revision: z.string().regex(/^\d{1,10}$/).transform(Number).pipe(z.number().min(1).max(2_147_483_646)),
 });
 
@@ -33,7 +34,7 @@ const russianUppercase = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩ
 const russianLowercase = russianUppercase.toLowerCase();
 
 export async function listCatalog(includeHidden: boolean, after: string, search: string, visibility: "all" | "visible" | "hidden"): Promise<CatalogItem[]> {
-  const cursor = z.string().uuid().safeParse(after);
+  const cursor = catalogId.safeParse(after);
   const result = await pool.query<CatalogItem>(`
     select ${columns} from module_catalog_items
     where ($1::boolean or visible) and ($2::uuid is null or id > $2::uuid)
@@ -45,6 +46,15 @@ export async function listCatalog(includeHidden: boolean, after: string, search:
     russianUppercase, russianLowercase,
   ]);
   return result.rows;
+}
+
+export async function getVisibleCatalogItem(id: string): Promise<CatalogItem | null> {
+  const key = catalogId.safeParse(id);
+  if (!key.success) return null;
+  const result = await pool.query<CatalogItem>(`
+    select ${columns} from module_catalog_items where id = $1::uuid and visible
+  `, [key.data]);
+  return result.rows[0] ?? null;
 }
 
 export async function saveCatalogItem(form: FormData): Promise<"saved" | "invalid" | "conflict"> {

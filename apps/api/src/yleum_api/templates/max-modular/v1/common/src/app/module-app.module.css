@@ -1,35 +1,47 @@
 .main {
-  --ink: #17201d;
-  --muted: #4b5851;
-  --line: #dedfd9;
+  --ink: #302b26;
+  --muted: #625a51;
+  --line: #e5ddd0;
   --paper: #fff;
-  --wash: color-mix(in srgb, var(--module-surface) 24%, white);
+  --dock: #fffdf9;
+  --wash: color-mix(in srgb, var(--module-surface) 30%, #faf7f1);
+  --selection: color-mix(in srgb, var(--module-surface) 72%, #eee5d9);
+  --status-positive: #eaf0e6;
+  --status-ink: #42563d;
   min-height: 100dvh;
   padding: 0 clamp(16px, 4vw, 52px);
   background: var(--wash);
   color: var(--ink);
-  font: 400 1rem/1.5 system-ui, sans-serif;
+  font: 400 .9375rem/1.55 "Golos Text", system-ui, sans-serif;
 }
 
 .shell { max-width: 1080px; margin-inline: auto; }
 .brand {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 4px 16px;
-  padding-block: 18px 14px;
+  min-height: 64px;
+  padding-block: max(10px, env(safe-area-inset-top)) 10px;
   border-bottom: 1px solid var(--line);
 }
-.brand a { color: var(--module-accent); font-weight: 720; overflow-wrap: anywhere; }
+.brand a { display: flex; align-items: center; gap: 8px; min-height: 44px; min-width: 0; color: var(--ink); font-weight: 700; overflow-wrap: anywhere; }
+.brand svg { width: 18px; height: 18px; flex: none; color: var(--module-accent); }
 .brand span { color: var(--muted); font-size: .82rem; }
 .content { min-width: 0; padding-block: 22px 110px; }
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hero {
-  padding: clamp(16px, 4vw, 32px) 0;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 24px;
+  display: grid;
+  align-items: end;
+  gap: 16px;
+  padding: clamp(18px, 4vw, 36px);
+  border: 1px solid var(--line);
+  border-radius: var(--module-radius);
+  margin-bottom: 22px;
+  background: color-mix(in srgb, var(--module-surface) 65%, #fffdf9);
 }
+.heroCoffee { display: block; width: min(112px, 100%); aspect-ratio: 14 / 11; justify-self: end; background: url("/module-coffee.svg") center / contain no-repeat; }
 .workTitle { margin: 0 0 16px; font-size: 1.65rem; font-weight: 650; line-height: 1.15; letter-spacing: -.025em; }
 .screenIntro, .homeLayout[data-home-layout="sections-first"] > .shortcuts { margin-bottom: 24px; }
 .screenIntro .workTitle, .workIntro:has(p, a) .workTitle { margin-bottom: 8px; overflow-wrap: anywhere; }
@@ -46,7 +58,7 @@
   font: 650 clamp(2rem, 5vw, 3rem)/1.08 var(--module-heading, system-ui);
   letter-spacing: -.03em;
 }
-.hero p { margin: 8px 0 0; max-width: 44ch; color: var(--muted); }
+.hero p { margin: 10px 0 0; max-width: 44ch; color: var(--muted); }
 .heroActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; }
 .primary, .secondary {
   display: inline-flex;
@@ -60,12 +72,12 @@
 }
 .primary { background: var(--module-accent); color: white; }
 .primary:hover, .form button:not(:disabled):hover { filter: brightness(.9); }
-.secondary { color: var(--module-accent); }
-.secondary:hover { text-decoration: underline; }
+.secondary { background: var(--dock); border: 1px solid var(--line); color: var(--module-accent); }
+.secondary:hover { background: var(--selection); }
 .shortcuts h2, .section > h1, .section h2 { margin: 0 0 14px; font-size: clamp(1.25rem, 4.5vw, 1.65rem); font-weight: 730; letter-spacing: -.02em; }
-.shortcuts > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px 16px; }
-.shortcuts a { display: grid; grid-template-columns: 21px 1fr 16px; align-items: center; gap: 11px; min-height: 52px; border-top: 1px solid var(--line); padding: 8px 4px; font-weight: 620; }
-.shortcuts a:hover { color: var(--module-accent); text-decoration: underline; }
+.shortcuts > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 6px 12px; }
+.shortcuts a { display: grid; grid-template-columns: 21px 1fr 16px; align-items: center; gap: 10px; min-height: 46px; padding: 7px 10px; border-radius: 12px; font-weight: 620; }
+.shortcuts a:hover { color: var(--module-accent); background: var(--selection); }
 .shortcuts svg { width: 18px; height: 18px; color: var(--module-accent); }
 .sideNav { display: none; }
 .dock {
@@ -76,7 +88,7 @@
   inset: auto 0 0;
   padding: 6px max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   border-top: 1px solid var(--line);
-  background: var(--paper);
+  background: var(--dock);
 }
 .dock > a, .more { flex: 1 1 0; min-width: 0; }
 .dock > a, .more summary {
@@ -95,7 +107,7 @@
 }
 .dock svg, .sideNav svg { width: 20px; height: 20px; flex: none; stroke-width: 1.8; }
 .dock > a > span { max-width: 100%; overflow-wrap: anywhere; }
-.dock [aria-current="page"], .sideNav [aria-current="page"], .more[data-current="true"] summary { background: var(--wash); color: var(--module-accent); }
+.dock [aria-current="page"], .sideNav [aria-current="page"], .more[data-current="true"] summary { background: var(--selection); color: var(--module-accent); }
 .more summary { cursor: pointer; list-style: none; }
 .more summary::-webkit-details-marker { display: none; }
 .more > div {
@@ -110,11 +122,11 @@
   background: var(--paper);
 }
 .more a, .sideNav a { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 6px 9px; border-radius: 8px; font-size: .88rem; font-weight: 620; }
-.more a:hover, .sideNav a:hover, .dock > a:hover { background: var(--wash); }
+.more a:hover, .sideNav a:hover, .dock > a:hover { background: var(--selection); }
 .section { min-width: 0; margin-bottom: 26px; }
 .section > p { margin: 0 0 12px; color: var(--muted); }
-.section > [role="status"] { padding: 9px 12px; border-radius: 8px; background: var(--module-surface); color: var(--ink); }
-.list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.section > [role="status"] { padding: 9px 12px; border-radius: 12px; background: var(--status-positive); color: var(--status-ink); }
+.list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .content[data-screen-layout="cards"] .list { grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); }
 .content[data-screen-layout="cards"] .list > * { min-width: 0; }
 .content[data-screen-layout="list"] .list { gap: 6px; }
@@ -129,7 +141,7 @@
 .scheduleLink { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 .25em; min-height: 44px; color: var(--module-accent); text-decoration: underline; }
 .form { display: grid; gap: 10px; margin-top: 14px; }
 .form label { display: grid; gap: 3px; font-size: .9rem; }
-.form input:not([type="checkbox"]), .form textarea, .form select { min-width: 0; width: 100%; padding: 8px; border: 1px solid #8e9b91; border-radius: 6px; background: white; color: #17201d; }
+.form input:not([type="checkbox"]), .form textarea, .form select { min-width: 0; width: 100%; min-height: 44px; padding: 8px 11px; border: 1px solid #c7b9aa; border-radius: 12px; background: var(--paper); color: var(--ink); }
 .form textarea { min-height: 76px; }
 .form .check { display: flex; align-items: center; gap: 8px; }
 .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -176,6 +188,9 @@
   color: var(--muted);
 }
 .empty p { margin: 6px 0 0; }
+.empty:has(> strong) { display: grid; justify-items: center; gap: 7px; padding: 28px 14px; text-align: center; }
+.empty > svg { width: 42px; height: 42px; padding: 9px; border-radius: 12px; color: var(--module-accent); background: var(--selection); }
+.empty > strong { color: var(--ink); }
 .itemHeader {
   display: flex;
   flex-wrap: wrap;
@@ -189,6 +204,22 @@
 .catalogItem .values { padding-top: 8px; border-top: 1px solid var(--line); }
 .catalogItem:has(.values form) .values form { margin-inline-start: 0; }
 .catalogItem .values form button { padding-inline: 12px; }
+.catalogEditor { margin: 0 0 16px; }
+.catalogEditor[open] { padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); }
+.catalogEditor summary { width: fit-content; cursor: pointer; list-style: none; }
+.catalogEditor summary::-webkit-details-marker { display: none; }
+.productLink { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.productLink:hover { color: var(--module-accent); text-decoration: underline; }
+.productLink svg { flex: none; color: var(--module-accent); }
+.productDetail { display: grid; gap: 16px; max-width: 640px; }
+.productDetail > :is(h1, p) { margin: 0; overflow-wrap: anywhere; }
+.productDetail > h1 { font-size: clamp(1.7rem, 5vw, 2.4rem); line-height: 1.15; font-weight: 720; }
+.productDetail > p { color: var(--muted); line-height: 1.6; }
+.productDetail > a { justify-self: start; }
+.productDetail .summaryLine { margin: 0; }
+.productDetail .summaryLine strong { font-size: 1.25rem; }
+.productDetail .form { margin-top: 0; }
+.productArt { min-height: 160px; border-radius: 16px; background: var(--selection) url("/module-coffee.svg") center / auto 144px no-repeat; }
 .workStatus {
   display: inline-flex;
   max-width: 100%;
@@ -203,7 +234,7 @@
   line-height: 1.3;
 }
 .workStatus[data-tone="active"] { color: var(--module-accent); background: var(--module-surface); }
-.workStatus[data-tone="done"] { color: #25553e; background: #e6f1eb; }
+.workStatus[data-tone="done"] { color: var(--status-ink); background: var(--status-positive); }
 .lines { margin: 10px 0; padding: 0; list-style: none; color: var(--muted); font-size: .92rem; }
 .lines li + li { margin-top: 3px; }
 .item .summaryLine, .summaryLine {
@@ -279,7 +310,10 @@
 @media (min-width: 760px) {
   .shell { display: grid; grid-template-columns: minmax(160px, .24fr) minmax(0, 1fr); align-items: start; gap: 0 30px; }
   .brand { grid-column: 1 / -1; }
-  .sideNav { display: grid; gap: 2px; padding-top: 26px; }
+  .sideNav { display: grid; gap: 4px; padding: 20px 10px 20px 0; margin-top: 6px; border-inline-end: 1px solid var(--line); }
   .dock { display: none; }
   .content { padding-block: 26px 56px; }
+  .hero:has(.heroCoffee) { grid-template-columns: minmax(0, 1fr) minmax(112px, 25%); }
+  .heroCoffee { width: min(176px, 100%); }
+  .content:not([data-screen-layout="list"]) .catalogList { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

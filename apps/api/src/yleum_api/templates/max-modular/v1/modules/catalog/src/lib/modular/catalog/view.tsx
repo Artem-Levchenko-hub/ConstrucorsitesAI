@@ -1,3 +1,4 @@
+import { ArrowLeft, ChevronRight, Package, Plus } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ComponentType } from "react";
@@ -6,7 +7,7 @@ import type { ScreenDesign } from "@/lib/modular/interface";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
 import { WorkStatus } from "@/lib/modular/workflow";
-import { catalogPageSize, listCatalog, saveCatalogItem, type CatalogItem } from "./store";
+import { catalogPageSize, getVisibleCatalogItem, listCatalog, saveCatalogItem, type CatalogItem } from "./store";
 import styles from "@/app/module-app.module.css";
 async function updateCatalog(form: FormData) {
   "use server";
@@ -53,6 +54,7 @@ type Props = {
   page?: ScreenDesign;
   CartButton?: CartControl;
   bookingTimes?: BookingTimes;
+  detailQuery: Record<string, string>;
 };
 
 function CustomerAvailability({ service, quantity, time }: { service: string; quantity: number; time?: BookingTime | null }) {
@@ -65,7 +67,7 @@ function CustomerAvailability({ service, quantity, time }: { service: string; qu
   return quantity === 0 ? <small>Нет в наличии</small> : null;
 }
 
-function CatalogView({ items, role, status, search, visibility, customerTitle, page, CartButton, bookingTimes }: Props) {
+function CatalogView({ items, role, status, search, visibility, customerTitle, page, CartButton, bookingTimes, detailQuery }: Props) {
   const edit = role === "admin";
   const defaultTitle = edit ? "Товары и услуги" : role === "staff" ? "Остатки каталога" : customerTitle;
   const Heading = page ? "h1" : "h2";
@@ -83,15 +85,25 @@ function CatalogView({ items, role, status, search, visibility, customerTitle, p
       <button type="submit">Найти</button>
       {(search || visibility !== "all") && <Link className={styles.secondary} href={sectionHref("catalog")} prefetch={false}>Сбросить</Link>}
     </form>
-    {edit && <details className={styles.item}><summary>Добавить товар</summary><EditCatalogItem /></details>}
-    {items.length === 0 && <p className={styles.empty}>{search || visibility !== "all" ? "По этим условиям ничего нет. Измените поиск или сбросьте фильтр."
-      : edit ? "Добавьте первую позицию. Клиенты увидят её после сохранения с включённой видимостью." : "Каталог пока пуст."}</p>}
-    <ul className={styles.list}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id}>
+    {edit && <details className={styles.catalogEditor}>
+      <summary className={styles.primary}><Plus aria-hidden="true" size={16} />Добавить товар</summary>
+      <EditCatalogItem />
+    </details>}
+    {items.length === 0 && <div className={styles.empty}>
+      <Package aria-hidden="true" />
+      <strong>{search || visibility !== "all" ? "Ничего не найдено" : customerTitle === "Меню" && role === "customer" ? "Меню пока пусто" : "Каталог пока пуст"}</strong>
+      {(edit || search || visibility !== "all") && <p>{search || visibility !== "all" ? "Измените поиск или сбросьте фильтр."
+        : "Добавьте первую позицию. Клиенты увидят её после сохранения с включённой видимостью."}</p>}
+    </div>}
+    <ul className={`${styles.list} ${styles.catalogList}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id}>
       {edit ? <details><summary className={styles.itemHeader}>
         <span>{item.name}<small>{rubles.format(item.price_minor / 100)}</small></span>
         <WorkStatus tone={item.visible ? "active" : "neutral"}>{item.visible ? "В каталоге" : "Скрыт"}</WorkStatus>
       </summary><EditCatalogItem item={item} /></details> : <>
-        <div><h3>{item.name}</h3>{item.description && <p>{item.description}</p>}</div>
+        <div><h3>{role === "customer" ? <Link className={styles.productLink}
+          href={sectionHref("catalog", { ...detailQuery, item: item.id })} prefetch={false}>
+          <span>{item.name}</span><ChevronRight aria-hidden="true" size={16} />
+        </Link> : item.name}</h3>{item.description && <p>{item.description}</p>}</div>
         <div className={styles.values}>
           <strong>{rubles.format(item.price_minor / 100)}</strong>
           {role === "staff" && <WorkStatus tone={item.visible && item.in_stock > 0 ? "done" : "neutral"}>{item.visible ? `${item.in_stock} шт.` : "Скрыт"}</WorkStatus>}
@@ -100,6 +112,25 @@ function CatalogView({ items, role, status, search, visibility, customerTitle, p
         </div>
       </>}
     </li>)}</ul>
+  </section>;
+}
+
+function ProductDetail({ item, back, cafe, CartButton, bookingTimes }: {
+  item: CatalogItem | null; back: string; cafe: boolean; CartButton?: CartControl; bookingTimes?: BookingTimes;
+}) {
+  return <section className={styles.productDetail} aria-labelledby="product-title">
+    <Link className={styles.secondary} href={back} prefetch={false}><ArrowLeft aria-hidden="true" size={16} />К списку</Link>
+    <h1 id="product-title">{item?.name ?? "Позиция недоступна"}</h1>
+    {item && <>
+      {cafe && <div className={styles.productArt} aria-hidden="true" />}
+      {item.description && <p>{item.description}</p>}
+      <div className={styles.summaryLine}>
+        <strong>{rubles.format(item.price_minor / 100)}</strong>
+        {item.in_stock > 0 && CartButton && <WorkStatus tone="done">В наличии</WorkStatus>}
+        <CustomerAvailability service={item.name} quantity={item.in_stock} time={bookingTimes?.get(item.id)} />
+      </div>
+      {item.in_stock > 0 && CartButton && <CartButton item={item} />}
+    </>}
   </section>;
 }
 
@@ -113,16 +144,23 @@ export async function CatalogSection({ actor, query, customerTitle = "Катал
   const search = typeof query.q === "string" ? query.q.trim().slice(0, 100) : "";
   const visibility = actor.role !== "customer" && (query.visibility === "visible" || query.visibility === "hidden") ? query.visibility : "all";
   const status = typeof query.catalog === "string" ? query.catalog : undefined;
+  const filters = { ...(search ? { q: search } : {}), ...(visibility !== "all" ? { visibility } : {}) };
+  const detailQuery = { ...filters, ...(after ? { after } : {}) };
+  if (actor.role === "customer" && typeof query.item === "string") {
+    const item = await getVisibleCatalogItem(query.item);
+    const bookingTimes = item && loadBookingTimes ? await loadBookingTimes([item.id]) : undefined;
+    return <ProductDetail item={item} back={sectionHref("catalog", detailQuery)} cafe={customerTitle === "Меню"}
+      CartButton={CartButton} bookingTimes={bookingTimes} />;
+  }
   const items = await listCatalog(actor.role !== "customer", after, search, visibility);
   const visible = items.slice(0, catalogPageSize);
   const next = items.length > catalogPageSize ? visible.at(-1)?.id : undefined;
-  const filters = { ...(search ? { q: search } : {}), ...(visibility !== "all" ? { visibility } : {}) };
   const bookingTimes = actor.role === "customer" && loadBookingTimes
     ? await loadBookingTimes(visible.map(item => item.id)) : undefined;
   return <>
     {actor.role === "admin" && SourceControl && <SourceControl actor={actor.id} />}
     <CatalogView role={actor.role} items={visible} status={status} customerTitle={customerTitle} page={page} search={search} visibility={visibility}
-      CartButton={CartButton} bookingTimes={bookingTimes} />
+      CartButton={CartButton} bookingTimes={bookingTimes} detailQuery={detailQuery} />
     {(after || next) && <nav className={styles.pagination} aria-label="Страницы каталога">
       {after && <Link href={sectionHref("catalog", filters)} prefetch={false}>Начало списка</Link>}
       {next && <Link href={sectionHref("catalog", { ...filters, after: next })} prefetch={false}>Дальше</Link>}
