@@ -147,6 +147,7 @@ function ModuleProjectPreview({ record }: { record: ModuleProject }) {
     getNextPageParam: page => page.next_cursor ?? undefined,
     initialPageParam: null as string | null,
     enabled: hasCatalog,
+    refetchOnMount: "always",
     retry: false,
   });
   const projectPath = `/max/modules/${encodeURIComponent(record.id)}`;

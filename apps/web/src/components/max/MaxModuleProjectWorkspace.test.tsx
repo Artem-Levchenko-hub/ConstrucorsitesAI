@@ -158,10 +158,17 @@ it("shows all three configured roles on the installed project and opens the live
     });
     expect(host.querySelector("iframe")?.title).toBe("Кабинет администратора");
     expect(request).toHaveBeenCalledTimes(2);
+
+    catalog.mockClear();
+    catalog.mockResolvedValue({ items: [], next_cursor: null });
+    navigation.view = "app";
+    await act(async () => render());
+    await vi.waitFor(() => expect(catalog).toHaveBeenCalledWith(project.id, null, expect.any(AbortSignal)));
   } finally {
     await act(async () => root.unmount());
     client.clear();
     navigation.view = "";
     request.mockReset();
+    catalog.mockReset();
   }
 });
