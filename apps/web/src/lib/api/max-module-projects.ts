@@ -32,6 +32,16 @@ export function openModulePreview(id: string) {
   return apiFetch<MaxPreviewSession>(`${path(id)}/preview`, { method: "POST", timeoutMs: 65_000 });
 }
 
+export type ModuleCatalogPage = {
+  items: { id: string; name: string; description: string; price_minor: number; in_stock: number }[];
+  next_cursor: string | null;
+};
+
+export function getModuleCatalog(id: string, after: string | null, signal?: AbortSignal) {
+  const query = after ? `?after=${encodeURIComponent(after)}` : "";
+  return apiFetch<ModuleCatalogPage>(`${path(id)}/catalog${query}`, { cache: "no-store", signal });
+}
+
 export function getModuleUpdate(id: string, signal?: AbortSignal, target: "composition" | "interface" = "composition") {
   const suffix = target === "interface" ? "interface/update" : "updates/latest";
   return apiFetch<RestoreOperation | null>(`${path(id)}/${suffix}`, { cache: "no-store", signal });

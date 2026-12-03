@@ -7,7 +7,10 @@ import {
 } from "lucide-react";
 import type { ModuleInterfaceDesign, ModuleTheme } from "@/lib/api/max-module-projects";
 import { composerRoles, type ComposerRole, type ModuleId, type PresetId, type compileComposition } from "@/lib/max-composer";
-import { demoCart, demoOrderStatus, demoPresets, demoTimes, formatDemoPrice, type DemoBooking, type DemoOrder } from "@/lib/max-composer-demo";
+import {
+  demoCart, demoOrderStatus, demoPresets, demoTimes, formatDemoPrice, previewQuantityLimit,
+  type DemoBooking, type DemoItem, type DemoOrder,
+} from "@/lib/max-composer-demo";
 import styles from "./max-module-composer.module.css";
 
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Администратор" } satisfies Record<ComposerRole, string>;
@@ -29,6 +32,15 @@ const roleDescription = {
   admin: "Показатели и управление",
 };
 
+export type PreviewCatalog = {
+  items: DemoItem[];
+  pending: boolean;
+  failed: boolean;
+  retry: () => void;
+  more?: () => void;
+  loadingMore?: boolean;
+};
+
 type Props = {
   preset: PresetId;
   composition: ReturnType<typeof compileComposition>;
@@ -39,6 +51,7 @@ type Props = {
   logo?: string;
   intro?: { title?: string; description?: string };
   action?: ReactNode;
+  catalog?: PreviewCatalog;
 };
 
 function previewTheme(theme?: ModuleTheme): CSSProperties | undefined {
@@ -78,7 +91,8 @@ export function MaxModulePreview(props: Props) {
     <header className={styles.previewHeader}>
       <div>
         <h2 id="module-preview-title">{draft ? "Живой предпросмотр" : "Предпросмотр"}</h2>
-        <p>{draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>
+        <p>{project ? (props.catalog ? "Каталог проекта. Действия в предпросмотре тестовые." : "Действия в предпросмотре тестовые.")
+          : draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>
       </div>
       {project && <div className={styles.sceneOptions} role="group" aria-label="Состояние макета">
         {(Object.keys(previewScenes) as PreviewScene[]).map(id => <button type="button" key={id}
@@ -113,7 +127,7 @@ function PreviewPhone({ children }: { children: ReactNode }) {
   </div>;
 }
 
-function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, role, business, scene, restoreScene }: Props & {
+function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, catalog, role, business, scene, restoreScene }: Props & {
   role: ComposerRole;
   business: ReturnType<typeof useDemoBusiness>;
   scene: PreviewScene;
@@ -128,9 +142,16 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     unavailable, setUnavailable, dayClosed, setDayClosed, assistantRole, setAssistantRole } = business;
 
   const demo = demoPresets[preset];
+  const project = layout === "project";
   const roleDesign = design?.roles[role];
   const isCustomer = role === "customer";
   const isAdmin = role === "admin";
+  const items = project ? catalog?.items ?? [] : demo.items;
+  const isHidden = (item: DemoItem) => unavailable.includes(item.id);
+  const canAdd = (item: DemoItem) => !isHidden(item) && previewQuantityLimit(item) > 0;
+  const menu = project && isCustomer ? items.filter(item => !isHidden(item)) : items;
+  const emptyCatalog = preset === "cafe" ? "Меню пока пусто." : "Каталог пока пуст.";
+  const showEmptyCatalog = menu.length === 0 && !catalog?.pending && !catalog?.failed && !catalog?.more;
   const has = (id: ModuleId) => composition.selectedModules.some(module => module.id === id);
   const visible = composition.selectedModules.filter(module => isCustomer || module.id !== "cart" || !has("orders"));
   const active = visible.find(module => module.id === selected);
@@ -161,7 +182,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const homeActive = !active && !showMore;
   const homeDescription = roleDesign?.home_description ?? (isCustomer ? intro?.description || demo.description : undefined);
 
-  const cart = demoCart(demo.items, quantities).filter(item => !unavailable.includes(item.id));
+  const cart = demoCart(items.filter(canAdd), quantities);
   const count = cart.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const receipts = [
@@ -182,8 +203,11 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     }
   }
 
-  function changeQuantity(id: string, delta: number) {
-    setQuantities(current => ({ ...current, [id]: Math.max(0, Math.min(20, (current[id] ?? 0) + delta)) }));
+  function changeQuantity(item: DemoItem, delta: number) {
+    const id = item.id;
+    setQuantities(current => ({
+      ...current, [id]: Math.max(0, Math.min(previewQuantityLimit(item), (current[id] ?? 0) + delta)),
+    }));
   }
 
   function placeOrder() {
@@ -203,7 +227,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   function reserve() {
     if (!time || dayClosed || bookings.some(booking => booking.time === time)) return;
     setBookings(current => [...current, { id: current.length + 1, time, name: demo.bookingName,
-      total: preset === "beauty" ? demo.items[0].price : 0, paid: false, done: false }]);
+      total: preset === "beauty" && !project ? demo.items[0].price : 0, paid: false, done: false }]);
     setTime(null);
     setNotice("Тестовая запись подтверждена.");
   }
@@ -251,10 +275,11 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             : isAdmin ? "Сводка" : "Моя смена")}</h4>
           {homeDescription && <p>{homeDescription}</p>}
         </header>
-        {isCustomer && primary?.id === "catalog" && <ul className={styles.menuSample}>
-          {demo.items.filter(item => !unavailable.includes(item.id)).slice(0, 2).map(item =>
+        {isCustomer && primary?.id === "catalog" && menu.some(canAdd) && <ul className={styles.menuSample}>
+          {menu.filter(canAdd).slice(0, 2).map(item =>
             <li key={item.id}><strong>{item.name}</strong><span>{formatDemoPrice(item.price)}</span></li>)}
         </ul>}
+        {isCustomer && primary?.id === "catalog" && project && showEmptyCatalog && <p>{emptyCatalog}</p>}
         {!isCustomer && <dl className={styles.homeFacts}>
           {has("cart") && <div><dt>{isAdmin ? "Заказы" : "Ждут выдачи"}</dt><dd>
             {isAdmin ? orders.length : openOrders.length}
@@ -275,24 +300,37 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             {preset === "cafe" ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
           </button>}
       </>}
-      {active?.id === "catalog" && <ul className={`${styles.demoList} ${styles.catalogDemoList}`} data-layout={screen?.layout}>
-        {demo.items.map(item => <li key={item.id}>
-          <span><strong>{item.name}</strong><small>{unavailable.includes(item.id) ? "Нет в наличии" : item.detail}</small></span>
+      {active?.id === "catalog" && <>
+        {menu.length > 0 ? <ul className={`${styles.demoList} ${styles.catalogDemoList}`} data-layout={screen?.layout}>
+          {menu.map(item => <li key={item.id}>
+          <span><strong>{item.name}</strong>{(isHidden(item) || item.stock === 0 || item.detail) &&
+            <small>{isHidden(item) ? "Скрыто в предпросмотре" : item.stock === 0 ? "Нет в наличии" : item.detail}</small>}</span>
           <span className={styles.demoActions}><strong>{formatDemoPrice(item.price)}</strong>
             {isAdmin && <button type="button" onClick={() => setUnavailable(current => current.includes(item.id)
-              ? current.filter(id => id !== item.id) : [...current, item.id])}>{unavailable.includes(item.id) ? "Показать" : "Скрыть"}</button>}
-            {isCustomer && has("cart") && !unavailable.includes(item.id) && <button type="button" className={styles.demoIcon}
-              aria-label={`Добавить «${item.name}»`} onClick={() => changeQuantity(item.id, 1)}><Plus aria-hidden="true" /></button>}
+              ? current.filter(id => id !== item.id) : [...current, item.id])}>{isHidden(item) ? "Показать" : "Скрыть"}</button>}
+            {isCustomer && has("cart") && canAdd(item) && <button type="button" className={styles.demoIcon}
+              disabled={(quantities[item.id] ?? 0) >= previewQuantityLimit(item)}
+              aria-label={`Добавить «${item.name}»`} onClick={() => changeQuantity(item, 1)}><Plus aria-hidden="true" /></button>}
           </span>
-        </li>)}
-      </ul>}
+        </li>)}</ul> : showEmptyCatalog && <p>{emptyCatalog}</p>}
+        {catalog?.pending && <p role="status">Загружаем каталог…</p>}
+        {catalog?.failed && <>
+          <p role="status">Не удалось загрузить каталог. Если приложение спит, откройте «Управление».</p>
+          <button type="button" className={styles.previewSecondary} onClick={catalog.retry}>Обновить каталог</button>
+        </>}
+        {catalog?.more && !catalog.failed && <button type="button" className={styles.previewSecondary}
+          disabled={catalog.loadingMore} onClick={catalog.more}>
+          {catalog.loadingMore ? "Загружаем…" : "Показать ещё"}
+        </button>}
+      </>}
       {active?.id === "cart" && (isCustomer ? <>
         {cart.length ? <><ul className={styles.demoList}>{cart.map(item => <li key={item.id}>
           <span><strong>{item.name}</strong><small>{formatDemoPrice(item.price)}</small></span>
           <span className={styles.demoActions}><button type="button" className={styles.demoIcon} aria-label={`Убрать «${item.name}»`}
-            onClick={() => changeQuantity(item.id, -1)}><Minus aria-hidden="true" /></button><strong>{item.quantity}</strong>
+            onClick={() => changeQuantity(item, -1)}><Minus aria-hidden="true" /></button><strong>{item.quantity}</strong>
             <button type="button" className={styles.demoIcon} aria-label={`Добавить «${item.name}»`}
-              onClick={() => changeQuantity(item.id, 1)}><Plus aria-hidden="true" /></button></span>
+              disabled={item.quantity >= previewQuantityLimit(item)}
+              onClick={() => changeQuantity(item, 1)}><Plus aria-hidden="true" /></button></span>
         </li>)}</ul><button className={styles.previewPrimary} type="button" onClick={placeOrder}>
           Оформить заказ <strong>{formatDemoPrice(subtotal)}</strong></button></>
           : <p>Корзина пока пуста. Добавьте товар в каталоге.</p>}

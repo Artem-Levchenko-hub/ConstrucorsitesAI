@@ -10,7 +10,7 @@ from yleum_api.models.generation_run import GenerationRun
 from yleum_api.models.max_module_project import MaxModuleProject
 from yleum_api.models.user import User
 from yleum_api.routers import max_module_projects, projects
-from yleum_api.schemas.max_module_apps import ModuleInstallReceipt
+from yleum_api.schemas.max_module_apps import ModuleCatalogPage, ModuleInstallReceipt
 from yleum_api.services import orchestrator_client, orchestrator_placement
 from yleum_api.services.promotion_permit import workspace_revision_digest
 
@@ -22,6 +22,7 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
     outsider = User(email="other-owner@example.test")
     db_session.add_all([owner, outsider])
     await db_session.commit()
+    owner_id = owner.id
     app.dependency_overrides[get_current_user] = lambda: owner
     monkeypatch.setattr(projects, "require_max_studio_access", AsyncMock())
     monkeypatch.setattr(projects, "assert_can_create_project", AsyncMock())
@@ -53,10 +54,12 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
 
     installer = AsyncMock(side_effect=transport)
     monkeypatch.setattr(orchestrator_client, "project_cell_module_install", installer)
+    catalog = AsyncMock(return_value=ModuleCatalogPage(items=[]))
+    monkeypatch.setattr(orchestrator_client, "project_cell_module_catalog", catalog)
     payload = {
         "request_id": str(uuid4()),
         "name": "Проверка онлайн-записи",
-        "composition": {"preset": "beauty", "modules": ["booking"]},
+        "composition": {"preset": "beauty", "modules": ["catalog", "booking"]},
     }
     initial = await client.post("/api/max/module-projects", json=payload)
     assert initial.status_code == 201, initial.text
@@ -70,9 +73,13 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
     app.dependency_overrides[get_current_user] = lambda: outsider
     denied = await client.post(f"{path}/install")
     assert denied.status_code == 404
+    assert (await client.get(f"{path}/catalog")).status_code == 404
+    catalog.assert_not_awaited()
     installer.assert_not_awaited()
 
     app.dependency_overrides[get_current_user] = lambda: owner
+    assert (await client.get(f"{path}/catalog")).status_code == 409
+    catalog.assert_not_awaited()
     response = await client.post(f"{path}/install")
     assert response.status_code == 200 and response.json()["state"] == "preparing", response.text
     interrupted = await client.get(path)
@@ -83,6 +90,17 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
     assert status.status_code == 200 and status.json()["state"] == "ready", status.text
     assert (await client.post(f"{path}/install")).json() == status.json()
     assert installer.await_count == 4
+    cursor = uuid4()
+    catalog_response = await client.get(f"{path}/catalog", params={"after": str(cursor)})
+    assert catalog_response.status_code == 200 and catalog_response.json() == {
+        "items": [], "next_cursor": None,
+    }
+    assert catalog_response.headers["cache-control"] == "no-store"
+    module_record = await db_session.scalar(select(MaxModuleProject))
+    assert module_record is not None
+    catalog.assert_awaited_once_with(
+        module_record.workspace_id, module_record.project_id, owner_id, cursor, host="commerce",
+    )
     assert await db_session.scalar(select(func.count()).select_from(MaxModuleProject)) == 1
     assert await db_session.scalar(select(func.count()).select_from(GenerationRun)) == 0
 

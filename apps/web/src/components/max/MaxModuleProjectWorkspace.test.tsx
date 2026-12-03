@@ -3,7 +3,7 @@ import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import {
-  installModuleProject, moduleInterfaceQuery, moduleProjectQueryKey, moduleThemeQuery, openModulePreview,
+  getModuleCatalog, installModuleProject, moduleInterfaceQuery, moduleProjectQueryKey, moduleThemeQuery, openModulePreview,
   type ModuleInterfaceState, type ModuleProject, type ModuleThemeState,
 } from "@/lib/api/max-module-projects";
 import { MaxModuleProjectWorkspace } from "./MaxModuleProjectWorkspace";
@@ -20,6 +20,7 @@ vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
   installModuleProject: vi.fn(),
   openModulePreview: vi.fn(),
+  getModuleCatalog: vi.fn(),
 }));
 
 it("waits through an active install and only offers continuation when it was interrupted", async () => {
@@ -87,6 +88,8 @@ it("shows all three configured roles on the installed project and opens the live
   let connect: (value: Awaited<ReturnType<typeof openModulePreview>>) => void = () => {};
   request.mockRejectedValueOnce(new Error("Preview unavailable"))
     .mockReturnValueOnce(new Promise(resolve => { connect = resolve; }));
+  const catalog = vi.mocked(getModuleCatalog);
+  catalog.mockResolvedValue({ items: [], next_cursor: null });
   const host = document.createElement("div");
   const root = createRoot(host);
   const render = () => root.render(<StrictMode><QueryClientProvider client={client}>
@@ -111,7 +114,22 @@ it("shows all three configured roles on the installed project and opens the live
     expect(menuButton).toBeDefined();
     await act(async () => menuButton?.click());
     expect(screens[0].querySelector("h4")?.textContent).toBe("Блюда");
-    expect(screens[0].querySelector("ul[data-layout=cards]")?.textContent).toContain("Капучино");
+    await vi.waitFor(() => expect(screens[0].textContent).toContain("Меню пока пусто."));
+    expect(screens[0].textContent).not.toContain("Капучино");
+    expect(catalog).toHaveBeenCalledWith(project.id, null, expect.any(AbortSignal));
+    catalog.mockResolvedValue({ items: [
+      { id: "latte", name: "Латте с фисташкой", description: "250 мл", price_minor: 27750, in_stock: 1 },
+      { id: "cake", name: "Медовик", description: "", price_minor: 29000, in_stock: 0 },
+    ], next_cursor: null });
+    await act(async () => { await client.invalidateQueries({ queryKey: ["max-module-catalog", project.id] }); });
+    await vi.waitFor(() => expect(screens[0].querySelector("ul[data-layout=cards]")?.textContent)
+      .toContain("277,5 ₽"));
+    expect(screens[0].textContent).toContain("Латте с фисташкой");
+    expect(screens[0].textContent).toContain("МедовикНет в наличии");
+    expect(screens[0].querySelector('[aria-label="Добавить «Медовик»"]')).toBeNull();
+    const add = screens[0].querySelector<HTMLButtonElement>('[aria-label="Добавить «Латте с фисташкой»"]')!;
+    await act(async () => add.click());
+    expect(add.disabled).toBe(true);
     const scenes = host.querySelector('[aria-label="Состояние макета"]');
     const errorScene = [...(scenes?.querySelectorAll("button") ?? [])].find(button => button.textContent === "Ошибка");
     await act(async () => errorScene?.click());

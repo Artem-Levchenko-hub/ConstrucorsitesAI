@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, BriefcaseBusiness, Check, Circle, LayoutDashboard, LoaderCircle, Rocket, Smartphone, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import {
-  getModuleProject, installModuleProject, moduleInterfaceQuery, moduleProjectQueryKey, moduleThemeQuery, openModulePreview,
+  getModuleCatalog, getModuleProject, installModuleProject, moduleInterfaceQuery, moduleProjectQueryKey, moduleThemeQuery, openModulePreview,
   type ModuleProject,
 } from "@/lib/api/max-module-projects";
 import { compileComposition, integrations, modules, presets } from "@/lib/max-composer";
@@ -140,9 +140,29 @@ function InstalledModules({ record, projectPath }: { record: ModuleProject; proj
 function ModuleProjectPreview({ record }: { record: ModuleProject }) {
   const design = useQuery(moduleInterfaceQuery(record));
   const theme = useQuery(moduleThemeQuery(record.id));
+  const hasCatalog = record.composition.modules.includes("catalog");
+  const catalog = useInfiniteQuery({
+    queryKey: ["max-module-catalog", record.id, record.snapshot_id],
+    queryFn: ({ pageParam, signal }) => getModuleCatalog(record.id, pageParam, signal),
+    getNextPageParam: page => page.next_cursor ?? undefined,
+    initialPageParam: null as string | null,
+    enabled: hasCatalog,
+    retry: false,
+  });
   const projectPath = `/max/modules/${encodeURIComponent(record.id)}`;
   return <MaxModulePreview layout="project" projectName={record.name} preset={record.composition.preset}
     composition={compileComposition(record.composition)} design={design.data?.design} theme={theme.data?.theme}
+    catalog={hasCatalog ? {
+      items: catalog.data?.pages.flatMap(page => page.items.map(item => ({
+        id: item.id, name: item.name, detail: item.description,
+        price: item.price_minor / 100, stock: item.in_stock,
+      }))) ?? [],
+      pending: catalog.isPending,
+      failed: catalog.isError,
+      retry: () => void (catalog.isFetchNextPageError ? catalog.fetchNextPage() : catalog.refetch()),
+      more: catalog.hasNextPage ? () => void catalog.fetchNextPage() : undefined,
+      loadingMore: catalog.isFetchingNextPage,
+    } : undefined}
     action={<div className={styles.previewActions}>
       <Button asChild variant="outline"><a href="#module-interface-title"><Sparkles aria-hidden="true" />ИИ-фронтенд</a></Button>
       <Button asChild><Link href={projectPanel(projectPath, "publish")}><Rocket aria-hidden="true" />К публикации</Link></Button>

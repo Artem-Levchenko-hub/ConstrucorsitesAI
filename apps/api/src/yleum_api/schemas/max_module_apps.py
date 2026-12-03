@@ -90,6 +90,19 @@ class ModuleProjectPublic(StrictInput):
     snapshot_id: UUID | None = None
 
 
+class ModuleCatalogItem(StrictInput):
+    id: UUID
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(max_length=1200)
+    price_minor: int = Field(ge=0, le=1_000_000_000)
+    in_stock: int = Field(ge=0, le=1_000_000)
+
+
+class ModuleCatalogPage(StrictInput):
+    items: list[ModuleCatalogItem] = Field(max_length=30)
+    next_cursor: UUID | None = None
+
+
 class PrepareModuleUpdate(StrictInput):
     request_id: UUID
     expected_snapshot_id: UUID

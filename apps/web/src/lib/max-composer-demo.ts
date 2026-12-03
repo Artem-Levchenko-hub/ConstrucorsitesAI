@@ -1,6 +1,6 @@
 import type { PresetId } from "./max-composer";
 
-export type DemoItem = { id: string; name: string; detail: string; price: number };
+export type DemoItem = { id: string; name: string; detail: string; price: number; stock?: number };
 export type DemoOrder = { id: number; name: string; total: number; status: "accepted" | "ready" | "completed"; paid: boolean };
 export type DemoBooking = { id: number; time: string; name: string; total: number; paid: boolean; done: boolean };
 
@@ -32,12 +32,15 @@ export const demoPresets = {
 } satisfies Record<PresetId, { title: string; description: string; items: DemoItem[]; bookingName: string }>;
 
 export function demoCart(items: DemoItem[], quantities: Record<string, number>) {
-  return items.filter(item => (quantities[item.id] ?? 0) > 0).map(item => ({
-    ...item, quantity: quantities[item.id] ?? 0,
-  }));
+  return items.flatMap(item => {
+    const quantity = Math.min(quantities[item.id] ?? 0, previewQuantityLimit(item));
+    return quantity > 0 ? [{ ...item, quantity }] : [];
+  });
 }
 
-const rubles = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
+export function previewQuantityLimit({ stock }: DemoItem) { return Math.min(stock ?? 20, 20); }
+
+const rubles = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 export function formatDemoPrice(price: number) { return `${rubles.format(price)} ₽`; }
 
 export const demoOrderStatus = { accepted: "Принят", ready: "Готов к выдаче", completed: "Выдан" } as const;

@@ -31,6 +31,7 @@ from yleum_api.schemas.max_module_apps import (
     AssistantSettings,
     AssistantSettingsUpdate,
     CreateModuleProject,
+    ModuleCatalogPage,
     ModuleComposition,
     ModuleInstallBinding,
     ModuleInstallState,
@@ -635,3 +636,24 @@ async def preview_module_project(
     return MaxPreviewSessionPublic(
         url=preview.bootstrap_url, expires_at=datetime.fromisoformat(preview.expires_at)
     )
+
+
+@router.get("/{project_id}/catalog", response_model=ModuleCatalogPage)
+async def get_module_catalog(
+    project_id: UUID,
+    response: Response,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+    after: UUID | None = None,
+) -> ModuleCatalogPage:
+    response.headers["Cache-Control"] = "no-store"
+    project, record, workspace = await _owned(session, project_id, current_user.id)
+    if (
+        workspace.state not in {"ready", "stopped"}
+        or "catalog" not in record.composition["modules"]
+    ):
+        raise ApiError("conflict", "Каталог пока недоступен", 409)
+    binding = (workspace.id, project.id, current_user.id, after)
+    host = workspace.orchestrator
+    await session.rollback()
+    return await orch.project_cell_module_catalog(*binding, host=host)

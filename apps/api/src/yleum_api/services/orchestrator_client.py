@@ -30,7 +30,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from yleum_api.core.config import get_settings
 from yleum_api.core.errors import ApiError
-from yleum_api.schemas.max_module_apps import ModuleInstallBinding, ModuleInstallReceipt
+from yleum_api.schemas.max_module_apps import (
+    ModuleCatalogPage,
+    ModuleInstallBinding,
+    ModuleInstallReceipt,
+)
 from yleum_api.schemas.restoration import (
     RestorationAdaptationActivationCommand,
     RestorationAdaptationActivationOffer,
@@ -2909,6 +2913,22 @@ async def project_cell_module_install(
     ):
         raise OrchestratorUnavailable("Orchestrator returned a different module installation")
     return receipt
+
+
+async def project_cell_module_catalog(
+    workspace_id: UUID, project_id: UUID, owner_id: UUID, after: UUID | None, *, host: str,
+) -> ModuleCatalogPage:
+    params = {"project_id": str(project_id), "owner_id": str(owner_id)}
+    if after is not None:
+        params["after"] = str(after)
+    payload = await _request(
+        "GET", f"/internal/workspaces/{workspace_id}/draft/catalog",
+        params=params, host=host, timeout=12.0,
+    )
+    try:
+        return ModuleCatalogPage.model_validate(payload)
+    except ValidationError as exc:
+        raise OrchestratorUnavailable("Invalid module catalog page") from exc
 
 
 async def project_cell_start_owner_preview(
