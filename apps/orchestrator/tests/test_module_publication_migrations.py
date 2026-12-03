@@ -139,6 +139,12 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
                     plan.binding, pending, old, target[1:],
                 )
 
+            # Backup restoration strips per-schema default ACLs. The transition
+            # must still grant the runtime exactly the new module's tables.
+            await live.execute("""
+                ALTER DEFAULT PRIVILEGES FOR ROLE omnia_project_owner IN SCHEMA public
+                  REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLES FROM omnia_project_runtime;
+            """)
             statements = tuple(pending[path] for path, _ in plan.migrations)
             await live.execute("BEGIN")
             await live.execute(_transition_sql(statements, plan))

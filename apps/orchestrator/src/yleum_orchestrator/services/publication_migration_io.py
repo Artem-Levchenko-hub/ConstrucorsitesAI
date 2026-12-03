@@ -277,10 +277,13 @@ def _transition_sql(statements: tuple[str, ...], module: ModulePublicationPlan |
     sql = ";".join(statements) + ";"
     if module is None:
         return sql
-    # Match the ownership and default runtime grants of the project database.
+    tables = ",".join("public." + identifier(name) for name in module.new_tables)
+    # Apply the runtime privileges of a normal module installation explicitly.
+    # The restored verification copy has no archived default ACLs.
     return (
         f"SET LOCAL ROLE {PROJECT_OWNER_ROLE}; SET LOCAL search_path=public,pg_catalog;"
-        f"{sql} RESET ROLE; SET LOCAL search_path=pg_catalog,public;"
+        f"{sql} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE {tables} "
+        f"TO {PROJECT_RUNTIME_ROLE}; RESET ROLE; SET LOCAL search_path=pg_catalog,public;"
     )
 
 
@@ -520,6 +523,10 @@ class PublicationMigrationIO:
                 pending = dict(module.migrations)
                 statements = tuple(package_files.values())
                 catalog: tuple[tuple[str, tuple[str, ...]], ...] = ()
+                # The sandbox backup strips ownership and ACLs for old tables.
+                # Reproduce only the ability of the project owner to add foreign keys.
+                prior_tables = ",".join("public." + identifier(table.name) for table in live_tables)
+                restored.sql(f"GRANT REFERENCES ON TABLE {prior_tables} TO {PROJECT_OWNER_ROLE};")
             else:
                 plan = resolve_additive(
                     binding,

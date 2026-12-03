@@ -488,7 +488,12 @@ async def test_real_module_update_recovers_commit_and_keeps_new_orders(real_migr
     status = await case.controller.prepare(case.request, str(uuid4()))
     await case.controller.drain()
     status = case.controller.get(case.request.project_id, case.request.owner_id)
-    assert status.state == "prepared" and status.backup_verified, case.failed_require_codes
+    diagnostic = case.controller._load(case.request.project_id, status.operation_id).get(
+        "failure_diagnostic"
+    )
+    assert status.state == "prepared" and status.backup_verified, (
+        diagnostic, case.failed_require_codes[-6:],
+    )
     assert status.tables == ["module_online_payments"] and status.fields == []
     assert case.live.full_schema() == original_schema
     case.live.sql("INSERT INTO public.orders VALUES(5,250,'placed after backup');")
