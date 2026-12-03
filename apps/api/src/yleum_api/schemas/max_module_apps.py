@@ -96,6 +96,9 @@ class ModuleCatalogItem(StrictInput):
     description: str = Field(max_length=1200)
     price_minor: int = Field(ge=0, le=1_000_000_000)
     in_stock: int = Field(ge=0, le=1_000_000)
+    category: str = Field(default="", max_length=48)
+    photo: str = Field(default="", max_length=2048)
+    bookable: bool = False
 
 
 class ModuleCatalogPage(StrictInput):

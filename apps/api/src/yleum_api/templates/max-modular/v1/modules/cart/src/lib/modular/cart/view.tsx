@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { revalidatePath } from "next/cache";
+import installed from "@/lib/modular/composition.json";
+import commerce from "@/lib/modular/catalog/commerce.module.css";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { resolveModuleActor, type ModuleActor, type ModuleTransactionControl, type ModuleViewProps } from "@/lib/modular/actor";
@@ -6,14 +9,23 @@ import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
 import { WorkStatus } from "@/lib/modular/workflow";
 import type { CatalogItem } from "@/lib/modular/catalog/store";
-import { changeCart, changeOrder, checkout, listOrders, loadCart, readOrderFilter, type Order, type OrderFilter } from "./store";
+import { repeatOrder, changeCart, changeOrder, placeOrder, listOrders, loadCart, readOrderFilter, type Order, type OrderFilter } from "./store";
 import styles from "@/app/module-app.module.css";
+
+const historySection = installed.install_order.includes("orders") ? "orders" : "cart";
+const payments = installed.install_order.includes("payments");
+const cafe = installed.composition.preset === "cafe";
 
 async function cartAction(form: FormData) {
   "use server";
   const actor = await resolveModuleActor();
   if (!actor) redirect("/");
-  const state = form.has("request") ? await checkout(actor, form) : await changeCart(actor, form);
+  if (form.has("repeat")) {
+    const cart = await repeatOrder(actor, form.get("repeat"));
+    redirect(sectionHref("cart", { cart }, "cart-title"));
+  }
+  const state = form.has("request") ? await placeOrder(actor, form) : await changeCart(actor, form);
+  if (typeof state !== "string") redirect(sectionHref(historySection, { order: state.id }));
   redirect(sectionHref("cart", { cart: state }, "cart-title"));
 }
 
@@ -24,24 +36,42 @@ async function orderAction(form: FormData) {
   const status = await changeOrder(actor, form);
   const from = form.get("from") === "orders" ? "orders" : "cart";
   const filter = readOrderFilter(form.get("filter"), actor.role === "staff" ? "active" : "all");
-  redirect(sectionHref(from, { [from]: status, ...(from === "orders" ? { filter } : {}) }, `${from}-title`));
+  const order = form.has("focused") ? String(form.get("order")) : undefined;
+  redirect(sectionHref(from, { [from]: status, ...(order ? { order } : {}), ...(from === "orders" ? { filter } : {}) }, `${from}-title`));
 }
 
-export function CatalogCartButton({ item }: { item: CatalogItem }) {
-  return <form className={styles.form} action={cartAction}>
+async function changeFromMenu(form: FormData) {
+  "use server";
+  const actor = await resolveModuleActor();
+  if (!actor) redirect("/");
+  if (await changeCart(actor, form) !== "changed") redirect(sectionHref("cart", { cart: "unavailable" }));
+  // Refresh the current menu, including its total, without losing the search, page or scroll.
+  revalidatePath("/");
+}
+
+export function CatalogCartButton({ item, quantity, detail }: { item: CatalogItem; quantity: number; detail?: boolean }) {
+  return <form className={styles.form} action={changeFromMenu}>
     <input type="hidden" name="item" value={item.id} />
-    <button type="submit" name="quantity" value="add">В корзину</button>
+    {quantity ? <div className={styles.stepper} role="group" aria-label={item.name}>
+      <button type="submit" name="quantity" value="subtract" className={styles.secondaryAction}
+        aria-label={`Уменьшить количество · ${item.name}`}>−</button>
+      <output aria-label="В корзине">{quantity}</output>
+      <button type="submit" name="quantity" value="add" className={styles.secondaryAction}
+        disabled={quantity >= Math.min(99, item.in_stock)} aria-label={`Увеличить количество · ${item.name}`}>+</button>
+    </div> : <button type="submit" name="quantity" value="add" className={detail ? undefined : commerce.add}
+      aria-label={`В корзину · ${item.name}`}>{detail ? `Добавить за ${rubles.format(item.price_minor / 100)}` : "+"}</button>}
   </form>;
 }
 
 const orderStatus = { submitted: "Принят", ready: "Готов к выдаче", collected: "Выдан", cancelled: "Отменён" };
 const orderDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-function OrderAction({ order, from, cancel, filter }: { order: Order; from: "orders" | "cart"; cancel?: boolean; filter?: OrderFilter }) {
+function OrderAction({ order, from, cancel, filter, focused }: { focused?: boolean; order: Order; from: "orders" | "cart"; cancel?: boolean; filter?: OrderFilter }) {
   return <form className={styles.form} action={orderAction}>
     <input type="hidden" name="order" value={order.id} />
     <input type="hidden" name="status" value={order.status} />
     <input type="hidden" name="from" value={from} />
+    {focused && <input type="hidden" name="focused" value="1" />}
     {filter && <input type="hidden" name="filter" value={filter} />}
     <button type="submit" name="intent" value={cancel ? "cancel" : "advance"}
       className={cancel ? styles.secondaryAction : undefined}>
@@ -50,25 +80,62 @@ function OrderAction({ order, from, cancel, filter }: { order: Order; from: "ord
   </form>;
 }
 
-export function OrderList({ orders, actor, from, filter, Notification }: {
+function needsPayment(order: Order) {
+  return payments && order.status !== "cancelled" && Number(order.total_minor) > 0 && !order.paid;
+}
+
+export async function ActiveOrders({ actor }: ModuleViewProps) {
+  if (actor.role !== "customer") return null;
+  const orders = await listOrders(actor, "active");
+  if (!orders.length) return null;
+  return <section aria-label="Текущие заказы" className={commerce.active}>
+    {orders.slice(0, 2).map(order => <Link key={order.id} prefetch={false}
+      href={sectionHref(historySection, { order: order.id })}>
+      <strong>{orderStatus[order.status]} · № {order.id.slice(0, 8)}</strong>
+      <span>{needsPayment(order) ? "К оплате" : order.paid ? "Оплачено" : "Сумма"} · {rubles.format(Number(order.total_minor) / 100)} →</span>
+    </Link>)}
+    {orders.length > 2 && <Link href={sectionHref(historySection)} prefetch={false}>Все заказы</Link>}
+  </section>;
+}
+
+function OrderPayment({ order, customer }: { order: Order; customer: boolean }) {
+  const collect = !customer && !order.paid && order.status === "ready";
+  return <Link className={collect ? styles.primary : styles.scheduleLink}
+    href={sectionHref("payments", { kind: "order", subject: order.id })} prefetch={false}>
+    {order.paid ? "Оплачено · Детали" : collect ? "Принять оплату" : customer ? "Перейти к оплате" : "К оплате"}
+    {!order.paid && ` · ${rubles.format(Number(order.total_minor) / 100)}`}
+  </Link>;
+}
+
+export function OrderList({ orders, actor, from, filter, Notification, focused }: {
+  focused?: boolean;
   orders: Order[]; actor: ModuleActor; from: "orders" | "cart"; filter?: OrderFilter; Notification?: ModuleTransactionControl;
 }) {
-  if (!orders.length) return <p className={styles.empty}>{filter === "active" ? "Нет заказов в работе."
+  if (!orders.length) return <p className={styles.empty}>{focused ? "Заказ недоступен." : filter === "active" ? "Нет заказов в работе."
     : filter && filter !== "all" ? "В этом разделе пока нет заказов." : "Заказов пока нет."}</p>;
   return <ul className={styles.list}>{orders.map(order => <li key={order.id} className={styles.item}>
     <header className={styles.itemHeader}>
       <div><h3>Заказ № {order.id.slice(0, 8)}</h3><time dateTime={order.created_at.toISOString()}>{orderDate.format(order.created_at)}</time></div>
       <WorkStatus tone={order.status === "ready" ? "done" : order.status === "submitted" ? "active" : "neutral"}>{orderStatus[order.status]}</WorkStatus>
     </header>
+    {order.preferred_time && <p><strong>Пожелание по времени</strong> · {order.preferred_time}</p>}
+    {order.note && <p><strong>Комментарий</strong> · {order.note}</p>}
     <ul className={styles.lines}>{order.names.map((name, index) => <li key={index}>{name}</li>)}</ul>
     <p className={styles.summaryLine}><span>Сумма заказа</span><strong>{rubles.format(Number(order.total_minor) / 100)}</strong></p>
-    {actor.role !== "customer" && (order.status === "submitted" || order.status === "ready") &&
-      <OrderAction order={order} from={from} filter={filter} />}
-    {(order.status === "submitted" || (order.status === "ready" && actor.role !== "customer")) &&
+    {actor.role === "customer" && order.status === "collected" && <form className={styles.form} action={cartAction}>
+      <button type="submit" name="repeat" value={order.id} className={styles.secondaryAction}>Повторить в корзину</button>
+    </form>}
+    {focused && actor.role === "customer" && order.status === "ready" && <p>При получении назовите номер заказа.</p>}
+    {(needsPayment(order) || order.paid) && <div className={commerce.payment}>
+      <OrderPayment order={order} customer={actor.role === "customer"} />
+    </div>}
+    {actor.role !== "customer" && (order.status === "submitted" || (order.status === "ready" && !needsPayment(order))) &&
+      <OrderAction focused={focused} order={order} from={from} filter={filter} />}
+    {!order.paid && (order.status === "submitted" || (order.status === "ready" && actor.role !== "customer")) &&
       <details className={styles.orderCancel}>
         <summary>Отменить заказ</summary>
         <p>Товары из заказа снова появятся в наличии.</p>
-        <OrderAction order={order} from={from} filter={filter} cancel />
+        <OrderAction focused={focused} order={order} from={from} filter={filter} cancel />
       </details>}
     {actor.role === "customer" && order.status !== "cancelled" && Notification &&
       <Notification actor={actor.id} kind="order" subject={order.id} />}
@@ -93,13 +160,25 @@ export function OrderFeedback({ status }: { status: ModuleViewProps["query"][str
 const cartFeedback: Record<string, string> = {
   placed: "Заказ принят.",
   changed: "Корзина обновлена.",
-  "quote-changed": "Цена или наличие изменились. Проверьте корзину перед заказом.",
+  repeated: "Позиции добавлены. Проверьте корзину и подтвердите новый заказ.",
+  "repeat-changed": "Название или цена изменились. Проверьте актуальные позиции и сумму перед заказом.",
+  "repeat-unavailable": "Этот состав сейчас недоступен. Выберите позиции заново.",
+  "cart-not-empty": "В корзине уже есть позиции. Мы сохранили ваш выбор. Повторить прошлый заказ можно в пустую корзину.",
+  "quote-changed": "Состав, цена или наличие изменились. Заказ не отправлен. Проверьте обновлённую сумму и оформите заказ ещё раз.",
 };
 
 export async function CartSection({ actor, query, hasOrderHistory, hasPayments, Notification }:
   ModuleViewProps & { hasOrderHistory?: boolean; hasPayments?: boolean; Notification?: ModuleTransactionControl }) {
   const status = typeof query.cart === "string" && Object.hasOwn(cartFeedback, query.cart) ? cartFeedback[query.cart] : undefined;
   const customer = actor.role === "customer";
+  if (!hasOrderHistory && typeof query.order === "string") {
+    return <section className={styles.section} aria-labelledby="cart-title">
+      <h2 id="cart-title">Самовывоз</h2>
+      <Link className={styles.secondary} href={sectionHref("cart")} prefetch={false}>К списку</Link>
+      <OrderFeedback status={query.cart} />
+      <OrderList focused orders={await listOrders(actor, "all", query.order)} actor={actor} from="cart" Notification={Notification} />
+    </section>;
+  }
   const cart = customer ? await loadCart(actor) : null;
   const queue = !hasOrderHistory ? await listOrders(actor, actor.role === "staff" ? "active" : "all") : [];
 
@@ -107,6 +186,9 @@ export async function CartSection({ actor, query, hasOrderHistory, hasPayments, 
     <h2 id="cart-title">{customer ? "Корзина" : "Заказы на самовывоз"}</h2>
     {status ? <p role="status">{status}</p> : query.cart === "unavailable" && customer
       ? <p role="status">Не получилось изменить корзину. Проверьте доступное количество.</p> : <OrderFeedback status={query.cart} />}
+    {cart && cart.lines.length > 0 && <Link className={styles.scheduleLink} href={sectionHref("catalog")} prefetch={false}>
+      {cafe ? "Добавить из меню" : "Добавить из каталога"}
+    </Link>}
     {cart && (cart.lines.length ? <>
       <ul className={styles.list}>{cart.lines.map(line => <li key={line.id} className={styles.item}>
         <header className={styles.itemHeader}>
@@ -131,14 +213,19 @@ export async function CartSection({ actor, query, hasOrderHistory, hasPayments, 
         <input type="hidden" name="request" value={randomUUID()} />
         <input type="hidden" name="quote" value={cart.quote} />
         <p className={styles.summaryLine}><span>Итого</span><strong>{rubles.format(cart.amount / 100)}</strong></p>
-        <button type="submit" disabled={!cart.available}>Оформить заказ</button>
+        {cafe && <>
+          <label>Когда удобно забрать?
+            <input name="time" maxLength={64} placeholder="Например, сегодня к 14:30" />
+            <small>Пожелание для кафе. Перед визитом дождитесь статуса «Готов к выдаче».</small>
+          </label>
+          <label>Комментарий для кафе<textarea name="note" maxLength={300} rows={2} placeholder="Необязательно" /></label>
+        </>}
+        <p>Самовывоз{hasPayments && cart.amount > 0 ? " · Оплата после оформления" : ""}</p>
+        <button type="submit" disabled={!cart.available}>Заказать за {rubles.format(cart.amount / 100)}</button>
       </form>
     </> : <p><Link className={styles.scheduleLink} href={sectionHref("catalog")} prefetch={false}>
-      {query.cart === "placed" ? "Вернуться в каталог" : "Выбрать товары в каталоге"}
+      {cafe ? "Выбрать из меню" : "Выбрать товары в каталоге"}
     </Link></p>)}
-    {customer && hasPayments && query.cart === "placed" && <p>
-      <Link className={styles.primary} href={sectionHref("payments")} prefetch={false}>Перейти к оплате</Link>
-    </p>}
     {hasOrderHistory ? <p><Link className={styles.scheduleLink} href={sectionHref("orders")} prefetch={false}>Открыть список заказов</Link></p>
       : <OrderList orders={queue} actor={actor} from="cart" Notification={Notification} />}
   </section>;

@@ -559,3 +559,56 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
   .projectSummary { padding: 16px; min-height: 162px; }
   .frameStage { padding: 4px; }
 }
+
+/* The three views share test actions. Narrow layouts keep each phone mounted
+   so switching roles preserves its scroll position and form state. */
+.preview .roleTabs { display: none; }
+@container (max-width: 680px) {
+  .preview .roleTabs { display: flex; justify-content: center; margin: 0 10px 10px; }
+  .preview .roleTabs button { min-height: 44px; }
+  .rolePreview[data-current-phone="false"] { display: none; }
+}
+.preview[data-preset="cafe"] .appBody { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.preview[data-preset="cafe"] .miniApp[data-role="customer"] .screenHeadline h4 {
+  font: 500 1.7rem/1.1 var(--preview-heading-font, Georgia, serif);
+  letter-spacing: -.022em;
+}
+.preview[data-preset="cafe"] .miniApp:not([data-role="customer"]) .appBody h4 { font-family: inherit; }
+.preview[data-preset="cafe"] .appBody h5 { font-weight: 650; font-size: .96rem; }
+.preview[data-preset="cafe"] .demoList small { color: var(--preview-muted); font-size: .8rem; }
+.preview[data-preset="cafe"] .demoList li + li { border-color: var(--preview-line); }
+.preview[data-preset="cafe"] .catalogDemoList li { padding-block: 12px; align-items: center; }
+.preview[data-preset="cafe"] .catalogDemoList li > span:not(.demoActions) { flex: 1 1 7rem; min-width: 0; }
+.preview[data-preset="cafe"] .catalogDemoList .productLink { min-height: 44px; font-size: 1rem; line-height: 1.22; }
+.preview[data-preset="cafe"] .demoActions { flex-wrap: wrap; justify-content: space-between; margin-inline-start: auto; }
+.preview[data-preset="cafe"] .demoActions:has(.quantity strong) { width: 100%; }
+.preview[data-preset="cafe"] .demoSetting input:not([type="checkbox"]) {
+  min-height: 44px; background: var(--preview-paper); border-color: var(--preview-line); font-weight: 400;
+}
+.productPhoto { display: block; width: 56px; aspect-ratio: 1; object-fit: cover; border-radius: var(--preview-radius, 10px); }
+.productDetail .productPhoto, .demoList[data-layout="cards"] .productPhoto { width: 100%; aspect-ratio: 4 / 3; }
+.quantity { display: inline-flex; align-items: center; gap: 6px; }
+.demoList .quantity button { width: 44px; min-height: 44px; justify-content: center; padding: 0; border-radius: 50%; }
+.quantity svg { width: 18px; height: 18px; }
+.basketBar { padding: 8px 10px; border-top: 1px solid var(--preview-line); background: var(--preview-paper); }
+.basketBar strong { margin-left: auto; }
+.resume, .summaryRows button, .queueTop {
+  width: 100%; display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; text-align: left; flex-wrap: wrap;
+}
+.resume, .summaryRows button { cursor: pointer; min-height: 48px; }
+.resume { padding: 10px; border-radius: var(--preview-radius, 10px); background: var(--preview-tonal); color: var(--preview-brand); }
+.summaryRows button + button { border-top: 1px solid var(--preview-line); }
+.summaryRows button:hover { color: var(--preview-brand); }
+.resume svg, .summaryRows svg { width: 17px; height: 17px; }
+.demoList.queue > li, .review { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding-block: 12px; }
+.demoList.queue > li:first-child { padding-top: 0; }
+.queueTop span { color: var(--preview-muted, var(--composer-muted)); font-size: .8rem; }
+.demoList.queue button.previewPrimary { background: var(--preview-accent, var(--preview-brand)); color: var(--preview-on-accent, white); }
+.review { padding: 14px; border-radius: var(--preview-radius, 12px); background: var(--preview-paper); border: 1px solid var(--preview-line); }
+.review a.previewPrimary { display: flex; align-items: center; }
+
+.screenHeadline:has(.coffeeArt) { grid-template-columns: minmax(0, 1fr) 66px; align-items: center; }
+.screenHeadline .coffeeArt { width: 66px; }
+.preview[data-preset="cafe"] .quantity button:last-child:not(:disabled) { background: var(--preview-accent); color: var(--preview-on-accent, white); }
+.queue summary { cursor: pointer; min-height: 44px; padding-block: 10px; color: var(--preview-muted, var(--composer-muted)); }

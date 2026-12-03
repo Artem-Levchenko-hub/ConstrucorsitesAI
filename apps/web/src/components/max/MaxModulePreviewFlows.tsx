@@ -1,0 +1,158 @@
+import { useState } from "react";
+import { ArrowRight, CalendarDays, ChevronRight, Minus, Plus } from "lucide-react";
+import { demoOrderStatus, demoTimes, formatDemoPrice, previewQuantityLimit,
+  type DemoBooking, type DemoItem, type DemoOrder } from "@/lib/max-composer-demo";
+import type { ModuleId } from "@/lib/max-composer";
+import styles from "./max-module-composer.module.css";
+
+export function Quantity({ item, count, change }: {
+  item: DemoItem; count: number; change: (item: DemoItem, delta: number) => void;
+}) {
+  return <span className={styles.quantity}>
+    {count > 0 && <>
+      <button type="button" aria-label={`Убрать «${item.name}»`} onClick={() => change(item, -1)}><Minus aria-hidden="true" /></button>
+      <strong aria-live="polite">{count}</strong>
+    </>}
+    <button type="button" aria-label={`Добавить «${item.name}»`} disabled={count >= previewQuantityLimit(item)}
+      onClick={() => change(item, 1)}><Plus aria-hidden="true" /></button>
+  </span>;
+}
+
+export function OrderList({ orders, advance, pay, cancel, empty = "Тестовых заказов пока нет." }: {
+  orders: DemoOrder[];
+  advance?: (order: DemoOrder) => void;
+  pay?: (order: DemoOrder) => void;
+  cancel?: (order: DemoOrder) => void;
+  empty?: string;
+}) {
+  return orders.length ? <ul className={`${styles.demoList} ${styles.queue}`}>{orders.map(order => {
+    const cancelled = order.status === "cancelled";
+    const due = !cancelled && pay && !order.paid && order.total > 0;
+    return <li key={order.id}>
+      <div className={styles.queueTop}><strong>Заказ №{order.id}</strong><span>{demoOrderStatus[order.status]}</span></div>
+      <span>{order.name}</span>
+      {order.pickup && <small>Желаемое время · {order.pickup}</small>}
+      {order.comment && <small>{order.comment}</small>}
+      <small>{formatDemoPrice(order.total)}{!cancelled && pay && (order.paid ? " · Оплачен" : order.total > 0 ? " · К оплате" : "")}</small>
+      {due && (!advance || order.status === "ready") && <button type="button" className={styles.previewPrimary}
+        onClick={() => pay(order)}>{advance ? "Принять оплату" : `Демо-оплата · ${formatDemoPrice(order.total)}`}</button>}
+      {advance && !cancelled && order.status !== "completed" && !(due && order.status === "ready") &&
+        <button type="button" className={styles.previewPrimary} onClick={() => advance(order)}>
+          {order.status === "accepted" ? "Готов к выдаче" : "Выдать заказ"}<ArrowRight aria-hidden="true" />
+        </button>}
+      {cancel && !order.paid && (order.status === "accepted" || (advance && order.status === "ready")) &&
+        <details><summary>Отменить заказ</summary><button type="button" onClick={() => cancel(order)}>Подтвердить отмену</button></details>}
+    </li>;
+  })}</ul> : <p>{empty}</p>;
+}
+
+type BookingActions = {
+  pay?: (id: number) => void;
+  move?: (id: number, time: string) => void;
+  times?: string[];
+};
+
+function MoveVisit({ booking, times, move }: {
+  booking: DemoBooking; times: string[]; move: NonNullable<BookingActions["move"]>;
+}) {
+  const [time, setTime] = useState("");
+  return <details>
+    <summary>Перенести</summary>
+    {times.length ? <>
+      <div className={styles.timeOptions}>{times.map(slot =>
+        <button type="button" key={slot} aria-pressed={time === slot} onClick={() => setTime(slot)}>{slot}</button>)}</div>
+      {times.includes(time) && <button type="button" onClick={() => move(booking.id, time)}>Перенести на {time}</button>}
+    </> : <p>Другого времени пока нет. Ваша бронь сохранена.</p>}
+  </details>;
+}
+
+export function BookingList({ bookings, finish, cancel, pay, move, times }: BookingActions & {
+  bookings: DemoBooking[]; finish?: (id: number) => void; cancel?: (id: number) => void;
+}) {
+  const [confirm, setConfirm] = useState<number | null>(null);
+  return <ul className={`${styles.demoList} ${styles.queue}`}>{bookings.map(booking => <li key={booking.id}>
+    <div className={styles.queueTop}><strong>{booking.time}</strong>
+      <span>{booking.cancelled ? "Отменена" : booking.done ? "Завершена" : "Подтверждена"}</span>
+    </div>
+    <span>{booking.name}</span>
+    {!booking.done && !booking.cancelled && <>
+      {pay && booking.total > 0 && (booking.paid ? <small>Оплачено · {formatDemoPrice(booking.total)}</small>
+        : <button type="button" onClick={() => pay(booking.id)}>{finish ? "Принять оплату" : "Демо-оплата"} · {formatDemoPrice(booking.total)}</button>)}
+      {move && times && !booking.paid && <MoveVisit key={booking.time} booking={booking} times={times} move={move} />}
+      {finish && (!pay || !booking.total || booking.paid) && <button type="button" className={styles.previewPrimary} onClick={() => finish(booking.id)}>Завершить визит</button>}
+      {cancel && !booking.paid && (confirm === booking.id ? <>
+        <strong>Отменить бронь на {booking.time}?</strong>
+        <button type="button" onClick={() => setConfirm(null)}>Оставить бронь</button>
+        <button type="button" onClick={() => { cancel(booking.id); setConfirm(null); }}>Да, отменить</button>
+      </> : <button type="button" onClick={() => setConfirm(booking.id)}>Отменить бронь</button>)}
+    </>}
+  </li>)}</ul>;
+}
+
+export function CafeReservation({ bookings, closed, service, reserve, cancel, mine, setMine, pay, move }: BookingActions & {
+  mine: boolean; setMine: (value: boolean) => void;
+  bookings: DemoBooking[]; closed: boolean; service?: DemoItem;
+  reserve: (time: string, guests: number) => void; cancel: (id: number) => void;
+}) {
+  const name = service?.name ?? "Столик у окна";
+  const [guests, setGuests] = useState(2);
+  const [slot, setSlot] = useState<string | null>(null);
+  const available = closed ? [] : demoTimes.filter(time => !bookings.some(b => b.time === time && !b.cancelled));
+  const valid = slot && available.includes(slot);
+  return <>
+    <div className={styles.timeOptions} role="group" aria-label="Бронирование">
+      <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>Выбрать время</button>
+      <button type="button" aria-pressed={mine} onClick={() => setMine(true)}>Мои брони</button>
+    </div>
+    {mine ? bookings.length ? <BookingList bookings={bookings} cancel={cancel} move={move} times={available} pay={pay} /> : <p>У вас пока нет броней.</p> : <>
+      <p className={styles.bookingLine}><CalendarDays aria-hidden="true" />{name}</p>
+      {!service && <div className={styles.timeOptions} role="group" aria-label="Сколько гостей">
+        {[1, 2, 3, 4].map(n => <button type="button" key={n} aria-pressed={n === guests}
+          onClick={() => setGuests(n)}>{n} {n === 1 ? "гость" : "гостя"}</button>)}
+      </div>}
+      <strong>Сегодня · пример расписания</strong>
+      {available.length ? <div className={styles.timeOptions}>{available.map(time =>
+        <button type="button" key={time} aria-pressed={time === slot} onClick={() => setSlot(time)}>{time}</button>)}</div>
+        : <p>Свободного времени пока нет.</p>}
+      {slot && !valid && <p role="status">Это время больше недоступно.</p>}
+      {slot && valid && <div className={styles.review}>
+        <strong>Проверьте бронь</strong>
+        <p>{name} · сегодня в {slot} · {service ? formatDemoPrice(service.price) : "гостей " + guests}</p>
+        <button className={styles.previewPrimary} type="button" onClick={() => {
+          reserve(slot, guests); setSlot(null); setMine(true);
+        }}>Забронировать</button>
+      </div>}
+    </>}
+  </>;
+}
+
+export function CafeOverview({ catalog, empty, booking, payments, orders, bookings, revenue, navigate, manageHref }: {
+  catalog: boolean; empty: boolean; booking: boolean; payments: boolean; orders?: DemoOrder[];
+  bookings: DemoBooking[]; revenue: number; navigate: (page: ModuleId) => void; manageHref?: string;
+}) {
+  const reservations = bookings.filter(b => !b.cancelled);
+  const orderCount = orders?.filter(order => order.status !== "cancelled").length ?? 0;
+  const activity = orderCount > 0 || reservations.length > 0;
+  return <>
+    {catalog && empty && <div className={styles.review}>
+      <strong>Наполните меню</strong><p>У гостей пока нет доступных позиций.</p>
+      {manageHref && <a className={styles.previewPrimary} href={manageHref}>Добавить первую позицию<ArrowRight aria-hidden="true" /></a>}
+    </div>}
+    {activity ? <>
+      <h5>За время предпросмотра</h5>
+      <div className={styles.summaryRows}>
+        {orders && <button type="button" onClick={() => navigate("cart")}>Заказы<strong>{orderCount}</strong></button>}
+        {booking && <button type="button" onClick={() => navigate("booking")}>Брони<strong>{reservations.length}</strong></button>}
+        {payments && <button type="button" onClick={() => navigate("payments")}>Оплачено<strong>{formatDemoPrice(revenue)}</strong></button>}
+      </div>
+    </> : <p>Проверьте путь гостя на первом экране. Результат появится здесь.</p>}
+    <div className={styles.summaryRows}>
+      {catalog && !empty && <button type="button" onClick={() => navigate("catalog")}>Проверить меню<ChevronRight aria-hidden="true" /></button>}
+      {booking && <button type="button" onClick={() => navigate("booking")}>Расписание столиков<ChevronRight aria-hidden="true" /></button>}
+      {payments && <button type="button" onClick={() => navigate("payments")}>Платежи<ChevronRight aria-hidden="true" /></button>}
+    </div>
+    {manageHref && !(catalog && empty) && <a href={manageHref} className={styles.previewPrimary}>
+      Управление проектом<ArrowRight aria-hidden="true" />
+    </a>}
+  </>;
+}

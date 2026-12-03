@@ -18,13 +18,17 @@ from yleum_orchestrator.services.module_catalog_preview import (
 router = APIRouter(prefix="/internal", tags=["module-catalog"])
 
 
-@router.get("/workspaces/{workspace_id}/draft/catalog", response_model=ModuleCatalogPage)
+@router.get(
+    "/workspaces/{workspace_id}/draft/catalog",
+    response_model=ModuleCatalogPage, response_model_exclude_unset=True,
+)
 async def workspace_module_catalog(
     workspace_id: UUID,
     project_id: UUID,
     owner_id: UUID,
     response: Response,
     after: UUID | None = None,
+    details: bool = False,
     x_internal_token: Annotated[str | None, Header()] = None,
 ) -> ModuleCatalogPage:
     verify_internal_token(x_internal_token)
@@ -38,7 +42,7 @@ async def workspace_module_catalog(
                 raise CellResourceError("catalog database is unavailable")
             runtime = ws._require_portable_runtime(manager)
             _, backend = await asyncio.to_thread(runtime.parts, state, readonly=True)
-            catalog = await asyncio.to_thread(read_module_catalog, backend, after)
+            catalog = await asyncio.to_thread(read_module_catalog, backend, after, details=details)
     except CellIdentityConflict:
         raise OrchestratorError(
             code="conflict", message="workspace owner identity mismatch", status_code=409,

@@ -11,8 +11,9 @@ import { arrangeNavigation, readRoleDesign, type RoleDesign } from "@/lib/modula
 import interfaceSource from "@/lib/modular/interface.json";
 import { activeSection, appNavigation, sectionHref, type Destination, type Section } from "@/lib/modular/navigation";
 import installed from "@/lib/modular/composition.json";
+import { CafePlace } from "@/lib/modular/cafe-place";
 import { ModuleTeam } from "@/lib/modular/team";
-import { ModuleViews } from "@/lib/modular/views";
+import { CafeTasks, ModuleViews } from "@/lib/modular/views";
 import theme from "@/lib/modular/theme.json";
 import styles from "./module-app.module.css";
 
@@ -46,26 +47,73 @@ const icons = {
 };
 
 function NavigationLink({ entry, active }: { entry: Destination; active: Section }) {
-  const Icon = icons[entry.id];
+  const Icon = entry.id === "home" && entry.label === "Столики" ? CalendarDays : icons[entry.id];
   return <Link href={sectionHref(entry.id)} prefetch={false} aria-current={active === entry.id ? "page" : undefined}>
     <Icon aria-hidden="true" /><span>{entry.label}</span>
   </Link>;
 }
 
 function AppNavigation({ entries, active }: { entries: Destination[]; active: Section }) {
-  const overflow = entries.slice(3);
+  const visible = entries.length > 4 ? 3 : 4;
+  const overflow = entries.slice(visible);
   return <>
     <nav className={styles.sideNav} aria-label="Разделы приложения">
       {entries.map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
     </nav>
     <nav className={styles.dock} aria-label="Разделы приложения">
-      {entries.slice(0, 3).map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
+      {entries.slice(0, visible).map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
       {overflow.length > 0 && <details key={active} className={styles.more} data-current={overflow.some(entry => entry.id === active)}>
         <summary><Ellipsis aria-hidden="true" /><span>Ещё</span></summary>
         <div>{overflow.map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}</div>
       </details>}
     </nav>
   </>;
+}
+
+// Merge the landing tab only in navigation. Existing bookmarks and action
+// redirects still resolve against the full set of installed routes.
+type Landing = "catalog" | "booking" | undefined;
+
+function cafeLanding(entries: Destination[]): Landing {
+  if (entries.some(entry => entry.id === "catalog")) return "catalog";
+  return entries.some(entry => entry.id === "booking") ? "booking" : undefined;
+}
+
+function cafeNavigation(entries: Destination[], role: ModuleViewProps["actor"]["role"], landing: Landing) {
+  const home = { customer: "Главная", staff: "Смена", admin: "Обзор" };
+  const landingLabels = { catalog: "Меню", booking: "Столики" };
+  return entries.filter(entry => entry.id !== landing).map(entry => {
+    if (entry.id === "home") return { ...entry, label: landing ? landingLabels[landing] : home[role] };
+    if (entry.id === "booking" && role !== "admin") return { ...entry, label: role === "staff" ? "Брони" : "Столики" };
+    return entry;
+  });
+}
+
+function CafeHome({ actor, query, entries, design }: ModuleViewProps & { entries: Destination[]; design: RoleDesign }) {
+  const has = (id: Section) => entries.some(entry => entry.id === id);
+  const customer = actor.role === "customer";
+  const admin = actor.role === "admin";
+  const menu = customer && has("catalog");
+  const compact = { compact: "home" };
+  const booking = has("booking") && <ModuleViews actor={actor} section="booking" query={customer && !menu ? query : compact} />;
+  const title = design.home_title ?? (customer ? null : admin ? "Обзор кафе" : "Моя смена");
+  const fallback = !has("catalog") && !has("booking") && !has("orders") && !has("cart");
+  return <div className={styles.cafeHome} data-home-layout={design.home_layout}>
+    {title && <h1 className={styles.workTitle}>{title}</h1>}
+    {design.home_description && <p>{design.home_description}</p>}
+    {admin && has("analytics") && <ModuleViews actor={actor} query={compact} section="analytics" />}
+    {admin && <CafePlace edit status={query.place} />}
+    <CafeTasks actor={actor} query={query} />
+    {booking}
+    {menu && <ModuleViews actor={actor} query={query} section="catalog" catalogPage={design.screens.catalog ?? {}} />}
+    {admin && <Link href={sectionHref("team")} className={styles.teamLink} prefetch={false}>
+      <UsersRound aria-hidden="true" size={20} />Команда и доступы<ChevronRight aria-hidden="true" size={18} />
+    </Link>}
+    {fallback && has("assistant") && <ModuleViews actor={actor} query={query} section="assistant" />}
+    {fallback && !admin && !has("assistant") && has("analytics") && <ModuleViews actor={actor} query={query} section="analytics" />}
+    {!customer && !admin && has("catalog") && !has("orders") && !has("cart") && !booking &&
+      <ModuleViews actor={actor} query={query} section="catalog" catalogPage={design.screens.catalog ?? {}} />}
+  </div>;
 }
 
 function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProps & {
@@ -145,20 +193,31 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const [query, { config }] = await Promise.all([searchParams, getYleumServerAppConfig()]);
   const cafe = installed.composition.preset === "cafe";
   const design = readRoleDesign(interfaceSource, actor.role);
-  const entries = arrangeNavigation(appNavigation(installed.install_order, actor.role, cafe), design.navigation);
+  // Explicit owner layouts keep their chosen landing action and section order.
+  const taskHome = cafe && !design.primary && design.home_layout !== "sections-first";
+
+  const preferred: RoleDesign["navigation"] = actor.role === "staff" ? ["booking", "catalog"]
+    : actor.role === "customer" ? ["booking", "orders"] : ["orders", "booking", "catalog"];
+  const entries = arrangeNavigation(appNavigation(installed.install_order, actor.role, cafe),
+    taskHome ? [...design.navigation, ...preferred] : design.navigation);
+  const landing = taskHome && actor.role === "customer" ? cafeLanding(entries) : undefined;
+  const tabs = taskHome ? cafeNavigation(entries, actor.role, landing) : entries;
   const section = activeSection(query, entries);
   const entry = entries.find(({ id }) => id === section);
-  const screen = design.screens[section];
+  const screen = design.screens[landing && section === "home" ? landing : section];
 
-  return <div className={styles.main} style={colorStyle(config.brand_colors)} data-role={actor.role}>
+  return <div className={styles.main} style={colorStyle(config.brand_colors)} data-role={actor.role} data-cafe={cafe}>
     <div className={styles.shell}>
       <header className={styles.brand}>
         <Link href="/" prefetch={false}><Sparkles aria-hidden="true" />{config.app_name}</Link>
-        <span>{roleLabel[actor.role]}</span>
+        {(!cafe || actor.role !== "customer") && <span>{roleLabel[actor.role]}</span>}
       </header>
-      <AppNavigation entries={entries} active={section} />
+      <AppNavigation entries={tabs} active={section === landing ? "home" : section} />
       <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>
-        {section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} preset={installed.composition.preset} design={design} />
+        {cafe && actor.role === "customer" && <CafePlace edit={false} />}
+        {cafe && actor.role === "admin" && !taskHome && section === "home" && <CafePlace edit status={query.place} />}
+        {section === "home" && taskHome ? <CafeHome actor={actor} query={query} entries={entries} design={design} />
+          : section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} preset={installed.composition.preset} design={design} />
           : section === "catalog" ? <ModuleViews actor={actor} query={query} section={section} catalogPage={screen ?? {}} />
           : <>
             {screen?.title || screen?.description ? <header className={styles.screenIntro}>

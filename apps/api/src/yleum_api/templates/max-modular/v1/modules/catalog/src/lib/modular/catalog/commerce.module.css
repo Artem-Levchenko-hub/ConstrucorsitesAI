@@ -1,0 +1,107 @@
+.menu.menu {
+  gap: 0 24px;
+  align-items: stretch;
+}
+.menu.menu > li {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 0;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+}
+.menu.menu > li h3 { font-size: 1.14rem; }
+.menu.menu > li p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.42;
+}
+.menu.menu > li > div:last-child { border: 0; padding: 0; }
+.menu.menu > li > div:last-child form { margin-inline-start: auto; }
+.menu.menu button.add {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.45rem;
+}
+.bar {
+  margin-top: auto;
+  position: sticky;
+  bottom: var(--dock-height, 0px);
+  z-index: 1;
+  padding-block: 8px;
+  background: var(--wash);
+}
+.bar > a {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: 52px;
+  padding-inline: 16px;
+}
+.active {
+  display: grid;
+  margin-bottom: 16px;
+}
+.active a {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 14px 0;
+  gap: 4px 16px;
+  color: var(--module-accent);
+  border-bottom: 1px solid var(--line);
+}
+.payment:not(:empty) { margin-top: 10px; }
+.payment a { display: inline-flex; min-height: 44px; align-items: center; }
+.search.search:not(:has(select)) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.photo, .fullPhoto {
+  display: block;
+  object-fit: cover;
+  border-radius: var(--module-radius);
+}
+.photo { flex: none; width: 76px; height: 76px; }
+.fullPhoto { width: 100%; height: auto; aspect-ratio: 8 / 5; }
+.menu h3 a > span { flex: 1; overflow-wrap: anywhere; }
+.categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.categories a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: var(--module-radius);
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.categories a[aria-current] { color: var(--module-accent); background: var(--selection); font-weight: 650; }
+
+.access.access {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.access small { display: block; color: var(--muted); }
+.stock summary {
+  min-height: 44px;
+  align-content: center;
+  color: var(--module-accent);
+}

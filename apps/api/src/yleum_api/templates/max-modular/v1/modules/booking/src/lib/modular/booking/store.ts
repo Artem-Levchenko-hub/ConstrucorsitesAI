@@ -8,6 +8,7 @@ import composition from "@/lib/modular/composition.json";
 const bookingSlot = z.object({
   service: z.string().trim().min(1).max(120),
   price: money.optional(),
+  seats: z.union([z.literal(""), z.string().regex(/^[1-9]\d{0,2}$/).transform(Number)]).optional(),
   staff: z.string().regex(/^\d{1,20}$/),
   start: z.string().datetime(),
   minutes: z.enum(["15", "30", "45", "60", "90", "120"]).transform(Number),
@@ -22,35 +23,91 @@ export type BookingView = {
   slot_id: string;
   service: string;
   starts_at: Date;
+  ends_at: Date;
   time_zone: string;
   price_minor: number;
   booking_id: string | null;
   status: "booked" | "completed" | null;
+  paid: boolean;
+  pending: boolean;
+  staff_id: string | null;
+  seats: number | null;
+  guests: number | null;
 };
 export type BookingFilter = "available" | "mine" | "schedule" | "completed";
 
-export async function listBookingSlots(actor: ModuleActor, filter: BookingFilter, service: string): Promise<BookingView[]> {
+const paymentRequired = composition.install_order.includes("payments");
+const onlinePayment = composition.composition.integrations.some(id => id === "yookassa");
+const paid = "exists (select 1 from module_payments p where p.kind = 'booking' and p.subject_id = booking.id)";
+const pending = "exists (select 1 from module_online_payments p where p.kind = 'booking' and p.subject_id = booking.id and p.state <> 'canceled')";
+const localDay = "to_char(slot.starts_at at time zone slot.time_zone, 'YYYY-MM-DD')";
+const available = `booking.id is null and slot.starts_at > now()
+  and exists (select 1 from module_team where max_user_id = slot.staff_id)`;
+const fromSlots = `from module_booking_slots as slot
+  left join module_booking_capacity as capacity on capacity.slot_id = slot.id
+  left join module_bookings as booking on booking.slot_id = slot.id and booking.status <> 'cancelled'`;
+
+type Move = Pick<BookingView, "service" | "price_minor" | "starts_at" | "ends_at" | "time_zone" | "guests"> & { staff_id: string };
+
+function moveValues(move?: Move) {
+  return move ? [move.service, move.price_minor, move.ends_at.getTime() - move.starts_at.getTime(), move.guests, move.staff_id]
+    : [null, null, null, null, null];
+}
+
+// The picker and the final transaction offer exactly the same terms. No
+// payment or notification identifier is reused for the replacement booking.
+function sameTerms(first: number) {
+  return `($${first}::text is null or (
+    slot.service = $${first} and slot.price_minor = $${first + 1}::integer
+    and slot.staff_id = $${first + 4}
+    and slot.ends_at - slot.starts_at = $${first + 2}::bigint * interval '1 millisecond'
+    and ((capacity.seats is null and $${first + 3}::integer is null) or capacity.seats >= $${first + 3})
+  ))`;
+}
+
+export async function availableDays(move?: Move) {
+  return (await pool.query<{ service: string; day: string; seats: number | null }>(`
+    select slot.service, ${localDay} as day, max(capacity.seats) as seats
+    ${fromSlots} where ${available} and ${sameTerms(1)}
+    group by slot.service, day order by min(slot.starts_at), slot.service
+  `, moveValues(move))).rows;
+}
+
+export async function hasAvailableTime() {
+  return (await pool.query(`select 1 ${fromSlots} where ${available} limit 1`)).rowCount === 1;
+}
+
+export async function listBookingSlots(actor: ModuleActor, filter: BookingFilter, service: string,
+  options: { day?: string; compact?: boolean; offset?: number; focus?: string; guests?: number; move?: Move } = {}): Promise<BookingView[]> {
   const result = await pool.query<BookingView>(`
-    select slot.id as slot_id, slot.service, slot.starts_at, slot.time_zone, slot.price_minor,
-          booking.id as booking_id, booking.status
-    from module_booking_slots as slot
-    left join module_bookings as booking on booking.slot_id = slot.id and booking.status <> 'cancelled'
+    select slot.id as slot_id, slot.service, slot.starts_at, slot.ends_at, slot.time_zone, slot.price_minor,
+          case when $2 = 'admin' then slot.staff_id end as staff_id,
+          booking.id as booking_id, booking.status, capacity.seats, party.guests,
+          ${paymentRequired ? paid : "false"} as paid, ${onlinePayment ? pending : "false"} as pending
+    ${fromSlots}
+    left join module_booking_parties as party on party.booking_id = booking.id
     where ($2 <> 'staff' or slot.staff_id = $1)
       and ($2 <> 'customer' or booking.id is null or booking.customer_id = $1)
       and ($4 = '' or slot.service = $4)
+      and ($5 = '' or ${localDay} = $5)
+      and ($10::integer = 0 or capacity.seats >= $10)
+      and ${sameTerms(11)}
+      and (not $6::boolean or (booking.status = 'booked' and ($2 <> 'customer' or slot.ends_at > now())))
       and case $3
-        when 'available' then booking.id is null and slot.starts_at > now()
-          and exists (select 1 from module_team where max_user_id = slot.staff_id)
+        when 'available' then ${available}
         when 'mine' then booking.customer_id = $1 and slot.starts_at >= now() - interval '30 days'
         when 'completed' then booking.status = 'completed' and slot.starts_at >= now() - interval '30 days'
-        else (slot.ends_at > now() and booking.id is null)
+        else (slot.starts_at > now() and booking.id is null)
           or (booking.status = 'booked' and slot.starts_at >= now() - interval '30 days')
       end
-    order by case when $3 <> 'completed' then (slot.starts_at <= now()) end,
+    order by (slot.id::text = $7) desc,
+             case when $6::boolean and $2 <> 'customer' then slot.starts_at end,
+             case when $3 <> 'completed' then (slot.starts_at <= now()) end,
              case when slot.starts_at > now() and $3 <> 'completed' then slot.starts_at end asc,
              slot.starts_at desc, slot.id
-    limit 90
-  `, [actor.id, actor.role, filter, service]);
+    limit $8 offset $9
+  `, [actor.id, actor.role, filter, service, options.day ?? "", !!options.compact, options.focus ?? "",
+    options.compact ? 2 : 91, options.offset ?? 0, options.guests ?? 0, ...moveValues(options.move)]);
   return result.rows;
 }
 
@@ -98,10 +155,16 @@ export async function listCatalogBookingAvailability(itemIds: string[]) {
   `, [itemIds])).rows;
 }
 
+function tableName(name: string) {
+  return name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 export async function addBookingSlot(form: FormData, hasCatalog = false): Promise<"added" | "invalid" | "overlap"> {
   const input = bookingSlot.safeParse(Object.fromEntries(form));
   if (!input.success) return "invalid";
-  const { service, staff, start, minutes, timeZone } = input.data;
+  const { service, staff, start, minutes, timeZone, seats } = input.data;
+  const cafe = composition.composition.preset === "cafe";
+  const table = cafe && !!seats;
   return inProjectTransaction(async client => {
     let serviceName = service;
     let price = input.data.price ?? 0;
@@ -115,35 +178,103 @@ export async function addBookingSlot(form: FormData, hasCatalog = false): Promis
       serviceName = selected.rows[0].name;
       price = selected.rows[0].price_minor;
     }
+    // Two hosts can assign the same physical table. Serialize cafe schedule edits
+    // within this project before checking both the table and the staff calendar.
+    if (cafe) await client.query("select pg_advisory_xact_lock(hashtext(current_database()), hashtext('cafe-schedule'))");
     await client.query("select pg_advisory_xact_lock(hashtextextended('module-booking:' || $1, 0))", [staff]);
-    const result = await client.query(`
+    if (cafe) {
+      // Compare Russian names consistently even in projects with the C database locale.
+      const overlapping = await client.query<{ service: string }>(`
+        select existing.service from module_booking_slots as existing
+        left join module_booking_capacity as capacity on capacity.slot_id = existing.id
+        where starts_at < $1::timestamptz + make_interval(mins => $2::int)
+          and ends_at > $1::timestamptz and ($3::boolean or capacity.seats is not null)
+      `, [start, minutes, table]);
+      const name = tableName(serviceName);
+      if (overlapping.rows.some(row => tableName(row.service) === name)) return "overlap";
+    }
+    const result = await client.query<{ id: string }>(`
       insert into module_booking_slots (service, staff_id, starts_at, ends_at, time_zone, price_minor)
       select $1, $2, $3::timestamptz, $3::timestamptz + make_interval(mins => $4::int), $5, $6
       where $3::timestamptz > now() and $3::timestamptz < now() + interval '180 days'
         and exists (select 1 from module_team where max_user_id = $2 and role in ('staff', 'admin'))
         and not exists (
-          select 1 from module_booking_slots
-          where staff_id = $2 and starts_at < $3::timestamptz + make_interval(mins => $4::int)
+          select 1 from module_booking_slots as existing
+          left join module_booking_capacity as capacity on capacity.slot_id = existing.id
+          where starts_at < $3::timestamptz + make_interval(mins => $4::int)
             and ends_at > $3::timestamptz
+            and existing.staff_id = $2 and (not $7::boolean or capacity.seats is null)
         )
-    `, [serviceName, staff, start, minutes, timeZone, price]);
-    return result.rowCount === 1 ? "added" : "overlap";
+      returning id
+    `, [serviceName, staff, start, minutes, timeZone, price, table]);
+    if (!result.rows[0]) return "overlap";
+    if (table) {
+      await client.query("insert into module_booking_capacity (slot_id, seats) values ($1, $2)", [result.rows[0].id, seats]);
+    }
+    return "added";
   });
 }
 
 const uuid = z.string().uuid();
 
-export async function reserveSlot(actor: ModuleActor, value: FormDataEntryValue | null) {
+const changeAllowed = [paymentRequired && `and not ${paid}`, onlinePayment && `and not ${pending}`].filter(Boolean).join(" ");
+
+export async function movableBooking(actor: ModuleActor, id: string, db: Pick<typeof pool, "query"> = pool) {
+  if (actor.role !== "customer" || !uuid.safeParse(id).success) return undefined;
+  const result = await db.query<Move>(`
+    select slot.service, slot.price_minor, slot.starts_at, slot.ends_at, slot.time_zone, slot.staff_id, party.guests
+    ${fromSlots}
+    left join module_booking_parties as party on party.booking_id = booking.id
+    where booking.id = $1 and booking.customer_id = $2 and booking.status = 'booked'
+      and slot.starts_at > now() ${changeAllowed}
+  `, [id, actor.id]);
+  return result.rows[0];
+}
+
+export async function moveBooking(actor: ModuleActor, id: string, target: string) {
+  if (actor.role !== "customer" || !uuid.safeParse(id).success || !uuid.safeParse(target).success) return "unchanged";
+  return inProjectTransaction(async client => {
+    // Settlement takes the same row lock. Check payment state in the next
+    // statement, after any concurrent settlement has become visible.
+    await client.query("select id from module_bookings where id = $1 and customer_id = $2 for update", [id, actor.id]);
+    const source = await movableBooking(actor, id, client);
+    if (!source) return "unchanged";
+    const inserted = await insertReservation(client, actor.id, target, source.guests, source);
+    if (!inserted) return "unavailable";
+    await client.query("update module_bookings set status = 'cancelled' where id = $1", [id]);
+    return "moved";
+  });
+}
+
+async function insertReservation(db: Pick<typeof pool, "query">, customer: string, slotId: string,
+  guests: number | null, move?: Move) {
+  // One statement commits the reservation and the party together. Old slots
+  // have no capacity row and continue to accept bookings without a party.
+  const result = await db.query(`
+    with reserved as (
+      insert into module_bookings (slot_id, customer_id)
+      select slot.id, $2 from module_booking_slots as slot
+      left join module_booking_capacity as capacity on capacity.slot_id = slot.id
+      where slot.id = $1 and starts_at > now() and ${sameTerms(4)}
+        and ((capacity.seats is null and $3::integer is null) or $3::integer between 1 and capacity.seats)
+        and exists (select 1 from module_team where max_user_id = slot.staff_id)
+      on conflict do nothing returning id
+    ), party as (
+      insert into module_booking_parties (booking_id, guests)
+      select id, $3::integer from reserved where $3::integer is not null
+    )
+    select id from reserved
+  `, [slotId, customer, guests, ...moveValues(move)]);
+  return result.rowCount === 1;
+}
+
+export async function reserveSlot(actor: ModuleActor, value: FormDataEntryValue | null, party: FormDataEntryValue | null = null) {
   if (actor.role !== "customer") return "forbidden";
   const slot = uuid.safeParse(value);
   if (!slot.success) return "invalid";
-  const result = await pool.query(`
-    insert into module_bookings (slot_id, customer_id)
-    select id, $2 from module_booking_slots as slot where id = $1 and starts_at > now()
-      and exists (select 1 from module_team where max_user_id = slot.staff_id)
-    on conflict do nothing
-  `, [slot.data, actor.id]);
-  if (result.rowCount === 1) return "booked";
+  if (party !== null && (typeof party !== "string" || !/^[1-9]\d{0,2}$/.test(party))) return "invalid";
+  const inserted = await insertReservation(pool, actor.id, slot.data, party === null ? null : Number(party));
+  if (inserted) return "booked";
   const ownBooking = await pool.query(`
     select 1 from module_bookings as booking join module_booking_slots as slot on slot.id = booking.slot_id
     where booking.slot_id = $1 and booking.customer_id = $2 and booking.status = 'booked' and slot.starts_at > now()
@@ -154,15 +285,9 @@ export async function reserveSlot(actor: ModuleActor, value: FormDataEntryValue 
 export async function updateBooking(actor: ModuleActor, value: FormDataEntryValue | null) {
   const booking = uuid.safeParse(value);
   if (!booking.success) return "invalid";
-  const paymentRequired = composition.install_order.includes("payments");
-  const onlinePayment = composition.composition.integrations.some(id => id === "yookassa");
   return inProjectTransaction(async client => {
-    const paid = "exists (select 1 from module_payments p where p.kind = 'booking' and p.subject_id = booking.id)";
-    const condition = !paymentRequired ? "" : actor.role === "customer"
-      ? `and not ${paid}` : `and (slot.price_minor = 0 or ${paid})`;
-    const pending = onlinePayment && actor.role === "customer"
-      ? `and not exists (select 1 from module_online_payments p
-          where p.kind = 'booking' and p.subject_id = booking.id and p.state = 'pending')` : "";
+    const condition = actor.role === "customer" ? changeAllowed
+      : paymentRequired ? `and (slot.price_minor = 0 or ${paid})` : "";
     if (paymentRequired) await client.query("select id from module_bookings where id = $1 for update", [booking.data]);
     const result = await client.query(`
     update module_bookings as booking set status = case $3::text
@@ -171,7 +296,7 @@ export async function updateBooking(actor: ModuleActor, value: FormDataEntryValu
     where booking.id = $1 and slot.id = booking.slot_id and booking.status = 'booked'
       and (($3 = 'customer' and booking.customer_id = $2 and slot.starts_at > now())
         or ($3 in ('staff', 'admin') and ($3 = 'admin' or slot.staff_id = $2) and slot.starts_at <= now()))
-      ${condition} ${pending}
+      ${condition}
     `, [booking.data, actor.id, actor.role]);
     return result.rowCount === 1 ? "updated" : "unavailable";
   });

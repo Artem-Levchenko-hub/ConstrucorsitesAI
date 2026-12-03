@@ -2919,6 +2919,7 @@ async def project_cell_module_catalog(
     workspace_id: UUID, project_id: UUID, owner_id: UUID, after: UUID | None, *, host: str,
 ) -> ModuleCatalogPage:
     params = {"project_id": str(project_id), "owner_id": str(owner_id)}
+    params["details"] = "true"
     if after is not None:
         params["after"] = str(after)
     payload = await _request(

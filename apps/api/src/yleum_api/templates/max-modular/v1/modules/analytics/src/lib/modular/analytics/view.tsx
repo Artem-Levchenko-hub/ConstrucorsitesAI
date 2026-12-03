@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
+import { sectionHref } from "@/lib/modular/navigation";
 import type { ModuleViewProps } from "@/lib/modular/actor";
 import { rubles } from "@/lib/modular/money";
 import { WorkflowFilters } from "@/lib/modular/workflow";
@@ -24,6 +27,18 @@ export async function AnalyticsSection({ actor, query, hasCatalog, hasOrders, ha
   const { inventory, orders, bookings, payments } = await collectModuleMetrics(actor, {
     hasCatalog, hasOrders, hasBookings, hasPayments,
   }, days);
+  if (actor.role === "admin" && query.compact === "home") {
+    const totals: [string, string][] = [];
+    if (orders) totals.push(["В работе", quantity(orders.active)], ["Выдано", quantity(orders.collected)]);
+    if (bookings) totals.push(["Визитов", quantity(bookings.completed)]);
+    if (payments) totals.push(["Получено оплат", amount(payments.received)]);
+    const activity = [orders?.active, orders?.collected, orders?.cancelled, bookings?.confirmed,
+      bookings?.completed, bookings?.cancelled, payments?.count].some(value => Number(value) > 0);
+    return <Link className={styles.reportLink} href={sectionHref("analytics", { period })} prefetch={false}>
+      {activity ? <AnalyticsGroup title="За 30 дней" items={totals} /> : null}
+      <span>Открыть статистику <ChevronRight aria-hidden="true" size={17} /></span>
+    </Link>;
+  }
   return <section className={styles.section} aria-labelledby="analytics-title">
     <h2 id="analytics-title">{heading[actor.role]}</h2>
     {(orders || bookings || payments) && <WorkflowFilters section="analytics" parameter="period" current={period} options={periods} label="Период отчёта" />}

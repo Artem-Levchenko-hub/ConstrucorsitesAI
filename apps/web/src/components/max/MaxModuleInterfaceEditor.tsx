@@ -13,6 +13,7 @@ import {
 } from "@/lib/api/max-module-projects";
 import { composerRoles, moduleInterfaceBriefLimit, readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { ModuleUpdateProgress, useModuleUpdate } from "./MaxModuleUpdate";
+import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
 import styles from "./max-module-composer.module.css";
 
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Администратор" };
@@ -49,22 +50,28 @@ function InterfaceSample({ title, project, role, design }: {
   const installed = project.composition.modules;
   const available = defaultSections[role].filter(id => id === "team" ? role === "admin"
     : installed.includes(id) && !(id === "cart" && role !== "customer" && installed.includes("orders")));
-  const entries = [...new Set([...(design?.navigation ?? []), ...available])].filter(id => available.includes(id));
+  const guided = cafeTaskHome(project.composition.preset, design);
+  const start = guided && role === "customer" && installed.includes("catalog") ? "catalog" : undefined;
+  const priority = guided ? cafePriority(role, design) : design?.navigation ?? [];
+  const entries = [...new Set([...priority, ...available])].filter(id => available.includes(id));
+  const dock = entries.filter(id => id !== start);
+  const home = start ? "Меню" : guided && role === "admin" ? "Обзор" : guided && role === "staff" ? "Смена" : homeLabel[role];
   const primary = [design?.primary, ...primaryDefaults[role], ...entries].find(id => id && available.includes(id));
   const primaryLabel = design?.primary_label ?? (role === "customer" && primary === "catalog"
     ? project.composition.preset === "cafe" ? "Посмотреть меню" : "Открыть каталог"
     : role === "customer" && primary === "booking" ? "Выбрать время"
     : primary && sectionName(primary, project, role));
-  const heading = design?.home_title ?? (role === "customer" ? project.name : homeLabel[role]);
-  const description = design?.home_description ?? (role === "customer" && primary === "catalog" &&
+  const heading = design?.home_title ?? (guided ? home : role === "customer" ? project.name : homeLabel[role]);
+  const description = design?.home_description ?? (!guided && role === "customer" && primary === "catalog" &&
     project.composition.preset === "cafe" ? "Посмотрите меню и выберите, что хочется сегодня." : undefined);
   const screens = entries.flatMap(id => {
     const screen = design?.screens?.[id];
     return screen && (screen.title || screen.description || screen.layout) ? [{ id, screen }] : [];
   });
   const navigation = <ul className={styles.interfaceNav} aria-label="Нижнее меню">
-    {[homeLabel[role], ...entries.slice(0, 3).map(id => sectionName(id, project, role)),
-      ...(entries.length > 3 ? ["Ещё"] : [])].map((name, index) => <li key={index}>{name}</li>)}
+    {[home, ...dock.slice(0, dock.length > 3 ? 2 : 3).map(id =>
+      guided && id === "booking" && role !== "admin" ? role === "customer" ? "Столики" : "Брони" : sectionName(id, project, role)),
+      ...(dock.length > 3 ? ["Ещё"] : [])].map((name, index) => <li key={index}>{name}</li>)}
   </ul>;
 
   return <section className={styles.interfaceSample} aria-label={title}>
@@ -73,7 +80,7 @@ function InterfaceSample({ title, project, role, design }: {
       <div className={styles.interfaceIntro}>
         <strong>{heading}</strong>
         {description && <p>{description}</p>}
-        {primaryLabel && <span className={styles.interfaceAction}>{primaryLabel}</span>}
+        {!guided && primaryLabel && <span className={styles.interfaceAction}>{primaryLabel}</span>}
       </div>
       {design?.home_layout === "sections-first" && <ul className={styles.interfaceSections}>
         {entries.slice(0, 4).map(id => <li key={id}>{sectionName(id, project, role)}</li>)}

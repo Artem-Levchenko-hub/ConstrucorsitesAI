@@ -24,6 +24,7 @@ _BASE_FILES = (
     "src/lib/modular/interface.ts",
     "src/lib/modular/actor.ts",
     "src/lib/modular/team.tsx",
+    "src/lib/modular/cafe-place.tsx",
     "src/lib/modular/money.ts",
     "src/lib/modular/transaction.ts",
     "src/lib/modular/workflow.tsx",
@@ -31,21 +32,28 @@ _BASE_FILES = (
 _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
     "catalog": (
         "drizzle/0110_module_catalog.sql",
+        "drizzle/0160_module_cafe_details.sql",
+        "drizzle/0164_module_stock_access.sql",
+        "src/lib/modular/catalog/photo.tsx",
         "src/lib/modular/catalog/store.ts",
         "src/lib/modular/catalog/view.tsx",
+        "src/lib/modular/catalog/commerce.module.css",
     ),
     "cart": (
         "drizzle/0120_module_cart.sql",
         "drizzle/0121_module_order_cancellations.sql",
+        "drizzle/0162_module_pickup_notes.sql",
         "src/lib/modular/cart/store.ts",
         "src/lib/modular/cart/view.tsx",
     ),
     "orders": ("src/lib/modular/orders/view.tsx",),
     "booking": (
         "drizzle/0140_module_booking.sql",
+        "drizzle/0161_module_booking_guests.sql",
         "src/lib/modular/booking/store.ts",
         "src/lib/modular/booking/time-input.tsx",
         "src/lib/modular/booking/view.tsx",
+        "src/lib/modular/booking/booking.module.css",
     ),
     "analytics": (
         "src/lib/modular/analytics/store.ts",
@@ -96,6 +104,8 @@ def assemble_module_sources(
         files[path] = _template_file(path)
     base = _PACKAGE_ROOT / "common"
     sources: list[tuple[Path, tuple[str, ...]]] = [(base, _BASE_FILES)]
+    if plan.composition.preset == "cafe":
+        sources.append((base, ("drizzle/0163_module_cafe_profile.sql",)))
     sources.extend(
         (_PACKAGE_ROOT / "modules" / module, _MODULE_FILES[module]) for module in plan.install_order
     )
@@ -142,16 +152,30 @@ def _render_views(plan: ModuleInstallPlan) -> str:
     catalog_booking = "catalog" in modules and "booking" in modules
     imports = []
     components = []
+    tasks = []
+    if "catalog" in modules:
+        tasks.append('  if (props.actor.role === "admin") return <CatalogReadiness {...props} />;')
+    if "cart" in modules:
+        queue = "orders" if "orders" in modules else "cart"
+        tasks.extend([
+            '  if (props.actor.role === "customer") return <ActiveOrders {...props} />;',
+            '  if (props.actor.role === "staff") return '
+            f'<ModuleViews {{...props}} section="{queue}" />;',
+        ])
     for module in modules:
         name = f"{module.title()}Section"
         exports = name
+        if module == "catalog":
+            exports += ", CatalogReadiness"
+        if module == "cart":
+            exports += ", ActiveOrders, CatalogCartButton"
         if module == "booking" and catalog_booking:
             exports += ", loadCatalogBookingTimes"
         imports.append(f'import {{ {exports} }} from "./{module}/view";')
         extra = ""
         if module == "catalog" and "cart" in modules:
-            imports.append('import { CatalogCartButton } from "./cart/view";')
-            extra = " CartButton={CatalogCartButton}"
+            imports.append('import { loadCart } from "./cart/store";')
+            extra = " CartButton={CatalogCartButton} loadCart={loadCart}"
         if module == "catalog" and set(plan.composition.integrations) & _CATALOG_INTEGRATIONS:
             imports.append('import { CatalogImport } from "./catalog/import";')
             extra += " SourceControl={CatalogImport}"
@@ -200,6 +224,12 @@ def _render_views(plan: ModuleInstallPlan) -> str:
             'import type { ModuleViewProps } from "./actor";',
             'import type { ScreenDesign } from "./interface";',
             *imports,
+            "",
+            "export function CafeTasks(props: ModuleViewProps) {"
+            if tasks else "export function CafeTasks(_props: ModuleViewProps) {",
+            *tasks,
+            "  return null;",
+            "}",
             "",
             "export function ModuleViews(",
             "  props: ModuleViewProps & { section: string; catalogPage?: ScreenDesign },",

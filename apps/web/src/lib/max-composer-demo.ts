@@ -1,8 +1,8 @@
 import type { PresetId } from "./max-composer";
 
-export type DemoItem = { id: string; name: string; detail: string; price: number; stock?: number };
-export type DemoOrder = { id: number; name: string; total: number; status: "accepted" | "ready" | "completed"; paid: boolean };
-export type DemoBooking = { id: number; time: string; name: string; total: number; paid: boolean; done: boolean };
+export type DemoItem = { id: string; name: string; detail: string; price: number; stock?: number; photo?: string; bookable?: boolean; category?: string };
+export type DemoOrder = { id: number; name: string; total: number; lines: { id: string; quantity: number }[]; pickup?: string; comment?: string; status: "accepted" | "ready" | "completed" | "cancelled"; paid: boolean };
+export type DemoBooking = { id: number; time: string; name: string; total: number; paid: boolean; done: boolean; cancelled?: boolean };
 
 const retailItems: DemoItem[] = [
   { id: "thermo", name: "Термокружка", detail: "450 мл · графит", price: 1290 },
@@ -43,5 +43,5 @@ export function previewQuantityLimit({ stock }: DemoItem) { return Math.min(stoc
 const rubles = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 export function formatDemoPrice(price: number) { return `${rubles.format(price)} ₽`; }
 
-export const demoOrderStatus = { accepted: "Принят", ready: "Готов к выдаче", completed: "Выдан" } as const;
+export const demoOrderStatus = { accepted: "Принят", ready: "Готов к выдаче", completed: "Выдан", cancelled: "Отменён" } as const;
 export const demoTimes = ["10:30", "12:30", "14:00", "16:30"];

@@ -97,10 +97,15 @@ async def install(connection, files):
 async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
     admin = os.environ["QA_ADDITIVE_POSTGRES_ADMIN_URL"]
     files = package_files()
-    payment_paths = {
+    upgrade_paths = {
         "drizzle/0150_module_payments.sql", "drizzle/0151_module_online_payments.sql",
+        "drizzle/0160_module_cafe_details.sql",
+        "drizzle/0161_module_booking_guests.sql",
+        "drizzle/0162_module_pickup_notes.sql",
+        "drizzle/0163_module_cafe_profile.sql",
+        "drizzle/0164_module_stock_access.sql",
     }
-    initial = {path: sql for path, sql in files.items() if path not in payment_paths}
+    initial = {path: sql for path, sql in files.items() if path not in upgrade_paths}
     async with (
         owned_additive_database(admin) as live_url,
         owned_additive_database(admin) as draft_url,
@@ -128,8 +133,13 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
             applied = await asyncio.to_thread(_ledger, published)
             pending = _pending_files(files, applied)
             plan = plan_module_publication(binding(), pending, old, target)
-            assert set(pending) == payment_paths
-            assert plan.new_tables == ("module_online_payments", "module_payments")
+            assert set(pending) == upgrade_paths
+            assert plan.new_tables == (
+                "module_booking_capacity", "module_booking_parties", "module_cafe_profile",
+                "module_catalog_details",
+                "module_online_payments", "module_payments", "module_pickup_notes",
+                "module_stock_access",
+            )
             assert digest["module_orders"]["count"] == digest["module_bookings"]["count"] == 1
             edited_files = {path: sql + "\n" for path, sql in pending.items()}
             with pytest.raises(ValueError, match="package_unverified"):

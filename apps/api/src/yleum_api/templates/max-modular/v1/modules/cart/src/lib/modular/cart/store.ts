@@ -32,6 +32,33 @@ async function lockCart(client: PoolClient, customerId: string) {
   await client.query("select pg_advisory_xact_lock(hashtextextended('module-cart:' || $1, 0))", [customerId]);
 }
 
+// A repeat only fills an empty cart. A second tap cannot double quantities,
+// replace a newer selection, charge a card or create another order.
+export async function repeatOrder(actor: ModuleActor, order: unknown) {
+  const id = z.string().uuid().safeParse(order);
+  if (actor.role !== "customer" || !id.success) return "repeat-unavailable";
+  return inProjectTransaction(async client => {
+    await lockCart(client, actor.id);
+    if ((await client.query("select 1 from module_cart_items where customer_id = $1 limit 1", [actor.id])).rowCount) {
+      return "cart-not-empty";
+    }
+    const result = await client.query<{ changed: boolean; available: boolean }>(`
+      select (item.price_minor <> line.price_minor or item.name <> line.name) as changed,
+             (item.visible and item.in_stock >= line.quantity) as available
+      from module_orders o join module_order_items line on line.order_id = o.id
+      join module_catalog_items item on item.id = line.item_id
+      where o.customer_id = $1 and o.id = $2 and o.status = 'collected'
+      order by item.id for share of item
+    `, [actor.id, id.data]);
+    if (!result.rows.length || result.rows.length > 50 || result.rows.some(row => !row.available)) return "repeat-unavailable";
+    await client.query(`
+      insert into module_cart_items (customer_id, item_id, quantity)
+      select $1, item_id, quantity from module_order_items where order_id = $2
+    `, [actor.id, id.data]);
+    return result.rows.some(row => row.changed) ? "repeat-changed" : "repeated";
+  });
+}
+
 export async function changeCart(actor: ModuleActor, form: FormData) {
   if (actor.role !== "customer") return "unavailable";
   const item = z.string().uuid().safeParse(form.get("item"));
@@ -65,20 +92,32 @@ export async function changeCart(actor: ModuleActor, form: FormData) {
 }
 
 export async function checkout(actor: ModuleActor, form: FormData) {
+  const result = await placeOrder(actor, form);
+  return typeof result === "string" ? result : "placed";
+}
+
+export async function placeOrder(actor: ModuleActor, form: FormData): Promise<"unavailable" | "quote-changed" | { id: string }> {
   if (actor.role !== "customer") return "unavailable";
   const request = z.string().uuid().safeParse(form.get("request"));
+  const pickup = z.object({ time: z.string().trim().max(64), note: z.string().trim().max(300) })
+    .safeParse({ time: form.get("time") ?? "", note: form.get("note") ?? "" });
+  if (!pickup.success) return "unavailable";
   const quote = form.get("quote");
   if (!request.success || typeof quote !== "string") return "unavailable";
   return inProjectTransaction(async client => {
     await lockCart(client, actor.id);
-    const existing = await client.query("select id from module_orders where customer_id = $1 and checkout_id = $2", [actor.id, request.data]);
-    if (existing.rowCount) return "placed";
+    const existing = await client.query<{ id: string }>("select id from module_orders where customer_id = $1 and checkout_id = $2", [actor.id, request.data]);
+    if (existing.rowCount) return existing.rows[0];
 
     const cart = quoteCart((await client.query<CartLine>(cartSql + " for update of item", [actor.id])).rows);
     if (!cart.available || cart.quote !== quote) return "quote-changed";
     const order = await client.query<{ id: string }>(`
       insert into module_orders (customer_id, checkout_id, total_minor) values ($1, $2, $3) returning id
     `, [actor.id, request.data, cart.amount]);
+    if (pickup.data.time || pickup.data.note) {
+      await client.query("insert into module_pickup_notes (order_id, preferred_time, note) values ($1,$2,$3)",
+        [order.rows[0].id, pickup.data.time, pickup.data.note]);
+    }
     await client.query(`
       insert into module_order_items (order_id, item_id, name, quantity, price_minor)
       select $1, item.id, item.name, cart.quantity, item.price_minor
@@ -90,20 +129,24 @@ export async function checkout(actor: ModuleActor, form: FormData) {
       from module_cart_items as cart where cart.customer_id = $1 and item.id = cart.item_id
     `, [actor.id]);
     await client.query("delete from module_cart_items where customer_id = $1", [actor.id]);
-    return "placed";
+    return order.rows[0];
   });
 }
 
 type OpenOrderStatus = "submitted" | "ready" | "collected";
 type OrderStatus = OpenOrderStatus | "cancelled";
-export type Order = { id: string; status: OrderStatus; total_minor: string; names: string[]; created_at: Date };
+export type Order = { id: string; status: OrderStatus; total_minor: string; names: string[]; paid: boolean; preferred_time: string | null; note: string | null; created_at: Date };
 export type OrderFilter = "all" | "active" | "submitted" | "ready" | "closed";
 export function readOrderFilter(value: unknown, fallback: OrderFilter): OrderFilter {
   return value === "all" || value === "active" || value === "submitted" || value === "ready" || value === "closed"
     ? value : fallback;
 }
 
-export async function listOrders(actor: ModuleActor, filter: OrderFilter): Promise<Order[]> {
+export async function listOrders(actor: ModuleActor, filter: OrderFilter, subject?: string): Promise<Order[]> {
+  if (subject !== undefined && !z.string().uuid().safeParse(subject).success) return [];
+  const paid = composition.install_order.includes("payments")
+    ? "exists (select 1 from module_payments p where p.kind = 'order' and p.subject_id = visible.id)"
+    : "false";
   const queue = actor.role !== "customer" && ["active", "submitted", "ready"].includes(filter);
   return (await pool.query<Order>(`
     with visible as (
@@ -111,13 +154,13 @@ export async function listOrders(actor: ModuleActor, filter: OrderFilter): Promi
         case when c.order_id is null then o.status else 'cancelled' end as status
       from module_orders as o
       left join module_order_cancellations as c on c.order_id = o.id
-      where ($2 <> 'customer' or o.customer_id = $1)
+      where ($2 <> 'customer' or o.customer_id = $1) and ($5::uuid is null or o.id = $5)
     )
-    select id, created_at, total_minor, status, array(
+    select id, created_at, total_minor, status, preferred_time, note, ${paid} as paid, array(
       select concat(line.name, ' × ', line.quantity) from module_order_items as line
       where line.order_id = visible.id order by line.name, line.item_id
     ) as names
-    from visible
+    from visible left join module_pickup_notes on order_id = visible.id
     where ($3 = 'all'
       or ($3 = 'active' and status in ('submitted', 'ready'))
       or ($3 = 'closed' and status in ('collected', 'cancelled'))
@@ -125,7 +168,7 @@ export async function listOrders(actor: ModuleActor, filter: OrderFilter): Promi
     order by case when $4::boolean then created_at end asc,
              case when not $4 then created_at end desc, id
     limit 50
-  `, [actor.id, actor.role, filter, queue])).rows;
+  `, [actor.id, actor.role, filter, queue, subject ?? null])).rows;
 }
 
 export async function changeOrder(actor: ModuleActor, form: FormData) {

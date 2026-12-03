@@ -2,18 +2,68 @@ import { ArrowLeft, ChevronRight, Package, Plus } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ComponentType } from "react";
-import { requireModuleAdmin, type ModuleViewProps } from "@/lib/modular/actor";
+import { requireModuleAdmin, resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import type { ScreenDesign } from "@/lib/modular/interface";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
 import { WorkStatus } from "@/lib/modular/workflow";
-import { catalogPageSize, getVisibleCatalogItem, listCatalog, saveCatalogItem, type CatalogItem } from "./store";
+import { ProductPhoto } from "./photo";
+import commerce from "./commerce.module.css";
+import {
+  canEditStock, catalogCounts, catalogPageSize, changeStock, changeStockAccess, getVisibleCatalogItem,
+  listCatalog, listCategories, saveCatalogItem, stockMembers, type CatalogItem,
+} from "./store";
 import styles from "@/app/module-app.module.css";
 async function updateCatalog(form: FormData) {
   "use server";
   await requireModuleAdmin();
   const result = await saveCatalogItem(form);
   redirect(sectionHref("catalog", { catalog: result }, "catalog-title"));
+}
+
+async function updateAccess(form: FormData) {
+  "use server";
+  const result = await changeStockAccess(await requireModuleAdmin(), form);
+  redirect(sectionHref("catalog", { catalog: result, access: "1" }, "stock-access"));
+}
+
+async function updateStock(filters: Record<string, string>, form: FormData) {
+  "use server";
+  const actor = await resolveModuleActor();
+  if (!actor) redirect("/");
+  const result = await changeStock(actor, form);
+  redirect(sectionHref("catalog", { ...filters, catalog: result }, "catalog-title"));
+}
+
+type Members = Awaited<ReturnType<typeof stockMembers>>;
+
+function StockAccess({ members, open }: { members: Members; open: boolean }) {
+  return <details id="stock-access" className={styles.catalogEditor} open={open}>
+    <summary className={styles.secondary}>Кто может менять остатки</summary>
+    <p>По умолчанию сотрудники только смотрят остатки. Разрешение позволяет менять количество. Цены и видимость остаются у администратора.</p>
+    {!members.length && <Link className={styles.scheduleLink} href={sectionHref("team")} prefetch={false}>Добавить сотрудника</Link>}
+    {members.map(member => <form key={member.id} className={`${styles.form} ${commerce.access}`} action={updateAccess}>
+      <input type="hidden" name="member" value={member.id} />
+      <input type="hidden" name="membership" value={member.membership} />
+      <span>MAX ID {member.id}<small>{member.allowed ? "Может менять остатки" : "Только просмотр"}</small></span>
+      <button type="submit" name="access" value={member.allowed ? "revoke" : "allow"} className={styles.secondaryAction}
+        aria-label={`${member.allowed ? "Отозвать доступ" : "Разрешить"} · ${member.id}`}>
+        {member.allowed ? "Отозвать доступ" : "Разрешить"}
+      </button>
+    </form>)}
+  </details>;
+}
+
+function StockEditor({ item, filters }: { item: CatalogItem; filters: Record<string, string> }) {
+  return <details className={commerce.stock}>
+    <summary>Изменить остаток</summary>
+    <form key={item.revision} className={styles.form} action={updateStock.bind(null, filters)}>
+      <input type="hidden" name="id" value={item.id} />
+      <input type="hidden" name="revision" value={item.revision} />
+      <label>Остаток, шт.<input name="stock" type="number" min="0" max="1000000" required defaultValue={item.in_stock} /></label>
+      <button type="submit">Сохранить остаток</button>
+    </form>
+  </details>;
 }
 
 function EditCatalogItem({ item }: { item?: CatalogItem }) {
@@ -23,6 +73,9 @@ function EditCatalogItem({ item }: { item?: CatalogItem }) {
       <input type="hidden" name="revision" value={item.revision} />
     </>}
     <label>Название<input name="name" maxLength={120} required defaultValue={item?.name} /></label>
+    <label>Категория<input name="category" maxLength={48} defaultValue={item?.category} placeholder="Например, Завтраки" /></label>
+    <label>Фото по ссылке<input name="photo" type="url" pattern="https://.*" maxLength={2048} defaultValue={item?.photo} placeholder="https://…" />
+      <small>Необязательно. Используйте открытую ссылку на изображение.</small></label>
     <label>Описание<textarea name="description" maxLength={1200} defaultValue={item?.description} /></label>
     <div className={styles.row}>
       <label>Цена, ₽<input name="price" inputMode="decimal" required
@@ -37,15 +90,28 @@ function EditCatalogItem({ item }: { item?: CatalogItem }) {
 
 const feedback: Record<string, string> = {
   saved: "Товар сохранён.",
-  invalid: "Проверьте название, цену и остаток.",
+  "access-denied": "Доступ изменился. Проверьте состав команды и разрешения.",
+  "access-saved": "Доступ к остаткам обновлён.",
+  "stock-saved": "Остаток обновлён.",
+  "invalid-stock": "Укажите целое количество от 0 до 1 000 000.",
+  invalid: "Проверьте название, цену, остаток и ссылку на фото.",
   conflict: "Товар изменился. Откройте свежую версию и повторите правку.",
 };
 
-type CartControl = ComponentType<{ item: CatalogItem }>;
+type CartControl = ComponentType<{ item: CatalogItem; quantity: number; detail?: boolean }>;
+type CartSummary = { lines: { id: string; quantity: number }[]; amount: number };
+
 type BookingTime = { dateTime: string; label: string };
 type BookingTimes = Map<string, BookingTime | null>;
 type Props = {
   items: CatalogItem[];
+  quantities: Map<string, number>;
+  add: boolean;
+  members: Members;
+  accessOpen: boolean;
+  stockEditable: boolean;
+  categories: string[];
+  category: string;
   role: ModuleViewProps["actor"]["role"];
   status?: string;
   search: string;
@@ -67,103 +133,143 @@ function CustomerAvailability({ service, quantity, time }: { service: string; qu
   return quantity === 0 ? <small>Нет в наличии</small> : null;
 }
 
-function CatalogView({ items, role, status, search, visibility, customerTitle, page, CartButton, bookingTimes, detailQuery }: Props) {
+function CatalogView({ members, accessOpen, stockEditable, items, quantities, add, categories, category, role, status, search, visibility, customerTitle, page, CartButton, bookingTimes, detailQuery }: Props) {
   const edit = role === "admin";
   const defaultTitle = edit ? "Товары и услуги" : role === "staff" ? "Остатки каталога" : customerTitle;
+  const filtered = Boolean(search || category || visibility !== "all");
+  const base = { ...(search ? { q: search } : {}), ...(visibility !== "all" ? { visibility } : {}) };
   const Heading = page ? "h1" : "h2";
   return <section aria-labelledby="catalog-title" className={styles.section}>
     <Heading id="catalog-title">{page?.title ?? defaultTitle}</Heading>
     {page?.description && <p>{page.description}</p>}
-    {edit && status && Object.hasOwn(feedback, status) && <p role="status">{feedback[status]}</p>}
-    <form className={`${styles.form} ${styles.filterForm}`} action="/" method="get" role="search" aria-label="Поиск по каталогу">
+    {role === "staff" && !stockEditable && <p>Здесь можно проверить остатки. Чтобы изменить количество или скрыть позицию, обратитесь к администратору.</p>}
+    {role !== "customer" && status && Object.hasOwn(feedback, status) && <p role="status">{feedback[status]}</p>}
+    {edit && <StockAccess members={members} open={accessOpen} />}
+    {(filtered || (role !== "customer" && items.length > 0) || items.length > 6 || detailQuery.after) && <form className={`${styles.form} ${styles.filterForm} ${commerce.search}`} action="/" method="get" role="search" aria-label="Поиск по каталогу">
       <input type="hidden" name="section" value="catalog" />
+      {category && <input type="hidden" name="category" value={category} />}
       <label>Найти в каталоге<input name="q" type="search" maxLength={100} defaultValue={search}
         placeholder="Название или описание" /></label>
       {role !== "customer" && <label>Видимость<select name="visibility" defaultValue={visibility}>
         <option value="all">Все позиции</option><option value="visible">В каталоге</option><option value="hidden">Скрытые</option>
       </select></label>}
       <button type="submit">Найти</button>
-      {(search || visibility !== "all") && <Link className={styles.secondary} href={sectionHref("catalog")} prefetch={false}>Сбросить</Link>}
-    </form>
-    {edit && <details className={styles.catalogEditor}>
-      <summary className={styles.primary}><Plus aria-hidden="true" size={16} />Добавить товар</summary>
+      {filtered && <Link className={styles.secondary} href={sectionHref("catalog")} prefetch={false}>Сбросить</Link>}
+    </form>}
+    {(categories.length > 0 || category) && <nav className={commerce.categories} aria-label="Категории">
+      {["", ...categories].map(value => <Link key={value} prefetch={false} aria-current={value === category ? "page" : undefined}
+        href={sectionHref("catalog", value ? { ...base, category: value } : base)}>{value || "Все"}</Link>)}
+    </nav>}
+    {edit && <details className={styles.catalogEditor} id="new-item" open={add || (!filtered && !items.length)}>
+      <summary className={styles.primary}><Plus aria-hidden="true" size={16} />{customerTitle === "Меню" ? "Добавить в меню" : "Добавить товар"}</summary>
       <EditCatalogItem />
     </details>}
-    {items.length === 0 && <div className={styles.empty}>
+    {items.length === 0 && (!edit || filtered) && <div className={styles.empty}>
       <Package aria-hidden="true" />
-      <strong>{search || visibility !== "all" ? "Ничего не найдено" : customerTitle === "Меню" && role === "customer" ? "Меню пока пусто" : "Каталог пока пуст"}</strong>
-      {(edit || search || visibility !== "all") && <p>{search || visibility !== "all" ? "Измените поиск или сбросьте фильтр."
-        : "Добавьте первую позицию. Клиенты увидят её после сохранения с включённой видимостью."}</p>}
+      <strong>{filtered ? "Ничего не найдено" : customerTitle === "Меню" && role === "customer" ? "Меню пока пусто" : "Каталог пока пуст"}</strong>
+      {filtered && <p>Измените поиск или сбросьте фильтр.</p>}
     </div>}
-    <ul className={`${styles.list} ${styles.catalogList}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id}>
+    <ul className={`${styles.list} ${styles.catalogList} ${role === "customer" ? commerce.menu : ""}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id}>
       {edit ? <details><summary className={styles.itemHeader}>
-        <span>{item.name}<small>{rubles.format(item.price_minor / 100)}</small></span>
+        <span>{item.name}<small>{rubles.format(item.price_minor / 100)} · остаток {item.in_stock}</small></span>
         <WorkStatus tone={item.visible ? "active" : "neutral"}>{item.visible ? "В каталоге" : "Скрыт"}</WorkStatus>
       </summary><EditCatalogItem item={item} /></details> : <>
         <div><h3>{role === "customer" ? <Link className={styles.productLink}
           href={sectionHref("catalog", { ...detailQuery, item: item.id })} prefetch={false}>
-          <span>{item.name}</span><ChevronRight aria-hidden="true" size={16} />
+          <ProductPhoto src={item.photo} /><span>{item.name}</span><ChevronRight aria-hidden="true" size={16} />
         </Link> : item.name}</h3>{item.description && <p>{item.description}</p>}</div>
         <div className={styles.values}>
           <strong>{rubles.format(item.price_minor / 100)}</strong>
           {role === "staff" && <WorkStatus tone={item.visible && item.in_stock > 0 ? "done" : "neutral"}>{item.visible ? `${item.in_stock} шт.` : "Скрыт"}</WorkStatus>}
           {role === "customer" && <CustomerAvailability service={item.name} quantity={item.in_stock} time={bookingTimes?.get(item.id)} />}
-          {role === "customer" && item.in_stock > 0 && CartButton && <CartButton item={item} />}
+          {role === "customer" && item.in_stock > 0 && CartButton && <CartButton item={item} quantity={quantities.get(item.id) ?? 0} />}
         </div>
+        {stockEditable && <StockEditor item={item} filters={detailQuery} />}
       </>}
     </li>)}</ul>
   </section>;
 }
 
-function ProductDetail({ item, back, cafe, CartButton, bookingTimes }: {
-  item: CatalogItem | null; back: string; cafe: boolean; CartButton?: CartControl; bookingTimes?: BookingTimes;
+function ProductDetail({ item, back, CartButton, bookingTimes, quantity }: {
+  item: CatalogItem | null; back: string; quantity: number; CartButton?: CartControl; bookingTimes?: BookingTimes;
 }) {
   return <section className={styles.productDetail} aria-labelledby="product-title">
     <Link className={styles.secondary} href={back} prefetch={false}><ArrowLeft aria-hidden="true" size={16} />К списку</Link>
     <h1 id="product-title">{item?.name ?? "Позиция недоступна"}</h1>
     {item && <>
-      {cafe && <div className={styles.productArt} aria-hidden="true" />}
+      <ProductPhoto src={item.photo} detail />
       {item.description && <p>{item.description}</p>}
       <div className={styles.summaryLine}>
         <strong>{rubles.format(item.price_minor / 100)}</strong>
         {item.in_stock > 0 && CartButton && <WorkStatus tone="done">В наличии</WorkStatus>}
         <CustomerAvailability service={item.name} quantity={item.in_stock} time={bookingTimes?.get(item.id)} />
       </div>
-      {item.in_stock > 0 && CartButton && <CartButton item={item} />}
+      {item.in_stock > 0 && CartButton && <CartButton item={item} quantity={quantity} detail />}
     </>}
   </section>;
 }
 
-export async function CatalogSection({ actor, query, customerTitle = "Каталог", page, CartButton, SourceControl, loadBookingTimes }: ModuleViewProps & {
+export async function CatalogSection({ actor, query, customerTitle = "Каталог", page, CartButton, SourceControl, loadBookingTimes, loadCart }: ModuleViewProps & {
   customerTitle?: string;
   page?: ScreenDesign;
   CartButton?: CartControl; SourceControl?: ComponentType<{ actor: string }>;
+  loadCart?: (actor: ModuleViewProps["actor"]) => Promise<CartSummary>;
   loadBookingTimes?: (itemIds: string[]) => Promise<BookingTimes>;
 }) {
   const after = typeof query.after === "string" ? query.after : "";
   const search = typeof query.q === "string" ? query.q.trim().slice(0, 100) : "";
   const visibility = actor.role !== "customer" && (query.visibility === "visible" || query.visibility === "hidden") ? query.visibility : "all";
   const status = typeof query.catalog === "string" ? query.catalog : undefined;
-  const filters = { ...(search ? { q: search } : {}), ...(visibility !== "all" ? { visibility } : {}) };
+  const category = typeof query.category === "string" ? query.category.slice(0, 48) : "";
+  const filters = { ...(category ? { category } : {}), ...(search ? { q: search } : {}), ...(visibility !== "all" ? { visibility } : {}) };
   const detailQuery = { ...filters, ...(after ? { after } : {}) };
+  const cart = actor.role === "customer" && loadCart ? await loadCart(actor) : undefined;
+  const quantities = new Map(cart?.lines.map(line => [line.id, line.quantity]));
+  const bar = cart && cart.lines.length > 0 && <div className={commerce.bar} data-cart-bar="">
+    <Link href={sectionHref("cart")} className={styles.primary} prefetch={false}>
+      <span>Корзина · {cart.lines.reduce((sum, line) => sum + line.quantity, 0)} шт.</span>
+      <strong>{rubles.format(cart.amount / 100)} →</strong>
+    </Link>
+  </div>;
   if (actor.role === "customer" && typeof query.item === "string") {
     const item = await getVisibleCatalogItem(query.item);
     const bookingTimes = item && loadBookingTimes ? await loadBookingTimes([item.id]) : undefined;
-    return <ProductDetail item={item} back={sectionHref("catalog", detailQuery)} cafe={customerTitle === "Меню"}
-      CartButton={CartButton} bookingTimes={bookingTimes} />;
+    return <><ProductDetail item={item} back={sectionHref("catalog", detailQuery)} quantity={quantities.get(query.item) ?? 0}
+      CartButton={CartButton} bookingTimes={bookingTimes} />{bar}</>;
   }
-  const items = await listCatalog(actor.role !== "customer", after, search, visibility);
+  const includeHidden = actor.role !== "customer";
+  const [items, categories, members, stockEditable] = await Promise.all([
+    listCatalog(includeHidden, after, search, visibility, category), listCategories(includeHidden),
+    stockMembers(actor), canEditStock(actor),
+  ]);
   const visible = items.slice(0, catalogPageSize);
   const next = items.length > catalogPageSize ? visible.at(-1)?.id : undefined;
   const bookingTimes = actor.role === "customer" && loadBookingTimes
     ? await loadBookingTimes(visible.map(item => item.id)) : undefined;
   return <>
     {actor.role === "admin" && SourceControl && <SourceControl actor={actor.id} />}
-    <CatalogView role={actor.role} items={visible} status={status} customerTitle={customerTitle} page={page} search={search} visibility={visibility}
+    <CatalogView members={members} accessOpen={query.access === "1"} stockEditable={stockEditable}
+      categories={categories} category={category} quantities={quantities} add={query.add === "1"} role={actor.role} items={visible} status={status} customerTitle={customerTitle} page={page} search={search} visibility={visibility}
       CartButton={CartButton} bookingTimes={bookingTimes} detailQuery={detailQuery} />
     {(after || next) && <nav className={styles.pagination} aria-label="Страницы каталога">
       {after && <Link href={sectionHref("catalog", filters)} prefetch={false}>Начало списка</Link>}
       {next && <Link href={sectionHref("catalog", { ...filters, after: next })} prefetch={false}>Дальше</Link>}
     </nav>}
+    {bar}
   </>;
+}
+
+export async function CatalogReadiness({ actor }: ModuleViewProps) {
+  if (actor.role !== "admin") return null;
+  const { visible, hidden, available } = await catalogCounts();
+  const empty = visible + hidden === 0;
+  return <section className={styles.section} aria-label="Готовность меню">
+    <h2>{empty ? "Наполните меню" : "Меню"}</h2>
+    <p>{empty ? "Добавьте название, цену и остаток. Включите показ клиентам, когда позиция готова."
+      : `В меню · ${visible}　В наличии · ${available}　Скрыто · ${hidden}`}</p>
+    <Link href={empty ? sectionHref("catalog", { add: "1" }, "new-item") : sectionHref("catalog")}
+      prefetch={false} className={empty ? styles.primary : styles.scheduleLink}>
+      {empty ? "Добавить первую позицию" : "Управлять меню"}
+    </Link>
+  </section>;
 }

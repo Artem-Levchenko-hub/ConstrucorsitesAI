@@ -11,6 +11,7 @@ from yleum_orchestrator.services.applied_migration_sources import (
     require_protected_sources,
     save_migration_intent,
 )
+from yleum_orchestrator.services.module_packages import MODULE_PACKAGES
 from yleum_orchestrator.services.project_migrations import run_project_migrations
 from yleum_orchestrator.services.restoration_catalog import catalog_contract
 from yleum_orchestrator.services.restoration_data_contract import DataContract
@@ -19,32 +20,7 @@ from yleum_orchestrator.services.versioning.contracts import InventoryReport
 
 _SQL = re.compile(r"drizzle/[^/]+\.sql\Z")
 _MIGRATION_JOURNAL = "public.__omnia_project_migrations"
-_APPROVED = {
-    "drizzle/0110_module_catalog.sql": (
-        "4d00be7cd199f0250753d159c2679b1a6487685736554d5a70110af1a859411f",
-        ("module_catalog_items",),
-    ),
-    "drizzle/0120_module_cart.sql": (
-        "615acab20c00691db63f2692c1a7c014a867ed42b39fff5e368e4696b5fca697",
-        ("module_cart_items", "module_orders", "module_order_items"),
-    ),
-    "drizzle/0121_module_order_cancellations.sql": (
-        "f14c11ca51c9f8684abccde26ad548b1b66489bf21ea46079ab0df6d65d15690",
-        ("module_order_cancellations",),
-    ),
-    "drizzle/0140_module_booking.sql": (
-        "99f3af6d57751db662c7ba3526d55500a927c7022f51c40e27c79ee048bd3cf2",
-        ("module_booking_slots", "module_bookings"),
-    ),
-    "drizzle/0150_module_payments.sql": (
-        "c3ac45b5c05ff591bb0afc9b7a6491d51b5775e78d88fcd212c1022efb4c3da7",
-        ("module_payments",),
-    ),
-    "drizzle/0151_module_online_payments.sql": (
-        "21b38335a34f3f96b4909db604a7056c55f79b7184e2eacc1188e6edf5d2c145",
-        ("module_online_payments",),
-    ),
-}
+_APPROVED = MODULE_PACKAGES
 
 
 def added_tables(additions: dict[str, str]) -> set[str]:

@@ -29,7 +29,10 @@ const bookings = `select 'booking'::text as kind, b.id as subject, s.service as 
   where b.status <> 'cancelled' and ($2 <> 'customer' or b.customer_id = $1)
     and ($2 <> 'staff' or s.staff_id = $1) and s.price_minor > 0`;
 
-export async function listPayments(actor: ModuleActor, sources: PaymentSources, filter: PaymentFilter, online: boolean): Promise<Payment[]> {
+export type PaymentTarget = Pick<Payment, "kind" | "subject">;
+
+export async function listPayments(actor: ModuleActor, sources: PaymentSources, filter: PaymentFilter, online: boolean, target?: PaymentTarget): Promise<Payment[]> {
+  if (target && !z.string().uuid().safeParse(target.subject).success) return [];
   const queries = [sources.hasOrders ? orders : "", sources.hasBookings ? bookings : ""].filter(Boolean);
   if (!queries.length) return [];
   const pending = online ? `exists (select 1 from module_online_payments as online
@@ -37,8 +40,9 @@ export async function listPayments(actor: ModuleActor, sources: PaymentSources, 
   return (await pool.query<Payment>(`
     select payable.*, ${pending} as online_pending from (${queries.join(" union all ")}) as payable
     where ($3 = 'all' or ($3 = 'paid' and method is not null) or ($3 = 'unpaid' and method is null))
+      and ($4::uuid is null or (subject = $4 and kind = $5))
     order by coalesce(confirmed_at, created) desc, subject limit 60
-  `, [actor.id, actor.role, filter])).rows;
+  `, [actor.id, actor.role, filter, target?.subject ?? null, target?.kind ?? null])).rows;
 }
 
 const receipt = z.object({ subject: z.string().uuid(), kind: z.enum(["order", "booking"]), method: z.enum(["cash", "terminal"]) });

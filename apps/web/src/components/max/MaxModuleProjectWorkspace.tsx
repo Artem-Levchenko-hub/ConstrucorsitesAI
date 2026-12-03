@@ -151,12 +151,12 @@ function ModuleProjectPreview({ record }: { record: ModuleProject }) {
     retry: false,
   });
   const projectPath = `/max/modules/${encodeURIComponent(record.id)}`;
-  return <MaxModulePreview layout="project" projectName={record.name} preset={record.composition.preset}
+  return <MaxModulePreview manageHref={projectPanel(projectPath, "operations")} layout="project" projectName={record.name} preset={record.composition.preset}
     composition={compileComposition(record.composition)} design={design.data?.design} theme={theme.data?.theme}
     catalog={hasCatalog ? {
       items: catalog.data?.pages.flatMap(page => page.items.map(item => ({
         id: item.id, name: item.name, detail: item.description,
-        price: item.price_minor / 100, stock: item.in_stock,
+        price: item.price_minor / 100, stock: item.in_stock, category: item.category, photo: item.photo, bookable: item.bookable,
       }))) ?? [],
       pending: catalog.isPending,
       failed: catalog.isError,

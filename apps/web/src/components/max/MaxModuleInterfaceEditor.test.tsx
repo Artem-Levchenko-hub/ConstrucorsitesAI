@@ -60,7 +60,7 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
     });
     const candidate = host.querySelector('[aria-label="Предложение"] [aria-label="Нижнее меню"]');
     expect([...candidate!.querySelectorAll("li")].slice(0, 3).map(node => node.textContent)).toEqual([
-      "Главная", "Корзина", "Меню",
+      "Меню", "Корзина", "Столики",
     ]);
     expect(button("Применить интерфейс")).toBeUndefined();
     expect(prepare).not.toHaveBeenCalled();
