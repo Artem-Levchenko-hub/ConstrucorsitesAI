@@ -319,7 +319,9 @@ def real_migration(tmp_path, monkeypatch, request):
                         "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO omnia_project_runtime;"
                     )
                 source_pg.sql(
-                    "BEGIN; SET LOCAL ROLE omnia_project_owner; " + files[path] + " COMMIT;"
+                    "BEGIN; SET LOCAL ROLE omnia_project_owner; "
+                    "SET LOCAL search_path=public,pg_catalog; "
+                    + files[path] + " COMMIT;"
                 )
             else:
                 source_pg.sql(ADDITIONS)
