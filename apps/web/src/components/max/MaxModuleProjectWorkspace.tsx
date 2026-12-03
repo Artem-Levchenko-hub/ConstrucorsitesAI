@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, BriefcaseBusiness, Check, Circle, LayoutDashboard, LoaderCircle, Rocket, Smartphone } from "lucide-react";
@@ -138,6 +137,38 @@ function InstalledModules({ record, projectPath }: { record: ModuleProject; proj
   </>;
 }
 
+function modulePreviewKey(record: ModuleProject) {
+  return ["max-module-live-preview", record.id, record.snapshot_id] as const;
+}
+
+function ModuleLivePreview({ record, panel }: { record: ModuleProject; panel: PreviewPanel }) {
+  const operations = panel === "operations";
+  const title = operations ? "Кабинет администратора" : "Живое приложение";
+  const session = useQuery({
+    queryKey: modulePreviewKey(record),
+    queryFn: () => openModulePreview(record.id),
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+  return <section className={styles.workPanel} aria-labelledby="module-preview-heading">
+    <div>
+      <h2 id="module-preview-heading">{title}</h2>
+      {operations && <p>Изменения здесь сохраняются в данных проекта.</p>}
+    </div>
+    <div className={styles.frameStage} data-wide={operations}>
+      {session.isFetching || session.isPending ? <div className={styles.previewWait} role="status">
+        <LoaderCircle aria-hidden="true" className={styles.installationSpinner} />
+        <p>{operations ? "Подключаем кабинет" : "Готовим живое приложение"}</p>
+      </div> : session.isError ? <div className={styles.previewWait}>
+        <p role="alert">{describeApiError(session.error, "Не удалось подключиться к приложению.")}</p>
+        <Button size="lg" variant="outline" onClick={() => void session.refetch()}>Повторить подключение</Button>
+      </div> : <iframe title={title} className={styles.installedPreview} src={session.data.url} referrerPolicy="no-referrer" />}
+    </div>
+  </section>;
+}
+
 export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: string }) {
   const client = useQueryClient();
   const searchParams = useSearchParams();
@@ -147,7 +178,6 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
   const base = `/max/modules/${escapedId}`;
   const projectPath = `/max/${escapedId}`;
   const key = moduleProjectQueryKey(id);
-  const [previewSession, setPreviewSession] = useState<{ section: PreviewPanel; snapshotId?: string | null; url: string }>();
   const project = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => getModuleProject(id, signal),
@@ -162,17 +192,11 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
     onSuccess: record => client.setQueryData<ModuleProject>(key, record),
     onError: () => client.invalidateQueries({ queryKey: key }),
   });
-  const preview = useMutation({
-    mutationFn: (_target: { section: PreviewPanel; snapshotId?: string | null }) => openModulePreview(id),
-    onSuccess: (result, target) => setPreviewSession({ ...target, url: result.url }),
-  });
   const record = project.data;
   const state = record?.state;
-  const error = state === "ready" ? (project.error ?? preview.error)
+  const error = state === "ready" ? project.error
     : state === "preparing" ? null : install.error;
   const previewPanel = section.id === "app" || section.id === "operations" ? section.id : undefined;
-  const frameUrl = previewSession?.section === previewPanel && previewSession?.snapshotId === record?.snapshot_id
-    ? previewSession?.url : undefined;
 
   return <div data-max-studio className="max-studio-workspace">
     <MaxStudioHeader email={email} showLearning={false} />
@@ -201,22 +225,11 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
         </nav>
         <div className={styles.projectContent}>
           {section.id === "overview" && <WorkspaceOverview record={record} base={base} />}
+          {previewPanel && <ModuleLivePreview key={`${previewPanel}:${record.id}:${record.snapshot_id}`} record={record} panel={previewPanel} />}
           {section.id === "app" && <MaxModuleInterfaceEditor key={record.snapshot_id} project={record} />}
-          {previewPanel && <section className={styles.workPanel} aria-labelledby="module-preview-heading">
-            <div className={styles.workPanelTitle}>
-              <div><h2 id="module-preview-heading">{previewPanel === "operations" ? "Кабинет администратора" : "Живое приложение"}</h2>
-                <p>{previewPanel === "operations" ? "Изменения здесь сохраняются в данных проекта." : "Проверьте установленную сборку с правами владельца."}</p></div>
-              <Button variant={frameUrl ? "outline" : "primary"} disabled={preview.isPending}
-                onClick={() => preview.mutate({ section: previewPanel, snapshotId: record.snapshot_id })}>
-                {preview.isPending ? "Открываем…" : frameUrl ? "Обновить" : previewPanel === "operations" ? "Открыть кабинет" : "Открыть предпросмотр"}
-              </Button>
-            </div>
-            {frameUrl && <div className={styles.frameStage} data-wide={previewPanel === "operations"}>
-              <iframe title={previewPanel === "operations" ? "Кабинет администратора" : "Живое приложение"}
-                className={styles.installedPreview} src={frameUrl} referrerPolicy="no-referrer" />
-            </div>}
-          </section>}
-          {section.id === "app" && <MaxModuleAppearance id={id} changed={() => setPreviewSession(undefined)} />}
+          {section.id === "app" && <MaxModuleAppearance id={id} changed={() => {
+            void client.invalidateQueries({ queryKey: modulePreviewKey(record), exact: true });
+          }} />}
           {section.id === "modules" && <InstalledModules record={record} projectPath={projectPath} />}
           {section.id === "publish" && <section className={styles.workPanel} aria-labelledby="module-publish-heading">
             <div className={styles.workPanelTitle}>

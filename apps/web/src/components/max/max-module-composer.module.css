@@ -298,6 +298,8 @@ p.demoNotice, p.demoMessage { padding: 7px 9px; border-radius: 5px; background: 
 .integrationFacts dt { color: var(--composer-muted); }
 .integrationFacts dd { margin: 0; font-weight: 600; }
 .frameStage { display: grid; justify-items: center; width: 100%; min-width: 0; padding: 12px; border-radius: 12px; background: var(--composer-selected); }
+.previewWait { display: grid; align-content: center; justify-items: center; gap: 12px; min-height: 220px; text-align: center; }
+.previewWait svg { width: 20px; height: 20px; color: var(--composer-accent); }
 .installedPreview { display: block; width: min(100%, 380px); min-height: 660px; border: 1px solid var(--composer-line); border-radius: 14px; background: var(--composer-paper); }
 .frameStage[data-wide="true"] .installedPreview { width: 100%; }
 .projectForm { display: grid; gap: .85rem; margin-top: .75rem; max-width: 46rem; }
