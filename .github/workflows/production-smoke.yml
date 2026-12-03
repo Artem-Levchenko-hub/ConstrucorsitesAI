@@ -30,6 +30,7 @@ concurrency:
 env:
   PLATFORM_URL: https://yleum.ru
   MAX_CANARY_URL: ${{ vars.PRODUCTION_MAX_CANARY_URL }}
+  PRODUCTION_MAX_CANARY_PAUSED_URL: ${{ vars.PRODUCTION_MAX_CANARY_PAUSED_URL }}
   PRODUCTION_EXPECTED_WEB_RELEASE_SHA: ${{ vars.PRODUCTION_EXPECTED_WEB_RELEASE_SHA }}
   PRODUCTION_EXPECTED_API_RELEASE_SHA: ${{ vars.PRODUCTION_EXPECTED_API_RELEASE_SHA }}
   PRODUCTION_EXPECTED_WORKER_RELEASE_SHA: ${{ vars.PRODUCTION_EXPECTED_WORKER_RELEASE_SHA }}
@@ -79,12 +80,21 @@ jobs:
           echo "SMOKE_RUNNER_CONTAINS_RELEASE=${contains}" >> "$GITHUB_ENV"
           echo "runner contains deployed release: ${contains}"
 
-      - name: Probe platform and MAX canary
+      - name: Probe production and report coverage
         id: smoke
         continue-on-error: true
         shell: bash
         run: |
           set -Eeuo pipefail
+          # Compare literally in Bash. GitHub expression equality ignores case.
+          if [[ -n "$MAX_CANARY_URL" && "$MAX_CANARY_URL" == "$PRODUCTION_MAX_CANARY_PAUSED_URL" ]]; then
+            echo "paused=true" >> "$GITHUB_OUTPUT"
+            notice="Platform only. Published MAX health, webhook and app TLS probes are paused until a replacement is configured."
+            echo "::warning::$notice"
+            echo "**Reduced smoke coverage** — $notice" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "paused=false" >> "$GITHUB_OUTPUT"
+          fi
           PYTHONPATH=apps/api/src python3 -S -m yleum_api.ops.production_smoke
 
       - name: Open one incident issue
@@ -109,13 +119,16 @@ jobs:
                   "",
                   `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
                   "",
-                  "The monitor checks exact web/API/worker/generation-worker/orchestrator release identity, Postgres, Redis, worker heartbeat, deploy control plane, preview storage, a deployed MAX canary, and the webhook auth boundary.",
+                  "The monitor checks exact web/API/worker/generation-worker/orchestrator release identity, Postgres, Redis, worker heartbeat, deploy control plane, preview storage and platform TLS.",
+                  "${{ steps.smoke.outputs.paused }}" === "true"
+                    ? "Published MAX probes are paused for the retired app."
+                    : "Published MAX health, webhook and app TLS probes are enabled.",
                 ].join("\n"),
               });
             }
 
       - name: Close incident after recovery
-        if: github.event_name == 'schedule' && steps.smoke.outcome == 'success'
+        if: github.event_name == 'schedule' && steps.smoke.outcome == 'success' && steps.smoke.outputs.paused == 'false'
         uses: actions/github-script@v7
         with:
           script: |

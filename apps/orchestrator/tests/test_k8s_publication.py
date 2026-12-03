@@ -582,6 +582,28 @@ def test_retire_removes_ingress_and_workloads_but_keeps_volumes() -> None:
     assert api.applied[-1]["metadata"]["labels"] == {"omnia.retired": "true"}
 
 
+def test_permanent_secret_transport_uses_metadata_only_and_exact_preconditions():
+    from unittest.mock import Mock
+
+    api = object.__new__(kp.KubernetesClusterApi)
+    api._api_client = Mock()
+    api._dynamic = Mock()
+    api._api_client.call_api.return_value = {
+        "kind": "PartialObjectMetadata", "metadata": {"name": "app-config"},
+    }
+    ns = f"app-{PROJECT}"
+    assert api.secret_metadata(ns, "app-config") == {"name": "app-config"}
+    request = api._api_client.call_api.call_args
+    assert request.args == (f"/api/v1/namespaces/{ns}/secrets/app-config", "GET")
+    assert "as=PartialObjectMetadata" in request.kwargs["header_params"]["Accept"]
+    api.delete_owned("Secret", ns, "app-config", "abc", "22")
+    call = api._dynamic.resources.get.return_value.delete.call_args
+    assert call.kwargs["body"]["preconditions"] == {"uid": "abc", "resourceVersion": "22"}
+    with pytest.raises(kp.PublicationPlacementError):
+        api.delete_owned("Secret", ns, "wildcard", "abc", "22")
+    assert api._dynamic.resources.get.return_value.delete.call_count == 1
+
+
 @pytest.mark.parametrize("legacy", [False, True])
 def test_permanent_cleanup_requires_bound_retired_namespace_and_exact_claim_receipt(
     legacy: bool,
@@ -590,8 +612,12 @@ def test_permanent_cleanup_requires_bound_retired_namespace_and_exact_claim_rece
     deleted = []
 
     class Claims(FakeApi):
-        def delete_claim(self, namespace: str, name: str, uid: str, resource_version: str) -> None:
-            deleted.append((namespace, name, uid, resource_version))
+        def secret_metadata(self, namespace, name):
+            assert name != "wildcard"
+            return (self.get("v1", "Secret", name, namespace) or {}).get("metadata")
+
+        def delete_owned(self, kind, namespace, name, uid, resource_version):
+            deleted.append((kind, namespace, name, uid, resource_version))
 
     api = Claims()
     runtime = kp.KubernetesPublishedRuntime(api)
@@ -625,11 +651,23 @@ def test_permanent_cleanup_requires_bound_retired_namespace_and_exact_claim_rece
     with pytest.raises(kp.PublicationPlacementError, match="claim identity"):
         runtime.purge_retired_claims(PROJECT, OWNER, apply=True)
     del api.objects["PersistentVolumeClaim", "foreign", ns]
+    api.apply({"kind": "Secret", "metadata": {"namespace": ns, "name": "wildcard"}})
+    credential = {
+        "namespace": ns, "name": "app-config", "uid": "secret-uid", "resourceVersion": "17",
+    }
+    api.apply({"kind": "Secret", "metadata": credential})
+    with pytest.raises(kp.PublicationPlacementError, match="credential identity"):
+        runtime.purge_retired_claims(PROJECT, OWNER, apply=True)
+    credential["labels"] = kp._stable_labels(_spec(), "app")
     assert not deleted
     with pytest.raises(kp.PublicationPlacementError, match="still present"):
         runtime.purge_retired_claims(PROJECT, OWNER, apply=True)
-    assert deleted == [(ns, "data", "uid", "9")]
+    assert deleted == [("PersistentVolumeClaim", ns, "data", "uid", "9")]
     del api.objects["PersistentVolumeClaim", "data", ns]
+    with pytest.raises(kp.PublicationPlacementError, match="credentials are still present"):
+        runtime.purge_retired_claims(PROJECT, OWNER, apply=True)
+    assert deleted[-1] == ("Secret", ns, "app-config", "secret-uid", "17")
+    del api.objects["Secret", "app-config", ns]
     assert runtime.purge_retired_claims(PROJECT, OWNER, apply=True) == 0
 
 

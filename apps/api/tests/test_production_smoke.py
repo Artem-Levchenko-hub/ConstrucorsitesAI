@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from yleum_api.ops import production_smoke
 from yleum_api.ops.production_smoke import Configuration, Reply, run_smoke
 
 
@@ -424,6 +425,56 @@ def test_healthy_certificates_on_both_lineages_pass():
     )
     assert failures == []
     assert [host for host, _ in certs.calls] == ["platform.invalid", "canary.invalid"]
+
+
+@pytest.mark.parametrize("broken_platform", [False, True])
+def test_exact_retired_target_pauses_only_published_app(
+    monkeypatch, tmp_path, capsys, broken_platform,
+):
+    env = environment()
+    env["PRODUCTION_MAX_CANARY_PAUSED_URL"] = env["MAX_CANARY_URL"]
+    env["SMOKE_RUNNER_SHA"] = env["PRODUCTION_EXPECTED_API_RELEASE_SHA"]
+    env["PRODUCTION_EXPECTED_GENERATION_WORKER_RELEASE_SHA"] = "c" * 40
+    artifact = tmp_path / "smoke.json"
+    env["SMOKE_ARTIFACT_PATH"] = str(artifact)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    data = responses()
+    if broken_platform:
+        data["/api/health"]["checks"]["database"] = "failed"
+    http = HTTPDouble(data)
+    certs = CertDouble({"platform.invalid": 5.0 if broken_platform else 60.0})
+    monkeypatch.setattr(production_smoke, "HTTPClient", lambda: http)
+    monkeypatch.setattr(production_smoke, "TLSInspector", lambda: certs)
+    assert production_smoke.main() == int(broken_platform)
+    assert [url for _, url, _ in http.calls] == [
+        env["PLATFORM_URL"] + path for path in ("/web-health", "/api/health", "/mvp")
+    ]
+    assert [host for host, _ in certs.calls] == ["platform.invalid"]
+    assert "SKIP max_health max_webhook tls.canary" in capsys.readouterr().out
+    result = json.loads(artifact.read_text())
+    assert result["coverage"] == "platform_only"
+    assert result["skipped"] == ["max_health", "max_webhook", "tls.canary"]
+    assert result["status"] == ("failed" if broken_platform else "passed")
+    if broken_platform:
+        assert "tls.platform.expires_soon" in result["failures"]
+        assert any("database" in failure for failure in result["failures"])
+
+
+@pytest.mark.parametrize("retired", ["", "true", "https://old.invalid", "https://CANARY.invalid"])
+def test_replacement_or_nonmatching_pause_still_checks_max(retired):
+    env = {**environment(), "PRODUCTION_MAX_CANARY_PAUSED_URL": retired}
+    data = responses()
+    data["canary/api/max/webhook"] = Reply(200, b"")
+    failures = run_smoke(Configuration.from_env(env), HTTPDouble(data), sleep=lambda _: None)
+    assert "max_webhook.http_200" in failures
+
+
+@pytest.mark.parametrize("target", ["", "invalid"])
+def test_pause_never_allows_missing_or_invalid_target(target):
+    env = {**environment(), "MAX_CANARY_URL": target, "PRODUCTION_MAX_CANARY_PAUSED_URL": target}
+    with pytest.raises(ValueError, match=r"config\.canary_url"):
+        Configuration.from_env(env)
 
 
 @pytest.mark.parametrize(

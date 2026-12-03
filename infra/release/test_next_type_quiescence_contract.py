@@ -250,6 +250,36 @@ class NextTypeSourceClosureTests(unittest.TestCase):
                 ):
                     self.checker._require_reviewed_portable_sources(mixed)
 
+    def test_permanent_deletion_binds_the_complete_fence_and_storage_implementation(self):
+        previous = self.checker._PORTABLE_QUIESCENCE_CAFE_WORKFLOWS_SOURCES
+        current = self.checker._PORTABLE_QUIESCENCE_PROJECT_PURGE_SOURCES
+        new = {"services.project_purge", "services.project_purge_resources",
+               "services.project_purge_secondary"}
+        existing = {"services.build_retention", "services.build_retention_inventory",
+                    "services.cell_deletion", "services.k8s_publication"}
+        probes = set(self.checker._PORTABLE_QUIESCENCE_SOURCE_NAMES)
+        self.assertEqual(set(current) - set(previous), new | existing)
+        self.assertTrue(new <= probes)
+        self.assertFalse(existing & probes)
+        self.assertEqual({key for key in previous if previous[key] != current[key]},
+                         {"routers.workspace", "services.cell_publication"})
+        for sources in (previous, current):
+            self.checker._require_reviewed_portable_sources(sources)
+            self.assertIn(sources, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        for name in current:
+            if previous.get(name) == current[name]:
+                continue
+            for replacement in (None, previous.get(name, "0" * 64)):
+                mixed = dict(current)
+                if replacement is None:
+                    del mixed[name]
+                else:
+                    mixed[name] = replacement
+                with self.subTest(name=name, replacement=replacement), self.assertRaisesRegex(
+                    self.checker.PhysicalDrainError, "quiescence_unsupported_source",
+                ):
+                    self.checker._require_reviewed_portable_sources(mixed)
+
     def test_partial_unknown_and_mixed_successors_do_not_inherit_authority(self):
         for key in self.current:
             for change in ("missing", "foreign"):

@@ -450,6 +450,21 @@ _PORTABLE_QUIESCENCE_CAFE_WORKFLOWS_SOURCES = {
     "services.module_packages": "c2f19c978828906cd3aeec1da7d0f9713317db26a20be453954b6b60663d7565",
     "services.publication_module_migrations": "3ec9d7afc98686f1227ff550eea2d6d2beeda9731d250b1a872fcf59a26cdcc7",
 }
+# Permanent deletion takes the workspace and publication locks, verifies the
+# terminal destroy fence and retires owned storage. Pin that decision as a unit.
+_PORTABLE_QUIESCENCE_PROJECT_PURGE_SOURCES = {
+    **_PORTABLE_QUIESCENCE_CAFE_WORKFLOWS_SOURCES,
+    "routers.workspace": "0046dc05f2ea98a30d7de2b0346e5fbb9c3361f2e98beea95d110f03c5ae7547",
+    "services.build_retention": "ff4b949ed031d197b22329ace67878fca892f8e9444481dc7736a73af9cd0353",
+    "services.build_retention_inventory": "157262d6fbb525b64e521b1c3cc76dda323b8133c1e8637c1fff4e9d6a0d5b91",
+    "services.cell_deletion": "dd201dba97af6899e3f32cdeac2d42feeceed45318c6766ce48fbcf0b6602926",
+    "services.cell_lock": "1bf272c831eec8446270adf098de101db2aac6e02b5f18ea86ff43c81bfb39b3",
+    "services.cell_publication": "81873ef66dcf08e43261daa145a1ce7b6af04291aa885e4daeb69a61c551dac0",
+    "services.k8s_publication": "9c013784112ba2c7a4aa2656ec3ac005f60e37c24e92492a28bea5ca43023925",
+    "services.project_purge": "f0ca791d01264c4640bcd4738b33a889a2e2835847bbde4139192627f35c39ff",
+    "services.project_purge_resources": "cc04856be5f65c077575e1e53a3f7af7e4e3efe74c394c9e399e3cdd644cdaa8",
+    "services.project_purge_secondary": "cea68f021649053b98f520e67bffdefa09da675fe6bf0912cb324c6800b81ae7",
+}
 _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_SHELL_DISPATCH_EVIDENCE_SOURCES,
     _PORTABLE_QUIESCENCE_SHELL_TIMEOUT_OBSERVER_SOURCES,
@@ -464,6 +479,7 @@ _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_MODULE_INSTALL_STATUS_SOURCES,
     _PORTABLE_QUIESCENCE_MODULE_CATALOG_PREVIEW_SOURCES,
     _PORTABLE_QUIESCENCE_CAFE_WORKFLOWS_SOURCES,
+    _PORTABLE_QUIESCENCE_PROJECT_PURGE_SOURCES,
 )
 _PORTABLE_QUIESCENCE_SOURCE_BUNDLES = tuple(
     {
@@ -545,6 +561,10 @@ _PORTABLE_QUIESCENCE_CONDITIONAL_SOURCE_NAMES = frozenset(
         "routers.module_catalog",
         "services.module_catalog_preview",
         "services.publication_module_migrations",
+        "services.build_retention",
+        "services.build_retention_inventory",
+        "services.cell_deletion",
+        "services.k8s_publication",
     }
 )
 _PORTABLE_QUIESCENCE_SOURCE_NAMES = tuple(

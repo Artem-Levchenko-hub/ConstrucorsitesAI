@@ -258,6 +258,18 @@ def _service(spec: PublicationSpec, component: str, port: int) -> dict[str, Any]
 SEED_MARKER = ".omnia-seeded"
 SEED_LINKS_SECRET = "seed-links"
 
+# Only these application-owned credentials are eligible for permanent removal.
+# TLS, service-account and other namespace secrets never enter the inventory.
+_RETIRED_SECRETS = {
+    "app-config": "app",
+    SEED_LINKS_SECRET: "app",
+    "project-admin": "project-postgres",
+    "project-role-bootstrap": "project-postgres",
+    "boundary-config": "boundary",
+    "core-config": "core",
+    "core-runtime": "core",
+}
+
 
 def _seed_init_container(
     name: str, mount_name: str, link_key: str, *, chown: str | None
@@ -1478,7 +1490,10 @@ class KubernetesApi(Protocol):
         self, name: str, namespace: str, replicas: int, *, resource_version: str | None = None
     ) -> None: ...
     def delete(self, api_version: str, kind: str, name: str, namespace: str | None) -> None: ...
-    def delete_claim(self, namespace: str, name: str, uid: str, resource_version: str) -> None: ...
+    def secret_metadata(self, namespace: str, name: str) -> dict[str, Any] | None: ...
+    def delete_owned(
+        self, kind: str, namespace: str, name: str, uid: str, resource_version: str,
+    ) -> None: ...
     def wait_ready(self, kind: str, name: str, namespace: str, timeout_seconds: float) -> None: ...
     def exec(
         self,
@@ -1554,11 +1569,40 @@ class KubernetesClusterApi:
         except NotFoundError:
             return
 
-    def delete_claim(self, namespace: str, name: str, uid: str, resource_version: str) -> None:
+    def secret_metadata(self, namespace: str, name: str) -> dict[str, Any] | None:
+        from kubernetes.client.exceptions import ApiException
+
+        if name not in _RETIRED_SECRETS:
+            raise PublicationPlacementError("unknown publication credential")
+        try:
+            result = self._api_client.call_api(
+                f"/api/v1/namespaces/{namespace}/secrets/{name}", "GET",
+                header_params={
+                    "Accept": "application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1",
+                },
+                response_type="object", auth_settings=["BearerToken"],
+                _return_http_data_only=True, _request_timeout=15,
+            )
+        except ApiException as exc:
+            if exc.status == 404:
+                return None
+            raise PublicationPlacementError("credential inventory unavailable") from None
+        if (
+            not isinstance(result, dict) or result.get("kind") != "PartialObjectMetadata"
+            or not isinstance(result.get("metadata"), dict)
+        ):
+            raise PublicationPlacementError("publication credential metadata unavailable")
+        return dict(result["metadata"])
+
+    def delete_owned(
+        self, kind: str, namespace: str, name: str, uid: str, resource_version: str,
+    ) -> None:
         from kubernetes.dynamic.exceptions import NotFoundError
 
+        if kind != "PersistentVolumeClaim" and not (kind == "Secret" and name in _RETIRED_SECRETS):
+            raise PublicationPlacementError("unknown publication storage kind")
         try:
-            self._resource("v1", "PersistentVolumeClaim").delete(
+            self._resource("v1", kind).delete(
                 namespace=namespace, name=name,
                 body={
                     "apiVersion": "v1", "kind": "DeleteOptions",
@@ -1567,6 +1611,8 @@ class KubernetesClusterApi:
             )
         except NotFoundError:
             return
+        except Exception:
+            raise PublicationPlacementError("publication storage removal unconfirmed") from None
 
     def get(
         self, api_version: str, kind: str, name: str, namespace: str | None
@@ -2022,9 +2068,7 @@ class KubernetesPublishedRuntime:
             if self.api.list_objects(version, kind, ns, ""):
                 raise PublicationPlacementError("retired publication still has workloads")
 
-        targets: list[tuple[str, str, str]] = []
-        for claim in self.api.list_objects("v1", "PersistentVolumeClaim", ns, ""):
-            meta = claim["metadata"]
+        def identity(meta: dict[str, Any], kind: str) -> tuple[str, str, str]:
             name, uid, version_id = meta.get("name"), meta.get("uid"), meta.get("resourceVersion")
             if (
                 meta.get("namespace") != ns
@@ -2032,14 +2076,37 @@ class KubernetesPublishedRuntime:
                 or not isinstance(name, str) or not name or not isinstance(uid, str) or not uid
                 or not isinstance(version_id, str) or not version_id
             ):
-                raise PublicationPlacementError("retired claim identity is unconfirmed")
+                raise PublicationPlacementError(f"retired {kind} identity is unconfirmed")
+            return name, uid, version_id
+
+        targets: list[tuple[str, str, str]] = []
+        for claim in self.api.list_objects("v1", "PersistentVolumeClaim", ns, ""):
+            meta = claim["metadata"]
+            target = identity(meta, "claim")
             if not meta.get("deletionTimestamp"):
-                targets.append((name, uid, version_id))
+                targets.append(target)
+        credentials = []
+        for name, component in _RETIRED_SECRETS.items():
+            metadata_only = self.api.secret_metadata(ns, name)
+            if metadata_only is None:
+                continue
+            target = identity(metadata_only, "credential")
+            if (
+                target[0] != name or metadata_only.get("ownerReferences")
+                or metadata_only["labels"].get("app.kubernetes.io/component") != component
+            ):
+                raise PublicationPlacementError("retired credential identity is unconfirmed")
+            if not metadata_only.get("deletionTimestamp"):
+                credentials.append(target)
         if apply:
-            for name, uid, version_id in targets:
-                self.api.delete_claim(ns, name, uid, version_id)
+            for target in targets:
+                self.api.delete_owned("PersistentVolumeClaim", ns, *target)
             if self.api.list_objects("v1", "PersistentVolumeClaim", ns, ""):
                 raise PublicationPlacementError("retired claims are still present")
+            for target in credentials:
+                self.api.delete_owned("Secret", ns, *target)
+            if any(self.api.secret_metadata(ns, name) is not None for name in _RETIRED_SECRETS):
+                raise PublicationPlacementError("retired credentials are still present")
         return len(targets)
 
     def prune_release_volumes(self, project_id: UUID, keep_release_id: str) -> list[str]:

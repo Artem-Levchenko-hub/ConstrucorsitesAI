@@ -56,6 +56,7 @@ class Configuration:
     platform_url: str
     canary_url: str
     expected: dict[str, str]
+    canary_paused: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Configuration:
@@ -91,7 +92,9 @@ class Configuration:
         if generation and re.fullmatch(r"[0-9a-f]{40}", generation) is None:
             raise ValueError("config.expected_generation_worker_release")
         expected["generation_worker"] = generation or expected["worker"]
-        return cls(urls[0], urls[1], expected)
+        # Validate both targets first. Rotating the exact origin restores all probes.
+        paused = env.get("PRODUCTION_MAX_CANARY_PAUSED_URL") == env["MAX_CANARY_URL"]
+        return cls(urls[0], urls[1], expected, canary_paused=paused)
 
 
 _IDENTITY_FIELDS = ("web", "api", "worker", "generation_worker", "orchestrator")
@@ -169,6 +172,7 @@ def smoke_artifact(
     failures: Sequence[str],
     started_at: str,
     finished_at: str,
+    canary_paused: bool = False,
 ) -> dict[str, object]:
     """The durable record of one smoke run, written whatever the outcome.
 
@@ -184,6 +188,8 @@ def smoke_artifact(
         "started_at": started_at,
         "finished_at": finished_at,
         "failures": unique,
+        "coverage": "platform_only" if canary_paused else "platform_and_max",
+        "skipped": ["max_health", "max_webhook", "tls.canary"] if canary_paused else [],
         "status": "failed" if unique else "passed",
     }
 
@@ -411,19 +417,18 @@ def run_smoke(
     mvp = probe("mvp", config.platform_url + "/mvp")
     if mvp is not None:
         require("Путь до полностью рабочего MVP".encode() in mvp, "mvp.text_missing")
-    # У опубликованного MAX-приложения охрана пропускает без сессии ровно
-    # несколько платформенных путей, и health среди них — `/api/omnia/health`.
-    # Маршрут `/api/health` из шаблона закрыт намеренно, как любой маршрут
-    # приложения: снаружи он отвечает 401, и здоровье по нему не проверить.
+    # Two certificate lineages serve production: the platform host (core) and the
+    # published apps (runtime). A renewal that silently stops is invisible to every
+    # HTTP check above until the day the certificate expires.
+    certificate("platform", config.platform_url)
+    if config.canary_paused:
+        return failures
+    # Only the platform health route is public on a published MAX application.
     canary = health("max_health", config.canary_url + "/api/omnia/health")
     if canary is not None:
         require(canary.get("status") == "ok", "max_health.status")
         require(canary.get("platform") == "max-miniapp", "max_health.platform")
     probe("max_webhook", config.canary_url + "/api/max/webhook", method="POST", status=401)
-    # Two certificate lineages serve production: the platform host (core) and the
-    # published apps (runtime). A renewal that silently stops is invisible to every
-    # HTTP check above until the day the certificate expires.
-    certificate("platform", config.platform_url)
     certificate("canary", config.canary_url)
     return failures
 
@@ -486,13 +491,17 @@ def main() -> int:
         failures=[*failures, *runner_failures],
         started_at=started_at,
         finished_at=finished_at,
+        canary_paused=config.canary_paused,
     )
     _write_artifact(os.environ.get("SMOKE_ARTIFACT_PATH", "smoke.json"), artifact)
+    if config.canary_paused:
+        print("SKIP max_health max_webhook tls.canary (retired MAX app, platform only)")
     reported = artifact["failures"]
     for code in reported if isinstance(reported, list) else []:
         print(f"FAIL {code}")
     if artifact["status"] == "passed":
-        print("PASS production_smoke")
+        suffix = " platform_only" if config.canary_paused else ""
+        print(f"PASS production_smoke{suffix}")
     return int(artifact["status"] != "passed")
 
 
