@@ -1,7 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import {
@@ -9,7 +10,7 @@ import {
   type InterfaceRole, type InterfaceRoleDesign, type InterfaceSection, type ModuleInterfaceState,
   type ModuleProject,
 } from "@/lib/api/max-module-projects";
-import { composerRoles } from "@/lib/max-composer";
+import { composerRoles, moduleInterfaceBriefLimit, readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { ModuleUpdateProgress, useModuleUpdate } from "./MaxModuleUpdate";
 import styles from "./max-module-composer.module.css";
 
@@ -89,7 +90,7 @@ function InterfaceSample({ title, project, role, design }: {
 }
 
 function InterfaceForm({ project, current }: { project: ModuleProject; current: ModuleInterfaceState }) {
-  const [brief, setBrief] = useState("");
+  const [brief, setBrief] = useState(() => readModuleInterfaceBrief(project.id));
   const [role, setRole] = useState<InterfaceRole>("customer");
   const [showSuggestion, setShowSuggestion] = useState(false);
   const lastRequest = useRef<{ brief: string; id: string }>(null);
@@ -135,7 +136,10 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
       if (brief.trim().length >= 3 && !busy) suggestion.mutate(brief.trim());
     }}>
       <label>Что изменить
-        <textarea value={brief} onChange={event => setBrief(event.target.value)} maxLength={1200}
+        <textarea value={brief} onChange={event => {
+          setBrief(event.target.value);
+          saveModuleInterfaceBrief(project.id, event.target.value);
+        }} maxLength={moduleInterfaceBriefLimit}
           disabled={busy} placeholder="Поставь корзину рядом с главной и покажи блюда плиткой." />
       </label>
       <Button type="submit" disabled={busy || brief.trim().length < 3}>
@@ -167,8 +171,17 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
 
 export function MaxModuleInterfaceEditor({ project }: { project: ModuleProject }) {
   const current = useQuery(moduleInterfaceQuery(project));
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (window.location.hash === "#module-interface-title") {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView({ block: "start" });
+    }
+  }, []);
   return <section className={styles.workPanel} aria-labelledby="module-interface-title">
-    <h2 id="module-interface-title">Редактор экранов</h2>
+    <h2 id="module-interface-title" ref={heading} tabIndex={-1} className={styles.interfaceEditorHeading}>
+      <Sparkles aria-hidden="true" />ИИ-фронтенд
+    </h2>
     <p>Опишите, как расположить разделы, блоки и основные действия.</p>
     {current.data ? <InterfaceForm project={project} current={current.data} />
       : current.error ? <p role="alert">{describeApiError(current.error)}</p>

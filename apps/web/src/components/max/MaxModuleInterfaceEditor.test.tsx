@@ -6,6 +6,7 @@ import {
   actOnModuleUpdate, moduleInterfaceQuery, prepareModuleInterface, suggestModuleInterface,
   type ModuleInterfaceDesign, type ModuleProject,
 } from "@/lib/api/max-module-projects";
+import { saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
 
 vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
@@ -40,20 +41,20 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
   document.body.append(host);
   const root = createRoot(host);
   const button = (text: string) => [...host.querySelectorAll("button")].find(node => node.textContent === text);
+  const brief = "Вынеси корзину ближе к главной";
+  saveModuleInterfaceBrief(project.id, brief);
   try {
     await act(async () => root.render(<QueryClientProvider client={client}>
       <MaxModuleInterfaceEditor project={project} />
     </QueryClientProvider>));
     const text = host.querySelector("textarea")!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
-        text, "Вынеси корзину ближе к главной",
-      );
-      text.dispatchEvent(new Event("input", { bubbles: true }));
-      text.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    expect(text.value).toBe(brief);
+    expect(suggestModuleInterface).not.toHaveBeenCalled();
     expect(button("Предложить интерфейс")?.disabled).toBe(false);
     await act(async () => button("Предложить интерфейс")?.click());
+    expect(suggestModuleInterface).toHaveBeenCalledExactlyOnceWith(project.id, {
+      brief, expected_snapshot_id: project.snapshot_id, request_id: expect.any(String),
+    });
     await act(async () => {
       await vi.waitFor(() => expect(host.textContent).toContain("Меню кофейни"));
     });
@@ -75,5 +76,6 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
     await act(async () => root.unmount());
     host.remove();
     client.clear();
+    saveModuleInterfaceBrief(project.id, "");
   }
 });

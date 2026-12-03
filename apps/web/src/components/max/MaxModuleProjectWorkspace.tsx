@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, BriefcaseBusiness, Check, Circle, LayoutDashboard, LoaderCircle, Rocket, Smartphone } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, BriefcaseBusiness, Check, Circle, LayoutDashboard, LoaderCircle, Rocket, Smartphone, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import {
@@ -143,7 +143,10 @@ function ModuleProjectPreview({ record }: { record: ModuleProject }) {
   const projectPath = `/max/modules/${encodeURIComponent(record.id)}`;
   return <MaxModulePreview layout="project" projectName={record.name} preset={record.composition.preset}
     composition={compileComposition(record.composition)} design={design.data?.design} theme={theme.data?.theme}
-    action={<Button asChild><Link href={projectPanel(projectPath, "publish")}><Rocket aria-hidden="true" />К публикации</Link></Button>} />;
+    action={<div className={styles.previewActions}>
+      <Button asChild variant="outline"><a href="#module-interface-title"><Sparkles aria-hidden="true" />ИИ-фронтенд</a></Button>
+      <Button asChild><Link href={projectPanel(projectPath, "publish")}><Rocket aria-hidden="true" />К публикации</Link></Button>
+    </div>} />;
 }
 
 function ModuleAdminCabinet({ record }: { record: ModuleProject }) {

@@ -1,4 +1,22 @@
 export const composerRoles = ["customer", "staff", "admin"] as const;
+export const moduleInterfaceBriefLimit = 1200;
+const moduleInterfaceBriefKey = (projectId: string) => `yleum:module-interface-brief:${projectId}`;
+
+export function readModuleInterfaceBrief(projectId: string): string {
+  try {
+    return (window.sessionStorage.getItem(moduleInterfaceBriefKey(projectId)) ?? "").slice(0, moduleInterfaceBriefLimit);
+  } catch {
+    return "";
+  }
+}
+
+export function saveModuleInterfaceBrief(projectId: string, brief: string): void {
+  const key = moduleInterfaceBriefKey(projectId);
+  try {
+    if (brief.trim()) window.sessionStorage.setItem(key, brief.slice(0, moduleInterfaceBriefLimit));
+    else window.sessionStorage.removeItem(key);
+  } catch { /* The editor also works with a brief entered in the current page. */ }
+}
 export type ComposerRole = (typeof composerRoles)[number];
 
 export type ModuleId = "catalog" | "cart" | "orders" | "booking" | "payments" | "analytics" | "assistant";

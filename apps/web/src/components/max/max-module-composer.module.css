@@ -39,7 +39,12 @@
 .builderFields, .builderAside { display: grid; gap: 20px; min-width: 0; }
 .builderBrief, .nextPanel { border: 1px solid var(--composer-line); border-radius: 14px; background: var(--composer-paper); }
 .builderBrief > header { padding: 14px 16px; border-bottom: 1px solid var(--composer-line); border-radius: 13px 13px 0 0; background: #f3f7ff; }
+.builderBrief > header h2, .interfaceEditorHeading { display: flex; align-items: center; gap: 8px; }
+.builderBrief > header svg, .interfaceEditorHeading svg { width: 18px; height: 18px; flex: none; color: var(--composer-accent); }
+.interfaceEditorHeading { scroll-margin-block-start: 20px; }
+.previewActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .briefFields { display: grid; gap: 12px; padding: 16px; }
+.briefPrompt { border-top: 1px solid var(--composer-line); }
 .briefIdentity { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8.5rem, .75fr); gap: 12px; }
 .briefFields :is(label, p) { color: var(--composer-ink); font-size: .84rem; font-weight: 630; }
 .briefFields label { display: grid; gap: 6px; }
@@ -55,6 +60,9 @@
 .previewStage { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(13rem, 1fr); align-items: start; gap: 18px; }
 .nextPanel { display: grid; gap: 12px; justify-items: start; padding: 16px; }
 .nextPanel p { color: var(--composer-muted); font-size: .86rem; line-height: 1.5; }
+.queuedInterfaceBrief { width: 100%; padding: 10px 12px; border-inline-start: 2px solid var(--composer-accent); background: var(--composer-selected); }
+.queuedInterfaceBrief h3 { font-size: .87rem; font-weight: 650; }
+.queuedInterfaceBrief p { margin-block-start: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .nextPanel ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .nextPanel li { display: flex; align-items: center; gap: 7px; font-size: .83rem; }
 .nextPanel li svg { width: 16px; height: 16px; color: var(--composer-accent); }

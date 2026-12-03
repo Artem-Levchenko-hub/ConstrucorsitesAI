@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { createModuleProject, installModuleProject, type ModuleProject } from "@/lib/api/max-module-projects";
+import { readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { MaxModuleComposer } from "./MaxModuleComposer";
 
 const push = vi.hoisted(() => vi.fn());
@@ -14,8 +15,9 @@ vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
   installModuleProject: vi.fn(),
 }));
 
-it("shows a customer preview first and opens the real installation workspace after creating the project", async () => {
+it.each([false, true])("opens the installation workspace with interface brief=%s", async withBrief => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.clearAllMocks();
   const project: ModuleProject = {
     id: "cafe-preview", name: "Кофе рядом", state: "pending",
     composition: { preset: "cafe", modules: ["catalog", "cart", "orders", "booking", "payments", "analytics"], integrations: [] },
@@ -27,6 +29,7 @@ it("shows a customer preview first and opens the real installation workspace aft
   document.body.append(host);
   const root = createRoot(host);
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => node.textContent?.trim() === name);
+  const brief = withBrief ? "Покажи блюда плиткой и вынеси корзину вниз." : "";
   try {
     await act(async () => root.render(<QueryClientProvider client={client}>
       <MaxModuleComposer email="owner@example.test" ownerKey="composer-flow-fixture" />
@@ -35,22 +38,34 @@ it("shows a customer preview first and opens the real installation workspace aft
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(name, project.name);
       name.dispatchEvent(new Event("input", { bubbles: true }));
+      if (withBrief) {
+        const prompt = [...host.querySelectorAll("textarea")].find(item =>
+          item.parentElement?.textContent?.includes("Каким должен быть интерфейс?"))!;
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(prompt, brief);
+        prompt.dispatchEvent(new Event("input", { bubbles: true }));
+      }
     });
+    expect(host.querySelector("#composer-brief-title")?.textContent).toBe("ИИ-фронтенд");
     expect(host.querySelectorAll('[aria-labelledby^="preview-role-"]')).toHaveLength(1);
     expect(host.querySelector("[data-role=customer] header")?.textContent).toBe(project.name);
     await act(async () => button("К предпросмотру")?.click());
     expect(host.querySelector("h1")?.textContent).toBe("Ваше приложение в действии");
     expect(createModuleProject).not.toHaveBeenCalled();
-    expect(button("Собрать приложение")?.disabled).toBe(false);
-    await act(async () => button("Собрать приложение")?.click());
+    if (withBrief) expect(host.textContent).toContain(brief);
+    const build = button(withBrief ? "Собрать и открыть ИИ-редактор" : "Собрать приложение");
+    expect(build?.disabled).toBe(false);
+    await act(async () => build?.click());
     expect(createModuleProject).toHaveBeenCalledExactlyOnceWith({
       name: project.name, composition: project.composition, request_id: expect.any(String),
     });
     expect(installModuleProject).toHaveBeenCalledExactlyOnceWith(project.id);
-    expect(push).toHaveBeenCalledExactlyOnceWith("/max/modules/cafe-preview?view=app");
+    const anchor = withBrief ? "#module-interface-title" : "";
+    expect(push).toHaveBeenCalledExactlyOnceWith(`/max/modules/cafe-preview?view=app${anchor}`);
+    expect(readModuleInterfaceBrief(project.id)).toBe(brief);
   } finally {
     await act(async () => root.unmount());
     host.remove();
     client.clear();
+    saveModuleInterfaceBrief(project.id, "");
   }
 });

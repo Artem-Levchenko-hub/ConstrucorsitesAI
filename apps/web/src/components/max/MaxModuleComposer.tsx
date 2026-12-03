@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, BarChart3, Blocks, CalendarDays, Check, Coffee, CreditCard, ImagePlus, Link2, MessageSquare, Package, ReceiptText, Rocket, Scissors, ShoppingCart, Smartphone, Store, X } from "lucide-react";
+import { ArrowRight, BarChart3, Blocks, CalendarDays, Check, Coffee, CreditCard, ImagePlus, Link2, MessageSquare, Package, ReceiptText, Rocket, Scissors, ShoppingCart, Smartphone, Sparkles, Store, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import { createModuleProject, installModuleProject, moduleProjectQueryKey } from "@/lib/api/max-module-projects";
 import {
-  compileComposition, integrations, modules, presets, restoreComposition, selectionForPreset,
+  compileComposition, integrations, moduleInterfaceBriefLimit, modules, presets, restoreComposition,
+  saveModuleInterfaceBrief, selectionForPreset,
   type ComposerSelection, type IntegrationId, type ModuleId, type PresetId,
 } from "@/lib/max-composer";
 import { MaxModulePreview } from "./MaxModulePreview";
@@ -48,6 +49,7 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
   const [stage, setStage] = useState<BuilderStage>("constructor");
   const [description, setDescription] = useState("");
   const [headline, setHeadline] = useState("");
+  const [interfaceBrief, setInterfaceBrief] = useState("");
   const [logo, setLogo] = useState("");
   const [logoError, setLogoError] = useState("");
   const [creating, setCreating] = useState(false);
@@ -63,6 +65,7 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
   const composition = compileComposition(selection);
   const currentStage = stages.find(item => item.id === stage) ?? stages[0];
   const readyToCreate = Boolean(name.trim() && composition.selectedModules.length && !composition.warnings.length);
+  const brief = interfaceBrief.trim();
   useEffect(() => () => { if (logo) URL.revokeObjectURL(logo); }, [logo]);
 
   function showStage(next: BuilderStage) {
@@ -123,9 +126,11 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
       const project = await createModuleProject({
         name: title, request_id: id, composition: packageSelection,
       });
+      if (brief) saveModuleInterfaceBrief(project.id, brief);
       const installed = await installModuleProject(project.id).catch(() => undefined);
       if (installed) queryClient.setQueryData(moduleProjectQueryKey(project.id), installed);
-      router.push(`/max/modules/${encodeURIComponent(project.id)}?view=app`);
+      const editorAnchor = brief ? "#module-interface-title" : "";
+      router.push(`/max/modules/${encodeURIComponent(project.id)}?view=app${editorAnchor}`);
       try { window.sessionStorage.removeItem(intentKey); } catch {}
     } catch (error) {
       setMessage(describeApiError(error, "Не удалось создать проект. Попробуйте ещё раз."));
@@ -153,7 +158,7 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
             {stage === "constructor" && <div className={styles.layout}>
               <div className={styles.builderFields}>
                 <section aria-labelledby="composer-brief-title" className={styles.builderBrief}>
-                  <header><h2 id="composer-brief-title">О компании</h2></header>
+                  <header><h2 id="composer-brief-title"><Sparkles aria-hidden="true" />ИИ-фронтенд</h2></header>
                   <div className={styles.briefFields}>
                     <div className={styles.briefIdentity}>
                       <label>Название компании
@@ -175,7 +180,7 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
                         <small>{logoError || "PNG, JPG, WebP · до 2 МБ"}</small>
                       </div>
                     </div>
-                    <label>Описание
+                    <label>О компании
                       <textarea value={description} onChange={event => setDescription(event.target.value)} maxLength={500}
                         placeholder="Чем занимаетесь и кому будет полезно приложение?" />
                     </label>
@@ -184,6 +189,14 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
                         placeholder={draftTitles[selection.preset]} />
                     </label>
                     <small>Логотип, описание и заголовок используются в черновом макете.</small>
+                  </div>
+                  <div className={`${styles.briefFields} ${styles.briefPrompt}`}>
+                    <label>Каким должен быть интерфейс?
+                      <textarea value={interfaceBrief} maxLength={moduleInterfaceBriefLimit}
+                        onChange={event => setInterfaceBrief(event.target.value)}
+                        placeholder="Например, покажи блюда плиткой и вынеси корзину в нижнее меню." />
+                    </label>
+                    <small>После сборки запрос откроется в ИИ-редакторе. Там можно получить предложение, проверить и применить его.</small>
                   </div>
                 </section>
                 <section aria-labelledby="preset-title" className={styles.presets}>
@@ -243,7 +256,13 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
                 {!name.trim() && <p>Укажите название компании в конструкторе.</p>}
                 {composition.warnings.length > 0 && <p className={styles.warning}>{composition.warnings.join(" ")}</p>}
                 {message && <p role="alert">{message}</p>}
-                <Button type="submit" disabled={creating || !readyToCreate}>{creating ? "Создаём…" : "Собрать приложение"}</Button>
+                {brief && <div className={styles.queuedInterfaceBrief}>
+                  <h3>Запрос для ИИ-фронтенда</h3>
+                  <p>{brief}</p>
+                </div>}
+                <Button type="submit" disabled={creating || !readyToCreate}>
+                  {creating ? "Создаём…" : brief ? "Собрать и открыть ИИ-редактор" : "Собрать приложение"}
+                </Button>
                 <button type="button" className={styles.stageBack} disabled={creating} onClick={() => showStage("constructor")}>Вернуться в конструктор</button>
               </form>
             </div>}
