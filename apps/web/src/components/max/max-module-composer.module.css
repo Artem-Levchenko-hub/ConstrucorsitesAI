@@ -93,9 +93,9 @@
 .setting:has(input:checked) { border-color: #a4bfe9; background: #f9fbff; }
 .setting .moduleIcon { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 8px; background: var(--composer-selected); color: var(--composer-accent); }
 .moduleIcon svg { width: 17px; height: 17px; }
-.setting[data-module="cart"] .moduleIcon { background: #fff0e6; color: #944b21; }
+.setting[data-module="cart"] .moduleIcon { background: #f7ebf0; color: #854967; }
 .setting[data-module="orders"] .moduleIcon { background: #eeebfb; color: #61469c; }
-.setting[data-module="analytics"] .moduleIcon { background: #fff3dc; color: #795b18; }
+.setting[data-module="analytics"] .moduleIcon { background: #e8f3ee; color: #286052; }
 .setting[data-module="assistant"] .moduleIcon { background: #f5eafa; color: #775084; }
 .setting span { display: grid; gap: 2px; min-width: 0; }
 .setting input, .demoSetting input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--composer-accent); cursor: pointer; }
