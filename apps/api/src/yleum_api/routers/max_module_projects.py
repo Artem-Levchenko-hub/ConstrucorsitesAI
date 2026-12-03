@@ -648,10 +648,8 @@ async def get_module_catalog(
 ) -> ModuleCatalogPage:
     response.headers["Cache-Control"] = "no-store"
     project, record, workspace = await _owned(session, project_id, current_user.id)
-    if (
-        workspace.state not in {"ready", "stopped"}
-        or "catalog" not in record.composition["modules"]
-    ):
+    composition = ModuleComposition.model_validate(record.composition)
+    if workspace.state not in {"ready", "stopped"} or "catalog" not in composition.modules:
         raise ApiError("conflict", "Каталог пока недоступен", 409)
     binding = (workspace.id, project.id, current_user.id, after)
     host = workspace.orchestrator
