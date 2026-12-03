@@ -118,8 +118,11 @@ it("shows all three configured roles on the installed project and opens the live
     });
     expect(request).toHaveBeenCalledExactlyOnceWith(project.id);
     await act(async () => { host.querySelector("button")?.click(); });
-    expect(host.textContent).toContain("Подключаем кабинет");
-    expect(host.querySelector("button")).toBeNull();
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(host.textContent).toContain("Подключаем кабинет");
+      expect(host.querySelector("button")).toBeNull();
+    });
     await act(async () => connect({ url: "https://example.test/cabinet", expires_at: "2027-01-01T10:00:00Z" }));
     await vi.waitFor(async () => {
       await act(async () => {});
