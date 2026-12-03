@@ -191,6 +191,21 @@ class NextTypeSourceClosureTests(unittest.TestCase):
                 raw = path.read_bytes().replace(b"\r\n", b"\n")
                 self.assertEqual(hashlib.sha256(raw).hexdigest(), expected)
 
+    def test_module_install_status_keeps_exact_historical_source_sets(self):
+        previous = self.checker._PORTABLE_QUIESCENCE_MODULE_ADDITIONS_JOURNAL_SOURCES
+        current = self.checker._PORTABLE_QUIESCENCE_MODULE_INSTALL_STATUS_SOURCES
+        router = "routers.module_install"
+        self.assertEqual(set(current), set(previous))
+        self.assertEqual({name for name in current if current[name] != previous[name]}, {router})
+        for sources in (previous, current):
+            self.checker._require_reviewed_portable_sources(sources)
+            self.assertIn(sources, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        historical_install = self.checker._PORTABLE_QUIESCENCE_MODULE_INSTALL_SOURCES
+        with self.assertRaisesRegex(
+            self.checker.PhysicalDrainError, "quiescence_unsupported_source",
+        ):
+            self.checker._require_reviewed_portable_sources({**historical_install, router: current[router]})
+
     def test_partial_unknown_and_mixed_successors_do_not_inherit_authority(self):
         for key in self.current:
             for change in ("missing", "foreign"):
