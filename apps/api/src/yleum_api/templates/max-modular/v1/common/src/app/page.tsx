@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import {
-  ArrowDownRight, ArrowUpRight, BarChart3, CalendarDays, ChevronRight, ClipboardList, CreditCard,
+  BarChart3, CalendarDays, ChevronRight, ClipboardList, CreditCard,
   Ellipsis, House, MessageCircle, Package, ShoppingBag, UsersRound,
 } from "lucide-react";
 import { z } from "zod";
@@ -68,10 +68,12 @@ function AppNavigation({ entries, active }: { entries: Destination[]; active: Se
   </>;
 }
 
-function AppHome({ actor, query, entries, name, cafe, design }: ModuleViewProps & {
-  entries: Destination[]; name: string; cafe: boolean; design: RoleDesign;
+function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProps & {
+  entries: Destination[]; name: string; preset: typeof installed.composition.preset; design: RoleDesign;
 }) {
   const customer = actor.role === "customer";
+  const cafe = preset === "cafe";
+  const beauty = preset === "beauty";
   const available = entries.slice(1);
   const priorities: Section[] = customer ? ["catalog", "booking", "assistant"] : actor.role === "staff"
     ? ["orders", "cart", "booking"] : ["analytics", "orders", "booking"];
@@ -79,38 +81,44 @@ function AppHome({ actor, query, entries, name, cafe, design }: ModuleViewProps 
     .map(id => available.find(entry => entry.id === id)).find(Boolean) ?? available[0];
   const featured = primary?.id;
   const booking = customer && featured !== "booking" && available.some(entry => entry.id === "booking");
-  const shortcuts = customer ? available : available.filter(entry => entry.id !== featured);
-  const primaryLabel = design.primary_label ?? (
-    customer && featured === "catalog" ? (cafe ? "Посмотреть меню" : "Открыть каталог")
-      : customer && featured === "booking" ? "Выбрать время" : primary?.label
-  );
+  const sectionsFirst = design.home_layout === "sections-first";
+  const shortcuts = customer && sectionsFirst ? available
+    : available.filter(entry => entry.id !== featured && (!booking || entry.id !== "booking"));
+  const catalogTitle = cafe ? "Меню" : beauty ? "Услуги" : "Каталог";
+  const customerTitle = featured === "catalog" ? (cafe && booking ? "Меню и столики" : catalogTitle)
+    : featured === "booking" ? "Запись онлайн" : name;
+  const homeTitle = design.home_title ?? (customer ? customerTitle : entries[0].label);
+  const catalogAction = cafe ? "Посмотреть меню" : beauty ? "Посмотреть услуги" : "Открыть каталог";
+  const defaultAction = customer && featured === "catalog" ? catalogAction
+    : customer && featured === "booking" ? "Выбрать время" : primary?.label;
+  const primaryLabel = design.primary_label ?? defaultAction;
   const description = design.home_description ?? (
-    customer && cafe && featured === "catalog" ? "Посмотрите меню и выберите, что хочется сегодня." : null
+    customer && cafe && featured === "catalog" && available.some(entry => entry.id === "cart")
+      ? "Выберите блюда для заказа." : null
   );
 
   const intro = customer ? <header className={styles.hero}>
       <div>
-        <h1>{design.home_title ?? name}</h1>
+        <h1>{homeTitle}</h1>
         {description && <p>{description}</p>}
         {primary && <div className={styles.heroActions}>
           <Link className={styles.primary} href={sectionHref(primary.id)} prefetch={false}>
-            {primaryLabel}<ArrowUpRight aria-hidden="true" />
+            {primaryLabel}
           </Link>
           {booking && <Link className={styles.secondary} href={sectionHref("booking")} prefetch={false}>
-            Выбрать время <ChevronRight aria-hidden="true" />
+            {cafe ? "Забронировать столик" : "Выбрать время"}
           </Link>}
         </div>}
       </div>
-      {primary && <span className={styles.heroMark} aria-hidden="true"><ArrowDownRight /></span>}
     </header> : <header className={styles.workIntro}>
-      <h1 className={styles.workTitle}>{design.home_title ?? entries[0].label}</h1>
+      <h1 className={styles.workTitle}>{homeTitle}</h1>
       {description && <p>{description}</p>}
       {design.primary && primary && <Link className={styles.primary} href={sectionHref(primary.id)} prefetch={false}>
-        {primaryLabel}<ArrowUpRight aria-hidden="true" />
+        {primaryLabel}
       </Link>}
     </header>;
   const links = shortcuts.length > 0 && <section className={styles.shortcuts} aria-labelledby="shortcuts-title">
-      <h2 id="shortcuts-title">{customer ? "Разделы" : "Рабочие разделы"}</h2>
+      <h2 id="shortcuts-title">{customer ? "Ещё в приложении" : "Рабочие разделы"}</h2>
       <div>{shortcuts.map(entry => {
         const Icon = icons[entry.id];
         return <Link key={entry.id} href={sectionHref(entry.id)} prefetch={false}>
@@ -120,11 +128,11 @@ function AppHome({ actor, query, entries, name, cafe, design }: ModuleViewProps 
     </section>;
 
   return <div className={styles.homeLayout} data-home-layout={design.home_layout}>
-    {design.home_layout === "sections-first" && links}
+    {sectionsFirst && links}
     {intro}
     {!customer && featured && featured !== "team" &&
       <ModuleViews actor={actor} query={query} section={featured} />}
-    {design.home_layout !== "sections-first" && links}
+    {!sectionsFirst && links}
   </div>;
 }
 
@@ -150,7 +158,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
       </header>
       <AppNavigation entries={entries} active={section} />
       <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>
-        {section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} cafe={cafe} design={design} />
+        {section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} preset={installed.composition.preset} design={design} />
           : section === "catalog" ? <ModuleViews actor={actor} query={query} section={section} catalogPage={screen ?? {}} />
           : <>
             {screen?.title || screen?.description ? <header className={styles.screenIntro}>
