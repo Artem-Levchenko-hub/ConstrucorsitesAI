@@ -130,7 +130,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
   --preview-accent: #65432f;
   --preview-tonal: #eee5d9;
   --preview-canvas: #faf7f1;
-  --preview-paper: #fffdf9;
+  --preview-paper: #fbfaf7;
   --preview-line: #e5ddd0;
   --preview-muted: #64564a;
 }
