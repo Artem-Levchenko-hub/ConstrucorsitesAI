@@ -90,6 +90,7 @@ export type InterfaceRoleDesign = {
 export type ModuleInterfaceDesign = { roles: Partial<Record<InterfaceRole, InterfaceRoleDesign>> };
 export type ModuleInterfaceState = {
   snapshot_id: string; design: ModuleInterfaceDesign; editable: boolean;
+  requires_module_update?: boolean;
   prepared_design?: ModuleInterfaceDesign | null;
 };
 

@@ -16,7 +16,6 @@ RENDERER_FILES = (
     "src/lib/modular/interface.ts",
     "src/lib/modular/views.tsx",
 )
-_CATALOG_RENDERER = "src/lib/modular/catalog/view.tsx"
 _JSON_CODE_BLOCK = re.compile(
     r"(?P<fence>```|~~~)[ \t]*(?:json)?[ \t]*\r?\n(?P<body>.*?)\r?\n[ \t]*(?P=fence)",
     re.IGNORECASE | re.DOTALL,
@@ -48,6 +47,10 @@ def validate_design(
 
 def read_design(files: dict[str, str]) -> ModuleInterfaceDesign:
     return ModuleInterfaceDesign.model_validate_json(files.get(DESIGN_PATH, "{}"))
+
+
+def has_design_renderer(files: dict[str, str]) -> bool:
+    return DESIGN_PATH in files and all(path in files for path in RENDERER_FILES)
 
 
 def parse_design_suggestion(answer: str) -> ModuleInterfaceDesign:
@@ -83,14 +86,12 @@ def apply_design_patch(
 
 def design_overlay(
     installed: dict[str, str],
-    packaged: dict[str, str],
     design: ModuleInterfaceDesign,
     composition: ModuleComposition,
 ) -> dict[str, str]:
     validate_design(design, composition)
-    files = {path: packaged[path] for path in RENDERER_FILES}
-    if "catalog" in composition.modules:
-        files[_CATALOG_RENDERER] = packaged[_CATALOG_RENDERER]
-    if read_design(installed) != design:
-        files[DESIGN_PATH] = design.model_dump_json(exclude_defaults=True) + "\n"
-    return {path: content for path, content in files.items() if installed.get(path) != content}
+    if not has_design_renderer(installed):
+        raise ValueError("Сначала обновите установленные модули приложения")
+    if read_design(installed) == design:
+        return {}
+    return {DESIGN_PATH: design.model_dump_json(exclude_defaults=True) + "\n"}

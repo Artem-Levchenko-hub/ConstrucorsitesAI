@@ -223,16 +223,19 @@ async def prepare_module_update(
         path.startswith("drizzle/") and path in installed for path in MAX_RETIRED_MANAGED_FILES
     ):
         raise ApiError("conflict", "Восстановление изменило бы сохранённые миграции", 409)
-    package = assemble_module_sources(project.id, settings, desired or composition)
+    composition_changed = False
     try:
         if requested_update and _read_composition(installed) != composition:
             raise ValueError("Состав приложения изменился. Обновите настройки.")
         if design is not None:
-            changes = design_overlay(installed, package.files, design, composition)
-        elif desired is not None:
-            changes = composition_overlay(installed, package.files)
+            changes = design_overlay(installed, design, composition)
         else:
-            changes = interface_overlay(installed, package.files)
+            package = assemble_module_sources(project.id, settings, desired or composition)
+            if desired is not None:
+                composition_changed = package.plan.composition != composition
+                changes = composition_overlay(installed, package.files)
+            else:
+                changes = interface_overlay(installed, package.files)
     except (ValueError, KeyError) as exc:
         raise ApiError("conflict", str(exc), 409) from exc
     if not changes:
@@ -246,9 +249,9 @@ async def prepare_module_update(
     label = UPDATE_LABEL
     if desired is not None:
         label = (
-            "Обновление пакетов модульного приложения"
-            if package.plan.composition == composition
-            else "Обновление состава модульного приложения"
+            "Обновление состава модульного приложения"
+            if composition_changed
+            else "Обновление пакетов модульного приложения"
         )
     target_id = uuid5(base.id, key)
     target = await session.get(Snapshot, target_id)

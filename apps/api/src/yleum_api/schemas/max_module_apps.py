@@ -168,6 +168,7 @@ class ModuleInterfaceState(StrictInput):
     snapshot_id: UUID
     design: ModuleInterfaceDesign
     editable: bool
+    requires_module_update: bool = False
     prepared_design: ModuleInterfaceDesign | None = None
 
 

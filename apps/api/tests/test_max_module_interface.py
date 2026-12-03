@@ -67,21 +67,22 @@ def test_module_interface_does_not_accept_source_or_duplicate_routes():
         design({"customer": {"navigation": ["cart", "cart"]}})
 
 
-def test_module_interface_overlay_only_changes_reviewed_presentation_files():
-    installed = {"drizzle/table.sql": "original SQL", "src/lib/modular/cart/store.ts": "original"}
-    packaged = dict.fromkeys(RENDERER_FILES, "checked renderer")
-    catalog = "src/lib/modular/catalog/view.tsx"
-    packaged[catalog] = "checked catalog renderer"
-    packaged |= {"drizzle/table.sql": "new SQL", "src/lib/modular/cart/store.ts": "new"}
-    proposed = design({"customer": {"primary": "cart"}})
-    changes = design_overlay(installed, packaged, proposed, CAFE)
-    assert set(changes) == set(RENDERER_FILES) | {DESIGN_PATH, catalog}
-    assert read_design(changes) == proposed
-    assert design_overlay(installed | changes, packaged, proposed, CAFE) == {}
-    refreshed = packaged | {catalog: "refreshed catalog renderer"}
-    assert design_overlay(installed | changes, refreshed, proposed, CAFE) == {
-        catalog: refreshed[catalog],
+def test_module_interface_overlay_only_changes_saved_layout_for_an_older_package():
+    installed = dict.fromkeys(RENDERER_FILES, "installed renderer")
+    installed |= {
+        DESIGN_PATH: "{}",
+        "drizzle/table.sql": "original SQL",
+        "src/lib/modular/cart/store.ts": "installed store",
+        "src/lib/modular/catalog/view.tsx": "installed catalog",
     }
+    proposed = design({"customer": {"primary": "cart"}})
+    changes = design_overlay(installed, proposed, CAFE)
+    assert set(changes) == {DESIGN_PATH}
+    assert read_design(changes) == proposed
+    assert design_overlay(installed | changes, proposed, CAFE) == {}
+    del installed["src/lib/modular/interface.ts"]
+    with pytest.raises(ValueError, match="обновите установленные модули"):
+        design_overlay(installed, proposed, CAFE)
 
 
 @pytest.mark.parametrize("template", (
@@ -114,6 +115,9 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(monke
     gateway.assert_awaited_once()
     state.editable = False
     with pytest.raises(ApiError, match="актуальный черновик"):
+        await max_module_projects.suggest_module_interface(*args)
+    state.requires_module_update = True
+    with pytest.raises(ApiError, match="обновите установленные модули"):
         await max_module_projects.suggest_module_interface(*args)
     gateway.assert_awaited_once()
 

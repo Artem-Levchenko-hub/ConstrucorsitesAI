@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
@@ -130,7 +131,11 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
     (update.blocked ? current.prepared_design : undefined);
 
   return <>
-    {!current.editable && <p>Откройте черновик, чтобы подготовить новую компоновку.</p>}
+    {current.requires_module_update ? <p>
+      Сначала <Link className={styles.inlineLink} href={`/max/modules/${encodeURIComponent(project.id)}?view=modules`}>
+        обновите установленные модули
+      </Link>, чтобы открыть редактор для этого черновика.
+    </p> : !current.editable && <p>Откройте черновик, чтобы подготовить новую компоновку.</p>}
     {canEdit && <form className={styles.projectForm} onSubmit={event => {
       event.preventDefault();
       if (brief.trim().length >= 3 && !busy) suggestion.mutate(brief.trim());

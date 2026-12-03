@@ -54,6 +54,7 @@ from yleum_api.services.max_module_composition import THEMES, compile_module_pro
 from yleum_api.services.max_module_interface import (
     apply_design_patch,
     available_sections,
+    has_design_renderer,
     parse_design_suggestion,
     read_design,
     validate_design,
@@ -209,9 +210,11 @@ async def _interface_state(
         design = read_design(files)
     except ValueError as exc:
         raise ApiError("conflict", "Не удалось прочитать текущие настройки экранов", 409) from exc
+    requires_update = not has_design_renderer(files)
     return ModuleInterfaceState(
         snapshot_id=snapshot.id, design=design,
-        editable=workspace.state in {"ready", "stopped"},
+        editable=not requires_update and workspace.state in {"ready", "stopped"},
+        requires_module_update=requires_update,
     )
 
 
@@ -247,6 +250,8 @@ async def suggest_module_interface(
     project, record, workspace = await _owned(session, project_id, current_user.id)
     owner = project.owner_id
     state = await _interface_state(session, project, workspace)
+    if state.requires_module_update:
+        raise ApiError("conflict", "Сначала обновите установленные модули приложения", 409)
     if not state.editable or state.snapshot_id != payload.expected_snapshot_id:
         raise ApiError("conflict", "Откройте актуальный черновик приложения", 409)
     composition = ModuleComposition.model_validate(record.composition)
