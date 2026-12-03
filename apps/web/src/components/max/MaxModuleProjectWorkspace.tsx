@@ -140,8 +140,10 @@ function InstalledModules({ record, projectPath }: { record: ModuleProject; proj
 function ModuleProjectPreview({ record }: { record: ModuleProject }) {
   const design = useQuery(moduleInterfaceQuery(record));
   const theme = useQuery(moduleThemeQuery(record.id));
-  return <MaxModulePreview projectName={record.name} preset={record.composition.preset}
-    composition={compileComposition(record.composition)} design={design.data?.design} theme={theme.data?.theme} />;
+  const projectPath = `/max/modules/${encodeURIComponent(record.id)}`;
+  return <MaxModulePreview layout="project" projectName={record.name} preset={record.composition.preset}
+    composition={compileComposition(record.composition)} design={design.data?.design} theme={theme.data?.theme}
+    action={<Button asChild><Link href={projectPanel(projectPath, "publish")}><Rocket aria-hidden="true" />К публикации</Link></Button>} />;
 }
 
 function ModuleAdminCabinet({ record }: { record: ModuleProject }) {
@@ -200,7 +202,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
 
   return <div data-max-studio className="max-studio-workspace">
     <MaxStudioHeader email={email} showLearning={false} />
-    <main className="max-projects-main"><div className={`max-projects-content ${styles.workspace}`}>
+    <main className={`max-projects-main ${styles.studioGround}`}><div className={`max-projects-content ${styles.workspace}`}>
       <Link href="/max/modules" className={styles.back}><ArrowLeft aria-hidden="true" /> Сборка из модулей</Link>
       <header className={styles.projectHeader}>
         <h1>{record?.name ?? "Модульное приложение"}</h1>

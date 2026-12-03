@@ -112,6 +112,13 @@ it("shows all three configured roles on the installed project and opens the live
     await act(async () => menuButton?.click());
     expect(screens[0].querySelector("h4")?.textContent).toBe("Блюда");
     expect(screens[0].querySelector("ul[data-layout=cards]")?.textContent).toContain("Капучино");
+    const scenes = host.querySelector('[aria-label="Состояние макета"]');
+    const errorScene = [...(scenes?.querySelectorAll("button") ?? [])].find(button => button.textContent === "Ошибка");
+    await act(async () => errorScene?.click());
+    expect(screens.every(screen => screen.textContent?.includes("Не удалось загрузить"))).toBe(true);
+    const appScene = [...(scenes?.querySelectorAll("button") ?? [])].find(button => button.textContent === "Приложение");
+    await act(async () => appScene?.click());
+    expect(screens[0].querySelector("h4")?.textContent).toBe("Блюда");
 
     navigation.view = "operations";
     await act(async () => render());

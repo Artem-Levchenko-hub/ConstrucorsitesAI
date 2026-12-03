@@ -21,6 +21,13 @@ const dockLabels = {
   cart: "Корзина", orders: "Заказы", booking: "Записи", payments: "Оплата", analytics: "Статистика", assistant: "Чат",
 } satisfies Partial<Record<ModuleId, string>>;
 type PreviewPage = ModuleId | "home" | "more";
+const previewScenes = { app: "Приложение", loading: "Загрузка", empty: "Пустой экран", error: "Ошибка" } as const;
+type PreviewScene = keyof typeof previewScenes;
+const roleDescription = {
+  customer: "Покупки и запись",
+  staff: "Заказы и расписание",
+  admin: "Показатели и управление",
+};
 
 type Props = {
   preset: PresetId;
@@ -28,6 +35,10 @@ type Props = {
   projectName?: string;
   design?: ModuleInterfaceDesign;
   theme?: ModuleTheme;
+  layout?: "draft" | "project";
+  logo?: string;
+  intro?: { title?: string; description?: string };
+  action?: ReactNode;
 };
 
 function previewTheme(theme?: ModuleTheme): CSSProperties | undefined {
@@ -58,16 +69,31 @@ function useDemoBusiness() {
 
 export function MaxModulePreview(props: Props) {
   const business = useDemoBusiness();
+  const [scene, setScene] = useState<PreviewScene>("app");
+  const draft = props.layout === "draft";
+  const project = props.layout === "project";
+  const roles = draft ? (["customer"] as const) : composerRoles;
   return <section className={styles.preview} aria-labelledby="module-preview-title" data-preset={props.preset}
-    data-project-preview={props.projectName !== undefined} style={previewTheme(props.theme)}>
+    data-project-preview={project} data-preview-layout={props.layout} style={previewTheme(props.theme)}>
     <header className={styles.previewHeader}>
-      <h2 id="module-preview-title">Предпросмотр</h2>
-      <p>Прокручивайте каждый экран отдельно. Данные тестовые.</p>
+      <div>
+        <h2 id="module-preview-title">{draft ? "Живой предпросмотр" : "Предпросмотр"}</h2>
+        <p>{draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>
+      </div>
+      {project && <div className={styles.sceneOptions} role="group" aria-label="Состояние макета">
+        {(Object.keys(previewScenes) as PreviewScene[]).map(id => <button type="button" key={id}
+          aria-pressed={scene === id} onClick={() => setScene(id)}>{previewScenes[id]}</button>)}
+      </div>}
+      {props.action}
     </header>
     <div className={styles.canvas}>
-      {composerRoles.map(role => <section key={role} className={styles.rolePreview} aria-labelledby={`preview-role-${role}`}>
-        <h3 id={`preview-role-${role}`}>{roleLabel[role]}</h3>
-        <DemoScreen {...props} role={role} business={business} />
+      {roles.map(role => <section key={role} className={styles.rolePreview} aria-labelledby={`preview-role-${role}`}>
+        {!draft && <div className={styles.roleHeading}>
+          <h3 id={`preview-role-${role}`}>{roleLabel[role]}</h3>
+          {project && <p>{roleDescription[role]}</p>}
+        </div>}
+        {draft && <h3 id="preview-role-customer" className="sr-only">Клиент</h3>}
+        <DemoScreen {...props} role={role} business={business} scene={project ? scene : "app"} restoreScene={() => setScene("app")} />
       </section>)}
     </div>
   </section>;
@@ -87,9 +113,11 @@ function PreviewPhone({ children }: { children: ReactNode }) {
   </div>;
 }
 
-function DemoScreen({ preset, composition, projectName, design, role, business }: Props & {
+function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, role, business, scene, restoreScene }: Props & {
   role: ComposerRole;
   business: ReturnType<typeof useDemoBusiness>;
+  scene: PreviewScene;
+  restoreScene: () => void;
 }) {
   const [selected, setSelected] = useState<PreviewPage>("home");
   const scrollport = useRef<HTMLDivElement>(null);
@@ -131,7 +159,7 @@ function DemoScreen({ preset, composition, projectName, design, role, business }
   const extraNav = nav.slice(2);
   const showMore = moreOpen && extraNav.length > 0;
   const homeActive = !active && !showMore;
-  const homeDescription = roleDesign?.home_description ?? (isCustomer ? demo.description : undefined);
+  const homeDescription = roleDesign?.home_description ?? (isCustomer ? intro?.description || demo.description : undefined);
 
   const cart = demoCart(demo.items, quantities).filter(item => !unavailable.includes(item.id));
   const count = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -146,6 +174,7 @@ function DemoScreen({ preset, composition, projectName, design, role, business }
   function navigate(module: PreviewPage) {
     setSelected(module);
     setNotice("");
+    if (scene !== "app") restoreScene();
     const body = scrollport.current;
     if (body && module !== selected) {
       if (body.contains(document.activeElement)) body.focus({ preventScroll: true });
@@ -186,12 +215,19 @@ function DemoScreen({ preset, composition, projectName, design, role, business }
   }
 
   return <PreviewPhone><div className={styles.miniApp} data-role={role}>
-    <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>{projectName ?? demo.title}</button>{isCustomer && has("cart") && (
+    <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>
+      {logo && <span className={styles.previewLogo} aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }} />}
+      {projectName || demo.title}</button>{isCustomer && has("cart") && (
       <button type="button" aria-label={`Корзина, товаров ${count}`} onClick={() => navigate("cart")}>
         <ShoppingBag aria-hidden="true" />{count > 0 && <span>{count}</span>}
       </button>
     )}</header>
-    <div ref={scrollport} className={styles.appBody} role="region" aria-label={`Экран · ${roleLabel[role]}`} tabIndex={0}
+    {scene !== "app" ? <div className={styles.phoneScene} role="region" aria-label={`Экран · ${roleLabel[role]}`}>
+      <h4>{scene === "loading" ? "Загружаем приложение" : scene === "empty" ? "Здесь пока пусто" : "Не удалось загрузить"}</h4>
+      <p>{scene === "loading" ? "Готовим экран." : scene === "empty" ? "Данные появятся после первого действия."
+        : "Попробуйте открыть приложение ещё раз."}</p>
+      {scene === "error" && <button className={styles.previewPrimary} type="button" onClick={restoreScene}>Попробовать ещё раз</button>}
+    </div> : <div ref={scrollport} className={styles.appBody} role="region" aria-label={`Экран · ${roleLabel[role]}`} tabIndex={0}
       data-home-layout={homeActive ? roleDesign?.home_layout : undefined}>
       {showMore ? <>
         <header className={styles.screenHeadline}><h4>Все разделы</h4></header>
@@ -209,8 +245,8 @@ function DemoScreen({ preset, composition, projectName, design, role, business }
           role="group" aria-label="Разделы на главной">
           {nav.map(module => <ModuleButton key={module.id} label={viewLabel(module)} active={false} open={() => navigate(module.id)} />)}
         </div>}
-        <header className={styles.screenHeadline}>
-          <h4>{roleDesign?.home_title ?? (isCustomer
+        <header className={`${styles.screenHeadline} ${layout === "draft" && isCustomer ? styles.previewIntro : ""}`}>
+          <h4>{roleDesign?.home_title ?? (isCustomer && intro?.title ? intro.title : isCustomer
             ? (primary?.id === "catalog" ? viewLabel(primary) : primary?.id === "booking" ? "Запись онлайн" : roleTitle[role])
             : isAdmin ? "Сводка" : "Моя смена")}</h4>
           {homeDescription && <p>{homeDescription}</p>}
@@ -299,7 +335,7 @@ function DemoScreen({ preset, composition, projectName, design, role, business }
         {answer && <p className={styles.demoMessage}>Выберите раздел в меню. Если вы ещё не оформили заказ или запись, начать можно с каталога.</p>}
       </>)}
       {notice && <p className={styles.demoNotice} role="status"><Check aria-hidden="true" />{notice}</p>}
-    </div>
+    </div>}
     {visible.length > 0 && <nav aria-label={roleModuleLabel[role]} className={styles.previewModules}>
       <DockButton icon={House} label={role === "staff" ? "Смена" : roleTitle[role]}
         active={homeActive} open={() => navigate("home")} />
