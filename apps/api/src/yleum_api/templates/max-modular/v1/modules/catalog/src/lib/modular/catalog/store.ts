@@ -28,13 +28,22 @@ const itemIdentity = z.object({
   revision: z.string().regex(/^\d{1,10}$/).transform(Number).pipe(z.number().min(1).max(2_147_483_646)),
 });
 
-export async function listCatalog(includeHidden: boolean, after: string | null): Promise<CatalogItem[]> {
+export const catalogPageSize = 30;
+const russianUppercase = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ";
+const russianLowercase = russianUppercase.toLowerCase();
+
+export async function listCatalog(includeHidden: boolean, after: string, search: string, visibility: "all" | "visible" | "hidden"): Promise<CatalogItem[]> {
   const cursor = z.string().uuid().safeParse(after);
   const result = await pool.query<CatalogItem>(`
     select ${columns} from module_catalog_items
     where ($1::boolean or visible) and ($2::uuid is null or id > $2::uuid)
-    order by id limit 31
-  `, [includeHidden, cursor.success ? cursor.data : null]);
+      and ($3 = '' or strpos(lower(translate(name || ' ' || description, $5, $6)), $3) > 0)
+      and ($4 = 'all' or visible = ($4 = 'visible'))
+    order by id limit ${catalogPageSize + 1}
+  `, [
+    includeHidden, cursor.success ? cursor.data : null, search.toLowerCase(), includeHidden ? visibility : "all",
+    russianUppercase, russianLowercase,
+  ]);
   return result.rows;
 }
 

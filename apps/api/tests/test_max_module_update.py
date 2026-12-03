@@ -41,6 +41,27 @@ def test_module_update_only_stages_the_interface_overlay():
     assert previous["src/app/page.tsx"] == "old page"
 
 
+def test_module_package_refresh_keeps_the_existing_design_and_migrations():
+    selection = ModuleComposition(
+        preset="cafe",
+        modules=["catalog", "cart", "orders", "booking", "payments", "analytics", "assistant"],
+        integrations=["yookassa"],
+    )
+    config = MaxProjectConfigPayload.default_for("Кафе")
+    packaged = assemble_module_sources(uuid4(), config, selection).files
+    design = "src/lib/modular/interface.json"
+    workflow = "src/lib/modular/workflow.tsx"
+    path = "src/lib/modular/payments/view.tsx"
+    saved_design = '{"roles":{"customer":{"home_title":"Наше кафе"}}}'
+    installed = packaged | {design: saved_design, path: "previous"}
+    del installed[workflow]
+
+    changes = max_module_update.composition_overlay(installed, packaged)
+    assert changes == {workflow: packaged[workflow], path: packaged[path]}
+    assert (installed | changes)[design] == installed[design]
+    assert all(not name.startswith("drizzle/") for name in changes)
+
+
 def test_module_update_adds_canonical_dependencies_and_preserves_old_migrations():
     def composition(modules, integrations):
         return compile_module_project(ModuleComposition(

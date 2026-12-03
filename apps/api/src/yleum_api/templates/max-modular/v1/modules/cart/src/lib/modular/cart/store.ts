@@ -36,11 +36,19 @@ export async function changeCart(actor: ModuleActor, form: FormData) {
   if (actor.role !== "customer") return "unavailable";
   const item = z.string().uuid().safeParse(form.get("item"));
   const operation = form.get("quantity");
-  if (!item.success || (operation !== "add" && operation !== "remove")) return "unavailable";
+  if (!item.success || (operation !== "add" && operation !== "remove" && operation !== "subtract")) return "unavailable";
   return inProjectTransaction(async client => {
     await lockCart(client, actor.id);
-    if (operation === "remove") {
-      await client.query("delete from module_cart_items where customer_id = $1 and item_id = $2", [actor.id, item.data]);
+    const identity = [actor.id, item.data];
+    if (operation !== "add") {
+      if (operation === "subtract") {
+        const reduced = await client.query(`
+          update module_cart_items set quantity = quantity - 1
+          where customer_id = $1 and item_id = $2 and quantity > 1
+        `, identity);
+        if (reduced.rowCount === 1) return "changed";
+      }
+      await client.query("delete from module_cart_items where customer_id = $1 and item_id = $2", identity);
       return "changed";
     }
     const result = await client.query(`
@@ -51,7 +59,7 @@ export async function changeCart(actor: ModuleActor, form: FormData) {
           or (select count(*) from module_cart_items where customer_id = $1) < 50)
       on conflict (customer_id, item_id) do update set quantity = cart.quantity + 1
         where cart.quantity < least(99, (select in_stock from module_catalog_items where id = $2))
-    `, [actor.id, item.data]);
+    `, identity);
     return result.rowCount === 1 ? "changed" : "unavailable";
   });
 }
@@ -87,22 +95,37 @@ export async function checkout(actor: ModuleActor, form: FormData) {
 }
 
 type OpenOrderStatus = "submitted" | "ready" | "collected";
-export type Order = { id: string; status: OpenOrderStatus | "cancelled"; total_minor: string; names: string[] };
+type OrderStatus = OpenOrderStatus | "cancelled";
+export type Order = { id: string; status: OrderStatus; total_minor: string; names: string[]; created_at: Date };
+export type OrderFilter = "all" | "active" | "submitted" | "ready" | "closed";
+export function readOrderFilter(value: unknown, fallback: OrderFilter): OrderFilter {
+  return value === "all" || value === "active" || value === "submitted" || value === "ready" || value === "closed"
+    ? value : fallback;
+}
 
-export async function listOrders(actor: ModuleActor, history: boolean): Promise<Order[]> {
-  const result = await pool.query<Order>(`
-    select customer_order.id, case when cancellation.order_id is null then customer_order.status
-      else 'cancelled' end as status, total_minor, array(
+export async function listOrders(actor: ModuleActor, filter: OrderFilter): Promise<Order[]> {
+  const queue = actor.role !== "customer" && ["active", "submitted", "ready"].includes(filter);
+  return (await pool.query<Order>(`
+    with visible as (
+      select o.id, o.created_at, o.total_minor,
+        case when c.order_id is null then o.status else 'cancelled' end as status
+      from module_orders as o
+      left join module_order_cancellations as c on c.order_id = o.id
+      where ($2 <> 'customer' or o.customer_id = $1)
+    )
+    select id, created_at, total_minor, status, array(
       select concat(line.name, ' × ', line.quantity) from module_order_items as line
-      where line.order_id = customer_order.id order by line.name, line.item_id
+      where line.order_id = visible.id order by line.name, line.item_id
     ) as names
-    from module_orders as customer_order
-    left join module_order_cancellations as cancellation on cancellation.order_id = customer_order.id
-    where ($2 <> 'customer' or customer_id = $1)
-      and ($3::boolean or (customer_order.status <> 'collected' and cancellation.order_id is null))
-    order by customer_order.created_at desc, customer_order.id limit 50
-  `, [actor.id, actor.role, history]);
-  return result.rows;
+    from visible
+    where ($3 = 'all'
+      or ($3 = 'active' and status in ('submitted', 'ready'))
+      or ($3 = 'closed' and status in ('collected', 'cancelled'))
+      or status = $3)
+    order by case when $4::boolean then created_at end asc,
+             case when not $4 then created_at end desc, id
+    limit 50
+  `, [actor.id, actor.role, filter, queue])).rows;
 }
 
 export async function changeOrder(actor: ModuleActor, form: FormData) {

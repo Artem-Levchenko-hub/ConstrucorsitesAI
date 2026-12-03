@@ -46,7 +46,9 @@ async def request_assistant_answer(
                     raise ApiError(
                         "integration_credentials_invalid", "Провайдер отклонил ключ помощника", 409
                     )
-                if response.status_code in {402, 429}:
+                if response.status_code == 429:
+                    raise ApiError("rate_limited", "Помощник занят. Попробуйте чуть позже.", 429)
+                if response.status_code == 402:
                     raise ApiError(
                         "integration_provider_unavailable",
                         "Помощник временно недоступен у провайдера",

@@ -7,7 +7,10 @@ const title = { customer: "ИИ-помощник", staff: "Проверка по
 export function AssistantSection({ actor }: ModuleViewProps) {
   return <section className={styles.section} aria-labelledby="assistant-title">
     <h2 id="assistant-title">{title[actor.role]}</h2>
-    {actor.id === "preview" ? <p>Провайдера, ключ и инструкцию настраивает владелец в студии Yleum. Чат доступен после открытия приложения в MAX.</p>
+    {actor.id === "preview" ? <div className={styles.empty}>
+      <strong>Чат открывается в MAX</strong>
+      <p>Провайдера, ключ и роль помощника можно настроить в разделе «Модули и интеграции» в Yleum.</p>
+    </div>
       : <AssistantChat key={actor.id} actor={actor.id} />}
   </section>;
 }

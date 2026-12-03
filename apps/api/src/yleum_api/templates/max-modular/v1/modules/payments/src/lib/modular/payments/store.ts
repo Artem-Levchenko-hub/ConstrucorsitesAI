@@ -5,31 +5,40 @@ import composition from "@/lib/modular/composition.json";
 import { inProjectTransaction, orderWasCancelled } from "@/lib/modular/transaction";
 
 export type PaymentSources = { hasOrders?: boolean; hasBookings?: boolean };
+export type PaymentFilter = "unpaid" | "paid" | "all";
 type Payment = {
   kind: "order" | "booking";
   subject: string;
   title: string;
   amount: string;
   method: "cash" | "terminal" | "online" | null;
+  confirmed_at: Date | null;
+  online_pending: boolean;
 };
 
 const orders = `select 'order'::text as kind, o.id as subject,
     'Заказ № ' || left(o.id::text, 8) as title, o.total_minor::text as amount,
-    p.method, o.created_at as created
+    p.method, p.confirmed_at, o.created_at as created
   from module_orders o left join module_payments p on p.kind = 'order' and p.subject_id = o.id
   where ($2 <> 'customer' or o.customer_id = $1) and o.total_minor > 0
     and not exists (select 1 from module_order_cancellations c where c.order_id = o.id)`;
 const bookings = `select 'booking'::text as kind, b.id as subject, s.service as title,
-    s.price_minor::text as amount, p.method, b.created_at as created
+    s.price_minor::text as amount, p.method, p.confirmed_at, b.created_at as created
   from module_bookings b join module_booking_slots s on s.id = b.slot_id
   left join module_payments p on p.kind = 'booking' and p.subject_id = b.id
   where b.status <> 'cancelled' and ($2 <> 'customer' or b.customer_id = $1)
     and ($2 <> 'staff' or s.staff_id = $1) and s.price_minor > 0`;
 
-export async function listPayments(actor: ModuleActor, sources: PaymentSources): Promise<Payment[]> {
+export async function listPayments(actor: ModuleActor, sources: PaymentSources, filter: PaymentFilter, online: boolean): Promise<Payment[]> {
   const queries = [sources.hasOrders ? orders : "", sources.hasBookings ? bookings : ""].filter(Boolean);
   if (!queries.length) return [];
-  return (await pool.query<Payment>(`${queries.join(" UNION ALL ")} order by created desc, subject limit 60`, [actor.id, actor.role])).rows;
+  const pending = online ? `exists (select 1 from module_online_payments as online
+    where online.kind = payable.kind and online.subject_id = payable.subject and online.state <> 'canceled')` : "false";
+  return (await pool.query<Payment>(`
+    select payable.*, ${pending} as online_pending from (${queries.join(" union all ")}) as payable
+    where ($3 = 'all' or ($3 = 'paid' and method is not null) or ($3 = 'unpaid' and method is null))
+    order by coalesce(confirmed_at, created) desc, subject limit 60
+  `, [actor.id, actor.role, filter])).rows;
 }
 
 const receipt = z.object({ subject: z.string().uuid(), kind: z.enum(["order", "booking"]), method: z.enum(["cash", "terminal"]) });
@@ -52,9 +61,11 @@ export async function recordPayment(actor: ModuleActor, sources: PaymentSources,
     `, [subject, actor.role, actor.id]);
     const amount = result.rows[0];
     if (!amount || (kind === "order" && await orderWasCancelled(client, subject))) return "unavailable";
+    const recorded = await client.query("select 1 from module_payments where kind = $1 and subject_id = $2", [kind, subject]);
+    if (recorded.rowCount) return "already";
     if (composition.composition.integrations.some(id => id === "yookassa")) {
       const online = await client.query(`select 1 from module_online_payments
-        where kind = $1 and subject_id = $2 and state = 'pending'`, [kind, subject]);
+        where kind = $1 and subject_id = $2 and state <> 'canceled'`, [kind, subject]);
       if (online.rowCount) return "online-pending";
     }
     const inserted = await client.query(`insert into module_payments (kind, subject_id, customer_id,

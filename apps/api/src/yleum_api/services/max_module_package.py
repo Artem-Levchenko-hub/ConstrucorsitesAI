@@ -24,6 +24,7 @@ _BASE_FILES = (
     "src/lib/modular/team.tsx",
     "src/lib/modular/money.ts",
     "src/lib/modular/transaction.ts",
+    "src/lib/modular/workflow.tsx",
 )
 _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
     "catalog": (
@@ -171,6 +172,7 @@ def _render_views(plan: ModuleInstallPlan) -> str:
                     ("catalog", "hasCatalog"),
                     ("cart", "hasOrders"),
                     ("booking", "hasBookings"),
+                    ("payments", "hasPayments"),
                 )
                 if dependency in modules
             )

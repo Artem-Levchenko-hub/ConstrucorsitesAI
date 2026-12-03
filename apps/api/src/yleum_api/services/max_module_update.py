@@ -236,10 +236,20 @@ async def prepare_module_update(
     except (ValueError, KeyError) as exc:
         raise ApiError("conflict", str(exc), 409) from exc
     if not changes:
-        raise ApiError("conflict", "Интерфейс уже соответствует текущему пакету", 409)
+        message = (
+            "Установленные модули уже обновлены"
+            if desired is not None else "Интерфейс уже соответствует текущему пакету"
+        )
+        raise ApiError("conflict", message, 409)
 
     key = key or _UPDATE_PREFIX + workspace_revision_digest(changes)
-    label = "Обновление состава модульного приложения" if desired is not None else UPDATE_LABEL
+    label = UPDATE_LABEL
+    if desired is not None:
+        label = (
+            "Обновление пакетов модульного приложения"
+            if package.plan.composition == composition
+            else "Обновление состава модульного приложения"
+        )
     target_id = uuid5(base.id, key)
     target = await session.get(Snapshot, target_id)
     if target is None:

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { actOnModuleUpdate, type ModuleProject } from "@/lib/api/max-module-projects";
+import { actOnModuleUpdate, prepareModuleUpdate, type ModuleProject } from "@/lib/api/max-module-projects";
 import { MaxModuleUpdate } from "./MaxModuleUpdate";
 
 vi.mock("@/lib/api/max-module-projects", () => ({
@@ -34,7 +34,7 @@ it("closes a blocked preparation before allowing a new update", async () => {
       <MaxModuleUpdate project={project} />
     </QueryClientProvider>));
     expect(host.textContent).toContain("Изменился состав данных.");
-    expect(host.textContent).not.toContain("Подготовить обновление");
+    expect(host.textContent).not.toContain("Проверить обновление модулей");
     const close = host.querySelector("button");
     expect(close?.textContent).toBe("Закрыть проверку");
     await act(async () => {
@@ -42,7 +42,18 @@ it("closes a blocked preparation before allowing a new update", async () => {
       await vi.waitFor(() => expect(cancel).toHaveBeenCalledWith(project.id, operation, "cancel"));
     });
     await act(async () => {
-      await vi.waitFor(() => expect(host.textContent).toContain("Подготовить обновление"));
+      await vi.waitFor(() => expect(host.textContent).toContain("Проверить обновление модулей"));
+    });
+    const prepare = vi.mocked(prepareModuleUpdate);
+    prepare.mockResolvedValueOnce({ ...operation, state: "checking" } as
+      Awaited<ReturnType<typeof prepareModuleUpdate>>);
+    const form = host.querySelector("form")!;
+    expect(form.querySelector("button")?.disabled).toBe(false);
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(prepare).toHaveBeenCalledExactlyOnceWith(project.id, {
+        request_id: expect.any(String), expected_snapshot_id: project.snapshot_id, composition: project.composition,
+      }));
     });
   } finally {
     await act(async () => root.unmount());

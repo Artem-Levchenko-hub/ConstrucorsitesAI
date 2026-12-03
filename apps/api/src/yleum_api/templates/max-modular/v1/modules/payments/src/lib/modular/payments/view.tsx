@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { resolveModuleActor, type ModuleTransactionControl, type ModuleViewProps } from "@/lib/modular/actor";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
-import { listPayments, recordPayment, type PaymentSources } from "./store";
+import { WorkStatus, WorkflowFilters } from "@/lib/modular/workflow";
+import { listPayments, recordPayment, type PaymentFilter, type PaymentSources } from "./store";
 import styles from "@/app/module-app.module.css";
 
 async function submitPayment(sources: PaymentSources, form: FormData) {
@@ -10,11 +11,13 @@ async function submitPayment(sources: PaymentSources, form: FormData) {
   const actor = await resolveModuleActor();
   if (!actor) redirect("/");
   const status = await recordPayment(actor, sources, form);
-  redirect(sectionHref("payments", { payment: status }, "payments-title"));
+  redirect(sectionHref("payments", { payment: status, filter: status === "paid" || status === "already" ? "paid" : "unpaid" }, "payments-title"));
 }
 
 const labels = { customer: "Оплата", staff: "Приём оплаты", admin: "Журнал оплаты" };
 const methods = { cash: "наличные", terminal: "терминал", online: "ЮKassa" };
+const filters = [["unpaid", "К оплате"], ["paid", "Оплачено"], ["all", "Все"]] as const;
+const paymentDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const feedback: Record<string, string> = {
   paid: "Оплата записана.", already: "Оплата уже записана.", unavailable: "Не удалось записать оплату. Проверьте заказ или запись.",
   "online-pending": "У клиента открыта онлайн-оплата. Дождитесь её статуса.",
@@ -23,19 +26,29 @@ const feedback: Record<string, string> = {
 export async function PaymentsSection({ actor, query, hasOrders, hasBookings, OnlineControl }:
   ModuleViewProps & PaymentSources & { OnlineControl?: ModuleTransactionControl }) {
   const sources = { hasOrders, hasBookings };
-  const rows = await listPayments(actor, sources);
+  const filter: PaymentFilter = filters.find(([value]) => value === query.filter)?.[0] ?? (actor.role === "admin" ? "all" : "unpaid");
+  const rows = await listPayments(actor, sources, filter, Boolean(OnlineControl));
   const status = typeof query.payment === "string" && Object.hasOwn(feedback, query.payment) ? feedback[query.payment] : undefined;
   return <section className={styles.section} aria-labelledby="payments-title">
     <h2 id="payments-title">{labels[actor.role]}</h2>
+    <WorkflowFilters section="payments" parameter="filter" current={filter} options={filters} label="Статус оплаты" />
     {status && <p role="status">{status}</p>}
-    {!rows.length && <p>Платежи появятся после заказов или записей.</p>}
+    {!rows.length && <p className={styles.empty}>{filter === "unpaid" ? "Сейчас нет счетов к оплате."
+      : filter === "paid" ? "Подтверждённые платежи появятся здесь." : "Платежи появятся после заказов или записей."}</p>}
     <ul className={styles.list}>{rows.map(row => <li className={styles.item} key={`${row.kind}:${row.subject}`}>
-      <h3>{row.title}</h3><p>{rubles.format(Number(row.amount) / 100)}</p>
-      {row.method ? <p>Оплачено · {methods[row.method]}</p>
+      <header className={styles.itemHeader}><h3>{row.title}</h3>
+        <WorkStatus tone={row.method ? "done" : row.online_pending ? "active" : "neutral"}>
+          {row.method ? "Оплачено" : row.online_pending ? "Ждём подтверждения" : "К оплате"}
+        </WorkStatus>
+      </header>
+      <p className={styles.summaryLine}><span>{row.method ? methods[row.method] : "Сумма"}</span><strong>{rubles.format(Number(row.amount) / 100)}</strong></p>
+      {row.confirmed_at && <time dateTime={row.confirmed_at.toISOString()}>{paymentDate.format(row.confirmed_at)}</time>}
+      {row.method ? (row.method === "online" && actor.role === "customer" && OnlineControl
+        ? <OnlineControl actor={actor.id} kind={row.kind} subject={row.subject} paidOnline /> : null)
         : actor.role === "customer" ? (OnlineControl
           ? <OnlineControl actor={actor.id} kind={row.kind} subject={row.subject} />
           : <p>Оплата при получении или визите</p>)
-          : <form className={styles.form} action={submitPayment.bind(null, sources)}>
+          : row.online_pending ? <p>Дождитесь подтверждения онлайн-платежа.</p> : <form className={styles.form} action={submitPayment.bind(null, sources)}>
             <input name="subject" value={row.subject} type="hidden" /><input name="kind" value={row.kind} type="hidden" />
             <label>Как принята оплата<select name="method"><option value="cash">Наличными</option><option value="terminal">Через терминал</option></select></label>
             <button type="submit">Подтвердить полученную оплату</button>

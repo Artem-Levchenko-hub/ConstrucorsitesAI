@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ModuleTransactionProps } from "@/lib/modular/actor";
 import styles from "@/app/module-app.module.css";
 
@@ -48,11 +48,14 @@ function paymentLink(value: TransactionResult["confirmation_url"]) {
 
 export function OnlinePayment(props: ModuleTransactionProps) {
   const [busy, setBusy] = useState(false);
+  const active = useRef(false);
   const [message, setMessage] = useState("");
-  const [payment, setPayment] = useState<TransactionResult>();
+  const [payment, setPayment] = useState<TransactionResult | undefined>(() => props.paidOnline ? { status: "succeeded" } : undefined);
   const [email, setEmail] = useState("");
 
   async function check(action: "payment-start" | "payment-status") {
+    if (active.current || (props.paidOnline && action === "payment-start")) return;
+    active.current = true;
     setBusy(true);
     setMessage("");
     try {
@@ -71,11 +74,12 @@ export function OnlinePayment(props: ModuleTransactionProps) {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Не удалось проверить оплату.");
     } finally {
+      active.current = false;
       setBusy(false);
     }
   }
 
-  const canStart = !payment || payment.status === "canceled";
+  const canStart = !props.paidOnline && (!payment || payment.status === "canceled");
   const link = payment?.status === "pending" ? paymentLink(payment.confirmation_url) : null;
   const receiptStatus = payment?.status === "succeeded" ? payment.receipt_registration : null;
   return <form className={styles.form} onSubmit={event => {
@@ -90,9 +94,9 @@ export function OnlinePayment(props: ModuleTransactionProps) {
         </label>
         <button type="submit" disabled={busy}>Оплатить онлайн</button>
       </>}
-    {(payment?.status !== "succeeded" || receiptStatus === "pending") &&
+    {(payment?.status !== "succeeded" || receiptStatus === "pending" || (props.paidOnline && !receiptStatus)) &&
       <button className={styles.secondaryAction} type="button" disabled={busy} onClick={() => void check("payment-status")}>
-        {receiptStatus === "pending" ? "Проверить чек" : "Проверить оплату"}
+        {props.paidOnline || receiptStatus === "pending" ? "Проверить чек" : "Проверить оплату"}
       </button>}
     {(message || receiptStatus) && <div role="status">
       {message && <p>{message}</p>}

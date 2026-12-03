@@ -1,65 +1,102 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import styles from "@/app/module-app.module.css";
 
 type Turn = { role: "user" | "assistant"; content: string };
+type Attempt = { message: string; key: string; context: Turn[] };
+type ChatFailure = { message: string; uncertain: boolean };
+const failureMessages: Record<string, string> = {
+  ai_integration_required: "Владелец ещё не подключил помощника.",
+  integration_credentials_invalid: "Владельцу нужно проверить подключение помощника.",
+  integration_credentials_corrupted: "Владельцу нужно обновить подключение помощника.",
+  rate_limited: "Помощник занят. Попробуйте чуть позже.",
+  validation_failed: "Проверьте текст сообщения.",
+};
 
 export function AssistantChat({ actor }: { actor: string }) {
   const [history, setHistory] = useState<Turn[]>([]);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState<{ message: string; key: string }>();
+  const [failure, setFailure] = useState<ChatFailure>();
+  const [retry, setRetry] = useState<Attempt>();
+  const sending = useRef(false);
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = message.trim();
-    if (!text || pending) return;
-    const key = retry?.message === text ? retry.key : crypto.randomUUID();
-    setRetry({ message: text, key });
+    if (!text || sending.current) return;
+    const attempt = retry?.message === text ? retry : {
+      message: text, key: crypto.randomUUID(),
+      context: history.slice(-8).map(turn => ({ ...turn, content: turn.content.slice(0, 4000) })),
+    };
+    sending.current = true;
+    setRetry(attempt);
     setPending(true);
-    setError("");
+    setFailure(undefined);
     try {
       const response = await fetch("/api/omnia/integrations/ai", {
         method: "POST", credentials: "same-origin", cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ expectedActor: actor, payload: {
-          message: text, idempotency_key: key,
-          context: { task: "module_chat_v1", history: history.slice(-6).map(turn => ({ ...turn, content: turn.content.slice(0, 1800) })) },
+          message: attempt.message, idempotency_key: attempt.key,
+          context: { task: "module_chat_v1", history: attempt.context },
         } }),
         signal: AbortSignal.timeout(48_000),
       });
-      const data = await response.json();
-      if (!response.ok || typeof data?.answer !== "string") {
-        setError(response.status === 409 && data?.error?.code === "ai_integration_required"
-          ? "Владелец ещё не подключил помощника." : "Ответ пока недоступен. Можно проверить ещё раз.");
+      const data = await response.json().catch(() => null);
+      if (!response.ok || typeof data?.answer !== "string" || !data.answer.trim()) {
+        const code = typeof data?.error?.code === "string" ? data.error.code : "";
+        const reason = Object.hasOwn(failureMessages, code) ? failureMessages[code] : undefined;
+        const uncertain = code === "integration_operation_conflict" || !data || response.status >= 500;
+        setFailure({
+          message: reason ?? (uncertain ? "Ответ ещё недоступен. Можно проверить этот запрос." : "Ответ недоступен. Проверьте подключение помощника."),
+          uncertain,
+        });
         return;
       }
       setHistory(current => [...current,
-        { role: "user", content: text }, { role: "assistant", content: data.answer },
+        { role: "user", content: text }, { role: "assistant", content: data.answer.trim() },
       ]);
       setMessage("");
       setRetry(undefined);
     } catch {
-      setError("Ответ пока недоступен. Можно проверить ещё раз.");
+      setFailure({ message: "Связь прервалась. Можно проверить ответ на то же сообщение.", uncertain: true });
     } finally {
+      sending.current = false;
       setPending(false);
     }
   }
 
-  return <>
-    {history.length > 0 && <ol className={styles.list} aria-label="Диалог с помощником" aria-live="polite">
-      {history.map((turn, index) => <li key={index} className={styles.item}>
-        <h3>{turn.role === "assistant" ? "Помощник" : "Вы"}</h3>
+  function reset() {
+    if (sending.current) return;
+    setHistory([]);
+    setMessage("");
+    setRetry(undefined);
+    setFailure(undefined);
+  }
+
+  const checking = failure?.uncertain && retry?.message === message.trim();
+  return <div className={styles.chat}>
+    {history.length > 0 ? <>
+      <div className={styles.chatTools}>
+        <button type="button" className={styles.secondary} disabled={pending} onClick={reset}>Новый диалог</button>
+      </div>
+      <ol className={styles.transcript} aria-label="Диалог с помощником" aria-live="polite">
+      {history.map((turn, index) => <li key={index} className={styles.chatTurn} data-speaker={turn.role}>
+        <strong>{turn.role === "assistant" ? "Помощник" : "Вы"}</strong>
         <p className={styles.chatText}>{turn.content}</p>
       </li>)}
-    </ol>}
+      </ol>
+    </> : <p className={styles.chatIntro}>Задайте вопрос помощнику приложения.</p>}
     <form className={styles.form} onSubmit={send}>
-      <label>Сообщение<textarea value={message} onChange={event => setMessage(event.target.value)} maxLength={4000} required disabled={pending} /></label>
-      <small>Сообщения отправляются ИИ-провайдеру, которого подключил владелец.</small>
-      {error && <p role="status">{error}</p>}
-      <button disabled={pending || !message.trim()}>{pending ? "Ожидаем ответ…" : "Отправить"}</button>
+      <label>Сообщение<textarea value={message} onChange={event => { setMessage(event.target.value); setFailure(undefined); }}
+        rows={3} maxLength={4000} required disabled={pending} placeholder="Ваш вопрос" /></label>
+      {failure && <p className={styles.lineWarning} role="status">{failure.message}</p>}
+      <div className={styles.chatActions}>
+        <small>Сообщение получит ИИ-провайдер приложения.</small>
+        <button disabled={pending || !message.trim()}>{pending ? "Ожидаем ответ…" : checking ? "Проверить ответ" : "Отправить"}</button>
+      </div>
     </form>
-  </>;
+  </div>;
 }

@@ -111,11 +111,14 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
   const changed = compiled.selectedModules.length !== project.composition.modules.length
     || compiled.selectedIntegrations.length !== project.composition.integrations.length;
   return <section className={styles.workPanel} aria-labelledby="module-update-title">
-    <h2 id="module-update-title">Обновить состав</h2>
-    <p>Выберите, что добавить. Сначала проверим сборку на копии данных.</p>
+    <h2 id="module-update-title">Обновление модулей</h2>
+    <p>Обновите установленные модули или добавьте новые. Сначала проверим сборку на копии данных.</p>
     <ModuleUpdateProgress update={update} busy={busy} error={prepare.error} />
     {!blocked && !current.isPending && !current.isError && <form className={styles.projectForm}
-      onSubmit={event => { event.preventDefault(); if (project.snapshot_id) prepare.mutate(project.snapshot_id); }}>
+      onSubmit={event => {
+        event.preventDefault();
+        if (project.snapshot_id && !busy && !compiled.warnings.length) prepare.mutate(project.snapshot_id);
+      }}>
       {options.map(group => group.values.length > 0 && <fieldset className={styles.updateOptions} key={group.group} disabled={busy}>
         <legend>{group.label}</legend>
         {group.group === "modules" ? group.values.map(item => <label className={styles.inlineCheck} key={item.id}>
@@ -132,8 +135,8 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
         </label>)}
       </fieldset>)}
       {compiled.warnings.map(warning => <p role="status" key={warning}>{warning}</p>)}
-      <Button type="submit" disabled={!project.snapshot_id || !changed || busy || compiled.warnings.length > 0}>
-        {prepare.isPending ? "Начинаем проверку…" : "Подготовить обновление"}
+      <Button type="submit" disabled={!project.snapshot_id || busy || compiled.warnings.length > 0}>
+        {prepare.isPending ? "Начинаем проверку…" : changed ? "Подготовить новый состав" : "Проверить обновление модулей"}
       </Button>
     </form>}
   </section>;

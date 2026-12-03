@@ -23,23 +23,43 @@ export type BookingView = {
   service: string;
   starts_at: Date;
   time_zone: string;
+  price_minor: number;
   booking_id: string | null;
   status: "booked" | "completed" | null;
 };
+export type BookingFilter = "available" | "mine" | "schedule" | "completed";
 
-export async function listBookingSlots(actor: ModuleActor): Promise<BookingView[]> {
+export async function listBookingSlots(actor: ModuleActor, filter: BookingFilter, service: string): Promise<BookingView[]> {
   const result = await pool.query<BookingView>(`
-    select slot.id as slot_id, slot.service, slot.starts_at, slot.time_zone,
+    select slot.id as slot_id, slot.service, slot.starts_at, slot.time_zone, slot.price_minor,
           booking.id as booking_id, booking.status
     from module_booking_slots as slot
     left join module_bookings as booking on booking.slot_id = slot.id and booking.status <> 'cancelled'
     where ($2 <> 'staff' or slot.staff_id = $1)
       and ($2 <> 'customer' or booking.id is null or booking.customer_id = $1)
-      and (slot.ends_at > now() or (booking.id is not null and slot.starts_at >= now() - interval '30 days'))
-    order by (slot.ends_at <= now()) asc, slot.starts_at asc, slot.id
+      and ($4 = '' or slot.service = $4)
+      and case $3
+        when 'available' then booking.id is null and slot.starts_at > now()
+          and exists (select 1 from module_team where max_user_id = slot.staff_id)
+        when 'mine' then booking.customer_id = $1 and slot.starts_at >= now() - interval '30 days'
+        when 'completed' then booking.status = 'completed' and slot.starts_at >= now() - interval '30 days'
+        else (slot.ends_at > now() and booking.id is null)
+          or (booking.status = 'booked' and slot.starts_at >= now() - interval '30 days')
+      end
+    order by case when $3 <> 'completed' then (slot.starts_at <= now()) end,
+             case when slot.starts_at > now() and $3 <> 'completed' then slot.starts_at end asc,
+             slot.starts_at desc, slot.id
     limit 90
-  `, [actor.id, actor.role]);
+  `, [actor.id, actor.role, filter, service]);
   return result.rows;
+}
+
+export async function listBookingTeam(actor: ModuleActor) {
+  if (actor.role !== "admin") return [];
+  return (await pool.query<{ max_user_id: string; role: "admin" | "staff" }>(`
+    select max_user_id, role from module_team where max_user_id ~ '^[0-9]{1,20}$'
+    order by (role = 'staff') desc, granted_at, max_user_id
+  `)).rows;
 }
 
 export async function listBookableServices() {
@@ -57,6 +77,7 @@ export async function listCatalogBookingAvailability(itemIds: string[]) {
       select slot.starts_at, slot.time_zone
       from module_booking_slots as slot
       where slot.service = item.name and slot.starts_at > now()
+        and exists (select 1 from module_team where max_user_id = slot.staff_id)
         and not exists (
           select 1 from module_bookings as booking
           where booking.slot_id = slot.id and booking.status <> 'cancelled'
@@ -118,10 +139,16 @@ export async function reserveSlot(actor: ModuleActor, value: FormDataEntryValue 
   if (!slot.success) return "invalid";
   const result = await pool.query(`
     insert into module_bookings (slot_id, customer_id)
-    select id, $2 from module_booking_slots where id = $1 and starts_at > now()
+    select id, $2 from module_booking_slots as slot where id = $1 and starts_at > now()
+      and exists (select 1 from module_team where max_user_id = slot.staff_id)
     on conflict do nothing
   `, [slot.data, actor.id]);
-  return result.rowCount === 1 ? "booked" : "unavailable";
+  if (result.rowCount === 1) return "booked";
+  const ownBooking = await pool.query(`
+    select 1 from module_bookings as booking join module_booking_slots as slot on slot.id = booking.slot_id
+    where booking.slot_id = $1 and booking.customer_id = $2 and booking.status = 'booked' and slot.starts_at > now()
+  `, [slot.data, actor.id]);
+  return ownBooking.rowCount === 1 ? "booked" : "unavailable";
 }
 
 export async function updateBooking(actor: ModuleActor, value: FormDataEntryValue | null) {
