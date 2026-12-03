@@ -26,12 +26,96 @@ from yleum_api.services.orchestrator_client import (
     HttpProjectCellOrchestratorClient,
     OrchestratorUnavailable,
 )
+from yleum_api.services.orchestrator_client import purge_deleted_workspace as real_purge
 from yleum_api.services.project_deletion import (
     advance_project_deletions,
     finish_pending_project_deletion,
 )
 
 pytestmark = pytest.mark.asyncio
+
+
+async def test_purge_replays_only_storage_after_lost_ack_and_requires_bound_receipt(
+    client, db_session, test_engine, as_user, fake_teardown, monkeypatch,
+):
+    from yleum_api.services import orchestrator_client
+
+    owner, project, workspace = await _cell_project(db_session)
+    project_id, workspace_id = project.id, workspace.id
+    workspace.orchestrator = "commerce"
+    await db_session.commit()
+    as_user(owner)
+    requests = []
+
+    async def destroy(_self, request):
+        return _destroyed_cell(request)
+
+    async def request(method, path, *, params, host, **_kwargs):
+        requests.append((method, path, params, host))
+        if len(requests) == 1:
+            raise OrchestratorUnavailable("lost purge response")
+        return {
+            "status": "planned" if len(requests) == 2 else "purged",
+            "workspace_id": str(workspace_id),
+            "project_id": str(owner_id if len(requests) == 3 else project_id),
+        }
+
+    owner_id = owner.id
+    monkeypatch.setattr(HttpProjectCellOrchestratorClient, "control", destroy)
+    monkeypatch.setattr(orchestrator_client, "_request", request)
+    monkeypatch.setattr(
+        orchestrator_client, "purge_deleted_workspace", real_purge,
+    )
+    assert (await client.delete(f"/api/projects/{project_id}")).status_code == 202
+    for _ in range(3):
+        assert await finish_pending_project_deletion(test_engine, project_id) == "pending"
+    assert await finish_pending_project_deletion(test_engine, project_id) == "completed"
+    assert requests == [
+        ("POST", f"/internal/workspaces/{workspace_id}/purge",
+         {"project_id": str(project_id), "slug": project.slug}, "commerce")
+    ] * 4
+    assert len(fake_teardown["destroy"]) == 1
+    assert fake_teardown["repo"] == [project_id]
+
+
+async def test_revoked_max_keeps_retry_without_pinning_storage(
+    client, db_session, test_engine, as_user, fake_teardown, monkeypatch,
+):
+    from yleum_api.models.max_integration import MaxIntegration
+    from yleum_api.services import max_client, project_deletion
+
+    owner, project, workspace = await _cell_project(db_session)
+    project_id, workspace_id = project.id, workspace.id
+    url = "https://example.invalid/retired"
+    db_session.add(MaxIntegration(
+        project_id=project_id, owner_id=owner.id, webhook_url=url,
+        bot_token_enc="test", webhook_secret_enc="test",
+    ))
+    await db_session.commit()
+    as_user(owner)
+    attempts = []
+
+    async def destroy(_self, request):
+        return _destroyed_cell(request)
+
+    async def unsubscribe(_token, webhook_url):
+        attempts.append(webhook_url)
+        if len(attempts) == 1:
+            raise max_client.MaxTokenInvalid("revoked")
+
+    monkeypatch.setattr(HttpProjectCellOrchestratorClient, "control", destroy)
+    monkeypatch.setattr(project_deletion, "decrypt_strong", lambda value: value)
+    monkeypatch.setattr(max_client, "unsubscribe", unsubscribe)
+    assert (await client.delete(f"/api/projects/{project_id}")).status_code == 202
+    assert await finish_pending_project_deletion(test_engine, project_id) == "pending"
+    assert fake_teardown["purge"] == [(workspace_id, project_id, "core")]
+    async with async_sessionmaker(test_engine)() as observed:
+        assert await observed.get(Project, project_id) is not None
+        assert await observed.scalar(select(MaxIntegration.webhook_url)) == url
+    assert await finish_pending_project_deletion(test_engine, project_id) == "completed"
+    assert attempts == [url, url]
+    assert len(fake_teardown["purge"]) == 1
+    assert fake_teardown["repo"] == [project_id]
 
 
 async def test_one_delete_finishes_after_lost_reply_without_browser_retry(

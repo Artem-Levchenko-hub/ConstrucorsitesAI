@@ -91,7 +91,7 @@ from yleum_orchestrator.schemas.workspace import (
     WorkspaceOwnerPreviewSessionRequest,
     WorkspaceResourceResponse,
 )
-from yleum_orchestrator.services import nginx_writer
+from yleum_orchestrator.services import nginx_writer, project_purge
 from yleum_orchestrator.services.active_source_volume import source_volume_call
 from yleum_orchestrator.services.cell_draft_support import (
     signed_preview_session_url,
@@ -172,6 +172,37 @@ async def workspace_capabilities(
         state=status.state,
         detail=status.detail,
     )
+
+
+@router.post("/workspaces/{workspace_id}/purge")
+async def purge_deleted_workspace(
+    workspace_id: UUID,
+    project_id: UUID,
+    slug: str,
+    x_internal_token: Annotated[str | None, Header()] = None,
+) -> dict[str, object]:
+    """Reclaim only the fenced, retired workspace bound to this project."""
+    verify_internal_token(x_internal_token)
+    from yleum_orchestrator.services.cell_publication import get_cell_publication_service
+
+    root = Path(get_settings().cell_state_path).parent
+    try:
+        # Legacy slug teardown runs on Core. The Cell publication can live on
+        # another controller, so retire its serving resources there as well.
+        await asyncio.to_thread(project_purge.require_deletion_fence, root, workspace_id)
+        publication = get_cell_publication_service()
+        await publication.disable(project_id, slug, workspace_id=workspace_id)
+        receipt = await asyncio.to_thread(
+            project_purge.purge_deleted_workspace, root, workspace_id, project_id, apply=True,
+        )
+        claims = await publication.purge_retired_claims(
+            project_id, workspace_id, apply=True,
+        )
+        return {**receipt, "publication_claims": claims}
+    except (project_purge.ProjectPurgeError, CellIdentityConflict) as exc:
+        raise OrchestratorError(
+            code="internal_error", message="Workspace purge not confirmed", status_code=503,
+        ) from exc
 
 
 @router.post("/workspaces/ensure", response_model=WorkspaceResourceResponse)

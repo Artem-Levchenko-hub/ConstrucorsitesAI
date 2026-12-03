@@ -205,16 +205,47 @@ def init_from_files(project_id: UUID, files: dict[str, str], message: str) -> st
         return str(commit_oid)
 
 
-def delete_repo(project_id: UUID) -> None:
-    """Remove the project's bare-repo tarball from MinIO. Idempotent: a missing
-    object (already deleted, or never created) is a no-op."""
+def project_object_scopes(project_id: UUID) -> tuple[tuple[str, str], ...]:
+    """Only storage namespaces owned exclusively by this project."""
+    if not isinstance(project_id, UUID):
+        raise ValueError("Expected an exact project UUID")
+    settings = get_settings()
+    return (
+        (_bucket(), _repo_key(project_id)),
+        (_bucket(), f"generation-checkpoints/{project_id}/"),
+        (_bucket(), f"snapshot-previews/{project_id}/"),
+        (settings.minio_bucket_task_board, f"reference-images/{project_id}/"),
+        (settings.minio_bucket_images, f"max-content/{project_id}/"),
+        (settings.minio_bucket_images, f"{project_id}/"),
+        (settings.minio_bucket_photos, f"{project_id}/"),
+        (settings.minio_bucket_videos, f"{project_id}/"),
+    )
+
+
+def _owned_versions(bucket: str, prefix: str) -> Iterator[tuple[str, str | None]]:
     client = get_minio_client()
     try:
-        client.remove_object(_bucket(), _repo_key(project_id))
-    except S3Error as e:
-        if e.code in {"NoSuchKey", "NoSuchBucket"}:
-            return
-        raise
+        for obj in client.list_objects(bucket, prefix=prefix, recursive=True, include_version=True):
+            key = obj.object_name
+            if not isinstance(key, str) or not key.startswith(prefix):
+                raise RuntimeError("Unexpected project storage listing")
+            if prefix.endswith("/") or key == prefix:
+                yield key, obj.version_id
+    except S3Error as exc:
+        if exc.code != "NoSuchBucket":
+            raise
+
+
+def delete_repo(project_id: UUID) -> None:
+    """Erase project objects, including old versions. Keep SQL intent on any uncertainty."""
+    client = get_minio_client()
+    scopes = project_object_scopes(project_id)
+    for bucket, prefix in scopes:
+        # Finish pagination before modifying the listing. A retry lists only what remains.
+        for key, version in list(_owned_versions(bucket, prefix)):
+            client.remove_object(bucket, key, version_id=version)
+    if any(next(_owned_versions(*scope), None) is not None for scope in scopes):
+        raise RuntimeError("Project objects remain after deletion")
 
 
 def commit_files(

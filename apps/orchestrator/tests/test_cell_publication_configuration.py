@@ -173,6 +173,45 @@ async def test_disabled_publication_cannot_be_submitted_or_reconciled(tmp_path):
     assert await service.reconcile() == []
 
 
+async def test_permanent_purge_compacts_only_after_local_and_cluster_receipts(
+    tmp_path, monkeypatch,
+):
+    service = CellPublicationService(SimpleNamespace(), root=tmp_path)
+    value = request()
+    pid, wid = value.project_id, value.workspace_id
+    saved = {
+        "project_id": str(pid), "owner_id": str(value.owner_id),
+        "source_workspace_id": str(wid), "slug": value.slug,
+        "disabled": True, "deletion_completed": True, "history": [],
+        "active_release": {"placement": {"backend": "kubernetes"}, "image_id": "retired"},
+    }
+    service._write(pid, saved)
+    calls = []
+
+    def purge(project_id, owner_id, *, apply):
+        calls.append((project_id, owner_id, apply))
+        if apply and len(calls) == 2:
+            raise RuntimeError("claims still present")
+        return 1
+
+    monkeypatch.setattr(service, "_kubernetes", lambda: SimpleNamespace(
+        runtime=SimpleNamespace(purge_retired_claims=purge),
+    ))
+    assert await service.purge_retired_claims(pid, wid) == 1
+    with pytest.raises(CellIdentityConflict, match="retirement"):
+        await service.purge_retired_claims(pid, wid, apply=True)
+    monkeypatch.setattr(
+        "yleum_orchestrator.services.project_purge.is_workspace_purged", lambda *_: True,
+    )
+    with pytest.raises(RuntimeError, match="claims still present"):
+        await service.purge_retired_claims(pid, wid, apply=True)
+    assert service._read(pid) == saved
+    assert await service.purge_retired_claims(pid, wid, apply=True) == 1
+    assert service._read(pid) == {**saved, "active_release": None}
+    assert await service.purge_retired_claims(pid, wid, apply=True) == 0
+    assert calls == [(pid, value.owner_id, apply) for apply in (False, True, True)]
+
+
 async def test_disable_tombstone_precedes_ingress_removal_and_is_retryable(tmp_path, monkeypatch):
     from unittest.mock import AsyncMock
 

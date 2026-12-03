@@ -246,6 +246,53 @@ def _internal_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     get_settings.cache_clear()  # type: ignore[attr-defined]
 
 
+async def test_purge_authenticates_and_requires_both_local_and_public_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from yleum_orchestrator.services import cell_publication
+
+    calls = []
+    wid, pid = uuid4(), uuid4()
+
+    def purge(root, workspace_id, project_id, *, apply):
+        calls.append(("local", workspace_id, project_id, apply))
+        return {"status": "purged", "workspace_id": str(wid), "project_id": str(pid)}
+
+    def fence(root, workspace_id):
+        calls.append(("fence", workspace_id))
+
+    async def disable(project_id, slug, *, workspace_id):
+        calls.append(("disable", workspace_id, project_id, slug))
+
+    async def claims(project_id, workspace_id, *, apply):
+        calls.append(("public", workspace_id, project_id, apply))
+        if len(calls) == 4:
+            raise cell_publication.CellIdentityConflict("private detail")
+        return 0
+
+    monkeypatch.setattr(workspace.project_purge, "purge_deleted_workspace", purge)
+    monkeypatch.setattr(workspace.project_purge, "require_deletion_fence", fence)
+    monkeypatch.setattr(
+        cell_publication, "get_cell_publication_service",
+        lambda: SimpleNamespace(purge_retired_claims=claims, disable=disable),
+    )
+    path = f"/internal/workspaces/{wid}/purge?project_id={pid}&slug=cafe"
+    headers = {"X-Internal-Token": "test-internal-token-not-a-real-secret"}
+    async with _client() as client:
+        assert (await client.post(path)).status_code == 401
+        assert not calls
+        pending = await client.post(path, headers=headers)
+        assert pending.status_code == 503
+        assert "private detail" not in pending.text
+        result = await client.post(path, headers=headers)
+        assert result.status_code == 200
+        assert result.json()["status"] == "purged"
+    assert calls == [
+        ("fence", wid), ("disable", wid, pid, "cafe"),
+        ("local", wid, pid, True), ("public", wid, pid, True),
+    ] * 2
+
+
 async def test_workspace_capabilities_authenticates_before_provider_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

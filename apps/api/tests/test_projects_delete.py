@@ -68,8 +68,8 @@ async def as_user(db_session: AsyncSession):
 
 @pytest_asyncio.fixture
 async def fake_teardown(monkeypatch):
-    """Record orchestrator.destroy calls and stub MinIO repo deletion."""
-    calls: dict[str, list] = {"destroy": [], "repo": []}
+    """Record lifecycle effects without contacting real project storage."""
+    calls: dict[str, list] = {"destroy": [], "repo": [], "purge": []}
 
     async def _destroy(project_id, slug):
         calls["destroy"].append((project_id, slug))
@@ -78,6 +78,10 @@ async def fake_teardown(monkeypatch):
     def _delete_repo(project_id):
         calls["repo"].append(project_id)
 
+    async def _purge(workspace_id, project_id, *, host, slug):
+        calls["purge"].append((workspace_id, project_id, host))
+
+    monkeypatch.setattr("yleum_api.services.orchestrator_client.purge_deleted_workspace", _purge)
     monkeypatch.setattr(
         "yleum_api.services.orchestrator_client.destroy", _destroy
     )
@@ -102,6 +106,7 @@ async def test_delete_static_project_skips_orchestrator(
     assert await db_session.get(Project, project.id) is None
     # Static template → no container to tear down.
     assert fake_teardown["destroy"] == []
+    assert fake_teardown["purge"] == []
     # Git repo is always cleaned up.
     assert fake_teardown["repo"] == [project.id]
 

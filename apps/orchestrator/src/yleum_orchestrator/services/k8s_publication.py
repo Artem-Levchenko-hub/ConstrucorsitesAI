@@ -1478,6 +1478,7 @@ class KubernetesApi(Protocol):
         self, name: str, namespace: str, replicas: int, *, resource_version: str | None = None
     ) -> None: ...
     def delete(self, api_version: str, kind: str, name: str, namespace: str | None) -> None: ...
+    def delete_claim(self, namespace: str, name: str, uid: str, resource_version: str) -> None: ...
     def wait_ready(self, kind: str, name: str, namespace: str, timeout_seconds: float) -> None: ...
     def exec(
         self,
@@ -1550,6 +1551,20 @@ class KubernetesClusterApi:
 
         try:
             self._resource(api_version, kind).delete(name=name, namespace=namespace)
+        except NotFoundError:
+            return
+
+    def delete_claim(self, namespace: str, name: str, uid: str, resource_version: str) -> None:
+        from kubernetes.dynamic.exceptions import NotFoundError
+
+        try:
+            self._resource("v1", "PersistentVolumeClaim").delete(
+                namespace=namespace, name=name,
+                body={
+                    "apiVersion": "v1", "kind": "DeleteOptions",
+                    "preconditions": {"uid": uid, "resourceVersion": resource_version},
+                },
+            )
         except NotFoundError:
             return
 
@@ -1960,14 +1975,72 @@ class KubernetesPublishedRuntime:
             self.api.delete(api_version, kind, name, ns)
         namespace = self.api.get("v1", "Namespace", ns, None)
         if namespace is not None:
+            # Applying only retired=true also drops the identity labels owned by
+            # this field manager. Permanent deletion must still verify ownership.
+            previous = namespace.get("metadata", {}).get("labels", {})
+            labels = {
+                key: value for key, value in previous.items()
+                if key.startswith(("omnia.", "app.kubernetes.io/"))
+            }
             self.api.apply(
                 {
                     "apiVersion": "v1",
                     "kind": "Namespace",
-                    "metadata": {"name": ns, "labels": {"omnia.retired": "true"}},
+                    "metadata": {"name": ns, "labels": {**labels, "omnia.retired": "true"}},
                 }
             )
         log.info("k8s_publication.retired", namespace=ns)
+
+    def purge_retired_claims(self, project_id: UUID, owner_id: UUID, *, apply: bool) -> int:
+        """Only the permanent deletion path can reclaim an already retired namespace's data."""
+        ns = f"app-{project_id}"
+        namespace = self.api.get("v1", "Namespace", ns, None)
+        if namespace is None:
+            return 0
+        expected = {
+            "app.kubernetes.io/managed-by": "omnia-orchestrator",
+            "app.kubernetes.io/part-of": "max-app",
+            "omnia.project-id": str(project_id),
+            "omnia.owner-id": str(owner_id),
+        }
+        metadata = namespace["metadata"]
+        labels = metadata.get("labels", {})
+        # Older retire() used server-side apply with only omnia.retired.
+        # Match the cold-backup census for that exact all-absent case. Partial
+        # or conflicting ownership fails, and every claim must still match.
+        legacy = not any(key in labels for key in expected)
+        if (
+            metadata.get("name") != ns or labels.get("omnia.retired") != "true"
+            or metadata.get("deletionTimestamp")
+            or labels.get("kubernetes.io/metadata.name", ns) != ns
+            or (not legacy and not expected.items() <= labels.items())
+        ):
+            raise PublicationPlacementError("retired namespace identity is unconfirmed")
+        for version, kind in (
+            ("apps/v1", "Deployment"), ("apps/v1", "StatefulSet"), ("v1", "Pod"),
+        ):
+            if self.api.list_objects(version, kind, ns, ""):
+                raise PublicationPlacementError("retired publication still has workloads")
+
+        targets: list[tuple[str, str, str]] = []
+        for claim in self.api.list_objects("v1", "PersistentVolumeClaim", ns, ""):
+            meta = claim["metadata"]
+            name, uid, version_id = meta.get("name"), meta.get("uid"), meta.get("resourceVersion")
+            if (
+                meta.get("namespace") != ns
+                or not expected.items() <= meta.get("labels", {}).items()
+                or not isinstance(name, str) or not name or not isinstance(uid, str) or not uid
+                or not isinstance(version_id, str) or not version_id
+            ):
+                raise PublicationPlacementError("retired claim identity is unconfirmed")
+            if not meta.get("deletionTimestamp"):
+                targets.append((name, uid, version_id))
+        if apply:
+            for name, uid, version_id in targets:
+                self.api.delete_claim(ns, name, uid, version_id)
+            if self.api.list_objects("v1", "PersistentVolumeClaim", ns, ""):
+                raise PublicationPlacementError("retired claims are still present")
+        return len(targets)
 
     def prune_release_volumes(self, project_id: UUID, keep_release_id: str) -> list[str]:
         """Drop code claims of retired releases; data claims are never touched."""

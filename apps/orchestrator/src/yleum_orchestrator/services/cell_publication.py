@@ -1207,7 +1207,9 @@ class CellPublicationService:
             nginx_writer.prod_host(request.slug), 3000, upstream_host=address
         )
 
-    async def disable(self, project_id: UUID, slug: str) -> None:
+    async def disable(
+        self, project_id: UUID, slug: str, *, workspace_id: UUID | None = None,
+    ) -> None:
         """Retire public ingress durably before API may delete the project row.
 
         Retained business volumes are deliberately not deleted or restored here.
@@ -1220,6 +1222,13 @@ class CellPublicationService:
             saved = self._read(project_id)
             if saved.get("slug") != slug:
                 raise CellIdentityConflict("publication hostname mismatch")
+            if workspace_id is not None and saved.get("source_workspace_id") != str(workspace_id):
+                raise CellIdentityConflict("publication workspace mismatch")
+            if (
+                workspace_id is not None and saved.get("disabled") is True
+                and saved.get("deletion_completed") is True
+            ):
+                return
             saved["disabled"] = True
             saved["disabled_at"] = _now()
             self._write(project_id, saved)
@@ -1240,6 +1249,48 @@ class CellPublicationService:
             saved = self._read(project_id)
             saved["deletion_completed"] = True
             self._write(project_id, saved)
+
+    async def purge_retired_claims(
+        self, project_id: UUID, workspace_id: UUID, *, apply: bool = False,
+    ) -> int:
+        """One-time cleanup and normal permanent deletion share the same proof requirements."""
+        from yleum_orchestrator.services.project_purge import is_workspace_purged
+
+        async with self._submission_lock.hold(project_id):
+            path = self._project_path(project_id)
+            if not path.exists():
+                return 0
+            saved = self._read(project_id)
+            self._require_no_migration(project_id)
+            if (
+                saved.get("disabled") is not True or saved.get("deletion_completed") is not True
+                or saved.get("source_workspace_id") != str(workspace_id)
+                or saved.get("activation_pending") or saved.get("recovery_required")
+                or (apply and not is_workspace_purged(self.root.parent, workspace_id, project_id))
+            ):
+                raise CellIdentityConflict("publication retirement is not confirmed")
+            claims = 0
+            if any(KubernetesPlacement.placed(saved.get(key)) for key in (
+                "active_release", "prepared_release",
+            )):
+                with machine_budget(120):
+                    claims = await machine_effect(
+                        self._kubernetes().runtime.purge_retired_claims,
+                        project_id, UUID(saved["owner_id"]), apply=apply,
+                    )
+            if apply:
+                # Preserve the permanent ingress barrier. Release manifests and
+                # embedded configuration must no longer pin images or owner data.
+                retained = {
+                    key: saved[key] for key in (
+                        "project_id", "owner_id", "source_workspace_id", "production_workspace_id",
+                        "slug", "disabled", "disabled_at", "deletion_completed",
+                        "deletion_mutation",
+                    ) if key in saved
+                }
+                retained.update(history=[], active_release=None)
+                write_controller_json(path, retained, durable=True)
+            return claims
 
     async def _retire_docker_production(
         self, project_id: UUID, saved: dict[str, Any], release: dict[str, Any] | None

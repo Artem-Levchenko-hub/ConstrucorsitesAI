@@ -497,7 +497,7 @@ class FakeApi:
             for (obj_kind, _, obj_ns), obj in self.objects.items()
             if obj_kind == kind
             and obj_ns == namespace
-            and (obj["metadata"].get("labels") or {}).get(key) == value
+            and (not label_selector or (obj["metadata"].get("labels") or {}).get(key) == value)
         ]
 
 
@@ -580,6 +580,57 @@ def test_retire_removes_ingress_and_workloads_but_keeps_volumes() -> None:
     assert not any(kind == "PersistentVolumeClaim" for _, kind, _, _ in api.deleted)
     assert not any(kind == "Namespace" for _, kind, _, _ in api.deleted)
     assert api.applied[-1]["metadata"]["labels"] == {"omnia.retired": "true"}
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_permanent_cleanup_requires_bound_retired_namespace_and_exact_claim_receipt(
+    legacy: bool,
+) -> None:
+    ns = f"app-{PROJECT}"
+    deleted = []
+
+    class Claims(FakeApi):
+        def delete_claim(self, namespace: str, name: str, uid: str, resource_version: str) -> None:
+            deleted.append((namespace, name, uid, resource_version))
+
+    api = Claims()
+    runtime = kp.KubernetesPublishedRuntime(api)
+    assert runtime.purge_retired_claims(PROJECT, OWNER, apply=True) == 0
+    api.apply({"kind": "Namespace", "metadata": {
+        "name": ns, "labels": kp._labels(_spec(), "namespace"),
+    }})
+    api.apply({"kind": "PersistentVolumeClaim", "metadata": {
+        "namespace": ns, "name": "data", "labels": kp._stable_labels(_spec(), "app"),
+        "uid": "uid", "resourceVersion": "9",
+    }})
+    with pytest.raises(kp.PublicationPlacementError, match="namespace identity"):
+        runtime.purge_retired_claims(PROJECT, OWNER, apply=True)
+    runtime.retire(PROJECT)
+    namespace = api.objects["Namespace", ns, None]["metadata"]
+    if legacy:
+        namespace["labels"] = {"kubernetes.io/metadata.name": ns, "omnia.retired": "true"}
+    else:
+        assert namespace["labels"]["omnia.project-id"] == str(PROJECT)
+    original = namespace["labels"]
+    namespace["labels"] = {"omnia.retired": "true", "omnia.project-id": str(PROJECT)}
+    with pytest.raises(kp.PublicationPlacementError, match="namespace identity"):
+        runtime.purge_retired_claims(PROJECT, OWNER, apply=True)
+    namespace["labels"] = original
+    assert runtime.purge_retired_claims(PROJECT, OWNER, apply=False) == 1
+    api.apply({"kind": "Pod", "metadata": {"namespace": ns, "name": "old"}})
+    with pytest.raises(kp.PublicationPlacementError, match="workloads"):
+        runtime.purge_retired_claims(PROJECT, OWNER, apply=True)
+    del api.objects["Pod", "old", ns]
+    api.apply({"kind": "PersistentVolumeClaim", "metadata": {"namespace": ns, "name": "foreign"}})
+    with pytest.raises(kp.PublicationPlacementError, match="claim identity"):
+        runtime.purge_retired_claims(PROJECT, OWNER, apply=True)
+    del api.objects["PersistentVolumeClaim", "foreign", ns]
+    assert not deleted
+    with pytest.raises(kp.PublicationPlacementError, match="still present"):
+        runtime.purge_retired_claims(PROJECT, OWNER, apply=True)
+    assert deleted == [(ns, "data", "uid", "9")]
+    del api.objects["PersistentVolumeClaim", "data", ns]
+    assert runtime.purge_retired_claims(PROJECT, OWNER, apply=True) == 0
 
 
 def test_next_release_never_touches_immutable_claim_specs() -> None:

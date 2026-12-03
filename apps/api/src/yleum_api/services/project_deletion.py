@@ -222,10 +222,17 @@ async def request_project_deletion(
                 cleanup_session, project, commit_without_cell=False,
             ):
                 return True
-            await _delete_project_runtime_and_records(
-                cleanup_session, project,
-                before_effect=lambda: claim.verify(cleanup_session, project_id),
-            )
+            async def verify_owner() -> None:
+                await claim.verify(cleanup_session, project_id)
+
+            await verify_owner()
+            await _unsubscribe_max(cleanup_session, project_id)
+            await verify_owner()
+            await _remove_runtime(project)
+            await verify_owner()
+            await asyncio.to_thread(repo_svc.delete_repo, project_id)
+            await verify_owner()
+            await _delete_project_records(cleanup_session, project)
     session.expunge_all()
     return False
 
@@ -278,13 +285,15 @@ async def finish_pending_project_deletion(
             ):
                 log.error("project_delete.identity_mismatch", project_id=str(project_id))
                 return "pending"
-            await _recover_interrupted_delete_steps(session, workspace.id)
             try:
                 await claim.verify(session, project_id)
-                await teardown_project_cell(session, project)
-                await _delete_project_runtime_and_records(
-                    session, project, before_effect=lambda: claim.verify(session, project_id),
-                )
+                await _purge_cell(session, project, workspace, claim)
+                # A revoked MAX token must leave an honest retryable webhook
+                # obligation, without pinning gigabytes of retired storage.
+                await claim.verify(session, project_id)
+                await _unsubscribe_max(session, project_id)
+                await claim.verify(session, project_id)
+                await _delete_project_records(session, project)
             except Exception as exc:
                 # No error is a successful deletion. Preserve the tombstone and
                 # ledger; subsequent worker cycles retry the same durable chain.
@@ -295,6 +304,7 @@ async def finish_pending_project_deletion(
                 log.warning(
                     "project_delete.pending", project_id=str(project_id),
                     error_type=type(exc).__name__,
+                    error_code=exc.code if isinstance(exc, ApiError) else None,
                 )
                 return "pending"
             log.info("project_delete.completed", project_id=str(project_id))
@@ -381,17 +391,81 @@ async def run_project_deletion_forever(
         await engine.dispose()
 
 
-async def _delete_project_runtime_and_records(
-    session: AsyncSession, project: Project,
-    *, before_effect: Callable[[], Awaitable[None]],
+_PURGE_PROGRESS = "project_deletion_purge_v1"
+
+
+def _purge_binding(workspace: ProjectCellWorkspace) -> dict[str, object]:
+    return {
+        "workspace": str(workspace.id),
+        "project": str(workspace.project_id),
+        "owner": str(workspace.owner_id),
+        "host": workspace.orchestrator,
+        "epoch": workspace.fencing_epoch,
+    }
+
+
+async def _purge_cell(
+    session: AsyncSession, project: Project, workspace: ProjectCellWorkspace, claim: DeletionClaim,
 ) -> None:
-    """Finish every teardown stage before deleting SQL; retain immutable billing."""
-    await before_effect()
-    max_integration = (
-        await session.execute(
-            select(MaxIntegration).where(MaxIntegration.project_id == project.id)
-        )
-    ).scalar_one_or_none()
+    """Commit progress before irreversible effects and replay only the unfinished stage."""
+    project_id = project.id
+
+    async def verify_owner() -> None:
+        await claim.verify(session, project_id)
+
+    binding = _purge_binding(workspace)
+    progress = workspace.provider_metadata.get(_PURGE_PROGRESS)
+    if progress is None:
+        await _recover_interrupted_delete_steps(session, workspace.id)
+        await verify_owner()
+        await teardown_project_cell(session, project)
+        await verify_owner()
+        await _remove_runtime(project)
+        await verify_owner()
+        # Destroy advances the fence using its own session. Refresh the binding
+        # before persisting intent so a lost purge response can replay exactly.
+        await session.refresh(workspace, with_for_update=True)
+        if (
+            workspace.deleted_at is None or workspace.project_id != project_id
+            or workspace.owner_id != project.owner_id or workspace.orchestrator != binding["host"]
+            or workspace.provider != "docker_owner_canary"
+        ):
+            raise DeletionOwnershipLost("workspace changed before purge")
+        binding = _purge_binding(workspace)
+        workspace.provider_metadata = {
+            **workspace.provider_metadata, _PURGE_PROGRESS: {**binding, "stage": "purging"},
+        }
+        await session.commit()
+    elif progress == {**binding, "stage": "purged"}:
+        return
+    elif progress != {**binding, "stage": "purging"}:
+        raise DeletionOwnershipLost("workspace purge binding changed")
+
+    await verify_owner()
+    await orchestrator_client.purge_deleted_workspace(
+        workspace.id, project_id, host=workspace.orchestrator, slug=project.slug,
+    )
+    # The publication can live on a different controller from the legacy
+    # runtime. Wait for both to retire before releasing shared object storage.
+    await verify_owner()
+    await asyncio.to_thread(repo_svc.delete_repo, project_id)
+    await verify_owner()
+    await session.refresh(workspace, with_for_update=True)
+    if (
+        workspace.deleted_at is None or _purge_binding(workspace) != binding
+        or workspace.provider_metadata.get(_PURGE_PROGRESS) != {**binding, "stage": "purging"}
+    ):
+        raise DeletionOwnershipLost("workspace changed during purge")
+    workspace.provider_metadata = {
+        **workspace.provider_metadata, _PURGE_PROGRESS: {**binding, "stage": "purged"},
+    }
+    await session.commit()
+
+
+async def _unsubscribe_max(session: AsyncSession, project_id: UUID) -> None:
+    max_integration = await session.scalar(
+        select(MaxIntegration).where(MaxIntegration.project_id == project_id).with_for_update()
+    )
     if max_integration is not None and max_integration.webhook_url:
         try:
             await max_client.unsubscribe(
@@ -405,18 +479,15 @@ async def _delete_project_runtime_and_records(
                 status.HTTP_502_BAD_GATEWAY,
             ) from exc
 
+
+async def _remove_runtime(project: Project) -> None:
     if is_fullstack(project.template):
         # Containers/schema/nginx — idempotent teardown. Errors propagate
         # (503/4xx) so the project row survives for a retry, no orphans.
-        await before_effect()
         await orchestrator_client.destroy(project.id, project.slug)
 
-    # Bare-repo tarball in MinIO (idempotent). Snapshots + messages cascade at
-    # the ORM layer when the project row goes.
-    await before_effect()
-    await asyncio.to_thread(repo_svc.delete_repo, project.id)
-    await before_effect()
 
+async def _delete_project_records(session: AsyncSession, project: Project) -> None:
     # Keep the immutable billing ledger while breaking every project-owned FK
     # path before PostgreSQL cascades messages and generation runs. Production
     # migrations can order the SET NULL/CASCADE triggers differently from a

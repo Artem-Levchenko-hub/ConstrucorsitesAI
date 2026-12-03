@@ -3097,6 +3097,25 @@ async def get_monitoring_publication_history(
     )
 
 
+async def purge_deleted_workspace(
+    workspace_id: UUID, project_id: UUID, *, host: str, slug: str,
+) -> None:
+    """Only an exact, terminal controller receipt allows deleting the SQL owner."""
+    receipt = await _request(
+        "POST",
+        f"/internal/workspaces/{workspace_id}/purge",
+        params={"project_id": str(project_id), "slug": slug},
+        host=host,
+        timeout=930.0,
+    )
+    if (
+        receipt.get("status") != "purged"
+        or receipt.get("workspace_id") != str(workspace_id)
+        or receipt.get("project_id") != str(project_id)
+    ):
+        raise OrchestratorUnavailable("Unconfirmed workspace purge")
+
+
 async def destroy(project_id: UUID, slug: str) -> dict[str, Any]:
     """POST /internal/projects/<uuid>/destroy?slug=<slug> — full teardown.
 
