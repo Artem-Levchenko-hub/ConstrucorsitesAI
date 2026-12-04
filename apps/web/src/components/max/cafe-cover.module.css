@@ -4,7 +4,7 @@
   aspect-ratio: 2;
   max-height: 260px;
   border-radius: var(--module-radius, var(--preview-radius, 12px));
-  background: #ed6327 url("/cafe-menu.svg") center / cover no-repeat;
+  background: var(--paper, white) url("/cafe-menu.svg") center / cover no-repeat;
 }
 .desk {
   display: grid;
@@ -13,8 +13,8 @@
   overflow: hidden;
   min-height: 112px;
   border-radius: var(--module-radius, var(--preview-radius, 12px));
-  color: #20190e;
-  background: #ffb627;
+  color: white;
+  background: #191b20;
   container-type: inline-size;
 }
 .desk::after {
@@ -25,7 +25,7 @@
   max-height: 184px;
   background: url("/cafe-shift.svg") center / cover;
 }
-.desk[data-office="house"] { background: #ffdfb3; }
+.desk[data-office="house"] { background: #193e86; }
 .desk[data-office="house"]::after { background-image: url("/cafe-house.svg"); }
 .desk.desk > :is(h1,h4) {
   margin: 0;
