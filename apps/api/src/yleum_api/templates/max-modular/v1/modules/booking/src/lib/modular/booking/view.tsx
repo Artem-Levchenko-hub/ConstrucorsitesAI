@@ -1,5 +1,4 @@
 import { Choices, CountField, Editor } from "@/lib/modular/controls";
-
 import { redirect } from "next/navigation";
 import { CalendarDays, ChevronRight } from "lucide-react";
 import { requireModuleAdmin, resolveModuleActor, type ModuleTransactionControl, type ModuleViewProps } from "@/lib/modular/actor";
@@ -11,6 +10,7 @@ import {
   addBookingSlot, availableDays, hasAvailableTime, listBookableServices, listBookingSlots, listBookingTeam, listCatalogBookingAvailability,
   movableBooking, moveBooking, reserveSlot, updateBooking, type BookingFilter, type BookingView,
 } from "./store";
+import { BookingForm } from "./booking-form";
 import { BookingTimeInput } from "./time-input";
 import styles from "@/app/module-app.module.css";
 import ui from "./booking.module.css";
@@ -42,33 +42,44 @@ function href(values: Record<string, string> = {}, anchor = "booking-title") {
   return sectionHref("booking", values, anchor);
 }
 
+// Keep a normal server redirect for submissions before hydration.
+function ScheduleForm({ saveAction, children }: {
+  saveAction: (form: FormData) => Promise<string>; children: React.ReactNode;
+}) {
+  async function submit(form: FormData) {
+    "use server";
+    redirect(await saveAction(form));
+  }
+  return <BookingForm saveAction={saveAction} fallbackAction={submit}>{children}</BookingForm>;
+}
+
 async function createSlot(fromCatalog: boolean, form: FormData) {
   "use server";
   await requireModuleAdmin();
   const result = await addBookingSlot(form, fromCatalog);
-  redirect(href({ booking: result, ...(result !== "added" ? { add: fromCatalog ? "catalog" : "manual" } : {}) }));
+  return href({ booking: result, ...(result !== "added" ? { add: fromCatalog ? "catalog" : "manual" } : {}) });
 }
 
 async function changeBooking(form: FormData) {
   "use server";
   const actor = await resolveModuleActor();
-  if (!actor) redirect("/");
+  if (!actor) return "/";
   if (form.has("slot")) {
     if (form.has("move")) {
       const move = value(form.get("move"));
       const focus = value(form.get("slot"));
       const booking = await moveBooking(actor, move, focus);
-      redirect(href(booking === "unavailable" ? { booking, move, day: value(form.get("day")) }
-        : { booking, filter: "mine", focus }));
+      return href(booking === "unavailable" ? { booking, move, day: value(form.get("day")) }
+        : { booking, filter: "mine", focus });
     }
     const result = await reserveSlot(actor, form.get("slot"), form.get("guests"));
-    if (result === "booked") redirect(href({ booking: result, filter: "mine", focus: value(form.get("slot")) }));
-    redirect(href({ booking: result, service: value(form.get("service")), day: value(form.get("day")), guests: value(form.get("guests")) }));
+    if (result === "booked") return href({ booking: result, filter: "mine", focus: value(form.get("slot")) });
+    return href({ booking: result, service: value(form.get("service")), day: value(form.get("day")), guests: value(form.get("guests")) });
   }
   const result = await updateBooking(actor, form.get("booking"));
   const customer = actor.role === "customer";
   const booking = result === "updated" ? customer ? "cancelled" : "updated" : "unchanged";
-  redirect(href({ booking, filter: customer ? "mine" : "schedule", page: value(form.get("page")) || "1" }));
+  return href({ booking, filter: customer ? "mine" : "schedule", page: value(form.get("page")) || "1" });
 }
 
 function formatBookingTime(startsAt: Date, timeZone: string) {
@@ -127,7 +138,7 @@ async function AddTime({ actor, query, hasCatalog }: ModuleViewProps & { hasCata
     {!team.length && <p>Кто будет принимать гостей? <a className={styles.scheduleLink} href={sectionHref("team")}>Добавить участника команды</a></p>}
     {fromCatalog && !services.length && <p>Сначала добавьте видимую услугу в <a className={styles.scheduleLink} href={sectionHref("catalog")}>каталог</a>.</p>}
     {!!team.length && (!fromCatalog || !!services.length) &&
-      <form key={String(fromCatalog)} className={styles.form} action={createSlot.bind(null, fromCatalog)}>
+      <ScheduleForm key={String(fromCatalog)} saveAction={createSlot.bind(null, fromCatalog)}>
         <section>
           {fromCatalog ? <Choices label="Услуга из каталога" name="service" required
             initial={services.length === 1 ? services[0].id : undefined}
@@ -146,7 +157,7 @@ async function AddTime({ actor, query, hasCatalog }: ModuleViewProps & { hasCata
           options={team.map(member => [member.max_user_id,
             (member.role === "admin" ? "Администратор" : "Сотрудник") + " · " + member.max_user_id])} /></section>
         <button type="submit">Открыть время для записи</button>
-      </form>}
+      </ScheduleForm>}
   </section>;
 }
 
@@ -206,7 +217,7 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
     {move && <p>Сейчас · {formatBookingTime(move.starts_at, move.time_zone)}</p>}
     <time dateTime={selected.starts_at.toISOString()}>{formatBookingTime(selected.starts_at, selected.time_zone)}</time>
     <p>{duration(selected)} · {cost(selected)}</p>
-    <form className={styles.form} action={changeBooking}>
+    <ScheduleForm saveAction={changeBooking}>
       <input type="hidden" name="slot" value={selected.slot_id} />
       <input type="hidden" name="service" value={service} />
       <input type="hidden" name="day" value={day} />
@@ -214,7 +225,7 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
       {move?.guests && <p>Гостей · {move.guests}</p>}
       {!move && selected.seats && <CountField name="guests" label={`Гостей (до ${selected.seats})`} max={selected.seats} initial={guests || 1} />}
       <button type="submit">{move ? "Перенести на новое время" : cafe ? "Забронировать" : "Записаться"}</button>
-    </form>
+    </ScheduleForm>
     <a className={styles.scheduleLink} href={href({ ...params, page: String(page) })}>Выбрать другое время</a>
     {move && <div>{keep}</div>}
   </div>;
@@ -276,16 +287,16 @@ function Visit({ actor, slot, page, Notification, compact = false }: VisitProps 
     {canCancel && slot.booking_id && <a className={styles.scheduleLink} href={href({ move: slot.booking_id })}>Перенести</a>}
     {canCancel && <Editor label={cafe ? "Отменить бронь" : "Отменить запись"}>
       <p>Освободить это время для других посетителей?</p>
-      <form className={styles.form} action={changeBooking}>
+      <ScheduleForm saveAction={changeBooking}>
         <input type="hidden" name="booking" value={slot.booking_id ?? ""} />
         <button className={styles.secondaryAction} type="submit">Да, отменить</button>
-      </form>
+      </ScheduleForm>
     </Editor>}
-    {canComplete && <form className={styles.form} action={changeBooking}>
+    {canComplete && <ScheduleForm saveAction={changeBooking}>
       <input type="hidden" name="booking" value={slot.booking_id ?? ""} />
       <input type="hidden" name="page" value={page} />
       <button type="submit">Завершить визит</button>
-    </form>}
+    </ScheduleForm>}
     {Notification && customer && slot.booking_id &&
       <Notification actor={actor.id} kind="booking" subject={slot.booking_id} />}
   </article>;

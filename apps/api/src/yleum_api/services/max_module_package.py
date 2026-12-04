@@ -57,6 +57,7 @@ _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
         "src/lib/modular/booking/store.ts",
         "src/lib/modular/booking/time-input.tsx",
         "src/lib/modular/booking/view.tsx",
+        "src/lib/modular/booking/booking-form.tsx",
         "src/lib/modular/booking/booking.module.css",
     ),
     "analytics": (

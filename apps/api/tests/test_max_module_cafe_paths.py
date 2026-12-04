@@ -81,6 +81,13 @@ def test_installed_controls_are_packaged_and_keep_booking_and_payment_contracts(
     booking = files[root + "booking/view.tsx"] + files[root + "booking/time-input.tsx"]
     for field in ("service", "staff", "minutes", "start", "timeZone", "seats", "guests"):
         assert f'name="{field}"' in booking
+    submission = files[root + "booking/booking-form.tsx"]
+    assert "fallbackAction={submit}" in booking
+    assert "redirect(await saveAction(form))" in booking
+    assert "if (submitted.current) return" in submission
+    assert submission.count("await saveAction(data)") == 1
+    assert "window.location.replace(destination)" in submission
+    assert 'setState("unknown")' in submission
     payments = files[root + "payments/view.tsx"]
     assert 'name="method" required' in payments
     assert 'initial="cash"' not in payments
