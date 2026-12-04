@@ -34,13 +34,19 @@
 .add form, .add label, .party label { min-width: 0; }
 form.party {
   display: grid;
-  grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   align-items: end;
   gap: 4px 10px;
   margin: 0 0 16px;
 }
 .party a { grid-column: 1 / -1; justify-self: start; }
 .party button { overflow-wrap: anywhere; }
+.picker > header h3 { font-size: 1.32rem; font-weight: 650; letter-spacing: -.02em; }
+.picker > section { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--line); }
+.picker > section h4 { margin-top: 12px; }
+.picker .times { grid-template-columns: repeat(auto-fill,minmax(min(100%,5.2rem),1fr)); }
+.picker .times a { background: var(--module-accent); color: white; border-color: transparent; }
+.picker .times a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .days, .times {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(5rem, 100%), 1fr));
@@ -71,7 +77,7 @@ form.party {
   padding-block: 14px;
   border-top: 1px solid var(--line);
 }
-.visit > header time { font-weight: 720; font-size: 1.16rem; }
+.visit > header time { font-size: 1.6rem; font-weight: 720; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 .visit h4 { font-size: 1rem; margin: 5px 0 0; }
 .visit p { margin: 3px 0 0; font-size: .88rem; color: var(--muted); }
 @media (min-width: 760px) {
@@ -93,7 +99,7 @@ form.party {
 .add .shortcuts button { background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
 .add .shortcuts button[aria-pressed="true"] { background: var(--selection); border-color: currentColor; }
 .scheduleHead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-.scheduleHead h2 { margin: 0; }
+.scheduleHead.scheduleHead h2 { margin: 0; }
 .dayPages { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
 .dayPages a { min-height: 44px; align-content: center; text-decoration: underline; }
 
@@ -104,3 +110,13 @@ form.party {
   .add.add form > section:nth-child(2) { grid-column: 2; grid-row: 1 / 4; padding-top: 0; border: 0; }
   .add form > button { grid-column: 1 / -1; }
 }
+
+div.home { margin: 0; }
+div.home > a {
+  padding: 12px 16px;
+  border: 0;
+  border-radius: var(--module-radius);
+  background: var(--module-accent);
+  color: white;
+}
+div.home > a small { color: inherit; }

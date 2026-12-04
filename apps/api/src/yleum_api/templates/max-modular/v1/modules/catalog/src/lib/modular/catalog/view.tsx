@@ -170,9 +170,11 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
         href={sectionHref("catalog", value ? { ...base, category: value } : base)}>{value || "Все"}</Link>)}
     </nav>}
     {edit && !filtered && !items.length && <p className={styles.empty}>Каталог пока пуст. Добавьте первую позицию, укажите цену и остаток. Гости увидят только открытые позиции.</p>}
-    {items.length === 0 && (!edit || filtered) && <div className={styles.empty}>
+    {items.length === 0 && !filtered && customerTitle === "Меню" && role === "customer"
+      ? <p className={commerce.quiet}>Меню пока пусто. Здесь появятся блюда и цены.</p>
+      : items.length === 0 && (!edit || filtered) && <div className={styles.empty}>
       <Package aria-hidden="true" />
-      <strong>{filtered ? "Ничего не найдено" : customerTitle === "Меню" && role === "customer" ? "Меню пока пусто" : "Каталог пока пуст"}</strong>
+      <strong>{filtered ? "Ничего не найдено" : "Каталог пока пуст"}</strong>
       {filtered && <p>Измените поиск или сбросьте фильтр.</p>}
     </div>}
     <ul className={`${styles.list} ${styles.catalogList} ${role === "customer" ? commerce.menu : ""}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id}>
@@ -269,9 +271,9 @@ export async function CatalogReadiness({ actor }: ModuleViewProps) {
   if (actor.role !== "admin") return null;
   const { visible, hidden, available } = await catalogCounts();
   const empty = visible + hidden === 0;
-  return <section className={styles.section} aria-label="Готовность меню">
+  return <section className={`${styles.section} ${commerce.readiness}`} aria-label="Готовность меню">
     <h2>{empty ? "Наполните меню" : "Меню"}</h2>
-    <p>{empty ? "Добавьте название, цену и остаток. Включите показ клиентам, когда позиция готова."
+    <p>{empty ? "Добавьте первое блюдо, укажите цену и доступное количество."
       : `В меню · ${visible}　В наличии · ${available}　Скрыто · ${hidden}`}</p>
     <Link href={empty ? sectionHref("catalog", { add: "1" }, "new-item") : sectionHref("catalog")}
       prefetch={false} className={empty ? styles.primary : styles.scheduleLink}>

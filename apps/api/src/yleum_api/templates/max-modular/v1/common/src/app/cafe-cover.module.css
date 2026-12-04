@@ -1,0 +1,39 @@
+/* Shared by the installed cafe and the three interactive phones. */
+.table {
+  width: 100%;
+  aspect-ratio: 2;
+  max-height: 260px;
+  border-radius: var(--module-radius, var(--preview-radius, 12px));
+  background: #ed6327 url("/cafe-menu.svg") center / cover no-repeat;
+}
+.desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40%;
+  align-items: center;
+  overflow: hidden;
+  min-height: 112px;
+  border-radius: var(--module-radius, var(--preview-radius, 12px));
+  color: #20190e;
+  background: #ffb627;
+  container-type: inline-size;
+}
+.desk::after {
+  content: "";
+  align-self: stretch;
+  aspect-ratio: 1;
+  width: 100%;
+  max-height: 184px;
+  background: url("/cafe-shift.svg") center / cover;
+}
+.desk[data-office="house"] { background: #ffdfb3; }
+.desk[data-office="house"]::after { background-image: url("/cafe-house.svg"); }
+.desk.desk > :is(h1,h4) {
+  margin: 0;
+  padding: 16px 8px 16px clamp(14px,5cqw,30px);
+  max-width: 12ch;
+  font: 760 clamp(26px,9.8cqw,46px)/1.02 system-ui,sans-serif;
+  letter-spacing: -.055em;
+  color: inherit;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}

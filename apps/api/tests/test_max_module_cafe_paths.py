@@ -84,3 +84,20 @@ def test_installed_controls_are_packaged_and_keep_booking_and_payment_contracts(
     payments = files[root + "payments/view.tsx"]
     assert 'name="method" required' in payments
     assert 'initial="cash"' not in payments
+
+
+def test_cafe_art_matches_the_interactive_preview():
+    from pathlib import Path
+
+    files = assemble_module_sources(
+        UUID(int=3),
+        MaxProjectConfigPayload.default_for("Кафе"),
+        ModuleComposition(preset="cafe", modules=["catalog"]),
+    ).files
+    web = Path(__file__).resolve().parents[2] / "web"
+    for name in ("cafe-menu.svg", "cafe-house.svg", "cafe-shift.svg"):
+        path = f"public/{name}"
+        assert files[path] == (web / path).read_text(encoding="utf-8")
+    assert files["src/app/cafe-cover.module.css"] == (
+        web / "src/components/max/cafe-cover.module.css"
+    ).read_text(encoding="utf-8")

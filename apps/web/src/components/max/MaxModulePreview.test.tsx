@@ -83,6 +83,10 @@ it("keeps an empty project empty, routes its owner to setup and lets guests revi
     catalog={{ items: [], pending: false, failed: false, retry() {} }} />, async ({ customer, staff, admin }) => {
     expect(customer.textContent).not.toContain("Капучино");
     expect(customer.textContent).toContain("Меню пока пусто.");
+    expect(staff.querySelector('[data-office="shift"]')?.textContent).toBe("Моя смена");
+    expect(admin.querySelector('[data-office="house"]')?.textContent).toBe("Обзор кафе");
+    expect(customer.querySelector("[data-office]")).toBeNull();
+    expect(staff.querySelector('[aria-label="Быстрый доступ"]')?.textContent).toContain("Расписание");
     expect(admin.querySelector("a")?.getAttribute("href")).toBe("/manage");
     await press(customer, "Забронировать столик");
     await press(customer, "3 гостя");

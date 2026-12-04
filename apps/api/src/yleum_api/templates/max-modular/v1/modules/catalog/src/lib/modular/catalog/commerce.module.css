@@ -100,3 +100,25 @@
   padding-top: 12px;
 }
 .access small { display: block; color: var(--muted); }
+
+.quiet { max-width: 32ch; line-height: 1.55; }
+
+.readiness { padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.readiness > a { width: fit-content; }
+.readiness > p { max-width: 40ch; }
+.menu.menu > li:has(form):not(:has(small)) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.menu.menu > li:has(form):not(:has(small)) > div:last-child {
+  padding: 0;
+  gap: 10px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.menu.menu > li:has(form):not(:has(small)) h3 svg { display: none; }
+@media (max-width: 360px) {
+  .menu.menu > li:has(form):not(:has(small)) { grid-template-columns: minmax(0,1fr); }
+}

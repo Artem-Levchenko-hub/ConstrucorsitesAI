@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowRight, BarChart3, BatteryFull, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard,
-  Ellipsis, House, MessageCircle, Package, Plus, ShoppingBag, Signal, Sparkles, Wifi,
+  Ellipsis, House, MessageCircle, Package, Plus, ShoppingBag, Signal, Coffee, Sparkles, Wifi,
 } from "lucide-react";
 import type { ModuleInterfaceDesign, ModuleTheme } from "@/lib/api/max-module-projects";
 import { composerRoles, type ComposerRole, type ModuleId, type PresetId, type compileComposition } from "@/lib/max-composer";
@@ -14,6 +14,7 @@ import {
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
 import { BookingList, CafeOverview, CafeReservation, OrderList, Quantity } from "./MaxModulePreviewFlows";
 import styles from "./max-module-composer.module.css";
+import cover from "./cafe-cover.module.css";
 
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Администратор" } satisfies Record<ComposerRole, string>;
 const roleTitle = { customer: "Главная", staff: "Моя смена", admin: "Сегодня" };
@@ -354,6 +355,14 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     setNotice(cafe ? "" : "Демо-платёж отмечен оплаченным.");
   }
 
+  const menuCover = guided && isCustomer && active?.id === "catalog" && !detail;
+  const headline = active && <header className={styles.screenHeadline}>
+    {detail && <button className={styles.detailBack} type="button" onClick={() => showItem(null)}>
+      <ArrowLeft aria-hidden="true" />{cafe ? "Назад в меню" : "Назад в каталог"}
+    </button>}
+    <h4>{detail?.name ?? (fromHome ? roleDesign?.home_title || intro?.title : null) ?? screen?.title ?? viewLabel(active)}</h4>
+    {!detail && description && <p>{description}</p>}
+  </header>;
   const history = <>
     {focusedOrder !== null && <button className={styles.detailBack} type="button" onClick={() => {
       setFocusedOrder(null); setNotice(""); resetViewport();
@@ -364,7 +373,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   return <PreviewPhone><div className={styles.miniApp} data-role={role}>
     <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>
       {logo ? <span className={styles.previewLogo} aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }} />
-        : <Sparkles aria-hidden="true" />}
+        : cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
       <span className={styles.appName}>{projectName || demo.title}</span></button>
       {layout !== "draft" && !(cafe && isCustomer) && <span className={styles.appRole}>{isCustomer ? "MAX" : isAdmin ? "Админ" : "Сотрудник"}</span>}
       {!cafe && isCustomer && has("cart") && (
@@ -387,19 +396,20 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             <Icon aria-hidden="true" /><span>{viewLabel(module)}</span><ChevronRight aria-hidden="true" />
           </button></li>;
         })}</ul>
-      </> : active ? <header className={styles.screenHeadline}>
-        {detail && <button className={styles.detailBack} type="button" onClick={() => showItem(null)}>
-          <ArrowLeft aria-hidden="true" />{preset === "cafe" ? "Назад в меню" : "Назад в каталог"}
-        </button>}
-        <h4>{detail?.name ?? (fromHome ? roleDesign?.home_title || intro?.title : null) ?? screen?.title ?? viewLabel(active)}</h4>
-        {fromHome && active.id === "catalog" && !detail && !description && !roleDesign?.home_title && !intro?.title &&
-          <span className={styles.coffeeArt} aria-hidden="true" />}
-        {!detail && description && <p>{description}</p>}
-      </header> : guided && !isCustomer ? <>
-        <header className={styles.screenHeadline}>
+      </> : active ? (menuCover ? <div className={cover.table} aria-hidden="true" /> : headline) : guided && !isCustomer ? <>
+        <header className={cover.desk} data-office={isAdmin ? "house" : "shift"}>
           <h4>{roleDesign?.home_title ?? (isAdmin ? "Обзор кафе" : "Моя смена")}</h4>
-          {roleDesign?.home_description && <p>{roleDesign.home_description}</p>}
         </header>
+        {roleDesign?.home_description && <p>{roleDesign.home_description}</p>}
+        {!isAdmin && (has("cart") || has("orders") || has("booking")) &&
+          <div className={styles.shiftLinks} role="group" aria-label="Быстрый доступ">
+            {(has("cart") || has("orders")) && <button type="button" onClick={() => navigate(historyPage)}>
+              <ClipboardList aria-hidden="true" />Заказы<ArrowRight aria-hidden="true" />
+            </button>}
+            {has("booking") && <button type="button" onClick={() => navigate("booking")}>
+              <CalendarDays aria-hidden="true" />Расписание<ArrowRight aria-hidden="true" />
+            </button>}
+          </div>}
         {isAdmin ? <CafeOverview catalog={has("catalog")} empty={showEmptyCatalog}
           booking={has("booking")} payments={has("payments")} orders={has("cart") ? orders : undefined}
           bookings={has("booking") ? bookings : []} revenue={revenue} manageHref={manageHref}
@@ -413,7 +423,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             <BookingList bookings={openBookings} pay={payBooking} finish={id => updateBooking(id, "done")} />
           </>}
           {!(has("cart") && openOrders.length) && !(has("booking") && openBookings.length) && <>
-            <p>Новых задач пока нет. Здесь появятся действия клиентов, которые требуют вашего участия.</p>
+            <p>Новых задач пока нет. Заказы и брони появятся здесь.</p>
             {has("catalog") && <button type="button" className={styles.resume} onClick={() => navigate("catalog")}>
               Проверить остатки<ChevronRight aria-hidden="true" />
             </button>}
@@ -486,11 +496,12 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           {has("cart") && openOrders.length > 0 && <button className={styles.resume} type="button" onClick={() => { navigate(historyPage); setFocusedOrder(openOrders[0].id); }}>
             Заказ №{openOrders[0].id} · {demoOrderStatus[openOrders[0].status]}<ChevronRight aria-hidden="true" />
           </button>}
-          {has("booking") && <button className={showEmptyCatalog ? styles.previewPrimary : styles.previewSecondary}
+          {has("booking") && <button className={styles.reserveTable}
             type="button" onClick={() => { setShowMyBookings(!!openBookings.length); navigate("booking"); }}>
             {openBookings.length ? "Столик · " + openBookings[0].time : "Забронировать столик"}<CalendarDays aria-hidden="true" />
           </button>}
         </>}
+        {menuCover && headline}
         {searchEnabled && <label className={styles.demoSetting}>Поиск по загруженным позициям
           <input type="search" value={search} placeholder="Блюдо или ингредиент" onChange={e => setSearch(e.target.value)} />
         </label>}
@@ -513,7 +524,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             {isCustomer && has("cart") && canAdd(item) &&
               <Quantity item={item} count={Math.min(quantities[item.id] ?? 0, previewQuantityLimit(item))} change={changeQuantity} />}
           </span>
-        </li>)}</ul> : showEmptyCatalog && <p>{emptyCatalog}</p>}
+        </li>)}</ul> : showEmptyCatalog && (menuCover ?
+          <p className={styles.menuNotice}>Меню пока пусто. Здесь появятся блюда и цены.</p> : <p>{emptyCatalog}</p>)}
         {catalog?.pending && <p role="status">Загружаем каталог…</p>}
         {catalog?.failed && <>
           <p role="status">Не удалось загрузить каталог. Если приложение спит, откройте «Управление».</p>

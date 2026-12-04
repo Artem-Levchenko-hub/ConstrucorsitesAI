@@ -1,9 +1,10 @@
+import cover from "./cafe-cover.module.css";
 import { Editor } from "@/lib/modular/controls";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import {
   ArrowRight, BarChart3, CalendarDays, ChevronRight, ClipboardList, CreditCard,
-  Ellipsis, House, MessageCircle, Package, ShoppingBag, Sparkles, UsersRound,
+  Ellipsis, House, MessageCircle, Package, ShoppingBag, Coffee, Sparkles, UsersRound,
 } from "lucide-react";
 import { z } from "zod";
 import { getYleumServerAppConfig } from "@/lib/omnia/catalog-server";
@@ -101,12 +102,17 @@ function CafeHome({ actor, query, entries, design }: ModuleViewProps & { entries
   const title = design.home_title ?? (customer ? null : admin ? "Обзор кафе" : "Моя смена");
   const fallback = !has("catalog") && !has("booking") && !has("orders") && !has("cart");
   return <div className={styles.cafeHome} data-home-layout={design.home_layout}>
-    {title && <h1 className={styles.workTitle}>{title}</h1>}
+    {customer && menu && !query.q && !query.category && !query.after && !query.item &&
+      <div className={cover.table} aria-hidden="true" />}
+    {title && (customer ? <h1 className={styles.workTitle}>{title}</h1> :
+      <header className={cover.desk} data-office={admin ? "house" : "shift"}>
+        <h1>{title}</h1>
+      </header>)}
     {design.home_description && <p>{design.home_description}</p>}
-    {admin && has("analytics") && <ModuleViews actor={actor} query={compact} section="analytics" />}
-    {admin && <CafePlace edit status={query.place} />}
     <CafeTasks actor={actor} query={query} />
+    {admin && <CafePlace edit status={query.place} />}
     {booking}
+    {admin && has("analytics") && <ModuleViews actor={actor} query={compact} section="analytics" />}
     {menu && <ModuleViews actor={actor} query={query} section="catalog" catalogPage={design.screens.catalog ?? {}} />}
     {admin && <Link href={sectionHref("team")} className={styles.teamLink} prefetch={false}>
       <UsersRound aria-hidden="true" size={20} />Команда и доступы<ChevronRight aria-hidden="true" size={18} />
@@ -211,7 +217,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   return <div className={styles.main} style={colorStyle(config.brand_colors)} data-role={actor.role} data-cafe={cafe}>
     <div className={styles.shell}>
       <header className={styles.brand}>
-        <Link href="/" prefetch={false}><Sparkles aria-hidden="true" />{config.app_name}</Link>
+        <Link href="/" prefetch={false}>{cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{config.app_name}</Link>
         {(!cafe || actor.role !== "customer") && <span>{roleLabel[actor.role]}</span>}
       </header>
       <AppNavigation entries={tabs} active={section === landing ? "home" : section} />

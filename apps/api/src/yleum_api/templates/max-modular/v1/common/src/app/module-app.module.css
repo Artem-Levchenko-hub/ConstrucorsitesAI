@@ -318,7 +318,7 @@
 }
 @media (max-width: 480px) {
   .main[data-cafe="true"] .row { grid-template-columns: repeat(auto-fit,minmax(min(100%,8rem),1fr)); }
-  .main[data-cafe="true"] .content { padding-top: 16px; }
+
 }
 .reportLink > span { display: flex; align-items: center; gap: 6px; min-height: 44px; color: var(--module-accent); font-weight: 620; }
 .place { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 12px; font-size: .9rem; font-style: normal; color: var(--muted); }
@@ -329,13 +329,8 @@
   font: 650 clamp(1.85rem, 5vw, 2.45rem)/1.12 var(--module-heading); letter-spacing: -.025em;
 }
 .main[data-cafe="true"][data-role="customer"] .brand a { font-size: 1.1rem; }
-.main[data-cafe="true"][data-role="customer"] .brand::after {
-  content: ""; width: 52px; height: 45px; background: url("/module-coffee.svg") center / contain no-repeat;
-}
+
 .main[data-cafe="true"] .workTitle { letter-spacing: -.035em; }
-.main[data-cafe="true"] .filters { gap: 3px 6px; border-bottom: 0; }
-.main[data-cafe="true"] .filters a { padding: 8px 10px; border: 0; border-radius: var(--module-radius); }
-.main[data-cafe="true"] .filters a[aria-current] { background: var(--selection); color: var(--ink); }
 .cafeHome .reportLink { padding: 0; }
 .cafeHome .reportLink .reportGroup { background: var(--module-accent); color: white; border: 0; padding: 18px; }
 .cafeHome .reportLink .reportGroup dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr)); gap: 14px; }
@@ -345,7 +340,6 @@
 .main[data-cafe="true"] .dock { box-shadow: 0 -4px 16px #302b2608; }
 .main[data-cafe="true"] .dock [aria-current="page"] { background: transparent; font-weight: 750; }
 .main[data-cafe="true"] .dock [aria-current="page"] svg { stroke-width: 2.5; }
-.main[data-cafe="true"] .dock [aria-current="page"] span { text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-color-scheme: dark) {
   .main[data-cafe="true"] {
     color-scheme: dark;
@@ -424,3 +418,124 @@
   .main .dock:has(> :nth-child(5)) { padding-inline: 2px; }
   .main .dock:has(> :nth-child(5)) > a { font-size: .69rem; }
 }
+
+.main[data-cafe="true"] .brand { border: 0; min-height: 50px; }
+.main[data-cafe="true"] .content { padding-top: 4px; }
+.main[data-cafe="true"] .brand svg { width: 20px; height: 20px; }
+.main[data-cafe="true"] .section > h1 { line-height: 1.1; letter-spacing: -.035em; }
+.main[data-cafe="true"][data-role="customer"] .section > h1 {
+  font-size: clamp(2rem,9vw,3rem);
+  letter-spacing: -.045em;
+  line-height: 1.08;
+}
+.main[data-cafe="true"] .dock [aria-current="page"] {
+  border-radius: 0;
+  box-shadow: inset 0 2px currentColor;
+}
+.main[data-cafe="true"] .sideNav a { padding: 12px 14px; min-height: 48px; }
+.main[data-cafe="true"] .sideNav a[aria-current] { font-weight: 700; }
+.main[data-cafe="true"] :is(input,textarea):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (prefers-reduced-motion:no-preference) {
+  .main button, .main .primary { transition: transform .15s, background-color .15s; }
+  .main :is(button:enabled,.primary):active { transform: scale(.985); }
+}
+
+.main[data-cafe="true"] .content > .section > :is(h1,h2),
+.main[data-cafe="true"] .content > .section > header > h2 {
+  font-size: clamp(1.55rem, 6.6vw, 2.15rem);
+  line-height: 1.12;
+  letter-spacing: -.04em;
+  text-wrap: balance;
+}
+.main[data-cafe="true"][data-role="customer"] .content > .section > :is(h1,h2),
+.main[data-cafe="true"][data-role="customer"] .content > .section > header > h2 {
+  font-family: var(--module-heading);
+  font-size: clamp(1.8rem, 8vw, 2.55rem);
+}
+.main[data-cafe="true"] .filters {
+  gap: 4px;
+  margin-bottom: 20px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+}
+.main[data-cafe="true"] .filters a {
+  background: transparent;
+  border: 0;
+  padding: 8px 10px;
+  font-size: .91rem;
+}
+.main[data-cafe="true"] .filters a[aria-current] {
+  color: var(--paper);
+  background: var(--ink);
+  box-shadow: none;
+}
+.main[data-cafe="true"] .filters a:not([aria-current]):hover { background: var(--selection); }
+.main[data-cafe="true"] .tools { gap: 8px; }
+.main[data-cafe="true"] .itemHeader small { line-height: 1.5; }
+.main[data-cafe="true"] .cafeHome .empty {
+  padding: 10px 0;
+  background: none;
+  border: none;
+  text-align: start;
+  justify-items: start;
+}
+/* A single bill from the first line item through checkout. */
+.main[data-cafe="true"] .list:has(.quantityForm) {
+  gap: 0;
+  margin-bottom: 0;
+  padding-inline: 16px;
+  border-top: 3px solid var(--ink);
+  background: var(--paper);
+}
+.main[data-cafe="true"] .item:has(.quantityForm) {
+  padding: 18px 0;
+  border: 0;
+  border-bottom: 1px dashed var(--muted);
+  border-radius: 0;
+}
+.main[data-cafe="true"] .quantityForm > button {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.main[data-cafe="true"] .checkout {
+  margin-top: 0;
+  padding: 18px 16px 20px;
+  border: 0;
+  border-radius: 0 0 var(--module-radius) var(--module-radius);
+}
+.main[data-cafe="true"] .checkout .summaryLine strong {
+  font-size: 1.65rem;
+  letter-spacing: -.035em;
+  font-variant-numeric: tabular-nums;
+}
+.main[data-cafe="true"] .reports .reportGroup {
+  padding: 16px 0;
+  border: 0;
+  border-top: 2px solid var(--ink);
+  border-radius: 0;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.main[data-cafe="true"] .reports .reportGroup h3 { font-size: 1.2rem; }
+.main[data-cafe="true"] .reports .reportGroup:first-child {
+  padding: 18px;
+  border: 0;
+  border-radius: var(--module-radius);
+  background: var(--ink);
+  color: var(--paper);
+}
+.main[data-cafe="true"] .reports .reportGroup:first-child dt { color: inherit; }
+.main[data-cafe="true"] .reports .reportGroup:first-child dd { max-width: 100%; }
+.main[data-cafe="true"] .reports .reportGroup:first-child dl > div:first-child dd {
+  font-size: 2rem;
+  letter-spacing: -.045em;
+}
+.main[data-cafe="true"] .chat { background: transparent; border: 0; padding: 0; }
+.main[data-cafe="true"] .chatIntro { color: var(--ink); }
+.main[data-cafe="true"] .chatTurn { background: var(--paper); }
+.main[data-cafe="true"] .chatTurn[data-speaker="user"] { background: var(--selection); }
+.main[data-cafe="true"] .chatActions small { max-width: 35ch; }
+.main[data-cafe="true"] .chat .form textarea { min-height: 100px; }

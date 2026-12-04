@@ -176,7 +176,7 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
   if (!allDays.length) return <p className={styles.empty}>Свободного времени пока нет. Загляните позже.</p>;
   const partyPicker = !move && cafe && (guests > 0 || allDays.some(entry => entry.seats)) && <form className={`${styles.form} ${ui.party}`} action="/">
     <input type="hidden" name="section" value="booking" />
-    <label>Гостей<input name="guests" type="number" min={1} max={999} inputMode="numeric" placeholder="Сколько?" defaultValue={party.guests} /></label>
+    <CountField key={guests} name="guests" label="Гостей" max={999} initial={guests} optional />
     <button type="submit" className={styles.secondaryAction}>Подобрать</button>
     {!!guests && <Link className={styles.scheduleLink} href={href()}>Без фильтра</Link>}
   </form>;
@@ -308,7 +308,13 @@ async function BookingHome({ actor }: Pick<ModuleViewProps, "actor">) {
   ]);
   if (customer) {
     const slot = visits[0];
-    if (!slot && !free) return null;
+    if (!slot && !free) return cafe ? <div className={ui.home}>
+      <Link href={href()}>
+        <CalendarDays aria-hidden="true" size={20} />
+        <span>Расписание столиков<small>Свободного времени пока нет</small></span>
+        <ChevronRight aria-hidden="true" size={18} />
+      </Link>
+    </div> : null;
     return <div className={ui.home}>
       <Link href={slot ? href({ filter, focus: slot.slot_id }) : href()}>
         <CalendarDays aria-hidden="true" size={20} />
