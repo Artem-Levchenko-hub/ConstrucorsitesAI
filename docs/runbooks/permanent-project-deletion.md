@@ -35,6 +35,28 @@ remove that specific old URL in MAX. Other subscriptions may serve other
 projects. Normal disconnect and token rotation retain their confirmation rules.
 Never report an unconfirmed unsubscribe as successful or delete SQL rows by hand.
 
+## Private model responses
+
+The SQL transaction that removes the project also marks its provider attempts
+with `project_deleted_at`. A rollback cancels both changes. Missing projects
+alone never authorize cleanup. The migration leaves historical attempts
+unmarked. For a previously deleted project, first match its exact ID to a
+confirmed deletion request and storage receipt. Verify its absence, review
+the immutable attempt inventory, and mark only that reviewed set in one
+transaction. Never infer deletion from age or mark all missing projects.
+
+With response retention enabled, the gateway checks explicit deletions even
+when periodic expiry for live projects is off. It waits for the configured
+retention period (seven days in production), longer recorded deadlines,
+completed reconciliation, matching financial receipts and absence of both
+the project and run. A hold or an uncertain storage result keeps the quota
+reserved. Successful cleanup frees the private body and chunk storage while
+retaining accounting and dispatch evidence.
+
+Use an unversioned private response bucket. Verify this before rollout and
+check the version-inclusive listing for the affected attempt prefixes after
+cleanup. A missing current object cannot prove erasure of earlier versions.
+
 Account balances, financial history, deletion barriers, minimal operational
 receipts and independent backups survive. Legacy shared PostgreSQL schema
 archives follow their own retention policy. Do not identify a schema for

@@ -55,8 +55,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     cleaner = (
         asyncio.create_task(cleanup_loop())
-        if settings.generation_response_cleanup_enabled
-        and settings.generation_response_retention_enabled
+        # Explicit project deletions also need cleanup when routine expiry is off.
+        if settings.generation_response_retention_enabled
         else None
     )
     try:

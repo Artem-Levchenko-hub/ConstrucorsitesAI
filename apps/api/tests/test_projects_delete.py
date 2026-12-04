@@ -15,11 +15,12 @@ from decimal import Decimal
 import httpx
 import pytest
 import pytest_asyncio
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yleum_api.core.deps import get_current_user
 from yleum_api.main import app
+from yleum_api.models.generation_provider_attempt import GenerationProviderAttempt
 from yleum_api.models.generation_run import GenerationRun
 from yleum_api.models.message import Message
 from yleum_api.models.project import Project
@@ -214,6 +215,48 @@ async def test_delete_project_preserves_usage_and_clears_project_refs(
     assert preserved_usage.project_id is None
     assert preserved_usage.message_id is None
     assert preserved_usage.run_id is None
+
+
+async def test_response_cleanup_is_authorized_only_by_committed_project_deletion(
+    client, db_session, as_user, fake_teardown, monkeypatch,
+):
+    from yleum_api.services.project_deletion import _delete_project_records
+
+    owner = await _make_user(db_session, "attempt-delete@example.com")
+    project = await _make_project(db_session, owner)
+    other = await _make_project(db_session, owner)
+    project_id, other_id, owner_id = project.id, other.id, owner.id
+    for target in (project_id, project_id, other_id):
+        db_session.add(GenerationProviderAttempt(
+            attempt_id=uuid.uuid4(), run_id=uuid.uuid4(), project_id=target, user_id=owner_id,
+            dispatch_token=uuid.uuid4(), prompt_hash="a" * 64, request_sha256="b" * 64,
+        ))
+    await db_session.commit()
+    markers = select(
+        GenerationProviderAttempt.project_id, GenerationProviderAttempt.project_deleted_at,
+    ).where(GenerationProviderAttempt.project_id.in_([project_id, other_id]))
+
+    async def fail_after_marking(_project):
+        rows = (await db_session.execute(markers)).all()
+        assert sum(stamp is not None for _, stamp in rows) == 2
+        raise RuntimeError("project delete interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db_session, "delete", fail_after_marking)
+        with pytest.raises(RuntimeError, match="project delete interrupted"):
+            await _delete_project_records(db_session, project)
+    await db_session.rollback()
+    assert await db_session.get(Project, project_id) is not None
+    assert all(stamp is None for _, stamp in (await db_session.execute(markers)).all())
+
+    as_user(await db_session.get(User, owner_id))
+    response = await client.delete(f"/api/projects/{project_id}")
+    assert response.status_code == 204, response.text
+    rows = (await db_session.execute(markers)).all()
+    deleted = [stamp for key, stamp in rows if key == project_id]
+    assert len(deleted) == 2 and all(stamp is not None and stamp.tzinfo for stamp in deleted)
+    assert [stamp for key, stamp in rows if key == other_id] == [None]
+    assert await db_session.get(Project, other_id) is not None
 
 
 async def test_delete_foreign_project_forbidden(

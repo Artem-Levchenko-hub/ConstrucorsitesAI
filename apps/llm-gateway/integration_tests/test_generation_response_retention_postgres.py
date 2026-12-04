@@ -590,6 +590,189 @@ async def test_cleanup_holds_and_terminal_ttl_preserve_all_financial_evidence(po
         )
 
 
+@pytest.fixture
+async def deleted_project_body(pool, monkeypatch):
+    """A reconciled paid response with real journal, usage and chunk records."""
+    from test_generation_response_reconciliation_postgres import finished
+
+    from yleum_gateway.core import db
+    from yleum_gateway.services import billing
+    from yleum_gateway.services import generation_response_cleanup as cleanup
+    from yleum_gateway.services import generation_response_ledger as ledger
+    from yleum_gateway.services.generation_response_store import ChunkWriter
+
+    monkeypatch.setattr(db, "get_pool", lambda: pool)
+    monkeypatch.setattr(ledger, "get_pool", lambda: pool)
+    monkeypatch.setattr(cleanup, "get_pool", lambda: pool)
+    settings = SimpleNamespace(
+        generation_response_cleanup_enabled=False,
+        generation_response_retention_enabled=True,
+        generation_response_retention_seconds=604800,
+    )
+    monkeypatch.setattr(cleanup, "get_settings", lambda: settings)
+    bucket = "deleted-" + uuid4().hex
+    objects = Objects()
+
+    async def admit(identity):
+        nonlocal writer
+        writer = await ledger.admit_response(
+            identity,
+            ledger.CapacitySnapshot(
+                bucket, 10_000_000, 10_000_000, uuid4(), uuid4(),
+                int(datetime.now(UTC).timestamp()) + 15,
+            ),
+        )
+
+    async def body():
+        yield b"private response"
+
+    writer = None
+    identity, call, charge = await finished(pool, monkeypatch, before=admit)
+    await billing.charge(**charge)
+    await ChunkWriter(identity.attempt_id, objects, writer, chunk_bytes=4).store(
+        body(), finish_reason="stop", route="/v1/messages"
+    )
+    await writer.reconciled()
+    try:
+        yield SimpleNamespace(
+            identity=identity, call=call, settings=settings, objects=objects, bucket=bucket,
+            sweep=cleanup.delete_expired_generation_responses,
+        )
+    finally:
+        # Tests share the database. A simulated future sweep must never pick up
+        # a retained body belonging to another test's private object store.
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE generation_responses SET reconciliation_hold=true "
+                "WHERE attempt_id=$1 AND state='complete'", identity.attempt_id,
+            )
+
+
+async def _retire_project(conn, identity, *, keep_project=False):
+    # Mirror the API's durable intent, ledger detachment and FK cascades.
+    async with conn.transaction():
+        await conn.execute(
+            "UPDATE generation_provider_attempts SET project_deleted_at=now() WHERE attempt_id=$1",
+            identity.attempt_id,
+        )
+        await conn.execute(
+            "UPDATE usage SET project_id=NULL,run_id=NULL,message_id=NULL WHERE project_id=$1",
+            identity.project_id,
+        )
+        if keep_project:
+            await conn.execute("DELETE FROM generation_runs WHERE id=$1", identity.run_id)
+        else:
+            await conn.execute("DELETE FROM projects WHERE id=$1", identity.project_id)
+
+
+async def _financial_evidence(conn, call):
+    row = await conn.fetchrow(
+        "SELECT to_jsonb(c),to_jsonb(u),to_jsonb(s),to_jsonb(a) FROM provider_calls c "
+        "JOIN usage u ON u.id=c.usage_id JOIN usage_settlements s ON s.usage_id=u.id "
+        "JOIN generation_provider_attempts a ON a.provider_call_id=c.id WHERE c.id=$1", call,
+    )
+    assert row is not None
+    return tuple(row)
+
+
+async def test_deleted_project_reclaims_only_expired_private_bytes_after_retry(
+    pool, deleted_project_body,
+):
+    case = deleted_project_body
+    attempt = case.identity.attempt_id
+    async with pool.acquire() as conn:
+        await _retire_project(conn, case.identity)
+        evidence = await _financial_evidence(conn, case.call)
+        allocated = await conn.fetchval(
+            "SELECT allocated_bytes FROM generation_response_budgets WHERE bucket=$1", case.bucket,
+        )
+        assert allocated > 0
+    now = datetime.now(UTC)
+    assert await case.sweep(now, objects=case.objects) == 0
+    expired = now + timedelta(days=8)
+    original = case.objects.delete
+
+    async def lose_ack(key):
+        await original(key)
+        raise OSError("lost object deletion acknowledgement")
+
+    case.objects.delete = lose_ack
+    assert await case.sweep(expired, objects=case.objects) == 0
+    async with pool.acquire() as conn:
+        assert await conn.fetchval(
+            "SELECT state FROM generation_responses WHERE attempt_id=$1", attempt,
+        ) == "deleting"
+        assert await conn.fetchval(
+            "SELECT allocated_bytes FROM generation_response_budgets WHERE bucket=$1", case.bucket,
+        ) == allocated
+    case.objects.delete = original
+    assert await case.sweep(expired, objects=case.objects) == 1
+    assert await case.sweep(expired, objects=case.objects) == 0
+    assert not case.objects.data
+    async with pool.acquire() as conn:
+        assert await conn.fetchval(
+            "SELECT state FROM generation_responses WHERE attempt_id=$1", attempt,
+        ) == "deleted"
+        assert await conn.fetchval(
+            "SELECT count(*) FROM generation_response_chunks WHERE attempt_id=$1", attempt,
+        ) == 0
+        assert await conn.fetchval(
+            "SELECT allocated_bytes FROM generation_response_budgets WHERE bucket=$1", case.bucket,
+        ) == 0
+        assert await _financial_evidence(conn, case.call) == evidence
+
+
+@pytest.mark.parametrize("blocker", [
+    "live", "project_exists", "unmarked", "retention_disabled", "hold", "unreconciled",
+    "attempt_deadline", "body_deadline", "recent_attempt", "recent_reconciliation",
+    "recent_receipt", "wrong_project", "wrong_run", "wrong_user", "missing_receipt", "ambiguous",
+])
+async def test_deleted_project_requires_expiry_and_matching_financial_proof(
+    pool, deleted_project_body, blocker,
+):
+    case = deleted_project_body
+    now = datetime.now(UTC) + timedelta(days=8)
+    attempt = case.identity.attempt_id
+    case.settings.generation_response_retention_enabled = blocker != "retention_disabled"
+    async with pool.acquire() as conn:
+        if blocker == "live":
+            await conn.execute(
+                "UPDATE generation_runs SET status='completed',finished_at=now() WHERE id=$1",
+                case.identity.run_id,
+            )
+        else:
+            await _retire_project(conn, case.identity, keep_project=blocker == "project_exists")
+        changes = {
+            "unmarked": ("generation_provider_attempts", "project_deleted_at=NULL"),
+            "hold": ("generation_responses", "reconciliation_hold=true"),
+            "unreconciled": ("generation_responses", "reconciled_at=NULL"),
+            "attempt_deadline": ("generation_provider_attempts", "retain_until=now()+interval '9 days'"),
+            "body_deadline": ("generation_responses", "retain_until=now()+interval '9 days'"),
+            "recent_attempt": ("generation_provider_attempts", "updated_at=now()+interval '2 days'"),
+            "recent_reconciliation": ("generation_responses", "reconciled_at=now()+interval '2 days'"),
+            "recent_receipt": ("provider_calls", "finished_at=now()+interval '2 days'"),
+            "wrong_project": ("provider_calls", "project_id=NULL"),
+            "wrong_run": ("provider_calls", "run_id=NULL"),
+            "wrong_user": ("provider_calls", "user_id=gen_random_uuid()"),
+            "missing_receipt": ("provider_calls", "receipt_hash=NULL"),
+            "ambiguous": ("provider_calls", "status='ambiguous'"),
+        }
+        if blocker in changes:
+            table, patch = changes[blocker]
+            column, value = ("id", case.call) if table == "provider_calls" else ("attempt_id", attempt)
+            assert await conn.execute(
+                f"UPDATE {table} SET {patch} WHERE {column}=$1", value,
+            ) == "UPDATE 1"
+    original = dict(case.objects.data)
+    assert original
+    assert await case.sweep(now, objects=case.objects) == 0
+    assert case.objects.data == original
+    async with pool.acquire() as conn:
+        assert await conn.fetchval(
+            "SELECT state FROM generation_responses WHERE attempt_id=$1", attempt,
+        ) == "complete"
+
+
 async def test_cleanup_recent_bodies_do_not_starve_due_body(pool, monkeypatch):
     from yleum_gateway.services import generation_response_cleanup as cleanup
 

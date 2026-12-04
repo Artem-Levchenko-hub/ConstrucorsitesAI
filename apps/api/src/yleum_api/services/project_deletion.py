@@ -10,12 +10,13 @@ from typing import Literal
 from uuid import UUID
 
 import structlog
-from sqlalchemy import delete, event, or_, select, text, update
+from sqlalchemy import delete, event, func, or_, select, text, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 
 from yleum_api.core.crypto import decrypt_strong
 from yleum_api.core.errors import ApiError
+from yleum_api.models.generation_provider_attempt import GenerationProviderAttempt
 from yleum_api.models.generation_run import GenerationRun
 from yleum_api.models.max_integration import MaxIntegration
 from yleum_api.models.message import Message
@@ -555,5 +556,16 @@ async def _delete_project_records(session: AsyncSession, project: Project) -> No
         .execution_options(synchronize_session=False)
     )
 
+    # The gateway may retire private response bodies only after permanent deletion
+    # commits. Keep attempt attribution and provider billing evidence intact.
+    await session.execute(
+        update(GenerationProviderAttempt)
+        .where(
+            GenerationProviderAttempt.project_id == project.id,
+            GenerationProviderAttempt.project_deleted_at.is_(None),
+        )
+        .values(project_deleted_at=func.now())
+        .execution_options(synchronize_session=False)
+    )
     await session.delete(project)
     await session.commit()

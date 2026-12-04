@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Text, func, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, Text, func, text
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,11 +12,18 @@ from yleum_api.models.base import Base
 
 class GenerationProviderAttempt(Base):
     __tablename__ = "generation_provider_attempts"
+    __table_args__ = (
+        Index(
+            "ix_generation_attempt_project_deleted", "project_deleted_at", "attempt_id",
+            postgresql_where=text("project_deleted_at IS NOT NULL"),
+        ),
+    )
 
     attempt_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     run_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     project_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    project_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     dispatch_token: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     prompt_hash: Mapped[str] = mapped_column(Text, nullable=False)

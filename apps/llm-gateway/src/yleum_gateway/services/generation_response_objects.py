@@ -74,5 +74,25 @@ class PrivateObjects:
     async def get(self, key: str) -> bytes:
         return await asyncio.to_thread(self._get, key)
 
+    def _delete(self, key: str) -> None:
+        from minio.error import S3Error
+
+        self.client.remove_object(self.bucket, key)
+        # Keep the deletion tombstone and quota until this exact key is absent.
+        # A missing bucket, denied read or transport error cannot prove removal.
+        try:
+            self.client.stat_object(self.bucket, key)
+        except S3Error as exc:
+            # The SDK maps an empty object HEAD 404 to NoSuchKey even when
+            # the whole bucket disappeared between DELETE and HEAD.
+            if (
+                exc.code == "NoSuchKey"
+                and exc.response.status == 404
+                and self.client.bucket_exists(self.bucket)
+            ):
+                return
+            raise
+        raise ResponseIndeterminate("generation response object still present")
+
     async def delete(self, key: str) -> None:
-        await asyncio.to_thread(self.client.remove_object, self.bucket, key)
+        await asyncio.to_thread(self._delete, key)

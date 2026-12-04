@@ -31,7 +31,7 @@ from yleum_api.core.config import get_settings
 
 _VERSIONS = Path(__file__).resolve().parent.parent / "migrations" / "versions"
 _API_ROOT = Path(__file__).resolve().parents[1]
-_CURRENT_HEAD = "0113_max_module_projects"
+_CURRENT_HEAD = "0114_attempt_project_deleted"
 _RECOVERY_REVISION = "0088_generation_recovery_effects"
 # Migrations use either bare (`revision = "x"`) or annotated
 # (`revision: str = "x"`, `down_revision: Union[str, None] = "x"`) declarations —
@@ -208,7 +208,8 @@ def test_security_and_analytics_extend_the_only_migration_head() -> None:
     downs = {down for down in chain.values() if down is not None}
     heads = sorted(revision for revision in chain if revision not in downs)
     assert heads == [_CURRENT_HEAD]
-    assert chain[_CURRENT_HEAD] == "0112_max_booking_solution"
+    assert chain[_CURRENT_HEAD] == "0113_max_module_projects"
+    assert chain["0113_max_module_projects"] == "0112_max_booking_solution"
     assert chain["0112_max_booking_solution"] == "0111_max_owner_chat_question"
     assert chain["0111_max_owner_chat_question"] == "0110_studio_activity"
     assert chain["0110_studio_activity"] == "0109_aitunnel_app_ai"
@@ -348,6 +349,34 @@ def test_native_transcript_migration_retains_dispatch_evidence_on_downgrade(
         command.downgrade(database.config, parent)
         assert database.fetchval("SELECT version_num FROM alembic_version") == parent
         assert [dict(row) for row in database.fetch(query)] == before
+
+
+def test_project_deletion_marker_needs_explicit_intent_and_survives_downgrade_attempt(
+    project_cell_migration_database: ProjectCellMigrationDatabase,
+) -> None:
+    database = project_cell_migration_database
+    parent = "0113_max_module_projects"
+    database.upgrade(parent)
+    # Attribution has no project FK. An orphan alone must not authorize cleanup.
+    asyncio.run(_execute(database.dsn, f"""
+        INSERT INTO generation_provider_attempts
+            (attempt_id, run_id, project_id, user_id, dispatch_token, prompt_hash, request_sha256)
+        VALUES ('{uuid4()}', '{uuid4()}', '{uuid4()}', '{uuid4()}', '{uuid4()}',
+                repeat('a', 64), repeat('b', 64))
+    """))
+    database.upgrade(_CURRENT_HEAD)
+    query = "SELECT project_deleted_at FROM generation_provider_attempts"
+    assert database.fetchval(query) is None
+    command.downgrade(database.config, parent)
+    database.upgrade(_CURRENT_HEAD)
+    asyncio.run(_execute(
+        database.dsn, "UPDATE generation_provider_attempts SET project_deleted_at = now()",
+    ))
+    marked = database.fetchval(query)
+    assert marked is not None
+    with pytest.raises(RuntimeError, match="project deletion evidence prevents downgrade"):
+        command.downgrade(database.config, parent)
+    assert database.fetchval(query) == marked
 
 
 def test_aitunnel_permission_upgrade_preserves_existing_keys(
