@@ -1,5 +1,5 @@
 import { Choices, CountField, Editor } from "@/lib/modular/controls";
-import Link from "next/link";
+
 import { redirect } from "next/navigation";
 import { CalendarDays, ChevronRight } from "lucide-react";
 import { requireModuleAdmin, resolveModuleActor, type ModuleTransactionControl, type ModuleViewProps } from "@/lib/modular/actor";
@@ -37,6 +37,7 @@ function value(raw: unknown) {
   return typeof raw === "string" ? raw.trim().slice(0, 120) : "";
 }
 
+// Booking links load the live schedule on every date, slot and move transition.
 function href(values: Record<string, string> = {}, anchor = "booking-title") {
   return sectionHref("booking", values, anchor);
 }
@@ -120,11 +121,11 @@ async function AddTime({ actor, query, hasCatalog }: ModuleViewProps & { hasCata
   const fromCatalog = hasCatalog && (!cafe || query.add === "catalog");
   return <section className={`${styles.item} ${ui.add}`}>
     {hasCatalog && cafe && <nav className={styles.filters} aria-label="Что бронируют">
-      <Link href={href({ add: "manual" })} aria-current={!fromCatalog || undefined}>Столик</Link>
-      <Link href={href({ add: "catalog" })} aria-current={fromCatalog || undefined}>Из меню</Link>
+      <a href={href({ add: "manual" })} aria-current={!fromCatalog || undefined}>Столик</a>
+      <a href={href({ add: "catalog" })} aria-current={fromCatalog || undefined}>Из меню</a>
     </nav>}
-    {!team.length && <p>Кто будет принимать гостей? <Link className={styles.scheduleLink} href={sectionHref("team")}>Добавить участника команды</Link></p>}
-    {fromCatalog && !services.length && <p>Сначала добавьте видимую услугу в <Link className={styles.scheduleLink} href={sectionHref("catalog")}>каталог</Link>.</p>}
+    {!team.length && <p>Кто будет принимать гостей? <a className={styles.scheduleLink} href={sectionHref("team")}>Добавить участника команды</a></p>}
+    {fromCatalog && !services.length && <p>Сначала добавьте видимую услугу в <a className={styles.scheduleLink} href={sectionHref("catalog")}>каталог</a>.</p>}
     {!!team.length && (!fromCatalog || !!services.length) &&
       <form key={String(fromCatalog)} className={styles.form} action={createSlot.bind(null, fromCatalog)}>
         <section>
@@ -152,8 +153,8 @@ async function AddTime({ actor, query, hasCatalog }: ModuleViewProps & { hasCata
 function Pagination({ page, more, params }: { page: number; more: boolean; params: Record<string, string> }) {
   if (page === 1 && !more) return null;
   return <nav className={styles.pagination} aria-label="Страницы расписания">
-    {page > 1 && <Link href={href({ ...params, page: String(page - 1) })}>Назад</Link>}
-    {more && <Link href={href({ ...params, page: String(page + 1) })}>Дальше</Link>}
+    {page > 1 && <a href={href({ ...params, page: String(page - 1) })}>Назад</a>}
+    {more && <a href={href({ ...params, page: String(page + 1) })}>Дальше</a>}
   </nav>;
 }
 
@@ -164,7 +165,7 @@ const dayFormat = new Intl.DateTimeFormat("ru-RU", {
 async function TimePicker({ actor, query, page }: ModuleViewProps & { page: number }) {
   const moveId = value(query.move);
   const move = moveId ? await movableBooking(actor, moveId) : undefined;
-  const keep = <Link className={styles.scheduleLink} href={href({ filter: "mine" })}>{mine}</Link>;
+  const keep = <a className={styles.scheduleLink} href={href({ filter: "mine" })}>{mine}</a>;
   if (moveId && !move) return <><p>Перенос уже недоступен. Проверьте статус визита и оплату.</p>{keep}</>;
   const allDays = await availableDays(move);
   const guests = !move && cafe && /^[1-9]\d{0,2}$/.test(value(query.guests)) ? Number(query.guests) : 0;
@@ -178,22 +179,22 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
     <input type="hidden" name="section" value="booking" />
     <CountField key={guests} name="guests" label="Гостей" max={999} initial={guests} optional />
     <button type="submit" className={styles.secondaryAction}>Подобрать</button>
-    {!!guests && <Link className={styles.scheduleLink} href={href()}>Без фильтра</Link>}
+    {!!guests && <a className={styles.scheduleLink} href={href()}>Без фильтра</a>}
   </form>;
   if (!calendar.length) return <>{partyPicker}<p>Нет свободных столиков с указанным числом мест.</p></>;
   if (!service) return <div className={ui.choice}>
     {partyPicker}
     <h3>{cafe ? "Выберите столик" : "Выберите услугу"}</h3>
-    {names.map(name => <Link key={name} prefetch={false} href={href({ service: name, ...party })}>
+    {names.map(name => <a key={name} href={href({ service: name, ...party })}>
       {name}<ChevronRight aria-hidden="true" size={18} />
-    </Link>)}
+    </a>)}
   </div>;
 
   const days = calendar.filter(entry => entry.service === service).map(entry => entry.day);
   const day = days.find(candidate => candidate === query.day) ?? days[0];
-  const back = (names.length > 1 || !day) && <Link className={styles.scheduleLink} href={href(party)}>
+  const back = (names.length > 1 || !day) && <a className={styles.scheduleLink} href={href(party)}>
     {cafe ? "Все столики" : "Все услуги"}
-  </Link>;
+  </a>;
   if (!day) return <><p>Для «{service}» свободного времени пока нет.</p>{back}</>;
   const params = { service, day, ...party };
   const slots = await listBookingSlots(actor, "available", service, { day, guests, move, offset: (page - 1) * 90 });
@@ -214,17 +215,10 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
       {!move && selected.seats && <CountField name="guests" label={`Гостей (до ${selected.seats})`} max={selected.seats} initial={guests || 1} />}
       <button type="submit">{move ? "Перенести на новое время" : cafe ? "Забронировать" : "Записаться"}</button>
     </form>
-    <Link className={styles.scheduleLink} href={href({ ...params, page: String(page) })}>Выбрать другое время</Link>
+    <a className={styles.scheduleLink} href={href({ ...params, page: String(page) })}>Выбрать другое время</a>
     {move && <div>{keep}</div>}
   </div>;
 
-  const variants = new Map<string, BookingView[]>();
-  for (const slot of visible) {
-    const label = [slot.seats && `Мест: ${slot.seats}`, duration(slot), cost(slot), zoneName(slot)].filter(Boolean).join(" · ");
-    const group = variants.get(label);
-    if (group) group.push(slot);
-    else variants.set(label, [slot]);
-  }
   const start = Math.max(0, Math.min(days.indexOf(day) - 2, days.length - 5));
   return <div className={ui.picker}>
     {partyPicker}
@@ -235,21 +229,19 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
       weekday: "long", day: "numeric", month: "long", timeZone: "UTC",
     })}</p> : <nav className={ui.days} aria-label="Дни со свободным временем">
       {days.slice(start, start + 5).map(date =>
-        <Link key={date} prefetch={false} aria-current={date === day ? "date" : undefined}
-          href={href({ service, day: date, ...party })}>{dayFormat.format(new Date(date))}</Link>)}
+        <a key={date} aria-current={date === day ? "date" : undefined}
+          href={href({ service, day: date, ...party })}>{dayFormat.format(new Date(date))}</a>)}
     </nav>}
     {days.length > 5 && <nav className={ui.dayPages} aria-label="Другие даты">
-      {start > 0 && <Link href={href({ service, day: days[start - 1], ...party })}>Раньше</Link>}
-      {start + 5 < days.length && <Link href={href({ service, day: days[start + 5], ...party })}>Позже</Link>}
+      {start > 0 && <a href={href({ service, day: days[start - 1], ...party })}>Раньше</a>}
+      {start + 5 < days.length && <a href={href({ service, day: days[start + 5], ...party })}>Позже</a>}
     </nav>}
-    {!visible.length && <p>На этой странице свободного времени уже нет. <Link className={styles.scheduleLink} href={href({ service, ...party })}>Ближайшее время</Link></p>}
-    {[...variants].map(([label, entries]) => <section key={label}>
-      <h4>{label}</h4>
-      <div className={ui.times}>{entries.map(slot => <Link key={slot.slot_id} prefetch={false}
-        href={href({ ...params, page: String(page), slot: slot.slot_id })}>
-        <time dateTime={slot.starts_at.toISOString()}>{clock(slot)}</time>
-      </Link>)}</div>
-    </section>)}
+    {!visible.length && <p>На этой странице свободного времени уже нет. <a className={styles.scheduleLink} href={href({ service, ...party })}>Ближайшее время</a></p>}
+    <div className={ui.times}>{visible.map(slot => <a key={slot.slot_id}
+      href={href({ ...params, page: String(page), slot: slot.slot_id })}>
+      <time dateTime={slot.starts_at.toISOString()}>{clock(slot)}</time>
+      <span><strong>{service}</strong><small>{[slot.seats && `Мест: ${slot.seats}`, duration(slot), cost(slot), zoneName(slot)].filter(Boolean).join(" · ")}</small></span>
+    </a>)}</div>
     <Pagination page={page} more={slots.length > 90} params={params} />
   </div>;
 }
@@ -277,10 +269,11 @@ function Visit({ actor, slot, page, Notification, compact = false }: VisitProps 
     {slot.guests ? <p>Гостей · {slot.guests}</p> : slot.seats && <p>Мест · {slot.seats}</p>}
     {slot.staff_id && <p>Принимает · {slot.staff_id}</p>}
     {slot.booking_id && <p>{cafe ? "Бронь" : "Запись"} № {slot.booking_id.slice(0, 8)}</p>}
-    {payable && <Link className={styles.scheduleLink} href={sectionHref("payments", { kind: "booking", subject: payable })}>
+    {payable && <a className={styles.scheduleLink} href={sectionHref("payments", { kind: "booking", subject: payable })}>
       {slot.paid ? "Оплачено" : slot.pending ? "Проверить оплату" : customer ? "К оплате" : "Принять оплату"}
-    </Link>}
-    {canCancel && slot.booking_id && <Link className={styles.scheduleLink} href={href({ move: slot.booking_id })}>Перенести</Link>}
+    </a>}
+
+    {canCancel && slot.booking_id && <a className={styles.scheduleLink} href={href({ move: slot.booking_id })}>Перенести</a>}
     {canCancel && <Editor label={cafe ? "Отменить бронь" : "Отменить запись"}>
       <p>Освободить это время для других посетителей?</p>
       <form className={styles.form} action={changeBooking}>
@@ -309,24 +302,24 @@ async function BookingHome({ actor }: Pick<ModuleViewProps, "actor">) {
   if (customer) {
     const slot = visits[0];
     if (!slot && !free) return cafe ? <div className={ui.home}>
-      <Link href={href()}>
+      <a href={href()}>
         <CalendarDays aria-hidden="true" size={20} />
         <span>Расписание столиков<small>Свободного времени пока нет</small></span>
         <ChevronRight aria-hidden="true" size={18} />
-      </Link>
+      </a>
     </div> : null;
     return <div className={ui.home}>
-      <Link href={slot ? href({ filter, focus: slot.slot_id }) : href()}>
+      <a href={slot ? href({ filter, focus: slot.slot_id }) : href()}>
         <CalendarDays aria-hidden="true" size={20} />
         <span>{slot ? mine : cafe ? "Забронировать столик" : "Выбрать время"}
           {slot && <small>{formatBookingTime(slot.starts_at, slot.time_zone)} · {slot.service}</small>}
         </span><ChevronRight aria-hidden="true" size={18} />
-      </Link>
+      </a>
     </div>;
   }
   return <section className={`${styles.section} ${ui.home}`}>
-    <header><h2>{cafe ? "Брони" : "Записи"}</h2><Link href={href()}>Расписание</Link></header>
-    {admin && !free && <Link href={href({ add: cafe ? "manual" : "catalog" })}>Открыть время для записи<ChevronRight aria-hidden="true" size={18} /></Link>}
+    <header><h2>{cafe ? "Брони" : "Записи"}</h2><a href={href()}>Расписание</a></header>
+    {admin && !free && <a href={href({ add: cafe ? "manual" : "catalog" })}>Открыть время для записи<ChevronRight aria-hidden="true" size={18} /></a>}
     {!visits.length && <p>{cafe ? "Новых броней пока нет." : "Ближайших записей пока нет."}</p>}
     {visits.map(slot => <Visit key={slot.slot_id} actor={actor} slot={slot} page={1} compact />)}
   </section>;
@@ -350,8 +343,8 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
     <header className={ui.scheduleHead}>
       <h2 id="booking-title">{adding ? "Добавить время" : heading}</h2>
       {actor.role === "admin" && (adding
-        ? <Link className={styles.secondary} href={href()}>Назад</Link>
-        : <Link className={styles.primary} href={href({ add: cafe ? "manual" : "catalog" })}>+ Добавить время</Link>)}
+        ? <a className={styles.secondary} href={href()}>Назад</a>
+        : <a className={styles.primary} href={href({ add: cafe ? "manual" : "catalog" })}>+ Добавить время</a>)}
     </header>
     {!adding && <WorkflowFilters section="booking" parameter="filter" current={filter} options={options} label="Вид расписания" />}
     {status && (!["booked", "moved"].includes(value(query.booking)) || slots.some(slot => slot.slot_id === query.focus && slot.status === "booked")) &&
@@ -360,7 +353,7 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
       {!slots.length && <p className={styles.empty}>{filter === "mine" ? cafe ? "Здесь появятся ваши брони." : "Здесь появятся ваши записи."
         : filter === "completed" ? "Здесь появятся завершённые визиты за последние 30 дней."
         : "Пока нет записей на это время."}</p>}
-      {filter === "mine" && !slots.length && <Link className={styles.primary} href={href()}>Выбрать время</Link>}
+      {filter === "mine" && !slots.length && <a className={styles.primary} href={href()}>Выбрать время</a>}
       {[...groupBookingDays(slots.slice(0, 90))].map(([date, entries]) => <div key={date} className={styles.dayGroup}>
         <h3>{date}</h3>
         {entries.map(slot => <Visit key={slot.slot_id} actor={actor} slot={slot} page={page} Notification={Notification} />)}

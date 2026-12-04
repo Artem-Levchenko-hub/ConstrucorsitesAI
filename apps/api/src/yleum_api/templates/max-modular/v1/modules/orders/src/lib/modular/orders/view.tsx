@@ -7,7 +7,7 @@ import { WorkflowFilters } from "@/lib/modular/workflow";
 import styles from "@/app/module-app.module.css";
 
 const title = { customer: "Мои заказы", staff: "Выдача заказов", admin: "Журнал заказов" };
-const commonFilters = [["all", "Все"], ["active", "В работе"], ["closed", "Завершённые"]] as const;
+const commonFilters = [["all", "Все"], ["active", "В работе"], ["collected", "Завершённые"], ["cancelled", "Отменённые"]] as const;
 const staffFilters = [["active", "Очередь"], ["submitted", "Приняты"], ["ready", "К выдаче"], ["closed", "Завершённые"]] as const;
 
 export async function OrdersSection({ actor, query, Notification }: ModuleViewProps & { Notification?: ModuleTransactionControl }) {

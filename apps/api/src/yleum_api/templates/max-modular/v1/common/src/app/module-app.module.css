@@ -539,3 +539,56 @@
 .main[data-cafe="true"] .chatTurn[data-speaker="user"] { background: var(--selection); }
 .main[data-cafe="true"] .chatActions small { max-width: 35ch; }
 .main[data-cafe="true"] .chat .form textarea { min-height: 100px; }
+
+/* Standalone module sheets use the Make palette unless an owner styled the app. */
+@media (prefers-color-scheme: light) {
+  .main[data-sheet][data-custom-theme="false"] {
+    --wash: #f6f6ef; --line: #dcded4; --ink: #20362e; --muted: #57534e;
+    --selection: #e1eee8;
+  }
+  .main[data-sheet="analytics"] .reports .reportGroup:first-child {
+    background: #f1ead7; color: #604822;
+  }
+}
+.main[data-custom-theme="true"] { --sheet-font: var(--module-heading); }
+.main[data-role] .section .filters { gap: 8px; padding: 0; border: 0; flex-wrap: wrap; }
+.main[data-role] .section .filters a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px;
+  border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--paper);
+}
+.main[data-role] .section .filters a[aria-current] {
+  border-color: transparent; border-radius: 999px; background: var(--module-accent); color: white;
+}
+.main[data-role] .section .list > .item:not(:has(.quantityForm)), .main[data-role] .empty {
+  padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper);
+}
+.main[data-sheet] .section .list > .item:not(:has(.quantityForm)), .main[data-sheet] .empty { border-radius: 22px; }
+.main[data-sheet] .section :is(.primary,button[type="submit"]):not(.secondary) { border-radius: 999px; }
+.main[data-role] .section[aria-labelledby="payments-title"] .list > .item { border-inline-start: 4px solid #5277a3; }
+.section[aria-labelledby="payments-title"] .summaryLine strong { font-size: 1.75rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.main[data-sheet="catalog"] .filterForm {
+  padding: 16px; background: var(--paper); border: 1px solid var(--line); border-radius: 22px;
+}
+.main[data-sheet] .content .section > :is(h1,h2), .main[data-sheet] .content .section > header > h2 {
+  font: 600 1.2rem/1.25 var(--module-heading); letter-spacing: -.02em;
+}
+
+/* Retain section anchors and accessible names below the sheet heading. */
+.main[data-sheet="catalog"] [id="catalog-title"],
+.main[data-sheet="booking"] [id="booking-title"],
+.main[data-sheet="orders"] [id="orders-title"],
+.main[data-sheet="cart"] [id="cart-title"],
+.main[data-sheet="analytics"] [id="analytics-title"],
+.main[data-sheet="payments"] [id="payments-title"],
+.main[data-sheet="assistant"] [id="assistant-title"] {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.main[data-sheet] .chat { background: var(--paper); border: 1px solid var(--line); padding: 16px; border-radius: 22px; }
+.main[data-sheet] .chatTurn { background: var(--wash); }
+.main[data-sheet] .chatTurn[data-speaker="user"] { background: #733955; color: white; }
+.main[data-sheet] .chatTurn[data-speaker="user"] strong { color: inherit; }
+.main[data-sheet] .reports .reportGroup { border-radius: 22px; padding: 16px; border: 1px solid var(--line); }
+.main[data-sheet] .reports .reportGroup dd { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.main[data-role]:not([data-role="customer"]) .section .item { border-radius: 16px; }
+.main[data-role]:not([data-role="customer"]) .section .list { gap: 12px; }

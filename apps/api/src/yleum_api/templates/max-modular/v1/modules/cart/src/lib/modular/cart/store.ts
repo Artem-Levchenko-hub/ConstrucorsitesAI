@@ -136,10 +136,10 @@ export async function placeOrder(actor: ModuleActor, form: FormData): Promise<"u
 type OpenOrderStatus = "submitted" | "ready" | "collected";
 type OrderStatus = OpenOrderStatus | "cancelled";
 export type Order = { id: string; status: OrderStatus; total_minor: string; names: string[]; paid: boolean; preferred_time: string | null; note: string | null; created_at: Date };
-export type OrderFilter = "all" | "active" | "submitted" | "ready" | "closed";
+const orderFilters = z.enum(["all", "active", "submitted", "ready", "closed", "collected", "cancelled"]);
+export type OrderFilter = z.infer<typeof orderFilters>;
 export function readOrderFilter(value: unknown, fallback: OrderFilter): OrderFilter {
-  return value === "all" || value === "active" || value === "submitted" || value === "ready" || value === "closed"
-    ? value : fallback;
+  return orderFilters.safeParse(value).data ?? fallback;
 }
 
 export async function listOrders(actor: ModuleActor, filter: OrderFilter, subject?: string): Promise<Order[]> {

@@ -1,3 +1,4 @@
+import { OrderBreakdown } from "@/app/ModuleSheet";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { sectionHref } from "@/lib/modular/navigation";
@@ -61,6 +62,7 @@ export async function AnalyticsSection({ actor, query, hasCatalog, hasOrders, ha
         ["Скрыты", quantity(inventory.hidden)],
       ]} />}
     </div>
+    {orders && <OrderBreakdown counts={[Number(orders.active) - Number(orders.ready), Number(orders.ready), Number(orders.collected)]} />}
     {!inventory && !orders && !bookings && !payments && <p className={styles.empty}>Показатели появятся с заказами или записями.</p>}
   </section>;
 }

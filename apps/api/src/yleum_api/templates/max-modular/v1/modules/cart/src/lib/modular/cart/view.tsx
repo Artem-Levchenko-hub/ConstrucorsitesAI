@@ -61,7 +61,7 @@ export function CatalogCartButton({ item, quantity, detail }: { item: CatalogIte
       <button type="submit" name="quantity" value="add" className={styles.secondaryAction}
         disabled={quantity >= Math.min(99, item.in_stock)} aria-label={`Увеличить количество · ${item.name}`}>+</button>
     </div> : <button type="submit" name="quantity" value="add" className={detail ? undefined : commerce.add}
-      aria-label={`В корзину · ${item.name}`}>{detail ? `Добавить за ${rubles.format(item.price_minor / 100)}` : "+"}</button>}
+      aria-label={`В корзину · ${item.name}`}>{detail ? `Добавить за ${rubles.format(item.price_minor / 100)}` : "В корзину"}</button>}
   </form>;
 }
 

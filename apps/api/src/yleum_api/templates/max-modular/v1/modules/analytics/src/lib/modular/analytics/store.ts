@@ -17,8 +17,9 @@ export async function collectModuleMetrics(actor: ModuleActor, sources: Analytic
              count(*) filter (where not visible) as hidden
       from module_catalog_items
     `) : null,
-    hasOrders ? pool.query<{ active: string; collected: string; cancelled: string; collected_amount: string }>(`
+    hasOrders ? pool.query<{ active: string; ready: string; collected: string; cancelled: string; collected_amount: string }>(`
       select count(*) filter (where c.order_id is null and o.status in ('submitted', 'ready')) as active,
+             count(*) filter (where c.order_id is null and o.status = 'ready') as ready,
              count(*) filter (where c.order_id is null and o.status = 'collected') as collected,
              count(*) filter (where c.order_id is not null) as cancelled,
              coalesce(sum(o.total_minor) filter (where c.order_id is null and o.status = 'collected'), 0)::text as collected_amount

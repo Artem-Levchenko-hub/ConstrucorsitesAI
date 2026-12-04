@@ -86,7 +86,7 @@ def test_installed_controls_are_packaged_and_keep_booking_and_payment_contracts(
     assert 'initial="cash"' not in payments
 
 
-def test_cafe_art_matches_the_interactive_preview():
+def test_installed_module_sheets_match_the_interactive_preview():
     from pathlib import Path
 
     files = assemble_module_sources(
@@ -95,9 +95,7 @@ def test_cafe_art_matches_the_interactive_preview():
         ModuleComposition(preset="cafe", modules=["catalog"]),
     ).files
     web = Path(__file__).resolve().parents[2] / "web"
-    for name in ("cafe-menu.svg", "cafe-house.svg", "cafe-shift.svg"):
-        path = f"public/{name}"
-        assert files[path] == (web / path).read_text(encoding="utf-8")
-    assert files["src/app/cafe-cover.module.css"] == (
-        web / "src/components/max/cafe-cover.module.css"
-    ).read_text(encoding="utf-8")
+    for name in ("ModuleSheet.tsx", "module-sheet.module.css"):
+        assert files[f"src/app/{name}"] == (
+            web / "src/components/max" / name
+        ).read_text(encoding="utf-8")

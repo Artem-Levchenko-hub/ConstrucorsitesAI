@@ -42,11 +42,18 @@ form.party {
 .party a { grid-column: 1 / -1; justify-self: start; }
 .party button { overflow-wrap: anywhere; }
 .picker > header h3 { font-size: 1.32rem; font-weight: 650; letter-spacing: -.02em; }
-.picker > section { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--line); }
-.picker > section h4 { margin-top: 12px; }
-.picker .times { grid-template-columns: repeat(auto-fill,minmax(min(100%,5.2rem),1fr)); }
-.picker .times a { background: var(--module-accent); color: white; border-color: transparent; }
-.picker .times a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.picker {
+  padding: 16px; border: 1px solid var(--line); border-radius: 22px; background: var(--paper);
+}
+.picker .times { grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap: 8px; }
+.picker .times a {
+  display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 12px;
+  min-height: 64px; padding: 8px; border: 1px solid var(--line); border-radius: 12px;
+  text-align: left; background: var(--paper); color: var(--ink); font-size: .9rem;
+}
+.picker .times time { padding: 8px; background: #e1eee8; color: #245944; border-radius: 8px; font-variant-numeric: tabular-nums; }
+.picker .times small { display: block; color: var(--muted); font-weight: 400; }
+.picker .times a:is(:hover,:focus-visible) { border-color: var(--module-accent); background: var(--selection); }
 .days, .times {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(5rem, 100%), 1fr));

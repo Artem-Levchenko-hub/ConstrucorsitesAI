@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, BarChart3, Blocks, CalendarDays, Check, Coffee, CreditCard, ImagePlus, Link2, MessageSquare, Package, ReceiptText, Rocket, Scissors, ShoppingCart, Smartphone, Sparkles, Store, X } from "lucide-react";
+import { ArrowRight, Blocks, Check, Coffee, ImagePlus, Link2, Rocket, Scissors, Smartphone, Sparkles, Store, X } from "lucide-react";
+import { SheetTile } from "./ModuleSheet";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import { createModuleProject, installModuleProject, moduleProjectQueryKey } from "@/lib/api/max-module-projects";
@@ -18,8 +19,6 @@ import { MaxStudioTabs } from "./MaxStudioTabs";
 import styles from "./max-module-composer.module.css";
 
 const presetIcons = { retail: Store, beauty: Scissors, cafe: Coffee };
-const moduleIcons = { catalog: Package, cart: ShoppingCart, orders: ReceiptText, booking: CalendarDays,
-  payments: CreditCard, analytics: BarChart3, assistant: MessageSquare };
 const stages = [
   { id: "constructor", title: "Конструктор", heading: "Соберите своё мини-приложение", icon: Blocks },
   { id: "preview", title: "Предпросмотр", heading: "Ваше приложение в действии", icon: Smartphone },
@@ -216,10 +215,9 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
                     <header><h2 id="composer-modules-title">Модули приложения</h2><span>{composition.selectedModules.length} из {modules.length}</span></header>
                     {composition.warnings.length > 0 && <p className={styles.warning} role="status">{composition.warnings.join(" ")}</p>}
                     <div className={styles.settingsList}>{modules.map(module => {
-                      const Icon = moduleIcons[module.id];
                       const requiredBy = composition.requiredBy.get(module.id);
                       return <label key={module.id} className={styles.setting} data-module={module.id}>
-                        <span className={styles.moduleIcon}><Icon aria-hidden="true" /></span>
+                        <SheetTile id={module.id} />
                         <span><strong>{module.name}</strong><small>{module.summary}</small>
                           {requiredBy && <small className={styles.depends}>Нужен для {Array.from(requiredBy).join(", ")}</small>}</span>
                         <input type="checkbox" aria-label={module.name} checked={Boolean(requiredBy) || selection.modules.includes(module.id)}

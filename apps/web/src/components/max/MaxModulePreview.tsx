@@ -14,7 +14,8 @@ import {
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
 import { BookingList, CafeOverview, CafeReservation, OrderList, Quantity } from "./MaxModulePreviewFlows";
 import styles from "./max-module-composer.module.css";
-import cover from "./cafe-cover.module.css";
+import { ModuleSheet, OrderBreakdown, ProductArt } from "./ModuleSheet";
+import cover from "./module-sheet.module.css";
 
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Администратор" } satisfies Record<ComposerRole, string>;
 const roleTitle = { customer: "Главная", staff: "Моя смена", admin: "Сегодня" };
@@ -152,9 +153,10 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const [comment, setComment] = useState("");
   const [serviceId, setServiceId] = useState<string>();
   const [showMyBookings, setShowMyBookings] = useState(false);
+  const [orderFilter, setOrderFilter] = useState("Все");
+  const [paymentFilter, setPaymentFilter] = useState("Все");
   const [search, setSearch] = useState("");
   const [time, setTime] = useState<string | null>(null);
-  const [answer, setAnswer] = useState(false);
   const [notice, setNotice] = useState("");
   const { quantities, setQuantities, orders, setOrders, bookings, setBookings,
     unavailable, setUnavailable, dayClosed, setDayClosed, assistantRole, setAssistantRole } = business;
@@ -240,7 +242,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     .sort((a, b) => a.time.localeCompare(b.time));
   const historyPage = has("orders") ? "orders" : "cart";
   const payOrder = cafe && has("payments") ? (order: DemoOrder) => markPaid("order", order.id) : undefined;
-  const searchEnabled = cafe && (menu.length > 8 || !!catalog?.more || !!search);
+  const searchEnabled = menu.length > 0 || !!catalog?.more || !!search;
   const categories = [...new Set(menu.flatMap(item => item.category ? [item.category] : []))];
   const selectedCategory = categories.includes(category) ? category : "";
   const results = menu.filter(item => (!selectedCategory || selectedCategory === item.category) && (!searchEnabled ||
@@ -274,6 +276,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     setFocusedOrder(null);
     setServiceId(undefined);
     setSelected(module);
+    setOrderFilter("Все");
+    setPaymentFilter("Все");
     setDetailId(null);
     setNotice("");
     if (scene !== "app") restoreScene();
@@ -355,7 +359,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     setNotice(cafe ? "" : "Демо-платёж отмечен оплаченным.");
   }
 
-  const menuCover = guided && isCustomer && active?.id === "catalog" && !detail;
+  const sheet = isCustomer && !detail ? active?.id : undefined;
   const headline = active && <header className={styles.screenHeadline}>
     {detail && <button className={styles.detailBack} type="button" onClick={() => showItem(null)}>
       <ArrowLeft aria-hidden="true" />{cafe ? "Назад в меню" : "Назад в каталог"}
@@ -363,14 +367,23 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     <h4>{detail?.name ?? (fromHome ? roleDesign?.home_title || intro?.title : null) ?? screen?.title ?? viewLabel(active)}</h4>
     {!detail && description && <p>{description}</p>}
   </header>;
+  const filteredOrders = orders.filter(order => {
+    if (orderFilter === "В работе") return order.status === "accepted" || order.status === "ready";
+    if (orderFilter === "Завершённые") return order.status === "completed";
+    if (orderFilter === "Отменённые") return order.status === "cancelled";
+    return true;
+  });
+  const filteredReceipts = receipts.filter(entry => paymentFilter === "Все" || entry.paid === (paymentFilter === "Оплачено"));
   const history = <>
+    {focusedOrder === null && <SheetFilters label="Статус заказа" options={["Все", "В работе", "Завершённые", "Отменённые"]}
+      value={orderFilter} select={setOrderFilter} />}
     {focusedOrder !== null && <button className={styles.detailBack} type="button" onClick={() => {
       setFocusedOrder(null); setNotice(""); resetViewport();
     }}><ArrowLeft aria-hidden="true" />Все заказы</button>}
-    <OrderList orders={focusedOrder === null ? orders : orders.filter(order => order.id === focusedOrder)}
+    <OrderList orders={focusedOrder === null ? filteredOrders : orders.filter(order => order.id === focusedOrder)}
       advance={isCustomer ? undefined : advanceOrder} pay={payOrder} cancel={cafe ? cancelOrder : undefined} />
   </>;
-  return <PreviewPhone><div className={styles.miniApp} data-role={role}>
+  return <PreviewPhone><div className={styles.miniApp} data-role={role} data-sheet={sheet}>
     <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>
       {logo ? <span className={styles.previewLogo} aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }} />
         : cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
@@ -396,7 +409,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             <Icon aria-hidden="true" /><span>{viewLabel(module)}</span><ChevronRight aria-hidden="true" />
           </button></li>;
         })}</ul>
-      </> : active ? (menuCover ? <div className={cover.table} aria-hidden="true" /> : headline) : guided && !isCustomer ? <>
+      </> : active ? (sheet ? <ModuleSheet preview id={sheet} project={projectName || demo.title}
+        title={(fromHome ? roleDesign?.home_title || intro?.title : null) ?? screen?.title} description={description} /> : headline) : guided && !isCustomer ? <>
         <header className={cover.desk} data-office={isAdmin ? "house" : "shift"}>
           <h4>{roleDesign?.home_title ?? (isAdmin ? "Обзор кафе" : "Моя смена")}</h4>
         </header>
@@ -501,9 +515,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             {openBookings.length ? "Столик · " + openBookings[0].time : "Забронировать столик"}<CalendarDays aria-hidden="true" />
           </button>}
         </>}
-        {menuCover && headline}
         {searchEnabled && <label className={styles.demoSetting}>Поиск по загруженным позициям
-          <input type="search" value={search} placeholder="Блюдо или ингредиент" onChange={e => setSearch(e.target.value)} />
+          <input type="search" value={search} placeholder="Название или описание" onChange={e => setSearch(e.target.value)} />
         </label>}
         {cafe && categories.length > 0 && <div className={styles.timeOptions} role="group" aria-label="Категории меню">
           {["", ...categories].map(name => <button key={name} type="button" aria-pressed={name === selectedCategory}
@@ -512,7 +525,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         {menu.length > 0 && !results.length && <p>Среди загруженных позиций совпадений нет.</p>}
         {results.length > 0 ? <ul className={`${styles.demoList} ${styles.catalogDemoList}`} data-layout={screen?.layout}>
           {results.map(item => <li key={item.id}>
-          {cafe && <ProductPhoto key={item.photo} url={item.photo} />}
+          {(isCustomer || cafe) && <ProductPhoto key={item.photo} url={item.photo} fallback={isCustomer ? <ProductArt preset={preset} /> : null} />}
           <span>{isCustomer ? <button type="button" className={styles.productLink} onClick={() => showItem(item.id)}>{item.name}</button>
             : <strong>{item.name}</strong>}{(isHidden(item) || item.stock === 0 || item.detail) &&
             <small>{isHidden(item) ? "Скрыто в предпросмотре" : item.stock === 0 && !bookable(item) ? "Нет в наличии" : item.detail}</small>}
@@ -524,7 +537,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             {isCustomer && has("cart") && canAdd(item) &&
               <Quantity item={item} count={Math.min(quantities[item.id] ?? 0, previewQuantityLimit(item))} change={changeQuantity} />}
           </span>
-        </li>)}</ul> : showEmptyCatalog && (menuCover ?
+        </li>)}</ul> : showEmptyCatalog && (guided && isCustomer ?
           <p className={styles.menuNotice}>Меню пока пусто. Здесь появятся блюда и цены.</p> : <p>{emptyCatalog}</p>)}
         {catalog?.pending && <p role="status">Загружаем каталог…</p>}
         {catalog?.failed && <>
@@ -575,26 +588,29 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       {active?.id === "payments" && <>
         {isAdmin && <p>{composition.selectedIntegrations.some(integration => integration.id === "yookassa")
           ? "Выбрана ЮKassa. Для реальных платежей нужны настройки магазина." : "Подключение онлайн-оплаты можно выбрать в интеграциях."}</p>}
-        {receipts.length ? <ul className={styles.demoList}>{receipts.map(entry => <li key={`${entry.kind}:${entry.id}`}>
+        <SheetFilters label="Статус оплаты" options={["Все", "К оплате", "Оплачено"]}
+          value={paymentFilter} select={setPaymentFilter} />
+        {filteredReceipts.length ? <ul className={styles.demoList}>{filteredReceipts.map(entry => <li key={`${entry.kind}:${entry.id}`}>
           <span><strong>{entry.kind === "order" ? `Заказ №${entry.id}` : entry.name}</strong><small>{entry.paid ? "Оплачен" : "Ожидает оплаты"}</small></span>
           <span className={styles.demoActions}><strong>{formatDemoPrice(entry.total)}</strong>{isCustomer && !entry.paid && entry.total > 0
             && <button type="button" onClick={() => markPaid(entry.kind, entry.id)}>Демо-оплата</button>}</span></li>)}</ul>
-          : <p>Платёж появится после тестового заказа или записи.</p>}
+          : <p>{receipts.length ? "Таких платежей пока нет." : "Платёж появится после тестового заказа или записи."}</p>}
       </>}
       {active?.id === "analytics" && (has("cart") || has("booking") || has("payments") ? <dl className={styles.previewStats}>
         {has("cart") && <div><dt>{isCustomer ? "Мои заказы" : "Заказы за смену"}</dt><dd>{orders.filter(order => order.status !== "cancelled").length}</dd></div>}
         {has("booking") && <div><dt>{isCustomer ? "Мои записи" : "Записи за смену"}</dt><dd>{bookings.filter(booking => !booking.cancelled).length}</dd></div>}
         {has("payments") && <div><dt>{isCustomer ? "Мои оплаты" : "Оплачено за смену"}</dt><dd>{formatDemoPrice(revenue)}</dd></div>}
       </dl> : <p>Показатели появятся после подключения модулей с заказами, записями или оплатой.</p>)}
+      {active?.id === "analytics" && has("cart") && <OrderBreakdown counts={[
+        orders.filter(order => order.status === "accepted").length,
+        orders.filter(order => order.status === "ready").length,
+        orders.filter(order => order.status === "completed").length,
+      ]} />}
       {active?.id === "assistant" && (isAdmin ? <>
         <label className={styles.demoSetting}>Роль помощника<input value={assistantRole}
           onChange={event => setAssistantRole(event.target.value)} maxLength={180} /></label>
         <p>После установки владелец выбирает провайдера, добавляет ключ и задаёт инструкцию для ответов.</p>
-      </> : <>
-        <p>{isCustomer ? assistantRole : "Откройте пример диалога, чтобы проверить формулировку."}</p>
-        <button type="button" className={styles.previewPrimary} onClick={() => setAnswer(true)}>Показать пример диалога <ChevronRight aria-hidden="true" /></button>
-        {answer && <p className={styles.demoMessage}>Выберите раздел в меню. Если вы ещё не оформили заказ или запись, начать можно с каталога.</p>}
-      </>)}
+      </> : <PreviewChat role={assistantRole} />)}
       {notice && <p className={styles.demoNotice} role="status"><Check aria-hidden="true" />{notice}</p>}
     </div>}
     <footer>
@@ -623,6 +639,36 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   </div></PreviewPhone>;
 }
 
+function PreviewChat({ role }: { role: string }) {
+  const [draft, setDraft] = useState("");
+  const [messages, setMessages] = useState<string[]>([]);
+  return <section className={styles.previewChat} aria-label="Пример чата">
+    <strong>{role}</strong>
+    <small>Демонстрация без обращения к ИИ. Ответы появятся после подключения помощника.</small>
+    <div role="log" aria-label="Переписка">{messages.map((message, index) =>
+      <p key={index}>{message}</p>)}</div>
+    <form onSubmit={event => {
+      event.preventDefault();
+      if (!draft.trim()) return;
+      setMessages(current => [...current, draft.trim()]);
+      setDraft("");
+    }}>
+      <label>Сообщение<textarea rows={2} maxLength={2000} value={draft}
+        onChange={event => setDraft(event.target.value)} placeholder="Напишите вопрос" /></label>
+      <button className={styles.previewPrimary} type="submit" disabled={!draft.trim()}>Отправить в примере</button>
+    </form>
+  </section>;
+}
+
+function SheetFilters({ label, options, value, select }: {
+  label: string; options: string[]; value: string; select: (value: string) => void;
+}) {
+  return <div className={styles.timeOptions} role="group" aria-label={label}>
+    {options.map(option => <button key={option} type="button" aria-pressed={option === value}
+      onClick={() => select(option)}>{option}</button>)}
+  </div>;
+}
+
 function DockButton({ icon: Icon, label, active, open }: {
   icon: typeof Package; label: string; active: boolean; open: () => void;
 }) {
@@ -641,14 +687,14 @@ function MenuSample({ items }: { items: DemoItem[] }) {
   )}</ul>;
 }
 
-function ProductPhoto({ url }: { url?: string }) {
+function ProductPhoto({ url, fallback = null }: { url?: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState(false);
-  if (!url || failed) return null;
+  if (!url || failed) return fallback;
   try {
     const image = new URL(url);
-    if (image.protocol !== "https:" || image.username || image.password) return null;
+    if (image.protocol !== "https:" || image.username || image.password) return fallback;
   } catch {
-    return null;
+    return fallback;
   }
   // External merchant photos have arbitrary hosts. Fetch directly without forwarding the studio URL.
   // eslint-disable-next-line @next/next/no-img-element

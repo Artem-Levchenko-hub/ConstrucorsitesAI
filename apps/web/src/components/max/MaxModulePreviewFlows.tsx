@@ -14,7 +14,7 @@ export function Quantity({ item, count, change }: {
       <strong aria-live="polite">{count}</strong>
     </>}
     <button type="button" aria-label={`Добавить «${item.name}»`} disabled={count >= previewQuantityLimit(item)}
-      onClick={() => change(item, 1)}><Plus aria-hidden="true" /></button>
+      onClick={() => change(item, 1)}>{count ? <Plus aria-hidden="true" /> : "В корзину"}</button>
   </span>;
 }
 
@@ -119,8 +119,10 @@ export function CafeReservation({ bookings, closed, service, reserve, cancel, mi
           onClick={() => setGuests(n)}>{n} {n === 1 ? "гость" : "гостя"}</button>)}
       </div>}
       <strong>Сегодня · пример расписания</strong>
-      {available.length ? <div className={styles.timeOptions}>{available.map(time =>
-        <button type="button" key={time} aria-pressed={time === slot} onClick={() => setSlot(time)}>{time}</button>)}</div>
+      {available.length ? <div className={styles.slotList}>{available.map(time =>
+        <button type="button" key={time} aria-pressed={time === slot} aria-label={time} onClick={() => setSlot(time)}>
+          <time>{time}</time><span><strong>{name}</strong><small>{service ? formatDemoPrice(service.price) : `Гостей · ${guests}`}</small></span>
+        </button>)}</div>
         : <p>Свободного времени пока нет.</p>}
       {slot && !valid && <p role="status">Это время больше недоступно.</p>}
       {slot && valid && <div className={styles.review}>

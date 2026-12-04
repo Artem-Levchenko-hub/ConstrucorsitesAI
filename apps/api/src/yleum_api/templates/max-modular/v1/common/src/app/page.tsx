@@ -1,4 +1,5 @@
-import cover from "./cafe-cover.module.css";
+import { ModuleSheet } from "./ModuleSheet";
+import cover from "./module-sheet.module.css";
 import { Editor } from "@/lib/modular/controls";
 import type { CSSProperties } from "react";
 import Link from "next/link";
@@ -25,8 +26,8 @@ const themePrefix = "module-theme:v1:";
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 const themeFields = z.object({ accent: hex, surface: hex, radius: z.union([z.literal(4), z.literal(8), z.literal(12), z.literal(16), z.literal(20)]), font: z.enum(["system", "sans", "serif"]) }).strict();
 
-function colorStyle(saved: string): CSSProperties {
-  let colors = theme;
+function colorStyle(saved: string, sheet = false): CSSProperties {
+  let colors = sheet ? { ...theme, accent: "#20362e", font: "system" } : theme;
   if (saved.startsWith(themePrefix)) {
     try {
       const current = themeFields.safeParse(JSON.parse(saved.slice(themePrefix.length)));
@@ -102,8 +103,6 @@ function CafeHome({ actor, query, entries, design }: ModuleViewProps & { entries
   const title = design.home_title ?? (customer ? null : admin ? "Обзор кафе" : "Моя смена");
   const fallback = !has("catalog") && !has("booking") && !has("orders") && !has("cart");
   return <div className={styles.cafeHome} data-home-layout={design.home_layout}>
-    {customer && menu && !query.q && !query.category && !query.after && !query.item &&
-      <div className={cover.table} aria-hidden="true" />}
     {title && (customer ? <h1 className={styles.workTitle}>{title}</h1> :
       <header className={cover.desk} data-office={admin ? "house" : "shift"}>
         <h1>{title}</h1>
@@ -113,14 +112,14 @@ function CafeHome({ actor, query, entries, design }: ModuleViewProps & { entries
     {admin && <CafePlace edit status={query.place} />}
     {booking}
     {admin && has("analytics") && <ModuleViews actor={actor} query={compact} section="analytics" />}
-    {menu && <ModuleViews actor={actor} query={query} section="catalog" catalogPage={design.screens.catalog ?? {}} />}
+    {menu && <ModuleViews actor={actor} query={query} section="catalog" catalogPage={{}} />}
     {admin && <Link href={sectionHref("team")} className={styles.teamLink} prefetch={false}>
       <UsersRound aria-hidden="true" size={20} />Команда и доступы<ChevronRight aria-hidden="true" size={18} />
     </Link>}
     {fallback && has("assistant") && <ModuleViews actor={actor} query={query} section="assistant" />}
     {fallback && !admin && !has("assistant") && has("analytics") && <ModuleViews actor={actor} query={query} section="analytics" />}
     {!customer && !admin && has("catalog") && !has("orders") && !has("cart") && !booking &&
-      <ModuleViews actor={actor} query={query} section="catalog" catalogPage={design.screens.catalog ?? {}} />}
+      <ModuleViews actor={actor} query={query} section="catalog" catalogPage={{}} />}
   </div>;
 }
 
@@ -214,7 +213,10 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const entry = entries.find(({ id }) => id === section);
   const screen = design.screens[landing && section === "home" ? landing : section];
 
-  return <div className={styles.main} style={colorStyle(config.brand_colors)} data-role={actor.role} data-cafe={cafe}>
+  const sheet = actor.role === "customer" && !query.item
+    ? section === "home" ? landing : section === "team" ? undefined : section
+    : undefined;
+  return <div className={styles.main} data-sheet={sheet} data-custom-theme={config.brand_colors.startsWith(themePrefix)} style={colorStyle(config.brand_colors, Boolean(sheet))} data-role={actor.role} data-cafe={cafe}>
     <div className={styles.shell}>
       <header className={styles.brand}>
         <Link href="/" prefetch={false}>{cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{config.app_name}</Link>
@@ -222,13 +224,15 @@ export default async function ModuleAppPage({ searchParams }: Props) {
       </header>
       <AppNavigation entries={tabs} active={section === landing ? "home" : section} />
       <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>
+        {sheet && <ModuleSheet id={sheet} project={config.app_name}
+          title={screen?.title} description={screen?.description} />}
         {cafe && actor.role === "customer" && <CafePlace edit={false} />}
         {cafe && actor.role === "admin" && !taskHome && section === "home" && <CafePlace edit status={query.place} />}
         {section === "home" && taskHome ? <CafeHome actor={actor} query={query} entries={entries} design={design} />
           : section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} preset={installed.composition.preset} design={design} />
-          : section === "catalog" ? <ModuleViews actor={actor} query={query} section={section} catalogPage={screen ?? {}} />
+          : section === "catalog" ? <ModuleViews actor={actor} query={query} section={section} catalogPage={sheet ? {} : screen ?? {}} />
           : <>
-            {screen?.title || screen?.description ? <header className={styles.screenIntro}>
+            {sheet ? null : screen?.title || screen?.description ? <header className={styles.screenIntro}>
               <h1 className={styles.workTitle}>{screen.title ?? entry?.label}</h1>
               {screen.description && <p>{screen.description}</p>}
             </header> : <h1 className={styles.srOnly}>{entry?.label}</h1>}

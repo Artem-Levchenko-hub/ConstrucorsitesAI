@@ -101,10 +101,6 @@
 .setting:has(input:checked) { border-color: #a4bfe9; background: #f9fbff; }
 .setting .moduleIcon { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 8px; background: var(--composer-selected); color: var(--composer-accent); }
 .moduleIcon svg { width: 17px; height: 17px; }
-.setting[data-module="cart"] .moduleIcon { background: #f7ebf0; color: #854967; }
-.setting[data-module="orders"] .moduleIcon { background: #eeebfb; color: #61469c; }
-.setting[data-module="analytics"] .moduleIcon { background: #e8f3ee; color: #286052; }
-.setting[data-module="assistant"] .moduleIcon { background: #f5eafa; color: #775084; }
 .setting span { display: grid; gap: 2px; min-width: 0; }
 .setting input, .demoSetting input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--composer-accent); cursor: pointer; }
 .setting:has(input:disabled), .setting input:disabled { cursor: default; }
@@ -714,3 +710,53 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
   .preview[data-preset="cafe"] .appBody { padding-inline: 10px; }
   .preview[data-preset="cafe"] .previewModules button { padding-inline: 0; font-size: .625rem; }
 }
+
+.preview .miniApp[data-sheet] { background: var(--preview-surface, #f6f6ef); --preview-brand: var(--preview-accent, #20362e); }
+.preview .miniApp[data-sheet] .appBody { grid-template-columns: minmax(0,1fr); padding: 14px 12px 22px; gap: 12px; }
+.preview .miniApp[data-sheet] .appBody > header { margin-bottom: 4px; }
+.preview .miniApp[data-role] .demoList { gap: 12px; }
+.preview .miniApp[data-role] .demoList > li {
+  padding: 16px; border: 1px solid #dcded4; border-radius: 16px; background: white; color: #20362e;
+}
+.preview .miniApp[data-sheet] .demoList > li { border-radius: 22px; }
+.preview .miniApp[data-sheet] .catalogDemoList > li {
+  display: grid; grid-template-columns: minmax(0,1fr) min(34%,72px); align-items: start; gap: 12px;
+}
+.preview .miniApp[data-sheet] .catalogDemoList > li > :is(img,svg) {
+  grid-column: 2; grid-row: 1; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 12px;
+}
+.preview .miniApp[data-sheet] .catalogDemoList .demoActions {
+  grid-column: 1/-1; display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; border-top: 1px solid #eaeae4; padding-top: 10px;
+}
+.preview .miniApp[data-sheet] .previewPrimary { border-radius: 999px; }
+.preview .miniApp[data-sheet="payments"] .demoList > li { border-inline-start: 4px solid #254a76; }
+.preview .miniApp[data-sheet="analytics"] dl > div:first-child { background: #f1ead7; color: #604822; }
+.preview .miniApp[data-sheet="catalog"] .demoSetting, .slotList {
+  padding: 14px; border: 1px solid #dcded4; border-radius: 22px; background: white; color: #20362e;
+}
+.slotList { display: grid; gap: 8px; }
+.slotList button {
+  display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 12px;
+  min-height: 64px; padding: 8px; border: 1px solid #dcded4; border-radius: 12px;
+  text-align: left; background: white; color: inherit; cursor: pointer; overflow-wrap: anywhere;
+}
+.slotList time { padding: 8px; background: #e1eee8; color: #245944; border-radius: 8px; font-variant-numeric: tabular-nums; }
+.slotList small { display: block; }
+.slotList button[aria-pressed="true"] { background: #dcece6; border-color: #245944; }
+
+.setting[data-module] { grid-template-columns: minmax(0,1fr) auto; gap: 12px; padding: 12px; border-radius: 22px; }
+.setting[data-module] > span:first-child { grid-column: 1/-1; }
+.setting[data-module]:focus-within { outline: 2px solid var(--composer-accent); outline-offset: 2px; }
+.preview .miniApp[data-sheet] .timeOptions button { border-radius: 12px; min-height: 44px; }
+.preview .miniApp[data-sheet] .timeOptions button[aria-pressed="true"] {
+  background: var(--preview-accent,#20362e); color: var(--preview-on-accent,white); border-radius: 999px;
+}
+.preview .miniApp[data-sheet] .catalogDemoList .quantity button:only-child {
+  width: auto; padding: 8px 16px; border-radius: 999px; background: var(--preview-accent,#20362e); color: var(--preview-on-accent,white);
+}
+
+.previewChat, .previewChat form { display: grid; min-width: 0; gap: 12px; }
+.previewChat { padding: 16px; border-radius: 22px; border: 1px solid #dcded4; background: white; color: #20362e; }
+.previewChat textarea { display: block; width: 100%; margin-top: 6px; padding: 10px; border-radius: 12px; border: 1px solid #89958e; background: white; color: inherit; font: inherit; resize: vertical; }
+.previewChat [role="log"] p { width: fit-content; max-width: 92%; margin: 8px 0 8px auto; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: #733955; color: white; overflow-wrap: anywhere; }

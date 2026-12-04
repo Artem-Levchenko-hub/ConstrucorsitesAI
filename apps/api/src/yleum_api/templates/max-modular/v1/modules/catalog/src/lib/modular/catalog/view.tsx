@@ -156,7 +156,7 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
           <Link key={key} aria-current={visibility === key ? "page" : undefined}
             href={sectionHref("catalog", { ...base, category, visibility: key })}>{label}</Link>)}
       </nav>}
-    {(filtered || (role !== "customer" && items.length > 0) || items.length > 6 || detailQuery.after) && <form className={`${styles.form} ${styles.filterForm} ${commerce.search}`} action="/" method="get" role="search" aria-label="Поиск по каталогу">
+    {(filtered || items.length > 0 || detailQuery.after) && <form className={`${styles.form} ${styles.filterForm} ${commerce.search}`} action="/" method="get" role="search" aria-label="Поиск по каталогу">
       <input type="hidden" name="section" value="catalog" />
       {category && <input type="hidden" name="category" value={category} />}
       <label>Найти в каталоге<input name="q" type="search" maxLength={100} defaultValue={search}

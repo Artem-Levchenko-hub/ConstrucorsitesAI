@@ -36,6 +36,8 @@ it("starts at the menu, restores the dish scroll position and runs one paid pick
     const customerBody = customer.querySelector<HTMLElement>('[aria-label="Экран · Клиент"]')!;
     const staffBody = staff.querySelector<HTMLElement>('[aria-label="Экран · Сотрудник"]')!;
     expect(customerBody.tabIndex).toBe(0);
+    expect(customerBody.querySelector("header h4")?.textContent).toBe("Витрина");
+    expect(customerBody.querySelector("header svg")).toBeTruthy();
     expect(customerBody.textContent).toContain("Гранола с ягодами");
     expect(customerBody.textContent).not.toContain("Открыть меню");
     customerBody.scrollTop = 90;
@@ -74,7 +76,12 @@ it("starts at the menu, restores the dish scroll position and runs one paid pick
     expect(customerBody.textContent).toContain("Отменён");
     expect(staff.textContent).not.toContain("Заказ №2");
     await press(customer, "Все заказы");
+    await press(customer, "Отменённые");
+    expect(customerBody.textContent).toContain("Заказ №2");
+    expect(customerBody.textContent).not.toContain("Заказ №1");
+    await press(customer, "Завершённые");
     expect(customerBody.textContent).toContain("Заказ №1");
+    expect(customerBody.textContent).not.toContain("Заказ №2");
   });
 });
 
@@ -89,6 +96,7 @@ it("keeps an empty project empty, routes its owner to setup and lets guests revi
     expect(staff.querySelector('[aria-label="Быстрый доступ"]')?.textContent).toContain("Расписание");
     expect(admin.querySelector("a")?.getAttribute("href")).toBe("/manage");
     await press(customer, "Забронировать столик");
+    expect(customer.querySelector('[data-sheet="booking"] header h4')?.textContent).toBe("Выбор времени");
     await press(customer, "3 гостя");
     await press(customer, "10:30");
     expect(customer.textContent).toContain("Проверьте бронь");
