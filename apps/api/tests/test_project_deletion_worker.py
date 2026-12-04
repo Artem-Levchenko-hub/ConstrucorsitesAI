@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from decimal import Decimal
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from sqlalchemy import select, text
@@ -20,8 +21,11 @@ from tests.test_projects_delete import (  # noqa: F401 - shared authenticated AS
     as_user,
     fake_teardown,
 )
+from yleum_api.core.crypto import encrypt_strong
+from yleum_api.models.max_integration import MaxIntegration
 from yleum_api.models.project import Project
 from yleum_api.models.project_cell import ProjectCellOperation, ProjectCellWorkspace
+from yleum_api.services import max_client
 from yleum_api.services.orchestrator_client import (
     HttpProjectCellOrchestratorClient,
     OrchestratorUnavailable,
@@ -78,43 +82,106 @@ async def test_purge_replays_only_storage_after_lost_ack_and_requires_bound_rece
     assert fake_teardown["repo"] == [project_id]
 
 
-async def test_revoked_max_keeps_retry_without_pinning_storage(
-    client, db_session, test_engine, as_user, fake_teardown, monkeypatch,
+@pytest.mark.parametrize("cell", [True, False], ids=["cell", "classic"])
+@pytest.mark.parametrize("outcome", [
+    "confirmed", "revoked", "unavailable", "timeout", "unreadable", "missing", "blank", "no_hook",
+])
+async def test_permanent_delete_finishes_locally_when_max_cannot_unsubscribe(
+    client, db_session, test_engine, as_user, fake_teardown, monkeypatch, cell, outcome,
 ):
-    from yleum_api.models.max_integration import MaxIntegration
-    from yleum_api.services import max_client, project_deletion
-
-    owner, project, workspace = await _cell_project(db_session)
-    project_id, workspace_id = project.id, workspace.id
-    url = "https://example.invalid/retired"
-    db_session.add(MaxIntegration(
-        project_id=project_id, owner_id=owner.id, webhook_url=url,
-        bot_token_enc="test", webhook_secret_enc="test",
-    ))
-    await db_session.commit()
-    as_user(owner)
-    attempts = []
+    from yleum_api.services import project_deletion
 
     async def destroy(_self, request):
         return _destroyed_cell(request)
 
-    async def unsubscribe(_token, webhook_url):
-        attempts.append(webhook_url)
-        if len(attempts) == 1:
-            raise max_client.MaxTokenInvalid("revoked")
+    monkeypatch.setattr(HttpProjectCellOrchestratorClient, "control", destroy)
+    if cell:
+        owner, project, workspace = await _cell_project(db_session)
+        workspace_id = workspace.id
+    else:
+        owner = await _make_user(db_session, "classic-delete@example.com")
+        project = await _make_project(db_session, owner, template="max_miniapp")
+    project_id = project.id
+    token = "fixture-bot-token"
+    encrypted = {
+        "unreadable": "malformed-ciphertext", "missing": "", "blank": encrypt_strong("   "),
+    }.get(outcome, encrypt_strong(token))
+    url = None if outcome == "no_hook" else "https://example.invalid/retired"
+    integration = MaxIntegration(
+        project_id=project_id, owner_id=owner.id, webhook_url=url,
+        bot_token_enc=encrypted, webhook_secret_enc="fixture-secret",
+    )
+    db_session.add(integration)
+    await db_session.commit()
+    integration_id = integration.id
+    as_user(owner)
+
+    async def unsubscribe(_token, _url):
+        if outcome == "revoked":
+            raise max_client.MaxTokenInvalid(f"revoked {token}")
+        if outcome == "unavailable":
+            raise max_client.MaxApiUnavailable(f"unavailable {url}")
+        if outcome == "timeout":
+            await asyncio.sleep(1)
+
+    remote = AsyncMock(side_effect=unsubscribe)
+    logger = Mock()
+    monkeypatch.setattr(max_client, "unsubscribe", remote)
+    monkeypatch.setattr(project_deletion, "log", logger)
+    monkeypatch.setattr(project_deletion, "_MAX_UNSUBSCRIBE_SECONDS", 0.01)
+    response = await client.delete(f"/api/projects/{project_id}")
+    assert response.status_code == (202 if cell else 204), response.text
+    if cell:
+        assert await finish_pending_project_deletion(test_engine, project_id) == "completed"
+        assert fake_teardown["purge"] == [(workspace_id, project_id, "core")]
+    if outcome in {"unreadable", "missing", "blank", "no_hook"}:
+        remote.assert_not_awaited()
+    else:
+        remote.assert_awaited_once_with(token, url)
+    if outcome in {"confirmed", "no_hook"}:
+        logger.warning.assert_not_called()
+    else:
+        logger.warning.assert_called_once()
+        args, fields = logger.warning.call_args
+        assert args == ("project_delete.max_unsubscribe_unconfirmed",)
+        assert set(fields) == {"project_id", "error_type"}
+        assert str(fields["project_id"]) == str(project_id)
+        assert token not in str(fields) and str(url) not in str(fields)
+    async with async_sessionmaker(test_engine)() as observed:
+        assert await observed.get(Project, project_id) is None
+        assert await observed.get(MaxIntegration, integration_id) is None
+    assert fake_teardown["repo"] == [project_id]
+
+
+async def test_interrupted_unsubscribe_resumes_after_purge_without_repeating_storage(
+    client, db_session, test_engine, as_user, fake_teardown, monkeypatch,
+):
+    owner, project, workspace = await _cell_project(db_session)
+    project_id, workspace_id = project.id, workspace.id
+    db_session.add(MaxIntegration(
+        project_id=project_id, owner_id=owner.id, webhook_url="https://example.invalid/retired",
+        bot_token_enc=encrypt_strong("fixture"), webhook_secret_enc="fixture",
+    ))
+    await db_session.commit()
+    as_user(owner)
+
+    async def destroy(_self, request):
+        return _destroyed_cell(request)
 
     monkeypatch.setattr(HttpProjectCellOrchestratorClient, "control", destroy)
-    monkeypatch.setattr(project_deletion, "decrypt_strong", lambda value: value)
-    monkeypatch.setattr(max_client, "unsubscribe", unsubscribe)
+    remote = AsyncMock(side_effect=[
+        asyncio.CancelledError(), max_client.MaxTokenInvalid("revoked"),
+    ])
+    monkeypatch.setattr(max_client, "unsubscribe", remote)
     assert (await client.delete(f"/api/projects/{project_id}")).status_code == 202
-    assert await finish_pending_project_deletion(test_engine, project_id) == "pending"
-    assert fake_teardown["purge"] == [(workspace_id, project_id, "core")]
+    with pytest.raises(asyncio.CancelledError):
+        await finish_pending_project_deletion(test_engine, project_id)
     async with async_sessionmaker(test_engine)() as observed:
-        assert await observed.get(Project, project_id) is not None
-        assert await observed.scalar(select(MaxIntegration.webhook_url)) == url
+        saved = await observed.get(ProjectCellWorkspace, workspace_id)
+        assert saved.provider_metadata["project_deletion_purge_v1"]["stage"] == "purged"
     assert await finish_pending_project_deletion(test_engine, project_id) == "completed"
-    assert attempts == [url, url]
-    assert len(fake_teardown["purge"]) == 1
+    assert remote.await_count == 2
+    assert fake_teardown["purge"] == [(workspace_id, project_id, "core")]
     assert fake_teardown["repo"] == [project_id]
 
 

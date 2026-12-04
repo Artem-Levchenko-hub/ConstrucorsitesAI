@@ -10,7 +10,6 @@ from typing import Literal
 from uuid import UUID
 
 import structlog
-from fastapi import status
 from sqlalchemy import delete, event, or_, select, text, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
@@ -43,6 +42,7 @@ DeletionResult = Literal["completed", "pending", "busy", "missing"]
 _DELETE_LOCK_NAMESPACE = "yleum-project-deletion-v1"
 _POLL_SECONDS = 5
 _WORKER_CONCURRENCY = 2
+_MAX_UNSUBSCRIBE_SECONDS = 5
 
 
 class DeletionOwnershipLost(RuntimeError):
@@ -222,17 +222,11 @@ async def request_project_deletion(
                 cleanup_session, project, commit_without_cell=False,
             ):
                 return True
-            async def verify_owner() -> None:
-                await claim.verify(cleanup_session, project_id)
-
-            await verify_owner()
-            await _unsubscribe_max(cleanup_session, project_id)
-            await verify_owner()
+            await claim.verify(cleanup_session, project_id)
             await _remove_runtime(project)
-            await verify_owner()
+            await claim.verify(cleanup_session, project_id)
             await asyncio.to_thread(repo_svc.delete_repo, project_id)
-            await verify_owner()
-            await _delete_project_records(cleanup_session, project)
+            await _finish_deletion(cleanup_session, project, claim)
     session.expunge_all()
     return False
 
@@ -288,12 +282,7 @@ async def finish_pending_project_deletion(
             try:
                 await claim.verify(session, project_id)
                 await _purge_cell(session, project, workspace, claim)
-                # A revoked MAX token must leave an honest retryable webhook
-                # obligation, without pinning gigabytes of retired storage.
-                await claim.verify(session, project_id)
-                await _unsubscribe_max(session, project_id)
-                await claim.verify(session, project_id)
-                await _delete_project_records(session, project)
+                await _finish_deletion(session, project, claim)
             except Exception as exc:
                 # No error is a successful deletion. Preserve the tombstone and
                 # ledger; subsequent worker cycles retry the same durable chain.
@@ -462,22 +451,35 @@ async def _purge_cell(
     await session.commit()
 
 
-async def _unsubscribe_max(session: AsyncSession, project_id: UUID) -> None:
-    max_integration = await session.scalar(
-        select(MaxIntegration).where(MaxIntegration.project_id == project_id).with_for_update()
-    )
-    if max_integration is not None and max_integration.webhook_url:
-        try:
-            await max_client.unsubscribe(
-                decrypt_strong(max_integration.bot_token_enc),
-                max_integration.webhook_url,
-            )
-        except max_client.MaxClientError as exc:
-            raise ApiError(
-                "max_webhook_failed",
-                f"Не удалось отключить webhook MAX: {exc}",
-                status.HTTP_502_BAD_GATEWAY,
-            ) from exc
+async def _finish_deletion(session: AsyncSession, project: Project, claim: DeletionClaim) -> None:
+    await claim.verify(session, project.id)
+    binding = (await session.execute(
+        select(MaxIntegration.webhook_url, MaxIntegration.bot_token_enc)
+        .where(MaxIntegration.project_id == project.id)
+        .with_for_update()
+    )).one_or_none()
+    if binding is not None and binding.webhook_url:
+        await _try_unsubscribe_max(project.id, binding.webhook_url, binding.bot_token_enc)
+    await claim.verify(session, project.id)
+    await _delete_project_records(session, project)
+
+
+async def _try_unsubscribe_max(project_id: UUID, url: str, encrypted_token: str | None) -> None:
+    """Only permanent deletion can discard a binding without a MAX acknowledgement."""
+    try:
+        token = decrypt_strong(encrypted_token) if encrypted_token else ""
+        if not token.strip():
+            raise ValueError("Missing bot token")
+        async with asyncio.timeout(_MAX_UNSUBSCRIBE_SECONDS):
+            await max_client.unsubscribe(token, url)
+    except Exception as exc:
+        # Never log the exception text, token or webhook URL. Cancellation,
+        # database errors and ownership failures still stop the finalizer.
+        log.warning(
+            "project_delete.max_unsubscribe_unconfirmed",
+            project_id=str(project_id),
+            error_type=type(exc).__name__,
+        )
 
 
 async def _remove_runtime(project: Project) -> None:

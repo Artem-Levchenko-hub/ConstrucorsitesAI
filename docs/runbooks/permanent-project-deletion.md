@@ -22,10 +22,18 @@ version must never invoke permanent deletion.
 5. Remove the exact repository object, project checkpoints, snapshot previews,
    reference uploads and generated media, including object versions. Never
    sweep shared buckets by age.
-6. Confirm MAX webhook removal and finalize SQL deletion. A rejected bot token
-   can leave a hidden project pending even after local storage is reclaimed.
-   Resolve the same bot's connection and let the worker retry. Never manufacture
-   a successful unsubscribe or remove the pending row by hand.
+6. After local cleanup, attempt to unsubscribe only the project's webhook URL
+   in MAX. Allow up to five seconds for the remote call. If the token is missing,
+   unreadable or rejected, or MAX does not confirm removal, log
+   `project_delete.max_unsubscribe_unconfirmed` without credentials. Recheck
+   ownership and finish SQL deletion, including the saved integration. This
+   applies to permanent deletion of both Cell and legacy projects. A database,
+   ownership or storage failure still prevents completion.
+
+An unconfirmed subscription may remain in MAX. If necessary the bot owner can
+remove that specific old URL in MAX. Other subscriptions may serve other
+projects. Normal disconnect and token rotation retain their confirmation rules.
+Never report an unconfirmed unsubscribe as successful or delete SQL rows by hand.
 
 Account balances, financial history, deletion barriers, minimal operational
 receipts and independent backups survive. Legacy shared PostgreSQL schema
