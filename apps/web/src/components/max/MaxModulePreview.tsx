@@ -217,7 +217,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     .filter(module => module !== undefined);
   const priority = cafePriority(role, roleDesign).flatMap(id => visible.filter(module => module.id === id));
   const dock = guided ? [...new Set([...priority, ...visible])].filter(module => module.id !== landing) : nav;
-  const directCount = guided && dock.length === 3 ? 3 : 2;
+  const directCount = guided && (!isAdmin || dock.length === 3) ? 3 : 2;
   const extraNav = dock.slice(directCount);
   const showMore = moreOpen && extraNav.length > 0;
   const homeActive = !active && !showMore;

@@ -23,6 +23,8 @@ _BASE_FILES = (
     "src/lib/modular/navigation.ts",
     "src/lib/modular/interface.ts",
     "src/lib/modular/actor.ts",
+    "src/lib/modular/controls.tsx",
+    "src/lib/modular/controls.module.css",
     "src/lib/modular/team.tsx",
     "src/lib/modular/cafe-place.tsx",
     "src/lib/modular/money.ts",

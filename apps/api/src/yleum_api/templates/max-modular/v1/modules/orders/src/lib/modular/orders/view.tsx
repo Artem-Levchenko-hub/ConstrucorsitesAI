@@ -20,6 +20,8 @@ export async function OrdersSection({ actor, query, Notification }: ModuleViewPr
   return <section className={styles.section} aria-labelledby="orders-title">
     <h2 id="orders-title">{focused === undefined ? title[actor.role] : "Самовывоз"}</h2>
     {focused !== undefined ? <Link className={styles.secondary} href={sectionHref("orders")} prefetch={false}>Все заказы</Link> : <WorkflowFilters section="orders" parameter="filter" current={filter} options={options} label="Статус заказа" />}
+    {actor.role === "customer" && !rows.length && !focused &&
+      <Link className={styles.primary} href={sectionHref("catalog")}>Перейти в каталог</Link>}
     <OrderFeedback status={query.orders} />
     <OrderList filter={filter} focused={focused !== undefined} orders={rows} actor={actor} from="orders" Notification={Notification} />
   </section>;

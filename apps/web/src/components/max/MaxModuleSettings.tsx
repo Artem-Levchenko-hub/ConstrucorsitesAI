@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,22 @@ import {
   type AssistantProfile, type AssistantSettings, type ModuleTheme, type ModuleThemeState,
 } from "@/lib/api/max-module-projects";
 import styles from "./max-module-composer.module.css";
+
+function SettingOptions<T extends string | number>({ label, value, choices, onChange }: {
+  label: string;
+  value: T | undefined;
+  choices: { value: T; label: string; style?: CSSProperties }[];
+  onChange: (value: T) => void;
+}) {
+  const name = useId();
+  return <fieldset className={styles.settingOptions}>
+    <legend>{label}</legend>
+    <div>{choices.map(choice => <label key={choice.value}>
+      <input type="radio" name={name} checked={choice.value === value} onChange={() => onChange(choice.value)} />
+      <span style={choice.style}>{choice.label}</span>
+    </label>)}</div>
+  </fieldset>;
+}
 
 function ThemeForm({ id, initial }: { id: string; initial: ModuleThemeState }) {
   const client = useQueryClient();
@@ -55,12 +71,14 @@ function ThemeForm({ id, initial }: { id: string; initial: ModuleThemeState }) {
     <div className={styles.formGrid}>
       <label>Акцент<input type="color" value={theme.accent} onChange={event => change("accent", event.target.value)} /></label>
       <label>Фон карточек<input type="color" value={theme.surface} onChange={event => change("surface", event.target.value)} /></label>
-      <label>Скругление<select value={theme.radius} onChange={event => change("radius", Number(event.target.value) as ModuleTheme["radius"])}>
-        {[4, 8, 12, 16, 20].map(value => <option key={value} value={value}>{value} px</option>)}
-      </select></label>
-      <label>Шрифт заголовков<select value={theme.font} onChange={event => change("font", event.target.value as ModuleTheme["font"])}>
-        <option value="system">Системный</option><option value="sans">Без засечек</option><option value="serif">С засечками</option>
-      </select></label>
+      <SettingOptions<ModuleTheme["radius"]> label="Скругление" value={theme.radius}
+        choices={([4, 8, 12, 16, 20] as const).map(value => ({ value, label: value + " px", style: { borderRadius: value } }))}
+        onChange={value => change("radius", value)} />
+      <SettingOptions<ModuleTheme["font"]> label="Шрифт заголовков" value={theme.font} choices={[
+        { value: "system", label: "Системный", style: { fontFamily: "system-ui" } },
+        { value: "sans", label: "Без засечек", style: { fontFamily: "sans-serif" } },
+        { value: "serif", label: "С засечками", style: { fontFamily: "serif" } },
+      ]} onChange={value => change("font", value)} />
     </div>
     <label>Пожелания к оформлению<textarea value={brief} onChange={event => setBrief(event.target.value)} maxLength={600} placeholder="Сдержанная палитра, тёмно-зелёные кнопки, мягкие углы" /></label>
     <div className={styles.createRow}>
@@ -92,9 +110,9 @@ function AssistantForm({ id, initial }: { id: string; initial: AssistantSettings
 
   return <form className={styles.projectForm} onSubmit={save}>
     <div className={styles.formGrid}>
-      <label>Провайдер<select value={profile.provider} onChange={event => setProfile(current => ({ ...current, provider: event.target.value as AssistantProfile["provider"] }))}>
-        <option value="aitunnel">AITunnel</option><option value="llmgw">LLMGW</option>
-      </select></label>
+      <SettingOptions<AssistantProfile["provider"]> label="Провайдер" value={profile.provider}
+        choices={[{ value: "aitunnel", label: "AITunnel" }, { value: "llmgw", label: "LLMGW" }]}
+        onChange={provider => setProfile(current => ({ ...current, provider }))} />
       <label>Идентификатор модели<input value={profile.model} required maxLength={120} onChange={event => setProfile(current => ({ ...current, model: event.target.value }))} /></label>
     </div>
     <label>{savedKey ? "Новый ключ провайдера" : "Ключ провайдера"}<input type="password" autoComplete="new-password" value={key} maxLength={512} onChange={event => setKey(event.target.value)} /></label>
@@ -153,10 +171,8 @@ function ReceiptSettings({ id }: { id: string }) {
       </Link>
     </Button> : <form className={styles.projectForm} onSubmit={save}>
       {shopMode === "test" && <p>Магазин принимает только тестовые платежи.</p>}
-      <label>Ставка НДС для позиций чека<select required value={rate || ""} onChange={event => setVat(Number(event.target.value))}>
-        <option value="">Выберите ставку вашего магазина</option>
-        {vatRates.slice(1).map((label, index) => <option value={index + 1} key={label}>{label}</option>)}
-      </select></label>
+      <SettingOptions<number> label="Ставка НДС для позиций чека" value={rate ?? undefined}
+        choices={vatRates.slice(1).map((label, index) => ({ value: index + 1, label }))} onChange={setVat} />
       <Button type="submit" disabled={!rate || pending}>Сохранить настройки чека</Button>
       {result && <p role="status">{result}</p>}
     </form>}

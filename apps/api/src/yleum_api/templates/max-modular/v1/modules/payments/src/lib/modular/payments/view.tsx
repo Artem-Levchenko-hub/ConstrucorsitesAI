@@ -1,3 +1,4 @@
+import { Choices } from "@/lib/modular/controls";
 import Link from "next/link";
 import installed from "@/lib/modular/composition.json";
 import { redirect } from "next/navigation";
@@ -60,8 +61,8 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
           : row.online_pending ? <p>Дождитесь подтверждения онлайн-платежа.</p> : <form className={styles.form} action={submitPayment.bind(null, sources)}>
             {target && <input name="focused" type="hidden" value="1" />}
             <input name="subject" value={row.subject} type="hidden" /><input name="kind" value={row.kind} type="hidden" />
-            <label>Как принята оплата<select name="method"><option value="cash">Наличными</option><option value="terminal">Через терминал</option></select></label>
-            <button type="submit">Подтвердить полученную оплату</button>
+            <Choices label="Как приняли оплату?" name="method" required options={[["cash","Наличными"],["terminal","Терминал"]]} />
+            <button type="submit">Подтвердить получение {rubles.format(Number(row.amount) / 100)}</button>
           </form>}
     </li>)}</ul>
   </section>;

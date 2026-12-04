@@ -1,3 +1,4 @@
+import { Choices, Editor } from "@/lib/modular/controls";
 import { redirect } from "next/navigation";
 import { pool } from "@/lib/db";
 import { requireModuleAdmin, type ModuleActor } from "@/lib/modular/actor";
@@ -36,26 +37,24 @@ export async function ModuleTeam({ actor, saved }: { actor: ModuleActor; saved: 
   return <section id="module-team" className={styles.section} aria-labelledby="module-team-title">
     <h2 id="module-team-title">Команда</h2>
     {saved && <p role="status">Доступы обновлены.</p>}
-    <p>{members.rows.length ? "Управляйте доступом к рабочим разделам приложения." : "Добавьте первого участника по его числовому идентификатору в MAX."}</p>
-    <details className={styles.catalogEditor} open={!members.rows.length}>
-    <summary className={styles.secondary}>Добавить участника</summary>
+    <Editor label="Добавить участника" primary>
     <form className={styles.form} action={updateMember}>
       <label>MAX ID участника<input name="user" inputMode="numeric" pattern="[1-9][0-9]{0,18}" required /></label>
-      <label>Роль<select name="role" defaultValue="staff">
-        <option value="staff">Сотрудник</option>
-        {actor.id === "preview" && <option value="admin">Администратор</option>}
-      </select></label>
+      {actor.id === "preview" ? <Choices label="Доступ" name="role" initial="staff"
+        options={[["staff","Сотрудник"],["admin","Администратор"]]} /> : <input type="hidden" name="role" value="staff" />}
+      <small>Сотрудник работает со своей сменой.{actor.id === "preview" && " Администратор также управляет настройками и командой."}</small>
       <button type="submit">Сохранить доступ</button>
     </form>
-    </details>
+    </Editor>
+    {!members.rows.length && <p>Пока вы работаете одни. Чтобы добавить сотрудника, понадобится его числовой MAX ID.</p>}
     <ul className={styles.list}>{members.rows.map(member => <li className={styles.item} key={member.max_user_id}>
       <h3>{member.max_user_id}</h3><p>{member.role === "admin" ? "Администратор" : "Сотрудник"}</p>
-      {(actor.id === "preview" || member.role === "staff") && <details className={styles.orderCancel}><summary>Изменить доступ</summary>
+      {(actor.id === "preview" || member.role === "staff") && <Editor label="Снять доступ" title={`Снять доступ у ${member.max_user_id}?`}>
         <form className={styles.form} action={updateMember}>
         <input type="hidden" name="user" value={member.max_user_id} />
         <p>Участник потеряет доступ к рабочим разделам. Его история сохранится.</p>
         <button type="submit" name="role" value="remove">Подтвердить снятие доступа</button>
-        </form></details>}
+        </form></Editor>}
     </li>)}</ul>
   </section>;
 }

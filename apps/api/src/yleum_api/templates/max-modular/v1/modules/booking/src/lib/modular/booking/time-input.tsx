@@ -1,17 +1,49 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Choices } from "../controls";
+import ui from "./booking.module.css";
+
+function localDate(date: Date) {
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+}
 
 export function BookingTimeInput() {
-  const [stamp, setStamp] = useState({ value: "", zone: "" });
+  const [now, setNow] = useState<Date>();
+  const [day, setDay] = useState("");
+  const [minutes, setMinutes] = useState("60");
+  const [time, setTime] = useState("");
+  useEffect(() => {
+    const today = new Date();
+    setNow(today);
+    setDay(localDate(today));
+  }, []);
+  const next = now && new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const zone = now ? Intl.DateTimeFormat().resolvedOptions().timeZone : "";
+  const start = new Date(day + "T" + time);
+  const valid = Number.isFinite(start.getTime()) && localDate(start) === day &&
+    start.getHours() === Number(time.slice(0, 2)) && start.getMinutes() === Number(time.slice(3));
+  const past = valid && now && start <= now;
+  const end = valid ? new Date(start.getTime() + Number(minutes) * 60000) : null;
   return <>
-    <label>Начало по вашему времени<input required type="datetime-local" onChange={event => {
-      const local = event.currentTarget.value;
-      const time = new Date(local);
-      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      setStamp({ value: Number.isFinite(time.getTime()) ? time.toISOString() : "", zone });
-    }} /></label>
-    <input type="hidden" name="start" value={stamp.value} />
-    <input type="hidden" name="timeZone" value={stamp.zone} />
+    <div className={ui.shortcuts} aria-label="Быстрый выбор даты">
+      {now && next && [now,next].map((date,index) => <button key={index} type="button"
+        aria-pressed={day === localDate(date)} onClick={() => setDay(localDate(date))}>{index ? "Завтра" : "Сегодня"}</button>)}
+    </div>
+    <div className={ui.pair}>
+      <label>Дата<input type="date" required min={now && localDate(now)} value={day} onChange={e => setDay(e.target.value)} /></label>
+      <label>Начало<input required type="time" value={time} onChange={e => { setTime(e.target.value); setNow(new Date()); }}
+        ref={node => { if (node) node.setCustomValidity(past ? "Выберите будущее время" : time && day && !valid ? "Проверьте местное время" : ""); }} /></label>
+    </div>
+    <small aria-live="polite">{past ? "Это время уже прошло. Выберите другое." : "Время на вашем устройстве"}</small>
+    <Choices label="Длительность" name="minutes" initial={minutes} onPick={setMinutes} options={[
+      ["15","15 мин"], ["30","30 мин"], ["45","45 мин"], ["60","1 час"], ["90","1 ч 30 мин"], ["120","2 часа"],
+    ]} />
+    {end && !past && <output className={ui.interval}>
+      {start.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })} · {time}–{end.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}
+      {localDate(end) !== day && " следующего дня"}
+    </output>}
+    <input type="hidden" name="start" value={valid ? start.toISOString() : ""} />
+    <input type="hidden" name="timeZone" value={zone} />
   </>;
 }

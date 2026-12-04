@@ -1,3 +1,4 @@
+import { Choices, CountField, Editor } from "@/lib/modular/controls";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CalendarDays, ChevronRight } from "lucide-react";
@@ -117,40 +118,35 @@ function groupBookingDays(slots: BookingView[]) {
 async function AddTime({ actor, query, hasCatalog }: ModuleViewProps & { hasCatalog: boolean }) {
   const [team, services] = await Promise.all([listBookingTeam(actor), hasCatalog ? listBookableServices() : []]);
   const fromCatalog = hasCatalog && (!cafe || query.add === "catalog");
-  return <details className={`${styles.item} ${ui.add}`} open={!!query.add}>
-    <summary>Добавить время</summary>
+  return <section className={`${styles.item} ${ui.add}`}>
     {hasCatalog && cafe && <nav className={styles.filters} aria-label="Что бронируют">
       <Link href={href({ add: "manual" })} aria-current={!fromCatalog || undefined}>Столик</Link>
       <Link href={href({ add: "catalog" })} aria-current={fromCatalog || undefined}>Из меню</Link>
     </nav>}
-    <form key={String(fromCatalog)} className={styles.form} action={createSlot.bind(null, fromCatalog)}>
-      {fromCatalog ? <label>Услуга из каталога<select name="service" defaultValue="" required>
-        <option value="" disabled>Выберите услугу</option>
-        {services.map(service => <option value={service.id} key={service.id}>{service.name}</option>)}
-      </select></label> : <>
-        <label>{cafe ? "Название столика" : "Услуга"}<input name="service" maxLength={120} required
-          placeholder={cafe ? "Например, столик у окна" : undefined} /></label>
-        <label>{cafe ? "Стоимость брони, ₽" : "Стоимость, ₽"}<input name="price" inputMode="decimal" defaultValue="0" required /></label>
-      </>}
-      {cafe && <label>Мест за столиком (необязательно)<input name="seats" type="number" min={1} max={999} inputMode="numeric" />
-        <small>Если указать вместимость, гости смогут подобрать столик по размеру компании.</small>
-      </label>}
-      <label>Кто принимает запись<select name="staff" defaultValue={team.length === 1 ? team[0].max_user_id : ""} required>
-        <option value="" disabled>Выберите из команды</option>
-        {team.map(member => <option key={member.max_user_id} value={member.max_user_id}>
-          {member.role === "admin" ? "Администратор" : "Сотрудник"} · {member.max_user_id}
-        </option>)}
-      </select></label>
-      <BookingTimeInput />
-      <label>Длительность<select name="minutes" defaultValue="60">
-        {[15, 30, 45, 60, 90, 120].map(minutes => <option key={minutes} value={minutes}>{minutes} мин</option>)}
-      </select></label>
-      {cafe && <p>Чтобы открыть несколько столиков на одно время, укажите для каждого своё название и число мест. Бронь подтверждается сразу.</p>}
-      {fromCatalog && !services.length && <p>Добавьте видимую услугу в <Link className={styles.scheduleLink} href={sectionHref("catalog")}>каталог</Link>.</p>}
-      {!team.length && <p>Сначала добавьте сотрудника в <Link className={styles.scheduleLink} href={sectionHref("team")}>команду</Link>.</p>}
-      <button type="submit" disabled={!team.length || (fromCatalog && !services.length)}>Открыть время для записи</button>
-    </form>
-  </details>;
+    {!team.length && <p>Кто будет принимать гостей? <Link className={styles.scheduleLink} href={sectionHref("team")}>Добавить участника команды</Link></p>}
+    {fromCatalog && !services.length && <p>Сначала добавьте видимую услугу в <Link className={styles.scheduleLink} href={sectionHref("catalog")}>каталог</Link>.</p>}
+    {!!team.length && (!fromCatalog || !!services.length) &&
+      <form key={String(fromCatalog)} className={styles.form} action={createSlot.bind(null, fromCatalog)}>
+        <section>
+          {fromCatalog ? <Choices label="Услуга из каталога" name="service" required
+            initial={services.length === 1 ? services[0].id : undefined}
+            options={services.map(service => [service.id, service.name])} /> :
+            <label>{cafe ? "Название столика" : "Услуга"}<input name="service" maxLength={120} required
+              placeholder={cafe ? "Столик у окна" : "Название услуги"} /></label>}
+          <div className={ui.pair}>
+            {cafe && <CountField name="seats" label="Мест" max={999} optional />}
+            {!fromCatalog && <label>{cafe ? "Бронь, ₽" : "Стоимость, ₽"}<input name="price" inputMode="decimal" defaultValue="0" required /></label>}
+          </div>
+          {!fromCatalog && <small>{cafe ? "Без оплаты — 0 ₽. Места можно не указывать." : "Без оплаты — 0 ₽."}</small>}
+        </section>
+        <section><h4>Когда</h4><BookingTimeInput /></section>
+        <section><Choices label={cafe ? "Кто встретит гостей" : "Кто принимает запись"} name="staff" required
+          initial={team.length === 1 ? team[0].max_user_id : undefined}
+          options={team.map(member => [member.max_user_id,
+            (member.role === "admin" ? "Администратор" : "Сотрудник") + " · " + member.max_user_id])} /></section>
+        <button type="submit">Открыть время для записи</button>
+      </form>}
+  </section>;
 }
 
 function Pagination({ page, more, params }: { page: number; more: boolean; params: Record<string, string> }) {
@@ -215,9 +211,7 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
       <input type="hidden" name="day" value={day} />
       {move && <input type="hidden" name="move" value={moveId} />}
       {move?.guests && <p>Гостей · {move.guests}</p>}
-      {!move && selected.seats && <label>Число гостей (до {selected.seats})
-        <input name="guests" type="number" min={1} max={selected.seats} inputMode="numeric" required defaultValue={guests || undefined} />
-      </label>}
+      {!move && selected.seats && <CountField name="guests" label={`Гостей (до ${selected.seats})`} max={selected.seats} initial={guests || 1} />}
       <button type="submit">{move ? "Перенести на новое время" : cafe ? "Забронировать" : "Записаться"}</button>
     </form>
     <Link className={styles.scheduleLink} href={href({ ...params, page: String(page) })}>Выбрать другое время</Link>
@@ -244,10 +238,10 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
         <Link key={date} prefetch={false} aria-current={date === day ? "date" : undefined}
           href={href({ service, day: date, ...party })}>{dayFormat.format(new Date(date))}</Link>)}
     </nav>}
-    {days.length > 5 && <details><summary>Все доступные даты</summary>
-      <div className={ui.days}>{days.map(date => <Link key={date} prefetch={false}
-        href={href({ service, day: date, ...party })}>{dayFormat.format(new Date(date))}</Link>)}</div>
-    </details>}
+    {days.length > 5 && <nav className={ui.dayPages} aria-label="Другие даты">
+      {start > 0 && <Link href={href({ service, day: days[start - 1], ...party })}>Раньше</Link>}
+      {start + 5 < days.length && <Link href={href({ service, day: days[start + 5], ...party })}>Позже</Link>}
+    </nav>}
     {!visible.length && <p>На этой странице свободного времени уже нет. <Link className={styles.scheduleLink} href={href({ service, ...party })}>Ближайшее время</Link></p>}
     {[...variants].map(([label, entries]) => <section key={label}>
       <h4>{label}</h4>
@@ -287,14 +281,13 @@ function Visit({ actor, slot, page, Notification, compact = false }: VisitProps 
       {slot.paid ? "Оплачено" : slot.pending ? "Проверить оплату" : customer ? "К оплате" : "Принять оплату"}
     </Link>}
     {canCancel && slot.booking_id && <Link className={styles.scheduleLink} href={href({ move: slot.booking_id })}>Перенести</Link>}
-    {canCancel && <details className={styles.orderCancel}>
-      <summary>{cafe ? "Отменить бронь" : "Отменить запись"}</summary>
+    {canCancel && <Editor label={cafe ? "Отменить бронь" : "Отменить запись"}>
       <p>Освободить это время для других посетителей?</p>
       <form className={styles.form} action={changeBooking}>
         <input type="hidden" name="booking" value={slot.booking_id ?? ""} />
         <button className={styles.secondaryAction} type="submit">Да, отменить</button>
       </form>
-    </details>}
+    </Editor>}
     {canComplete && <form className={styles.form} action={changeBooking}>
       <input type="hidden" name="booking" value={slot.booking_id ?? ""} />
       <input type="hidden" name="page" value={page} />
@@ -343,16 +336,21 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
   const status = typeof query.booking === "string" && Object.hasOwn(bookingFeedback, query.booking)
     ? bookingFeedback[query.booking] : undefined;
   const heading = customer ? cafe ? "Бронь столика" : "Онлайн-запись" : actor.role === "admin" ? "Расписание" : cafe ? "Брони" : "Записи";
-  const slots = filter === "available" ? [] : await listBookingSlots(actor, filter, "", {
+  const adding = actor.role === "admin" && !!query.add;
+  const slots = adding || filter === "available" ? [] : await listBookingSlots(actor, filter, "", {
     offset: (page - 1) * 90, focus: value(query.focus),
   });
   return <section aria-labelledby="booking-title" className={styles.section}>
-    <h2 id="booking-title">{heading}</h2>
-    <WorkflowFilters section="booking" parameter="filter" current={filter} options={options} label="Вид расписания" />
+    <header className={ui.scheduleHead}>
+      <h2 id="booking-title">{adding ? "Добавить время" : heading}</h2>
+      {actor.role === "admin" && (adding
+        ? <Link className={styles.secondary} href={href()}>Назад</Link>
+        : <Link className={styles.primary} href={href({ add: cafe ? "manual" : "catalog" })}>+ Добавить время</Link>)}
+    </header>
+    {!adding && <WorkflowFilters section="booking" parameter="filter" current={filter} options={options} label="Вид расписания" />}
     {status && (!["booked", "moved"].includes(value(query.booking)) || slots.some(slot => slot.slot_id === query.focus && slot.status === "booked")) &&
       <p role="status">{status}</p>}
-    {actor.role === "admin" && <AddTime actor={actor} query={query} hasCatalog={hasCatalog} />}
-    {filter === "available" ? <TimePicker actor={actor} query={query} page={page} /> : <>
+    {adding ? <AddTime actor={actor} query={query} hasCatalog={hasCatalog} /> : filter === "available" ? <TimePicker actor={actor} query={query} page={page} /> : <>
       {!slots.length && <p className={styles.empty}>{filter === "mine" ? cafe ? "Здесь появятся ваши брони." : "Здесь появятся ваши записи."
         : filter === "completed" ? "Здесь появятся завершённые визиты за последние 30 дней."
         : "Пока нет записей на это время."}</p>}

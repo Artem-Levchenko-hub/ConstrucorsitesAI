@@ -59,7 +59,7 @@
 }
 .payment:not(:empty) { margin-top: 10px; }
 .payment a { display: inline-flex; min-height: 44px; align-items: center; }
-.search.search:not(:has(select)) {
+.search.search {
   padding: 0;
   border: 0;
   background: transparent;
@@ -100,8 +100,3 @@
   padding-top: 12px;
 }
 .access small { display: block; color: var(--muted); }
-.stock summary {
-  min-height: 44px;
-  align-content: center;
-  color: var(--module-accent);
-}

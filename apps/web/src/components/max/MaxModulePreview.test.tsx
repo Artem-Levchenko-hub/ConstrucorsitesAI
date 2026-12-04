@@ -67,6 +67,9 @@ it("starts at the menu, restores the dish scroll position and runs one paid pick
     await press(customer, "Корзина · 1 шт. 250 ₽");
     await press(customer, "Заказать за 250 ₽");
     expect(customerBody.textContent).not.toContain("Заказ №1");
+    await press(customer, "Отменить заказ");
+    await press(customer, "Оставить заказ");
+    await press(customer, "Отменить заказ");
     await press(customer, "Подтвердить отмену");
     expect(customerBody.textContent).toContain("Отменён");
     expect(staff.textContent).not.toContain("Заказ №2");
@@ -98,8 +101,9 @@ it("keeps an empty project empty, routes its owner to setup and lets guests revi
     await press(customer, "Забронировать");
     await press(staff, "Завершить визит");
     expect(customer.textContent).toContain("Завершена");
+    expect(staff.textContent).toContain("Выдача");
     await press(staff, "Ещё");
-    expect(staff.textContent).toContain("Выдача заказов");
+    expect(staff.textContent).toContain("Статус");
   });
 });
 
@@ -133,6 +137,7 @@ it("keeps zero-stock bookable services distinct from sold-out goods and preserve
     await press(customer, "10:30");
     await press(customer, "Забронировать");
     expect(staff.textContent).toContain("Стол у окна");
+    await press(customer, "Перенести");
     await press(customer, "12:30");
     expect(staff.textContent).toContain("10:30");
     await press(customer, "Перенести на 12:30");

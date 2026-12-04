@@ -1,3 +1,4 @@
+import { Editor } from "@/lib/modular/controls";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import {
@@ -54,7 +55,7 @@ function NavigationLink({ entry, active }: { entry: Destination; active: Section
 }
 
 function AppNavigation({ entries, active }: { entries: Destination[]; active: Section }) {
-  const visible = entries.length > 4 ? 3 : 4;
+  const visible = entries.length > 5 && entries.some(entry => entry.id === "team") ? 3 : 4;
   const overflow = entries.slice(visible);
   return <>
     <nav className={styles.sideNav} aria-label="Разделы приложения">
@@ -62,10 +63,10 @@ function AppNavigation({ entries, active }: { entries: Destination[]; active: Se
     </nav>
     <nav className={styles.dock} aria-label="Разделы приложения">
       {entries.slice(0, visible).map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
-      {overflow.length > 0 && <details key={active} className={styles.more} data-current={overflow.some(entry => entry.id === active)}>
-        <summary><Ellipsis aria-hidden="true" /><span>Ещё</span></summary>
+      {overflow.length > 0 && <div key={active} className={styles.more} data-current={overflow.some(entry => entry.id === active)}>
+        <Editor label="Ещё" title="Разделы приложения" icon={<Ellipsis aria-hidden="true" />}>
         <div>{overflow.map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}</div>
-      </details>}
+      </Editor></div>}
     </nav>
   </>;
 }
@@ -84,6 +85,7 @@ function cafeNavigation(entries: Destination[], role: ModuleViewProps["actor"]["
   const landingLabels = { catalog: "Меню", booking: "Столики" };
   return entries.filter(entry => entry.id !== landing).map(entry => {
     if (entry.id === "home") return { ...entry, label: landing ? landingLabels[landing] : home[role] };
+    if (entry.id === "orders" && role === "staff") return { ...entry, label: "Выдача" };
     if (entry.id === "booking" && role !== "admin") return { ...entry, label: role === "staff" ? "Брони" : "Столики" };
     return entry;
   });
@@ -196,8 +198,8 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   // Explicit owner layouts keep their chosen landing action and section order.
   const taskHome = cafe && !design.primary && design.home_layout !== "sections-first";
 
-  const preferred: RoleDesign["navigation"] = actor.role === "staff" ? ["booking", "catalog"]
-    : actor.role === "customer" ? ["booking", "orders"] : ["orders", "booking", "catalog"];
+  const preferred: RoleDesign["navigation"] = actor.role === "staff" ? ["orders", "booking", "catalog"]
+    : actor.role === "customer" ? ["booking", "cart", "orders"] : ["orders", "booking", "catalog"];
   const entries = arrangeNavigation(appNavigation(installed.install_order, actor.role, cafe),
     taskHome ? [...design.navigation, ...preferred] : design.navigation);
   const landing = taskHome && actor.role === "customer" ? cafeLanding(entries) : undefined;

@@ -88,10 +88,14 @@ export function AssistantChat({ actor }: { actor: string }) {
         <p className={styles.chatText}>{turn.content}</p>
       </li>)}
       </ol>
-    </> : <p className={styles.chatIntro}>Задайте вопрос помощнику приложения.</p>}
+    </> : <div className={styles.chatIntro}>
+      <strong>Чем помочь?</strong>
+      <button className={styles.secondary} type="button" onClick={() => setMessage("Что вы умеете и с чего начать?")}>Что умеет помощник?</button>
+    </div>}
     <form className={styles.form} onSubmit={send}>
       <label>Сообщение<textarea value={message} onChange={event => { setMessage(event.target.value); setFailure(undefined); }}
-        rows={3} maxLength={4000} required disabled={pending} placeholder="Ваш вопрос" /></label>
+        rows={2} maxLength={4000} required disabled={pending} placeholder="Ваш вопрос" /></label>
+      {pending && <p role="status">Помощник готовит ответ…</p>}
       {failure && <p className={styles.lineWarning} role="status">{failure.message}</p>}
       <div className={styles.chatActions}>
         <small>Сообщение получит ИИ-провайдер приложения.</small>

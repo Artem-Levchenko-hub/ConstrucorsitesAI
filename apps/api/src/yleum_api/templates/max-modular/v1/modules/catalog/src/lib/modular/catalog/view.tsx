@@ -1,4 +1,5 @@
-import { ArrowLeft, ChevronRight, Package, Plus } from "lucide-react";
+import { Editor } from "@/lib/modular/controls";
+import { ArrowLeft, ChevronRight, Package } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ComponentType } from "react";
@@ -24,7 +25,7 @@ async function updateCatalog(form: FormData) {
 async function updateAccess(form: FormData) {
   "use server";
   const result = await changeStockAccess(await requireModuleAdmin(), form);
-  redirect(sectionHref("catalog", { catalog: result, access: "1" }, "stock-access"));
+  redirect(sectionHref("catalog", { catalog: result }, "catalog-title"));
 }
 
 async function updateStock(filters: Record<string, string>, form: FormData) {
@@ -38,9 +39,8 @@ async function updateStock(filters: Record<string, string>, form: FormData) {
 type Members = Awaited<ReturnType<typeof stockMembers>>;
 
 function StockAccess({ members, open }: { members: Members; open: boolean }) {
-  return <details id="stock-access" className={styles.catalogEditor} open={open}>
-    <summary className={styles.secondary}>Кто может менять остатки</summary>
-    <p>По умолчанию сотрудники только смотрят остатки. Разрешение позволяет менять количество. Цены и видимость остаются у администратора.</p>
+  return <Editor id="stock-access" initial={open} label="Доступ к остаткам">
+    <p>Выберите, кто может менять количество. Цены и видимость доступны только администратору.</p>
     {!members.length && <Link className={styles.scheduleLink} href={sectionHref("team")} prefetch={false}>Добавить сотрудника</Link>}
     {members.map(member => <form key={member.id} className={`${styles.form} ${commerce.access}`} action={updateAccess}>
       <input type="hidden" name="member" value={member.id} />
@@ -51,19 +51,18 @@ function StockAccess({ members, open }: { members: Members; open: boolean }) {
         {member.allowed ? "Отозвать доступ" : "Разрешить"}
       </button>
     </form>)}
-  </details>;
+  </Editor>;
 }
 
 function StockEditor({ item, filters }: { item: CatalogItem; filters: Record<string, string> }) {
-  return <details className={commerce.stock}>
-    <summary>Изменить остаток</summary>
+  return <Editor label="Изменить остаток" title={item.name}>
     <form key={item.revision} className={styles.form} action={updateStock.bind(null, filters)}>
       <input type="hidden" name="id" value={item.id} />
       <input type="hidden" name="revision" value={item.revision} />
       <label>Остаток, шт.<input name="stock" type="number" min="0" max="1000000" required defaultValue={item.in_stock} /></label>
       <button type="submit">Сохранить остаток</button>
     </form>
-  </details>;
+  </Editor>;
 }
 
 function EditCatalogItem({ item }: { item?: CatalogItem }) {
@@ -80,9 +79,10 @@ function EditCatalogItem({ item }: { item?: CatalogItem }) {
     <div className={styles.row}>
       <label>Цена, ₽<input name="price" inputMode="decimal" required
         defaultValue={item ? (item.price_minor / 100).toFixed(2) : undefined} /></label>
-      <label>Остаток<input name="stock" type="number" min="0" max="1000000" required
+      <label>В наличии, шт.<input name="stock" type="number" min="0" max="1000000" required
         defaultValue={item?.in_stock ?? 0} /></label>
     </div>
+    <small>При нулевом остатке покупка недоступна.</small>
     <label className={styles.check}><input name="visible" type="checkbox" defaultChecked={item?.visible ?? true} /> Видно клиентам</label>
     <button type="submit">{item ? "Сохранить" : "Добавить товар"}</button>
   </form>;
@@ -144,15 +144,24 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
     {page?.description && <p>{page.description}</p>}
     {role === "staff" && !stockEditable && <p>Здесь можно проверить остатки. Чтобы изменить количество или скрыть позицию, обратитесь к администратору.</p>}
     {role !== "customer" && status && Object.hasOwn(feedback, status) && <p role="status">{feedback[status]}</p>}
-    {edit && <StockAccess members={members} open={accessOpen} />}
+    {edit && <div className={styles.tools}>
+      <Editor primary id="new-item" initial={add} label={customerTitle === "Меню" ? "Добавить в меню" : "Добавить товар"}>
+        <EditCatalogItem />
+      </Editor>
+      <StockAccess members={members} open={accessOpen} />
+    </div>}
+    {role !== "customer" && (filtered || items.length > 0) &&
+      <nav className={styles.filters} aria-label="Видимость">
+        {([["all","Все"],["visible","В каталоге"],["hidden","Скрытые"]] as const).map(([key,label]) =>
+          <Link key={key} aria-current={visibility === key ? "page" : undefined}
+            href={sectionHref("catalog", { ...base, category, visibility: key })}>{label}</Link>)}
+      </nav>}
     {(filtered || (role !== "customer" && items.length > 0) || items.length > 6 || detailQuery.after) && <form className={`${styles.form} ${styles.filterForm} ${commerce.search}`} action="/" method="get" role="search" aria-label="Поиск по каталогу">
       <input type="hidden" name="section" value="catalog" />
       {category && <input type="hidden" name="category" value={category} />}
       <label>Найти в каталоге<input name="q" type="search" maxLength={100} defaultValue={search}
         placeholder="Название или описание" /></label>
-      {role !== "customer" && <label>Видимость<select name="visibility" defaultValue={visibility}>
-        <option value="all">Все позиции</option><option value="visible">В каталоге</option><option value="hidden">Скрытые</option>
-      </select></label>}
+      {visibility !== "all" && <input type="hidden" name="visibility" value={visibility} />}
       <button type="submit">Найти</button>
       {filtered && <Link className={styles.secondary} href={sectionHref("catalog")} prefetch={false}>Сбросить</Link>}
     </form>}
@@ -160,20 +169,17 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
       {["", ...categories].map(value => <Link key={value} prefetch={false} aria-current={value === category ? "page" : undefined}
         href={sectionHref("catalog", value ? { ...base, category: value } : base)}>{value || "Все"}</Link>)}
     </nav>}
-    {edit && <details className={styles.catalogEditor} id="new-item" open={add || (!filtered && !items.length)}>
-      <summary className={styles.primary}><Plus aria-hidden="true" size={16} />{customerTitle === "Меню" ? "Добавить в меню" : "Добавить товар"}</summary>
-      <EditCatalogItem />
-    </details>}
+    {edit && !filtered && !items.length && <p className={styles.empty}>Каталог пока пуст. Добавьте первую позицию, укажите цену и остаток. Гости увидят только открытые позиции.</p>}
     {items.length === 0 && (!edit || filtered) && <div className={styles.empty}>
       <Package aria-hidden="true" />
       <strong>{filtered ? "Ничего не найдено" : customerTitle === "Меню" && role === "customer" ? "Меню пока пусто" : "Каталог пока пуст"}</strong>
       {filtered && <p>Измените поиск или сбросьте фильтр.</p>}
     </div>}
     <ul className={`${styles.list} ${styles.catalogList} ${role === "customer" ? commerce.menu : ""}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id}>
-      {edit ? <details><summary className={styles.itemHeader}>
+      {edit ? <><div className={styles.itemHeader}>
         <span>{item.name}<small>{rubles.format(item.price_minor / 100)} · остаток {item.in_stock}</small></span>
         <WorkStatus tone={item.visible ? "active" : "neutral"}>{item.visible ? "В каталоге" : "Скрыт"}</WorkStatus>
-      </summary><EditCatalogItem item={item} /></details> : <>
+      </div><Editor label="Изменить" title={item.name}><EditCatalogItem item={item} /></Editor></> : <>
         <div><h3>{role === "customer" ? <Link className={styles.productLink}
           href={sectionHref("catalog", { ...detailQuery, item: item.id })} prefetch={false}>
           <ProductPhoto src={item.photo} /><span>{item.name}</span><ChevronRight aria-hidden="true" size={16} />

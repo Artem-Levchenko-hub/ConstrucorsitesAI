@@ -1,3 +1,4 @@
+import { Editor } from "@/lib/modular/controls";
 import { redirect } from "next/navigation";
 import { MapPin, Phone, Clock3 } from "lucide-react";
 import { z } from "zod";
@@ -28,8 +29,8 @@ async function saveCafe(form: FormData) {
 export async function CafePlace({ edit, status }: { edit: boolean; status?: string | string[] }) {
   const { rows } = await pool.query<z.infer<typeof fields>>("select address,hours,phone from module_cafe_profile where singleton");
   const { address, hours, phone } = rows[0] ?? { address: "", hours: "", phone: "" };
-  if (edit) return <details id="place" className={styles.placeEditor} open={status === "invalid"}>
-    <summary>{status === "saved" ? "Контакты сохранены" : address ? "Адрес, часы и связь" : "Указать адрес и часы работы"}</summary>
+  if (edit) return <Editor id="place" initial={status === "invalid"}
+    label={status === "saved" ? "Контакты сохранены · изменить" : address ? "Адрес, часы и связь" : "Указать адрес и часы работы"}>
     {status === "invalid" && <p role="status">Проверьте номер телефона и длину полей.</p>}
     <form action={saveCafe} className={styles.form}>
       <label>Где забрать заказ или найти кафе<input name="address" defaultValue={address} maxLength={180} /></label>
@@ -39,7 +40,7 @@ export async function CafePlace({ edit, status }: { edit: boolean; status?: stri
       <small>Гости увидят только заполненные поля.</small>
       <button type="submit">Сохранить контакты</button>
     </form>
-  </details>;
+  </Editor>;
   if (!address && !hours && !phone) return null;
   return <address className={styles.place}>
     {address && <span><MapPin aria-hidden="true" />{address}</span>}

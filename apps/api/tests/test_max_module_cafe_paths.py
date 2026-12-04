@@ -59,3 +59,28 @@ def test_removing_and_readding_employee_drops_stock_access():
         db.execute("DELETE FROM module_team WHERE max_user_id = '11'")
         db.execute("INSERT INTO module_team VALUES ('11')")
         assert db.execute("SELECT * FROM module_stock_access").fetchall() == [("22",)]
+
+
+def test_installed_controls_are_packaged_and_keep_booking_and_payment_contracts():
+    files = assemble_module_sources(
+        UUID(int=3),
+        MaxProjectConfigPayload.default_for("Кафе"),
+        ModuleComposition(
+            preset="cafe",
+            modules=["catalog", "cart", "orders", "booking", "payments", "analytics", "assistant"],
+        ),
+    ).files
+    root = "src/lib/modular/"
+    assert root + "controls.module.css" in files
+    controls = files[root + "controls.tsx"]
+    assert 'type="radio"' in controls and "showModal()" in controls
+    for path, source in files.items():
+        if path.startswith(root) and path.endswith(".tsx"):
+            assert "<summary" not in source, path
+            assert "<select" not in source, path
+    booking = files[root + "booking/view.tsx"] + files[root + "booking/time-input.tsx"]
+    for field in ("service", "staff", "minutes", "start", "timeZone", "seats", "guests"):
+        assert f'name="{field}"' in booking
+    payments = files[root + "payments/view.tsx"]
+    assert 'name="method" required' in payments
+    assert 'initial="cash"' not in payments

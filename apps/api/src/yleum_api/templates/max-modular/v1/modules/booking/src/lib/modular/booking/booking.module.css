@@ -30,10 +30,8 @@
 .choice > a { border-bottom: 1px solid var(--line); }
 .choice h3, .picker h3 { margin: 4px 0 10px; font-size: 1.12rem; }
 .add, .choice, .picker, .review { max-width: 40rem; }
-.add summary, .picker summary { min-height: 44px; align-content: center; cursor: pointer; }
 .add input, .add select, .review input, .party input { font-size: 1rem; }
 .add form, .add label, .party label { min-width: 0; }
-.add small { color: var(--muted); }
 form.party {
   display: grid;
   grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr);
@@ -80,4 +78,29 @@ form.party {
   .visit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 4px 22px; }
   .visit > header { grid-column: 1 / -1; justify-content: flex-start; }
   .visit > form { margin: 0; }
+}
+
+.add { margin: 16px 0; max-width: 48rem; }
+.add > h3 { margin: 0 0 14px; font-size: 1.35rem; }
+.add.add form { gap: 20px; }
+.add form > section { display: grid; gap: 12px; min-width: 0; }
+.add form > section + section { border-top: 1px solid var(--line); padding-top: 18px; }
+.add h4 { margin: 0; font-size: 1.05rem; }
+.add form > button { justify-self: stretch; min-height: 48px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,8rem),1fr)); gap: 12px; }
+.pair label { min-width: 0; align-content: start; }
+.shortcuts { display: flex; gap: 8px; }
+.add .shortcuts button { background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
+.add .shortcuts button[aria-pressed="true"] { background: var(--selection); border-color: currentColor; }
+.scheduleHead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.scheduleHead h2 { margin: 0; }
+.dayPages { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+.dayPages a { min-height: 44px; align-content: center; text-decoration: underline; }
+
+.interval { color: var(--ink); font-size: 1.1rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.add .pair { grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); }
+@media (min-width: 1000px) {
+  .add.add form { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; gap: 18px 32px; }
+  .add.add form > section:nth-child(2) { grid-column: 2; grid-row: 1 / 4; padding-top: 0; border: 0; }
+  .add form > button { grid-column: 1 / -1; }
 }

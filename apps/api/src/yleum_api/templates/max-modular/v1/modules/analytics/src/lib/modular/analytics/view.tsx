@@ -42,6 +42,7 @@ export async function AnalyticsSection({ actor, query, hasCatalog, hasOrders, ha
   return <section className={styles.section} aria-labelledby="analytics-title">
     <h2 id="analytics-title">{heading[actor.role]}</h2>
     {(orders || bookings || payments) && <WorkflowFilters section="analytics" parameter="period" current={period} options={periods} label="Период отчёта" />}
+    {(orders || bookings || payments) && <p className={styles.periodNote}>За последние {period} дней{inventory ? ". Остатки показаны на сегодня" : ""}.</p>}
     <div className={styles.reports}>
       {payments && <AnalyticsGroup title="Оплата" items={[
         [actor.role === "customer" ? "Оплачено вами" : "Принято оплат", amount(payments.received)],

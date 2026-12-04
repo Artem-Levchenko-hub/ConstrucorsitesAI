@@ -1,3 +1,5 @@
+import { Editor } from "@/lib/modular/controls";
+import { ShoppingBag } from "lucide-react";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import installed from "@/lib/modular/composition.json";
@@ -118,25 +120,29 @@ export function OrderList({ orders, actor, from, filter, Notification, focused }
       <div><h3>Заказ № {order.id.slice(0, 8)}</h3><time dateTime={order.created_at.toISOString()}>{orderDate.format(order.created_at)}</time></div>
       <WorkStatus tone={order.status === "ready" ? "done" : order.status === "submitted" ? "active" : "neutral"}>{orderStatus[order.status]}</WorkStatus>
     </header>
+    {order.status === "submitted" && <p className={styles.nextAction}>{actor.role === "customer"
+      ? "Заказ принят. Здесь появится отметка, когда его можно забрать."
+      : "Соберите заказ и отметьте его готовым к выдаче."}</p>}
+    {order.status === "ready" && <p className={styles.nextAction}>{actor.role === "customer"
+      ? "Можно забирать. Назовите номер заказа при получении."
+      : needsPayment(order) && !order.paid ? "Сначала примите оплату, затем выдайте заказ." : "Сверьте номер и передайте заказ гостю."}</p>}
     {order.preferred_time && <p><strong>Пожелание по времени</strong> · {order.preferred_time}</p>}
     {order.note && <p><strong>Комментарий</strong> · {order.note}</p>}
     <ul className={styles.lines}>{order.names.map((name, index) => <li key={index}>{name}</li>)}</ul>
     <p className={styles.summaryLine}><span>Сумма заказа</span><strong>{rubles.format(Number(order.total_minor) / 100)}</strong></p>
     {actor.role === "customer" && order.status === "collected" && <form className={styles.form} action={cartAction}>
-      <button type="submit" name="repeat" value={order.id} className={styles.secondaryAction}>Повторить в корзину</button>
+      <button type="submit" name="repeat" value={order.id} className={styles.secondaryAction}>Снова добавить в корзину</button>
     </form>}
-    {focused && actor.role === "customer" && order.status === "ready" && <p>При получении назовите номер заказа.</p>}
     {(needsPayment(order) || order.paid) && <div className={commerce.payment}>
       <OrderPayment order={order} customer={actor.role === "customer"} />
     </div>}
     {actor.role !== "customer" && (order.status === "submitted" || (order.status === "ready" && !needsPayment(order))) &&
       <OrderAction focused={focused} order={order} from={from} filter={filter} />}
     {!order.paid && (order.status === "submitted" || (order.status === "ready" && actor.role !== "customer")) &&
-      <details className={styles.orderCancel}>
-        <summary>Отменить заказ</summary>
+      <Editor label="Отменить заказ" title={`Отменить заказ № ${order.id.slice(0, 8)}?`}>
         <p>Товары из заказа снова появятся в наличии.</p>
         <OrderAction focused={focused} order={order} from={from} filter={filter} cancel />
-      </details>}
+      </Editor>}
     {actor.role === "customer" && order.status !== "cancelled" && Notification &&
       <Notification actor={actor.id} kind="order" subject={order.id} />}
   </li>)}</ul>;
@@ -223,9 +229,11 @@ export async function CartSection({ actor, query, hasOrderHistory, hasPayments, 
         <p>Самовывоз{hasPayments && cart.amount > 0 ? " · Оплата после оформления" : ""}</p>
         <button type="submit" disabled={!cart.available}>Заказать за {rubles.format(cart.amount / 100)}</button>
       </form>
-    </> : <p><Link className={styles.scheduleLink} href={sectionHref("catalog")} prefetch={false}>
+    </> : <div className={styles.empty}>
+      <ShoppingBag aria-hidden="true" /><strong>Корзина пока пуста</strong>
+      <Link className={styles.primary} href={sectionHref("catalog")} prefetch={false}>
       {cafe ? "Выбрать из меню" : "Выбрать товары в каталоге"}
-    </Link></p>)}
+    </Link></div>)}
     {hasOrderHistory ? <p><Link className={styles.scheduleLink} href={sectionHref("orders")} prefetch={false}>Открыть список заказов</Link></p>
       : <OrderList orders={queue} actor={actor} from="cart" Notification={Notification} />}
   </section>;

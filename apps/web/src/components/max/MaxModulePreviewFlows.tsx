@@ -25,6 +25,7 @@ export function OrderList({ orders, advance, pay, cancel, empty = "Тестов�
   cancel?: (order: DemoOrder) => void;
   empty?: string;
 }) {
+  const [confirm, setConfirm] = useState<number | null>(null);
   return orders.length ? <ul className={`${styles.demoList} ${styles.queue}`}>{orders.map(order => {
     const cancelled = order.status === "cancelled";
     const due = !cancelled && pay && !order.paid && order.total > 0;
@@ -41,7 +42,11 @@ export function OrderList({ orders, advance, pay, cancel, empty = "Тестов�
           {order.status === "accepted" ? "Готов к выдаче" : "Выдать заказ"}<ArrowRight aria-hidden="true" />
         </button>}
       {cancel && !order.paid && (order.status === "accepted" || (advance && order.status === "ready")) &&
-        <details><summary>Отменить заказ</summary><button type="button" onClick={() => cancel(order)}>Подтвердить отмену</button></details>}
+        (confirm === order.id ? <>
+          <strong>Отменить заказ №{order.id}?</strong>
+          <button type="button" onClick={() => setConfirm(null)}>Оставить заказ</button>
+          <button type="button" onClick={() => { cancel(order); setConfirm(null); }}>Подтвердить отмену</button>
+        </> : <button type="button" onClick={() => setConfirm(order.id)}>Отменить заказ</button>)}
     </li>;
   })}</ul> : <p>{empty}</p>;
 }
@@ -56,14 +61,17 @@ function MoveVisit({ booking, times, move }: {
   booking: DemoBooking; times: string[]; move: NonNullable<BookingActions["move"]>;
 }) {
   const [time, setTime] = useState("");
-  return <details>
-    <summary>Перенести</summary>
+  const [moving, setMoving] = useState(false);
+  if (!moving) return <button type="button" onClick={() => setMoving(true)}>Перенести</button>;
+  return <div>
+    <strong>Выберите новое время</strong>
     {times.length ? <>
       <div className={styles.timeOptions}>{times.map(slot =>
         <button type="button" key={slot} aria-pressed={time === slot} onClick={() => setTime(slot)}>{slot}</button>)}</div>
       {times.includes(time) && <button type="button" onClick={() => move(booking.id, time)}>Перенести на {time}</button>}
     </> : <p>Другого времени пока нет. Ваша бронь сохранена.</p>}
-  </details>;
+    <button type="button" onClick={() => { setMoving(false); setTime(""); }}>Оставить прежнее время</button>
+  </div>;
 }
 
 export function BookingList({ bookings, finish, cancel, pay, move, times }: BookingActions & {

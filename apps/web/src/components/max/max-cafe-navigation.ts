@@ -6,7 +6,7 @@ export function cafeTaskHome(preset: PresetId, design?: InterfaceRoleDesign) {
 }
 
 export function cafePriority(role: ComposerRole, design?: InterfaceRoleDesign): InterfaceSection[] {
-  const preferred: InterfaceSection[] = role === "staff" ? ["booking", "catalog"]
-    : role === "customer" ? ["booking", "orders"] : ["orders", "booking", "catalog"];
+  const preferred: InterfaceSection[] = role === "staff" ? ["orders", "booking", "catalog"]
+    : role === "customer" ? ["booking", "cart", "orders"] : ["orders", "booking", "catalog"];
   return [...new Set([...(design?.navigation ?? []), ...preferred])];
 }
