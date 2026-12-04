@@ -14,14 +14,18 @@ from yleum_api.services.max_project_kit import _template_file, render_max_starte
 
 COFFEE_ILLUSTRATION = "public/module-coffee.svg"
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent / "templates" / "max-modular" / "v1"
-_BASE_FILES = (
-    ".omnia/cell.json",
-    "drizzle/0100_module_team.sql",
+# Install and upgrade the page together with its render dependencies.
+APP_VIEW_FILES = (
     COFFEE_ILLUSTRATION,
     "src/app/ModuleSheet.tsx",
     "src/app/module-sheet.module.css",
     "src/app/page.tsx",
     "src/app/module-app.module.css",
+)
+_BASE_FILES = (
+    ".omnia/cell.json",
+    "drizzle/0100_module_team.sql",
+    *APP_VIEW_FILES,
     "src/lib/modular/navigation.ts",
     "src/lib/modular/interface.ts",
     "src/lib/modular/actor.ts",

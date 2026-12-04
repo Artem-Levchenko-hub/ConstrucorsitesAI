@@ -43,7 +43,11 @@ def test_module_update_only_stages_the_interface_overlay():
     assert previous["src/app/page.tsx"] == "old page"
 
 
-def test_module_package_refresh_keeps_the_existing_design_and_migrations():
+@pytest.mark.parametrize("overlay", [
+    max_module_update.interface_overlay,
+    max_module_update.composition_overlay,
+])
+def test_module_package_refresh_keeps_the_existing_design_and_migrations(overlay):
     selection = ModuleComposition(
         preset="cafe",
         modules=["catalog", "cart", "orders", "booking", "payments", "analytics", "assistant"],
@@ -55,14 +59,18 @@ def test_module_package_refresh_keeps_the_existing_design_and_migrations():
     workflow = "src/lib/modular/workflow.tsx"
     path = "src/lib/modular/payments/view.tsx"
     saved_design = '{"roles":{"customer":{"home_title":"Наше кафе"}}}'
-    installed = packaged | {design: saved_design, path: "previous"}
-    del installed[workflow]
-    del installed[COFFEE_ILLUSTRATION]
+    # Older installations predate the shared sheet imported by the new page.
+    installed = packaged | {design: saved_design, path: "previous", "src/app/page.tsx": "old"}
+    for missing in (
+        workflow, COFFEE_ILLUSTRATION, "src/app/ModuleSheet.tsx", "src/app/module-sheet.module.css",
+    ):
+        del installed[missing]
 
-    changes = max_module_update.composition_overlay(installed, packaged)
-    assert changes == {name: packaged[name] for name in (workflow, path, COFFEE_ILLUSTRATION)}
-    assert (installed | changes)[design] == installed[design]
+    changes = overlay(installed, packaged)
+    assert installed | changes == packaged | {design: saved_design}
+    assert design not in changes
     assert all(not name.startswith("drizzle/") for name in changes)
+    assert overlay(installed | changes, packaged) == {}
 
 
 def test_module_update_adds_canonical_dependencies_and_preserves_old_migrations():

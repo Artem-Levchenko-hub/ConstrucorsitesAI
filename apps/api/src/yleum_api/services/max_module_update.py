@@ -25,7 +25,7 @@ from yleum_api.services import repo, restorations
 from yleum_api.services.generation_deployment_drain import require_generation_admission
 from yleum_api.services.max_module_composition import compile_module_project
 from yleum_api.services.max_module_interface import DESIGN_PATH, design_overlay, read_design
-from yleum_api.services.max_module_package import COFFEE_ILLUSTRATION, assemble_module_sources
+from yleum_api.services.max_module_package import APP_VIEW_FILES, assemble_module_sources
 from yleum_api.services.max_project_kit import (
     MAX_RETIRED_MANAGED_FILES,
     render_portable_max_managed_files,
@@ -38,9 +38,6 @@ from yleum_api.services.restoration_runtime import RestorationRuntime
 UPDATE_LABEL = "Обновление интерфейса модульного приложения"
 _UPDATE_PREFIX = "module-interface-v1:"
 _DESIGN_PREFIX = restorations.MODULE_UPDATE_PREFIX + "interface:"
-_APP_VIEW_FILES = frozenset({
-    "src/app/page.tsx", "src/app/module-app.module.css", COFFEE_ILLUSTRATION,
-})
 _MODULE_ROOT = "src/lib/modular/"
 _COMPOSITION = _MODULE_ROOT + "composition.json"
 _INTEGRATION_FILES = frozenset({
@@ -76,7 +73,7 @@ def composition_overlay(
         raise ValueError("Предыдущий пакет содержит неизвестные файлы модулей.")
     return {
         path: content for path, content in packaged.items()
-        if (path in _APP_VIEW_FILES or path in _INTEGRATION_FILES or path.startswith(_MODULE_ROOT)
+        if (path in APP_VIEW_FILES or path in _INTEGRATION_FILES or path.startswith(_MODULE_ROOT)
             or path.startswith("drizzle/01"))
         and (path != DESIGN_PATH or path not in installed)
         and installed.get(path) != content
@@ -154,7 +151,7 @@ def interface_overlay(
     return {
         path: content
         for path, content in packaged.items()
-        if (path in _APP_VIEW_FILES or path.startswith(_MODULE_ROOT))
+        if (path in APP_VIEW_FILES or path.startswith(_MODULE_ROOT))
         and path != _COMPOSITION and (path != DESIGN_PATH or path not in installed)
         and installed.get(path) != content
     }
