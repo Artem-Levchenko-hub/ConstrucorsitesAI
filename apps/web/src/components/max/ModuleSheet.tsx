@@ -24,7 +24,7 @@ const addonSheet = { title: "Дополнительный модуль", aside: 
 const addonTiles = {
   forms: { icon: ClipboardList, tint: "#e1ebff", ink: "#245496" },
   calculator: { icon: Calculator, tint: "#dfeee7", ink: "#26604a" },
-  requests: { icon: Inbox, tint: "#f6eadb", ink: "#805325" },
+  requests: { icon: Inbox, tint: "#eee8dd", ink: "#675640" },
   documents: { icon: FileText, tint: "#f2e7fa", ink: "#75459a" },
   resources: { icon: CalendarRange, tint: "#deeff5", ink: "#286479" },
   ai_tasks: { icon: Sparkles, tint: "#eee8ff", ink: "#614b9b" },

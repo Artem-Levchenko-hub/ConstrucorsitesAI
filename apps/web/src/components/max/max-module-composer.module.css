@@ -296,7 +296,7 @@
 .integrationChoices .choiceArt svg { width: 18px; height: 18px; }
 .integrationChoices .choice:nth-child(2) { --choice-tint: #ede6fa; --choice-ink: #684094; }
 .integrationChoices .choice:nth-child(3) { --choice-tint: #e2f1e9; --choice-ink: #286451; }
-.integrationChoices .choice:nth-child(4) { --choice-tint: #f8ebe0; --choice-ink: #894c32; }
+.integrationChoices .choice:nth-child(4) { --choice-tint: #eee8e2; --choice-ink: #765a48; }
 .demoSetting input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--composer-accent); cursor: pointer; }
 @media (min-width: 1080px) { .choiceGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (pointer: coarse) { .railControls button { width: 44px; height: 44px; } }

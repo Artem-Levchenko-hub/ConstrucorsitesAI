@@ -667,6 +667,7 @@ def test_indeterminate_lifecycle_after_workspace_lock_preserves_capture(tmp_path
 def test_checkpoint_docker_latest_pause_releases_only_obsolete_environment(
     tmp_path, monkeypatch, fake_docker,
 ):
+    prepare_workspace_lock(tmp_path)
     old = archive(tmp_path, "a")
     current = archive(tmp_path, "b")
     editor = archive(tmp_path, "c")

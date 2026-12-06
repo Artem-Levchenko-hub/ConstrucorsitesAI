@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatPanel } from "@/components/workspace/ChatPanel";
 import { MaxStudio } from "@/components/max/MaxStudio";
+import { emptyMaxProjectDraft, startMaxProjectDraft } from "@/lib/max-project-draft";
 import { OWNER_PROFILE_QUERY_KEY, refreshOwnerAfterAcceptedPrompt } from "@/lib/owner-chat-quota";
 import type { Message, User } from "@/lib/api/types";
 
@@ -16,7 +17,10 @@ vi.mock("@/lib/api/max-studio", () => ({ getMaxProjectConfig: async () => ({ con
 vi.mock("@/lib/api/projects", () => ({ listProjects: async () => [{ id: "p", template: "max_miniapp", name: "Сохранённое приложение" }], createProject: mocks.create }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/components/max/MaxStudioHeader", () => ({ MaxStudioHeader: () => null }));
-vi.mock("@/components/max/MaxStudioProjectCard", () => ({ MaxStudioProjectCard: () => <Link href="/max/p/dashboard">Открыть сохранённое приложение</Link> }));
+vi.mock("@/components/max/MaxStudioProjectCard", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/components/max/MaxStudioProjectCard")>(),
+  MaxStudioProjectCard: () => <Link href="/max/p/dashboard">Открыть сохранённое приложение</Link>,
+}));
 vi.mock("sonner", () => ({ toast: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/workspace/ChatMessage", () => ({ ChatMessage: (props: { message: Message; onFix?: (s: string) => void; onSuggest?: (s: string) => void; onRetry?: () => void }) => <article>
   {props.message.content}{props.onFix && <button onClick={() => props.onFix?.("Почини")}>Починить</button>}
@@ -42,7 +46,7 @@ beforeEach(() => {
  profile={...base,user_chat_messages_limit:1,user_chat_messages_remaining:1};mocks.profile.mockImplementation(async()=>profile);mocks.messages.mockResolvedValue([]);mocks.submit.mockResolvedValue(true);
  client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}});container=document.createElement("div");document.body.append(container);root=createRoot(container);
 });
-afterEach(async()=>{await act(async()=>root.unmount());client.clear();container.remove();sessionStorage.clear();window.history.replaceState(null,"","/");});
+afterEach(async()=>{await act(async()=>root.unmount());client.clear();container.remove();sessionStorage.clear();localStorage.clear();window.history.replaceState(null,"","/");});
 
 it("paid edit units unlock an exhausted Free chat without unlocking a new initial generation", async () => {
  profile={...base,user_chat_messages_limit:1,user_chat_messages_remaining:0,generation_credit_units_available:5,generation_initials_available:0};
@@ -103,14 +107,18 @@ it("Free0 permits explicit stable starter replay after unknown outcome and sends
  await render();await act(async()=>{await vi.waitFor(()=>expect(mocks.submit).toHaveBeenCalledTimes(1));});
  expect(mocks.submit).toHaveBeenCalledWith("Сохранённое первое описание","topmix-v1",[],{skipClarify:true,idempotencyKey:"max-starter-p"});
 });
-it("Free0 allows modular creation and applies its limit inside the AI wizard", async () => {
+it("Free0 can choose a modular preset and still sees its limit when opening a legacy draft", async () => {
   profile = { ...profile, user_chat_messages_remaining: 0 };
+  expect(startMaxProjectDraft(base.email, emptyMaxProjectDraft())).toBe(true);
   await render("studio");
+  await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
   expect(container.querySelector('a[aria-label="Создать приложение"]')?.getAttribute("href")).toBe("/max/modules");
   expect(container.querySelector('a[href="/max/p/dashboard"]')).not.toBeNull();
+  expect(container.querySelector('a.max-studio-idea[href="/max/modules?preset=cafe"]')).not.toBeNull();
   expect(container.textContent).not.toContain("Готовое приложение можно настроить и опубликовать");
-  await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
-  await act(async () => container.querySelector<HTMLButtonElement>(".max-studio-idea")!.click());
+  const legacyDraft = container.querySelector<HTMLButtonElement>("[data-project-draft] button");
+  expect(legacyDraft).not.toBeNull();
+  await act(async () => legacyDraft?.click());
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Готовое приложение можно настроить и опубликовать");
   expect(mocks.create).not.toHaveBeenCalled();
 });
