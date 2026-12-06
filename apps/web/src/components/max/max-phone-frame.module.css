@@ -1,0 +1,34 @@
+:where(.frame) {
+  --phone-proportions: 410 / 902;
+  --phone-button-width: 4px;
+  --phone-button-offset: -3px;
+  isolation: isolate;
+  background: var(--phone-frame-background, #0b0b0b);
+  box-shadow:
+    0 12px 28px rgb(23 23 22 / .14),
+    0 2px 7px rgb(23 23 22 / .12),
+    inset 0 0 0 1px rgb(255 255 255 / .16);
+}
+.frame > :is(.upperVolume, .lowerVolume, .power) {
+  position: absolute;
+  inline-size: var(--phone-button-width);
+  background: #30302f;
+  z-index: -1;
+  pointer-events: none;
+}
+.upperVolume, .lowerVolume {
+  inset-inline-start: var(--phone-button-offset);
+  border-start-start-radius: 99px;
+  border-end-start-radius: 99px;
+  box-shadow: inset 1px 0 rgb(255 255 255 / .16);
+}
+.upperVolume { inset-block-start: 17.1%; block-size: 8.4%; }
+.lowerVolume { inset-block-start: 26.8%; block-size: 5.1%; }
+.power {
+  inset-inline-end: var(--phone-button-offset);
+  inset-block-start: 21.7%;
+  block-size: 11.5%;
+  border-start-end-radius: 99px;
+  border-end-end-radius: 99px;
+  box-shadow: inset -1px 0 rgb(255 255 255 / .16);
+}

@@ -15,6 +15,7 @@ import {
   type DemoBooking, type DemoItem, type DemoOrder,
 } from "@/lib/max-composer-demo";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
+import { MaxPhoneFrame } from "./MaxPhoneFrame";
 import { BookingList, CafeOverview, CafeReservation, OrderList, Quantity } from "./MaxModulePreviewFlows";
 import styles from "./max-module-composer.module.css";
 import { ModuleSheet, OrderBreakdown, ProductArt } from "./ModuleSheet";
@@ -178,7 +179,7 @@ export function MaxModulePreview(props: Props) {
 }
 
 function PreviewPhone({ children }: { children: ReactNode }) {
-  return <div className={styles.previewPhone}>
+  return <MaxPhoneFrame className={styles.previewPhone}>
     <div className={styles.phoneDisplay}>
       <div className={styles.phoneStatus} aria-hidden="true">
         <span>09:41</span>
@@ -188,7 +189,7 @@ function PreviewPhone({ children }: { children: ReactNode }) {
       {children}
       <div className={styles.phoneGesture} aria-hidden="true"><span /></div>
     </div>
-  </div>;
+  </MaxPhoneFrame>;
 }
 
 function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, projectData, catalog, manageHref, role, business, scene, restoreScene }: Props & {

@@ -45,6 +45,7 @@ import { VersionImagePreview } from "../workspace/VersionImagePreview";
 import { shortSha } from "@/lib/utils";
 import { MaxVersionRail } from "./MaxVersionRail";
 import { draftPreviewLabel, MaxPreviewDraft, useMaxPreviewDraft } from "./MaxPreviewDraft";
+import { MaxPhoneFrame } from "./MaxPhoneFrame";
 import { MAX_CUSTOMER_VERSIONING } from "@/lib/max-product-policy";
 
 import "./max-live-preview.css";
@@ -730,8 +731,8 @@ export function MaxLivePreview({
               height: DEVICE_HEIGHT * deviceScale,
             }}
           >
-            <div
-              className="max-preview-device-frame absolute left-0 top-0 rounded-[58px] bg-[#0b0b0b] p-[10px] shadow-[0_12px_28px_rgba(23,23,22,.14),0_2px_7px_rgba(23,23,22,.12),inset_0_0_0_1px_rgba(255,255,255,.16)]"
+            <MaxPhoneFrame
+              className="max-preview-device-frame absolute left-0 top-0 rounded-[58px] p-[10px]"
               data-testid="max-live-device"
               style={{
                 width: DEVICE_WIDTH,
@@ -740,10 +741,6 @@ export function MaxLivePreview({
                 transformOrigin: "top left",
               }}
             >
-              <span className="absolute -left-[3px] top-[154px] h-[76px] w-[4px] rounded-l-full bg-[#30302f] shadow-[inset_1px_0_rgba(255,255,255,.16)]" aria-hidden="true" />
-              <span className="absolute -left-[3px] top-[242px] h-[46px] w-[4px] rounded-l-full bg-[#30302f] shadow-[inset_1px_0_rgba(255,255,255,.16)]" aria-hidden="true" />
-              <span className="absolute -right-[3px] top-[196px] h-[104px] w-[4px] rounded-r-full bg-[#30302f] shadow-[inset_-1px_0_rgba(255,255,255,.16)]" aria-hidden="true" />
-
               <div className="max-preview-device-body relative h-full overflow-hidden rounded-[48px] bg-[#111] shadow-[inset_0_0_0_1px_rgba(255,255,255,.08)]">
                 <div className="max-preview-device-status relative z-10 flex items-center justify-between bg-[#111] px-[19px] text-[11px] font-semibold text-white" style={{ height: STATUS_BAR_HEIGHT }}>
                   <span className="min-w-[58px] tracking-[-0.02em]">09:41</span>
@@ -901,7 +898,7 @@ export function MaxLivePreview({
                 </div>
                 <div className="pointer-events-none absolute inset-0 rounded-[48px] ring-1 ring-inset ring-white/10" aria-hidden="true" />
               </div>
-            </div>
+            </MaxPhoneFrame>
           </div>}
         </div>
         {draft.captureAvailable && <button type="button" disabled={draft.isFetching}

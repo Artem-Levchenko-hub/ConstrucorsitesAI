@@ -59,6 +59,8 @@ it.each([false, true])("opens the installation workspace with interface brief=%s
     expect(host.querySelector("h1")?.textContent).toBe("Начнём с основ");
     expect(host.querySelectorAll('[aria-labelledby^="preview-role-"]')).toHaveLength(1);
     expect(host.querySelector("[data-role=customer] header")?.textContent).toBe(project.name);
+    await act(async () => host.querySelector("form")?.requestSubmit());
+    expect(createModuleProject).not.toHaveBeenCalled();
     await act(async () => button("К модулям")?.click());
     expect(host.querySelector("h1")?.textContent).toBe("Выберите модули");
     await act(async () => button("Основное")?.click());
