@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { BellRing, Calculator, CalendarRange, ClipboardList, FileText, Inbox, Sparkles } from "lucide-react";
 import styles from "./module-sheet.module.css";
 
 // Figma Make, module sheets. The studio and the standalone package share this source.
@@ -20,6 +21,15 @@ const sheets = {
 };
 
 const addonSheet = { title: "Дополнительный модуль", aside: "", tint: "#e5eee9", ink: "#245944", art: sheets.orders.art };
+const addonTiles = {
+  forms: { icon: ClipboardList, tint: "#e1ebff", ink: "#245496" },
+  calculator: { icon: Calculator, tint: "#dfeee7", ink: "#26604a" },
+  requests: { icon: Inbox, tint: "#eee8dd", ink: "#675640" },
+  documents: { icon: FileText, tint: "#f2e7fa", ink: "#75459a" },
+  resources: { icon: CalendarRange, tint: "#deeff5", ink: "#286479" },
+  ai_tasks: { icon: Sparkles, tint: "#eee8ff", ink: "#614b9b" },
+  reminders: { icon: BellRing, tint: "#f8e7e6", ink: "#964b4a" },
+};
 
 function moduleSheet(id: string) {
   return Object.hasOwn(sheets, id) ? sheets[id as keyof typeof sheets] : addonSheet;
@@ -31,9 +41,9 @@ export function SheetIcon({ id }: { id: string }) {
 }
 
 export function SheetTile({ id }: { id: string }) {
-  const sheet = moduleSheet(id);
+  const sheet = Object.hasOwn(addonTiles, id) ? addonTiles[id as keyof typeof addonTiles] : moduleSheet(id);
   return <span className={styles.tile} style={{ color: sheet.ink, background: sheet.tint }}>
-    <SheetIcon id={id} />
+    {"icon" in sheet ? <sheet.icon aria-hidden="true" strokeWidth={1.6} /> : <SheetIcon id={id} />}
   </span>;
 }
 
