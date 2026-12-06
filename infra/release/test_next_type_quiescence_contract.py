@@ -280,6 +280,26 @@ class NextTypeSourceClosureTests(unittest.TestCase):
                 ):
                     self.checker._require_reviewed_portable_sources(mixed)
 
+    def test_optional_modules_pin_the_reviewed_registry_with_the_existing_writer_fences(self):
+        previous = self.checker._PORTABLE_QUIESCENCE_PROJECT_PURGE_SOURCES
+        current = self.checker._PORTABLE_QUIESCENCE_OPTIONAL_MODULES_SOURCES
+        registry = "services.module_packages"
+        self.assertEqual(set(current), set(previous))
+        self.assertEqual({name for name in current if current[name] != previous[name]}, {registry})
+        for bundle in (previous, current):
+            self.checker._require_reviewed_portable_sources(bundle)
+            self.assertIn(bundle, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        cafe = self.checker._PORTABLE_QUIESCENCE_CAFE_WORKFLOWS_SOURCES
+        for mixed in (
+            {**cafe, registry: current[registry]},
+            {**current, registry: "0" * 64},
+            {name: digest for name, digest in current.items() if name != registry},
+        ):
+            with self.assertRaisesRegex(
+                self.checker.PhysicalDrainError, "quiescence_unsupported_source",
+            ):
+                self.checker._require_reviewed_portable_sources(mixed)
+
     def test_partial_unknown_and_mixed_successors_do_not_inherit_authority(self):
         for key in self.current:
             for change in ("missing", "foreign"):
