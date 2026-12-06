@@ -144,7 +144,8 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
                 "module_catalog_details", "module_form_requests", "module_form_submissions",
                 "module_forms",
                 "module_online_payments", "module_payments", "module_pickup_notes",
-                "module_reminder_dispatches", "module_reminder_preferences", "module_reminder_settings",
+                "module_reminder_dispatches", "module_reminder_preferences",
+                "module_reminder_settings",
                 "module_resource_reservations", "module_resources",
                 "module_stock_access",
             )
