@@ -95,19 +95,21 @@ class ApiShardTests(unittest.TestCase):
             with self.subTest(groups=groups, required=required), self.assertRaises(ValueError):
                 module.verify_coverage(["a", "b"], groups, required)
 
-    def test_workflow_keeps_thirteen_jobs_and_requires_all_original_critical_files(self):
+    def test_workflow_keeps_the_release_jobs_and_all_original_critical_files(self):
         module = self.module()
         repo = Path(__file__).resolve().parents[2]
         workflow = (repo / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        shard_count = 8
         job_names = re.findall(r"^  ([a-z][a-z-]+):$", workflow.split("jobs:\n", 1)[1], re.MULTILINE)
         self.assertEqual(set(job_names), {"gateway-tests", "api-release-gate", "api-suite",
                                          "orchestrator-release-gate", "web", "py-syntax",
                                          "image-build", "workflow-lint"})
         self.assertEqual(len(job_names), 8)
-        self.assertIn("shard: [1, 2, 3, 4, 5, 6]", workflow)
+        self.assertIn(f"shard: {list(range(1, shard_count + 1))}", workflow)
+        self.assertIn(f"--shards {shard_count} --shard ", workflow)
         start = workflow.index("      - name: Verify release-critical files remain in the complete API suite")
         step = workflow[start:workflow.index("      - name:", start + 1)]
-        self.assertIn("--shards 6 --verify-coverage --require-files", step)
+        self.assertIn(f"--shards {shard_count} --verify-coverage --require-files", step)
         self.assertNotIn("pytest", step)
         required = re.findall(r"tests/test_[a-zA-Z0-9_]+\.py", step)
         metadata = json.loads(Path(__file__).with_name("api-test-timings.json").read_text(encoding="utf-8"))
@@ -118,13 +120,13 @@ class ApiShardTests(unittest.TestCase):
         api = repo / "apps/api"
         names = sorted("tests/" + path.name for path in (api / "tests").glob("test_*.py"))
         weights = module.load_weights(Path(__file__).with_name("api-test-timings.json"), api, names)
-        groups = module.partition(names, 6, weights)
+        groups = module.partition(names, shard_count, weights)
         module.verify_coverage(names, groups, required)
-        result = subprocess.run([sys.executable, str(Path(module.__file__)), "--shards", "6",
+        result = subprocess.run([sys.executable, str(Path(module.__file__)), "--shards", str(shard_count),
                                  "--verify-coverage", "--require-files", *required],
                                 cwd=api, check=True, capture_output=True, text=True, timeout=10)
         self.assertEqual(json.loads(result.stdout), {"status": "complete_api_shard_coverage",
-                                                   "files": len(names), "shards": 6,
+                                                   "files": len(names), "shards": shard_count,
                                                    "required_files": 68})
         # The duplicate invocation adds no different API-level environment contract.
         gate = workflow.split("  api-release-gate:\n", 1)[1].split("  api-suite:\n", 1)[0]
