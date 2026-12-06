@@ -173,7 +173,7 @@ describe("Integration Hub implementation handoff", () => {
     expect(container.textContent).not.toContain("Подключено");
     expect(container.textContent).toContain("Требуется настройка");
   });
-  it("offers only the four supported services and preserves hidden connection records", async () => {
+  it("offers only YooKassa for new connections and preserves saved connection records", async () => {
     const providers: IntegrationProvider[] = [
       provider,
       { ...provider, key: "moysklad", name: "МойСклад", category: "inventory" },
@@ -182,15 +182,13 @@ describe("Integration Hub implementation handoff", () => {
       ...["bitrix24", "iiko", "rkeeper", "one_c", "yclients", "cdek", "future_service"].map(key => ({ ...provider, key, name: key, category: "booking" as const })),
       { ...provider, key: "llmgw", name: "ИИ", category: "ai", connection_mode: "platform", enabled: true },
     ];
-    const saved = [{ ...connection, provider: "bitrix24" }, connection];
+    const saved = [{ ...connection, provider: "bitrix24" }, { ...connection, provider: "moysklad", bound_to_project: false }, connection];
     await render(saved, providers);
-    expect([...container.querySelectorAll("h3")].map(el => el.textContent)).toEqual(["ЮKassaПодключено к приложению", "МойСклад", "amoCRM", "Яндекс Метрика"]);
+    expect([...container.querySelectorAll("h3")].map(el => el.textContent)).toEqual(["ЮKassaПодключено к приложению"]);
     expect(button("ИИ")).toBeUndefined();
     expect(button("Запись")).toBeUndefined();
-    expect(container.querySelector(".max-integration-overview")?.textContent).toContain("1 из 4");
-    await click("CRM");
-    expect([...container.querySelectorAll("h3")].map(el => el.textContent)).toEqual(["amoCRM"]);
-    await click("Все сервисы");
+    expect(container.querySelector(".max-integration-overview")?.textContent).toContain("1 из 1");
+    expect(button("CRM")).toBeUndefined();
     const search = container.querySelector<HTMLInputElement>('input[aria-label="Найти сервис"]')!;
     await act(async () => input(search, "bitrix24"));
     expect(container.textContent).toContain("Ничего не найдено");

@@ -96,7 +96,8 @@ const providerIcons: Record<string, LucideIcon> = {
 };
 
 // The public selector is intentionally narrower than the stored connection catalog.
-const offeredProviderKeys = new Set(["moysklad", "amocrm", "yandex_metrica", "yookassa"]);
+const offeredProviderKeys = new Set(["yookassa"]);
+const existingProviderKeys = new Set(["moysklad", "amocrm", "yandex_metrica"]);
 const providerChoiceClassName = "max-integration-provider-action max-integration-provider-choice";
 
 const readyForImplementation = (
@@ -167,8 +168,12 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
     retry: false,
   });
   const offeredProviders = useMemo(
-    () => (catalog.data?.providers ?? []).filter(provider => offeredProviderKeys.has(provider.key)),
-    [catalog.data?.providers],
+    () => {
+      const connected = new Set(catalog.data?.connections.filter(item => item.bound_to_project).map(item => item.provider));
+      return (catalog.data?.providers ?? []).filter(provider => offeredProviderKeys.has(provider.key)
+        || (existingProviderKeys.has(provider.key) && connected.has(provider.key)));
+    },
+    [catalog.data?.connections, catalog.data?.providers],
   );
   const recommendedPack = catalog.data?.recommended_pack;
   const canOfferPack = Boolean(recommendedPack?.provider_keys.length

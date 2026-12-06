@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, BriefcaseBusiness, Check, Circle, LayoutDashboard, LoaderCircle, Palette, Rocket, Smartphone, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, BriefcaseBusiness, Check, ChevronDown, Circle, LayoutDashboard, LoaderCircle, Palette, Rocket, Smartphone, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import {
@@ -11,6 +12,7 @@ import {
   type ModuleAppearanceCatalog, type ModuleProject, type ModuleTheme,
 } from "@/lib/api/max-module-projects";
 import { compileComposition, integrations, modules, presets } from "@/lib/max-composer";
+import { installPreviewSessionRenewal } from "@/lib/max-preview-session-renewal";
 import { MaxLaunchPanel } from "./MaxLaunchPanel";
 import { useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
 import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
@@ -139,7 +141,7 @@ function InstalledModules({ record, projectPath }: { record: ModuleProject; proj
   </>;
 }
 
-function SavedModuleProjectPreview({ record }: { record: ModuleProject }) {
+function SavedModuleProjectPreview({ record, team = false }: { record: ModuleProject; team?: boolean }) {
   const { data } = useQuery(moduleThemeQuery(record.id));
   const theme = data?.theme;
   const hasAppearance = Boolean(theme?.palette_id || theme?.typography_id);
@@ -151,12 +153,12 @@ function SavedModuleProjectPreview({ record }: { record: ModuleProject }) {
         Повторить загрузку
       </Button>
     </div>}
-    <ModuleProjectPreview record={record} theme={theme} appearanceCatalog={appearance.data} />
+    <ModuleProjectPreview record={record} team={team} theme={theme} appearanceCatalog={appearance.data} />
   </>;
 }
 
-function ModuleProjectPreview({ record, theme, appearanceCatalog, appearanceStage = false }: {
-  record: ModuleProject; theme?: ModuleTheme; appearanceCatalog?: ModuleAppearanceCatalog; appearanceStage?: boolean;
+function ModuleProjectPreview({ record, theme, appearanceCatalog, appearanceStage = false, team = false }: {
+  record: ModuleProject; theme?: ModuleTheme; appearanceCatalog?: ModuleAppearanceCatalog; appearanceStage?: boolean; team?: boolean;
 }) {
   const design = useQuery(moduleInterfaceQuery(record));
   const hasCatalog = record.composition.modules.includes("catalog");
@@ -170,7 +172,9 @@ function ModuleProjectPreview({ record, theme, appearanceCatalog, appearanceStag
     retry: false,
   });
   const projectPath = `/max/modules/${encodeURIComponent(record.id)}`;
-  return <MaxModulePreview manageHref={projectPanel(projectPath, "operations")} layout={appearanceStage ? "draft" : "project"}
+  const manageHref = projectPanel(projectPath, "operations");
+  return <MaxModulePreview manageHref={team ? undefined : manageHref} catalogHref={team ? undefined : `${manageHref}&section=catalog`}
+    layout={appearanceStage ? "draft" : team ? "team" : "project"}
     projectName={record.name} preset={record.composition.preset} projectData appearanceStage={appearanceStage}
     composition={compileComposition(record.composition)} design={design.data?.design} theme={theme} appearanceCatalog={appearanceCatalog}
     catalog={hasCatalog ? {
@@ -184,14 +188,34 @@ function ModuleProjectPreview({ record, theme, appearanceCatalog, appearanceStag
       more: catalog.hasNextPage ? () => void catalog.fetchNextPage() : undefined,
       loadingMore: catalog.isFetchingNextPage,
     } : undefined}
-    action={!appearanceStage && <div className={styles.previewActions}>
+    action={!appearanceStage && !team && <div className={styles.previewActions}>
       <Button asChild variant="outline"><a href="#module-interface-title"><Sparkles aria-hidden="true" />ИИ-фронтенд</a></Button>
       <Button asChild variant="outline"><Link href={projectPanel(projectPath, "appearance")}><Palette aria-hidden="true" />Оформление</Link></Button>
       <Button asChild><Link href={projectPanel(projectPath, "publish")}><Rocket aria-hidden="true" />К публикации</Link></Button>
     </div>} />;
 }
 
-function ModuleAdminCabinet({ record }: { record: ModuleProject }) {
+type CabinetSection = "team" | "catalog";
+
+function ModuleCabinetFrame({ projectId, session, section }: {
+  projectId: string; session: Awaited<ReturnType<typeof openModulePreview>>; section: CabinetSection;
+}) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [started, setStarted] = useState(false);
+  const origin = new URL(session.url).origin;
+  useLayoutEffect(() => installPreviewSessionRenewal({
+    window, origin, frame: () => frame.current?.contentWindow,
+    mint: () => openModulePreview(projectId),
+  }), [origin, projectId]);
+  const path = section === "team" ? "/?section=team#module-team" : "/?section=catalog";
+  // Establish the signed owner session before entering a management section.
+  return <iframe ref={frame} title="Кабинет администратора" className={styles.installedPreview}
+    src={started ? `${origin}${path}` : session.url} referrerPolicy="no-referrer"
+    onLoad={started ? undefined : () => setStarted(true)} />;
+}
+
+function ModuleAdminCabinet({ record, section }: { record: ModuleProject; section: CabinetSection }) {
+  const [showScreens, setShowScreens] = useState(false);
   const session = useQuery({
     queryKey: ["max-module-live-preview", record.id, record.snapshot_id],
     queryFn: () => openModulePreview(record.id),
@@ -201,10 +225,14 @@ function ModuleAdminCabinet({ record }: { record: ModuleProject }) {
     retry: false,
   });
   return <section className={styles.workPanel} aria-labelledby="module-preview-heading">
-    <div>
-      <h2 id="module-preview-heading">Кабинет администратора</h2>
-      <p>Изменения здесь сохраняются в данных проекта.</p>
-    </div>
+    <header>
+      <h2 id="module-preview-heading">{section === "team" ? "Доступ команды в MAX" : "Каталог приложения"}</h2>
+      {section === "team" && <p>Добавьте участника по числовому MAX ID и выберите роль.</p>}
+    </header>
+    {section === "team" && <details className={styles.roleDisclosure} onToggle={event => setShowScreens(event.currentTarget.open)}>
+      <summary><Smartphone aria-hidden="true" />Экраны сотрудника и администратора в MAX<ChevronDown aria-hidden="true" /></summary>
+      {showScreens && <SavedModuleProjectPreview record={record} team />}
+    </details>}
     <div className={styles.frameStage}>
       {session.isFetching || session.isPending ? <div className={styles.previewWait} role="status">
         <LoaderCircle aria-hidden="true" className={styles.installationSpinner} />
@@ -212,7 +240,7 @@ function ModuleAdminCabinet({ record }: { record: ModuleProject }) {
       </div> : session.isError ? <div className={styles.previewWait}>
         <p role="alert">{describeApiError(session.error, "Не удалось подключиться к приложению.")}</p>
         <Button size="lg" variant="outline" onClick={() => void session.refetch()}>Повторить подключение</Button>
-      </div> : <iframe title="Кабинет администратора" className={styles.installedPreview} src={session.data.url} referrerPolicy="no-referrer" />}
+      </div> : <ModuleCabinetFrame projectId={record.id} session={session.data} section={section} />}
     </div>
   </section>;
 }
@@ -241,6 +269,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
     onError: () => client.invalidateQueries({ queryKey: key }),
   });
   const record = project.data;
+  const cabinetSection = searchParams.get("section") === "catalog" && record?.composition.modules.includes("catalog") ? "catalog" : "team";
   const state = record?.state;
   const error = state === "ready" ? project.error
     : state === "preparing" ? null : install.error;
@@ -273,7 +302,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
         <div className={styles.projectContent}>
           {section.id === "overview" && <WorkspaceOverview record={record} base={base} />}
           {section.id === "app" && <SavedModuleProjectPreview key={`${record.id}:${record.snapshot_id}`} record={record} />}
-          {section.id === "operations" && <ModuleAdminCabinet key={`${record.id}:${record.snapshot_id}`} record={record} />}
+          {section.id === "operations" && <ModuleAdminCabinet key={`${record.id}:${record.snapshot_id}`} record={record} section={cabinetSection} />}
           {section.id === "app" && <MaxModuleInterfaceEditor key={record.snapshot_id} project={record} />}
           {section.id === "appearance" && <section aria-labelledby="module-appearance-title">
             <header className={styles.builderHeading}>

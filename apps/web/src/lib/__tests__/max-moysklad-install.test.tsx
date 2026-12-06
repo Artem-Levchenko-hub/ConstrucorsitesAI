@@ -33,6 +33,7 @@ afterEach(() => { act(() => root.unmount()); client.clear(); container.remove();
 function button(label: string) { return Array.from(container.querySelectorAll("button")).find(el => el.textContent?.trim() === label); }
 async function click(label: string) { expect(button(label)).toBeDefined(); await act(async () => button(label)!.click()); }
 async function render(mode: IntegrationProvider["connection_mode"] = "partner", projectId = "selected-project", returned = false, connections: AppIntegration[] = []) {
+  if (!returned) window.history.replaceState({}, "", `/max/${projectId}/integrations?integration=moysklad`);
   const data: IntegrationCatalog = { providers: [{ ...provider, connection_mode: mode }], connections, recommended_pack: {
     key: "fixture", title: "", description: "", provider_keys: [], bound_count: 0, reusable_count: 0,
   } };
@@ -40,7 +41,6 @@ async function render(mode: IntegrationProvider["connection_mode"] = "partner", 
   await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(FigmaIntegrationHub, {
     projectId, projectName: "Выбранный проект", embedded: true,
   }))));
-  if (!returned) await click("Подключить");
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
 }
 it("reopens native setup on the validated return route for the currently selected project without automatic claim", async () => {

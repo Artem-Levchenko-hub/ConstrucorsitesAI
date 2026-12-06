@@ -136,9 +136,9 @@ export function CafeReservation({ bookings, closed, service, reserve, cancel, mi
   </>;
 }
 
-export function CafeOverview({ catalog, empty, booking, payments, orders, bookings, revenue, navigate, manageHref }: {
+export function CafeOverview({ catalog, empty, booking, payments, orders, bookings, revenue, navigate, manageHref, catalogHref = manageHref }: {
   catalog: boolean; empty: boolean; booking: boolean; payments: boolean; orders?: DemoOrder[];
-  bookings: DemoBooking[]; revenue: number; navigate: (page: ModuleId) => void; manageHref?: string;
+  bookings: DemoBooking[]; revenue: number; navigate: (page: ModuleId) => void; manageHref?: string; catalogHref?: string;
 }) {
   const reservations = bookings.filter(b => !b.cancelled);
   const orderCount = orders?.filter(order => order.status !== "cancelled").length ?? 0;
@@ -146,7 +146,7 @@ export function CafeOverview({ catalog, empty, booking, payments, orders, bookin
   return <>
     {catalog && empty && <div className={styles.review}>
       <strong>Наполните меню</strong><p>У гостей пока нет доступных позиций.</p>
-      {manageHref && <a className={styles.previewPrimary} href={manageHref}>Добавить первую позицию<ArrowRight aria-hidden="true" /></a>}
+      {catalogHref && <a className={styles.previewPrimary} href={catalogHref}>Добавить первую позицию<ArrowRight aria-hidden="true" /></a>}
     </div>}
     {activity ? <>
       <h5>За время предпросмотра</h5>

@@ -9,7 +9,7 @@ import {
   actOnModuleUpdate, getModuleUpdate, moduleProjectQueryKey, moduleThemeQuery, prepareModuleUpdate, type ModuleProject,
 } from "@/lib/api/max-module-projects";
 import type { RestoreOperation } from "@/lib/api/restorations";
-import { compileComposition, integrations, modules } from "@/lib/max-composer";
+import { availableIntegrations, compileComposition, modules } from "@/lib/max-composer";
 import styles from "./max-module-composer.module.css";
 
 const waiting = {
@@ -109,10 +109,12 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
   const busy = prepare.isPending || finish.isPending;
   const compiled = compileComposition(selection);
   const availableModules = modules.filter(item => !project.composition.modules.includes(item.id));
+  const newIntegrations = availableIntegrations.filter(item => !project.composition.integrations.includes(item.id));
   const options = [
     { group: "modules", label: "Модули", values: availableModules.filter(item => !item.addon) },
     { group: "modules", label: "Дополнительные модули", values: availableModules.filter(item => item.addon) },
-    { group: "integrations", label: "Сервисы", values: integrations.filter(item => !project.composition.integrations.includes(item.id)) },
+    { group: "integrations", label: "Уведомления", values: newIntegrations.filter(item => item.id === "max-notifications") },
+    { group: "integrations", label: "Сервисы", values: newIntegrations.filter(item => item.id !== "max-notifications") },
   ] as const;
   const changed = compiled.selectedModules.length !== project.composition.modules.length
     || compiled.selectedIntegrations.length !== project.composition.integrations.length;

@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Boxes, Check, ChevronLeft, ChevronRight, CreditCard, ImagePlus, LockKeyhole, MessageSquare, Plus, Utensils, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, CreditCard, ImagePlus, Link2, LockKeyhole, MessageSquare, Plus, X } from "lucide-react";
 import { SheetTile } from "./ModuleSheet";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
@@ -14,7 +14,7 @@ import {
 import { createModuleProject, installModuleProject, moduleProjectQueryKey, type ModuleProjectAppearance } from "@/lib/api/max-module-projects";
 import { moduleColorContrastHint, readableModuleColors } from "@/lib/max-module-colors";
 import {
-  compileComposition, integrations, moduleInterfaceBriefLimit, modules, presets,
+  availableIntegrations, compileComposition, moduleInterfaceBriefLimit, modules, presets,
   saveModuleInterfaceBrief, selectionForPreset,
   type ComposerSelection, type IntegrationId, type ModuleId, type PresetId,
 } from "@/lib/max-composer";
@@ -36,7 +36,10 @@ const moduleGroups = {
   modules: { id: "composer-modules-title", title: "Модули приложения", items: modules.filter(module => !module.addon) },
   addons: { id: "composer-addons-title", title: "Дополнительные модули", items: modules.filter(module => module.addon) },
 };
-const integrationIcons = { "max-notifications": MessageSquare, yookassa: CreditCard, moysklad: Boxes, iiko: Utensils } satisfies Record<IntegrationId, typeof MessageSquare>;
+const connectionGroups = [
+  { heading: "Уведомления", id: "composer-notifications-title", icon: MessageSquare, integration: "max-notifications" },
+  { heading: "Интеграции", id: "composer-integrations-title", icon: CreditCard, integration: "yookassa" },
+] as const;
 const draftTitles: Record<PresetId, string> = {
   cafe: "Хороший день начинается с кофе",
   retail: "Ваша новая любимая вещь",
@@ -102,6 +105,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
   const preset = presets.find(item => item.id === (presetId ?? "cafe")) ?? presets[0];
   const selection = fields.selection ?? selectionForPreset(preset);
   const composition = compileComposition(selection);
+  const savedConnections = composition.selectedIntegrations.filter(item => !availableIntegrations.includes(item));
   const stageIndex = stages.findIndex(item => item.id === stage);
   const currentStage = stages[stageIndex] ?? stages[0];
   const previousStage = stages[stageIndex - 1];
@@ -344,17 +348,27 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
                       requiredBy={requiredBy} onChange={enabled => updateModule(module.id, enabled)} />;
                   })}</div>
                 </section>
-                {stage === "addons" && <section aria-labelledby="composer-integrations-title" className={styles.settings}>
-                  <header><h2 id="composer-integrations-title">Интеграции</h2>{composition.selectedIntegrations.length > 0 && (
-                    <span>Выбрано {composition.selectedIntegrations.length}</span>)}</header>
-                  <p>Аккаунты сервисов подключаются в настройках проекта после сборки.</p>
-                  <div className={`${styles.choiceGrid} ${styles.integrationChoices}`}>{integrations.map(integration => {
-                    const Icon = integrationIcons[integration.id];
-                    return <ComposerChoice key={integration.id} icon={<Icon />} name={integration.name} summary={integration.summary}
-                      checked={selection.integrations.includes(integration.id)}
-                      onChange={enabled => updateIntegration(integration.id, enabled)} />;
-                  })}</div>
-                </section>}
+                {stage === "addons" && connectionGroups.map(({ id, heading, icon: Icon, integration: key }) => (
+                  <section key={id} aria-labelledby={id} className={styles.settings}>
+                    <header><h2 id={id}>{heading}</h2></header>
+                    <div className={`${styles.choiceGrid} ${styles.integrationChoices}`}>
+                      {availableIntegrations.filter(item => item.id === key).map(item => <ComposerChoice key={item.id}
+                        icon={<Icon />} name={item.name} summary={item.summary} checked={selection.integrations.includes(item.id)}
+                        onChange={enabled => updateIntegration(item.id, enabled)} />)}
+                    </div>
+                  </section>
+                ))}
+                {stage === "addons" && savedConnections.length > 0 && (
+                  <section aria-labelledby="composer-saved-connections" className={styles.settings}>
+                    <header><h2 id="composer-saved-connections">Ранее выбранные подключения</h2></header>
+                    <div className={`${styles.choiceGrid} ${styles.integrationChoices}`}>
+                      {savedConnections.map(item => (
+                        <ComposerChoice key={item.id} icon={<Link2 />} name={item.name} summary={item.summary}
+                          checked onChange={enabled => updateIntegration(item.id, enabled)} />
+                      ))}
+                    </div>
+                  </section>
+                )}
               </div>}
               {stage === "appearance" && <MaxModuleAppearancePicker catalog={catalog} selection={appearance} onChange={applyAppearance} allowCustom />}
               {stage === "preview" && (

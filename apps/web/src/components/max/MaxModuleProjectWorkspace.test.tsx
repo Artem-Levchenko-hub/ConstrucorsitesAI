@@ -215,6 +215,8 @@ it("shows all three configured roles on the installed project and opens the live
     const screens = [...host.querySelectorAll('section[aria-labelledby^="preview-role-"]')];
     expect(screens.map(screen => screen.querySelector("h3")?.textContent)).toEqual(["Клиент", "Сотрудник", "Администратор"]);
     expect(screens[0].querySelector("h4")?.textContent).toBe("Завтрак в кафе");
+    await vi.waitFor(() => expect([...screens[2].querySelectorAll("a")].find(link => link.textContent === "Добавить первую позицию")
+      ?.getAttribute("href")).toBe("/max/modules/live-cafe?view=operations&section=catalog"));
     expect(screens[0].textContent).toContain("Столик на двоих");
     expect(screens[0].querySelector('nav button:nth-child(2)')?.textContent).toBe("Корзина");
     expect(host.textContent).not.toContain("Не применено");
@@ -275,13 +277,29 @@ it("shows all three configured roles on the installed project and opens the live
       expect(host.textContent).toContain("Подключаем кабинет");
       expect(host.querySelector("button")).toBeNull();
     });
-    await act(async () => connect({ url: "https://example.test/cabinet", expires_at: "2027-01-01T10:00:00Z" }));
+    const bootstrapUrl = "https://example.test/api/omnia/preview-session?signature=test";
+    await act(async () => connect({ url: bootstrapUrl, expires_at: "2027-01-01T10:00:00Z" }));
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect(host.querySelector("iframe")?.getAttribute("src")).toBe("https://example.test/cabinet");
+      expect(host.querySelector("iframe")?.getAttribute("src")).toBe(bootstrapUrl);
     });
-    expect(host.querySelector("iframe")?.title).toBe("Кабинет администратора");
+    const frame = host.querySelector("iframe")!;
+    expect(frame.title).toBe("Кабинет администратора");
+    await act(async () => frame.dispatchEvent(new Event("load")));
+    expect(frame.src).toBe("https://example.test/?section=team#module-team");
     expect(request).toHaveBeenCalledTimes(2);
+
+    const details = host.querySelector<HTMLDetailsElement>("details")!;
+    expect(details.open).toBe(false);
+    expect(host.querySelector('[data-preview-layout="team"]')).toBeNull();
+    await act(async () => {
+      details.open = true;
+      details.dispatchEvent(new Event("toggle"));
+    });
+    const roleButtons = host.querySelectorAll('[aria-label="Чей экран показать"] button');
+    expect([...roleButtons].map(button => button.textContent)).toEqual(["Сотрудник", "Администратор"]);
+    await act(async () => (roleButtons[1] as HTMLButtonElement).click());
+    expect(roleButtons[1].getAttribute("aria-pressed")).toBe("true");
 
     catalog.mockClear();
     catalog.mockResolvedValue({ items: [], next_cursor: null });

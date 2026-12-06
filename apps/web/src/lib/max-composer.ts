@@ -80,6 +80,8 @@ export const integrations: readonly IntegrationDefinition[] = [
   { id: "iiko", name: "iiko", summary: "Импорт меню в каталог", requires: ["catalog"] },
 ];
 
+export const availableIntegrations = integrations.filter(({ id }) => id === "max-notifications" || id === "yookassa");
+
 type PresetDefinition = { id: PresetId; name: string; summary: string; recommended: readonly ModuleId[] };
 
 export const presets: readonly [PresetDefinition, ...PresetDefinition[]] = [

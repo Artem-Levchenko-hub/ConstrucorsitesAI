@@ -60,7 +60,7 @@ type Props = {
   appearance?: ModuleProjectAppearance;
   appearanceCatalog?: ModuleAppearanceCatalog;
   appearanceStage?: boolean;
-  layout?: "draft" | "project";
+  layout?: "draft" | "project" | "team";
   phoneDevice?: "iphone-15-pro";
   projectData?: boolean;
   logo?: string;
@@ -68,6 +68,7 @@ type Props = {
   action?: ReactNode;
   catalog?: PreviewCatalog;
   manageHref?: string;
+  catalogHref?: string;
 };
 
 function legacyPreviewColors({ accent, surface }: ModuleCustomColors) {
@@ -134,14 +135,15 @@ function useDemoBusiness() {
 export function MaxModulePreview(props: Props) {
   const business = useDemoBusiness();
   const [scene, setScene] = useState<PreviewScene>("app");
-  const [phone, setPhone] = useState<ComposerRole>("customer");
   const draft = props.layout === "draft";
   const project = props.layout === "project";
+  const team = props.layout === "team";
+  const [phone, setPhone] = useState<ComposerRole>(team ? "staff" : "customer");
   const projectData = project || props.projectData;
   const appearance = props.appearance ?? props.theme;
   const palette = props.appearanceCatalog?.palettes.find(item => item.id === appearance?.palette_id);
   const typography = props.appearanceCatalog?.typography.find(item => item.id === appearance?.typography_id);
-  const roles = draft ? (["customer"] as const) : composerRoles;
+  const roles = draft ? (["customer"] as const) : team ? (["staff", "admin"] as const) : composerRoles;
   return <section className={styles.preview} aria-labelledby="module-preview-title" data-preset={props.preset}
     data-project-preview={project} data-preview-layout={props.layout} data-preview-palette={palette?.id}
     data-preview-typography={typography?.id} data-appearance-preview={props.appearanceStage || undefined}
@@ -191,7 +193,7 @@ function PreviewPhone({ children, device }: { children: ReactNode; device: Props
   </MaxPhoneFrame>;
 }
 
-function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, phoneDevice, projectData, catalog, manageHref, role, business, scene, restoreScene }: Props & {
+function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, phoneDevice, projectData, catalog, manageHref, catalogHref, role, business, scene, restoreScene }: Props & {
   role: ComposerRole;
   business: ReturnType<typeof useDemoBusiness>;
   scene: PreviewScene;
@@ -481,7 +483,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           </div>}
         {isAdmin ? <CafeOverview catalog={has("catalog")} empty={showEmptyCatalog}
           booking={has("booking")} payments={has("payments")} orders={has("cart") ? orders : undefined}
-          bookings={has("booking") ? bookings : []} revenue={revenue} manageHref={manageHref}
+          bookings={has("booking") ? bookings : []} revenue={revenue} manageHref={manageHref} catalogHref={catalogHref}
           navigate={page => navigate(page === "cart" ? historyPage : page)} /> : <>
           {has("cart") && openOrders.length > 0 && <>
             <h5>В работе · {openOrders.length}</h5>
