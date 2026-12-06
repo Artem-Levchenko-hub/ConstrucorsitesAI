@@ -130,6 +130,9 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
                 INSERT INTO module_bookings (slot_id,customer_id)
                   SELECT id, 'customer' FROM reserved;
             """)
+            # Match both catalog connections used by publication migration.
+            await live.execute("SET search_path = pg_catalog")
+            await draft.execute("SET search_path = pg_catalog")
             published, proposed = Session(live), Session(draft)
             old = await asyncio.to_thread(read_catalog, published)
             target = await asyncio.to_thread(read_catalog, proposed)
@@ -167,7 +170,7 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
             statements = tuple(pending[path] for path, _ in plan.migrations)
             await live.execute("BEGIN")
             await live.execute(_transition_sql(statements, plan))
-            await live.execute("REVOKE INSERT ON module_payments FROM omnia_project_runtime")
+            await live.execute("REVOKE INSERT ON public.module_payments FROM omnia_project_runtime")
             with pytest.raises(MigrationIOError, match="runtime_grants_unconfirmed"):
                 await asyncio.to_thread(_record_module_migrations, published, plan, applied)
             await live.execute("ROLLBACK")
@@ -180,7 +183,9 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
             assert await asyncio.to_thread(row_proofs, published, old) == digest
             for table in plan.new_tables:
                 # Restoration applies these same SQL files before copying the earlier business data.
-                assert await live.fetchval(f'SELECT EXISTS(SELECT 1 FROM "{table}")') is False
+                assert await live.fetchval(
+                    f'SELECT EXISTS(SELECT 1 FROM public."{table}")'
+                ) is False
             await asyncio.to_thread(_record_module_migrations, published, plan, applied)
             await live.execute("COMMIT")
             assert await asyncio.to_thread(_ledger, published) == applied | dict(plan.migrations)

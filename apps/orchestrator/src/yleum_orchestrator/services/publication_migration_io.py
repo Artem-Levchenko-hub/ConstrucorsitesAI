@@ -280,10 +280,11 @@ def _transition_sql(statements: tuple[str, ...], module: ModulePublicationPlan |
     tables = ",".join("public." + identifier(name) for name in module.new_tables)
     # Apply the runtime privileges of a normal module installation explicitly.
     # The restored verification copy has no archived default ACLs.
+    # Restore the catalog path so foreign keys are qualified as in the rehearsed snapshot.
     return (
         f"SET LOCAL ROLE {PROJECT_OWNER_ROLE}; SET LOCAL search_path=public,pg_catalog;"
         f"{sql} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE {tables} "
-        f"TO {PROJECT_RUNTIME_ROLE}; RESET ROLE; SET LOCAL search_path=pg_catalog,public;"
+        f"TO {PROJECT_RUNTIME_ROLE}; RESET ROLE; SET LOCAL search_path=pg_catalog;"
     )
 
 
