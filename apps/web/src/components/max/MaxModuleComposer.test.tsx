@@ -34,7 +34,8 @@ it.each([false, true])("opens the installation workspace with interface brief=%s
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const button = (name: string) => [...host.querySelectorAll("button")].find(node => node.textContent?.trim() === name);
+  const button = (name: string) => [...host.querySelectorAll("button")].find(node =>
+    (node.getAttribute("aria-label") ?? node.textContent?.trim()) === name);
   const brief = withBrief ? "Покажи блюда плиткой и вынеси корзину вниз." : "";
   const intentKey = "yleum:module-composer:v1:composer-flow-fixture:create";
   const priorRequest = "12345678-9abc-4def-8012-3456789abcde";
@@ -55,9 +56,13 @@ it.each([false, true])("opens the installation workspace with interface brief=%s
         changeText(prompt, brief);
       }
     });
-    expect(host.querySelector("#composer-brief-title")?.textContent).toBe("ИИ-фронтенд");
+    expect(host.querySelector("h1")?.textContent).toBe("Начнём с основ");
     expect(host.querySelectorAll('[aria-labelledby^="preview-role-"]')).toHaveLength(1);
     expect(host.querySelector("[data-role=customer] header")?.textContent).toBe(project.name);
+    await act(async () => button("К модулям")?.click());
+    expect(host.querySelector("h1")?.textContent).toBe("Выберите модули");
+    await act(async () => button("Основное")?.click());
+    expect(host.querySelector<HTMLInputElement>("#module-project-name")?.value).toBe(project.name);
     await act(async () => button("Предпросмотр")?.click());
     expect(host.querySelector("h1")?.textContent).toBe("Ваше приложение в действии");
     expect(createModuleProject).not.toHaveBeenCalled();
@@ -91,6 +96,7 @@ it("offers add-ons separately and selects only the required form with the calcul
     await act(async () => root.render(<QueryClientProvider client={client}>
       <MaxModuleComposer email="owner@example.test" ownerKey="composer-addons-fixture" />
     </QueryClientProvider>));
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Модули"]')?.click());
     const addons = host.querySelector('[aria-labelledby="composer-addons-title"]')!;
     const checkbox = (name: string) => addons.querySelector<HTMLInputElement>(`[aria-label="${name}"]`)!;
     expect(addons.querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(0);
@@ -137,7 +143,8 @@ it("retries the catalog, restores appearance per owner, and reuses a create rece
   const render = async (owner: string, browser: number) => await act(async () => root.render(<QueryClientProvider client={client}>
     <MaxModuleComposer key={browser} email="owner@example.test" ownerKey={owner} />
   </QueryClientProvider>));
-  const button = (name: string, parent: ParentNode = host) => [...parent.querySelectorAll("button")].find(node => node.textContent?.trim() === name);
+  const button = (name: string, parent: ParentNode = host) => [...parent.querySelectorAll("button")].find(node =>
+    (node.getAttribute("aria-label") ?? node.textContent?.trim()) === name);
   const click = async (name: string, parent?: ParentNode) => {
     const item = button(name, parent);
     expect(item).toBeDefined();
@@ -153,8 +160,9 @@ it("retries the catalog, restores appearance per owner, and reuses a create rece
   try {
     await render(ownerKey, 1);
     await enterName();
+    await click("К модулям");
     await click("К оформлению");
-    expect(document.activeElement?.textContent).toBe("Оформление");
+    expect(document.activeElement?.textContent).toBe("Настройте стиль");
     await act(async () => vi.waitFor(() => expect(catalog).toHaveBeenCalledTimes(1)));
     await vi.waitFor(async () => {
       await act(async () => {});
@@ -171,7 +179,16 @@ it("retries the catalog, restores appearance per owner, and reuses a create rece
     expect(radio("mocha")).toBeNull();
     await click("Показать все (7)");
     await choose("mocha");
+    await click("Живое превью");
+    expect(button("Живое превью")?.getAttribute("aria-pressed")).toBe("true");
+    await click("Настройки");
+    expect(radio("mocha")?.checked).toBe(true);
     await click("Свернуть список");
+    await click("Живое превью");
+    await click("Модули");
+    await click("К оформлению");
+    expect(button("Настройки")?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement?.textContent).toBe("Настройте стиль");
     expect(radio("mocha")?.checked).toBe(true);
     await click("Тройки");
     await choose("espresso");
@@ -193,7 +210,7 @@ it("retries the catalog, restores appearance per owner, and reuses a create rece
     await render(ownerKey, 3);
     expect(preview()?.dataset.previewPalette).toBe("espresso");
     await enterName();
-    await click("К оформлению");
+    await click("Оформление");
     expect(radio("espresso")?.checked).toBe(true);
     expect(radio("lora-onest")?.checked).toBe(true);
     await click("К предпросмотру");

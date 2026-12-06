@@ -26,8 +26,19 @@ export function useModuleAppearanceCatalog(enabled: boolean) {
   return query;
 }
 
-export function MaxModuleAppearanceLayout({ children, preview }: { children: ReactNode; preview: ReactNode }) {
-  const [pane, setPane] = useState<"settings" | "preview">("settings");
+type AppearancePane = "settings" | "preview";
+
+export function MaxModuleAppearanceLayout({ children, preview, className = "", mobileSwitch = true, previewLabel = "Предпросмотр", mobilePane }: {
+  children: ReactNode;
+  preview: ReactNode;
+  className?: string;
+  mobileSwitch?: boolean;
+  previewLabel?: string;
+  mobilePane?: { value: AppearancePane; change: (pane: AppearancePane) => void };
+}) {
+  const [localPane, setLocalPane] = useState<AppearancePane>("settings");
+  const pane = mobilePane?.value ?? localPane;
+  const setPane = mobilePane?.change ?? setLocalPane;
   const layout = useRef<HTMLDivElement>(null);
   const settingsId = useId();
   const previewId = useId();
@@ -36,15 +47,15 @@ export function MaxModuleAppearanceLayout({ children, preview }: { children: Rea
     setPane(next);
     layout.current?.scrollIntoView?.({ block: "start" });
   }
-  return <div className={styles.layout} data-pane={pane} ref={layout}>
-    <div className={styles.mobileSwitch} role="group" aria-label="Панель оформления">
+  return <div className={`${styles.layout} ${className}`} data-pane={mobileSwitch ? pane : undefined} ref={layout}>
+    {mobileSwitch && <div className={styles.mobileSwitch} role="group" aria-label="Панель оформления">
       <button type="button" aria-controls={settingsId} aria-pressed={pane === "settings"} onClick={() => show("settings")}>
         <SlidersHorizontal aria-hidden="true" />Настройки
       </button>
       <button type="button" aria-controls={previewId} aria-pressed={pane === "preview"} onClick={() => show("preview")}>
-        <Eye aria-hidden="true" />Предпросмотр
+        <Eye aria-hidden="true" />{previewLabel}
       </button>
-    </div>
+    </div>}
     <div id={settingsId} className={styles.settings}>{children}</div>
     <div id={previewId} className={styles.preview}>{preview}</div>
   </div>;

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, FolderKanban, Plus, Search } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -25,7 +26,6 @@ import { OwnerChatQuotaNotice } from "@/components/workspace/OwnerChatQuotaNotic
 import { useLearningGate } from "@/components/learning/LearningProvider";
 import { MaxStudioProjectCard } from "./MaxStudioProjectCard";
 import { MaxStudioHeader } from "./MaxStudioHeader";
-import { MaxStudioTabs } from "./MaxStudioTabs";
 import { MAX_STATUS_COPY } from "@/lib/max-status-copy";
 import { MaxStudioIdeas, type MaxStudioIdea } from "./MaxStudioIdeas";
 import { MaxProjectWizard } from "./MaxProjectWizard";
@@ -226,9 +226,15 @@ function OwnedMaxStudio({ email, release }: StudioProps) {
     },
   });
 
-  function openWizard() {
-    if (!draftReady || completedDraft.current) return;
-    setDraftStorageFailed(!startMaxProjectDraft(email, draftRef.current));
+  function resumeDraft() {
+    if (completedDraft.current) return;
+    const saved = draftStorageFailed ? draftRef.current : readMaxProjectDraft(email);
+    if (!saved || !hasMaxProjectDraftAnswers(saved)) {
+      toast.warning("Сохранённый черновик недоступен", { description: "Обновите страницу и проверьте его ещё раз." });
+      return;
+    }
+    draftRef.current = saved;
+    setDraft(saved);
     setDialogOpen(true);
   }
 
@@ -275,18 +281,21 @@ function OwnedMaxStudio({ email, release }: StudioProps) {
       <MaxStudioHeader email={email} showLearning={false} />
       <main className="max-projects-main">
         <div className="max-projects-content">
-          <MaxStudioTabs active="projects" />
           <div className="max-projects-heading">
             <div>
               <p className="omnia-kicker text-accent">Ваша студия</p>
               <h1><span className="max-projects-title-prefix">Мои </span>приложения</h1>
             </div>
-            <Button data-learning="create-project" aria-label="Создать приложение" size="lg" disabled={!draftReady || quota.initialExhausted} onClick={openWizard}>
-              <Plus aria-hidden="true" className="size-4" /><span>Создать<span className="max-projects-action-suffix"> приложение</span></span>
+            <Button asChild size="lg" className="shrink-0 max-[600px]:h-12 max-[600px]:gap-1.5 max-[600px]:rounded-2xl max-[600px]:px-3.5">
+              <Link href="/max/modules" data-learning="create-project" aria-label="Создать приложение">
+                <Plus aria-hidden="true" className="size-4" /><span>Создать<span className="max-projects-action-suffix"> приложение</span></span>
+              </Link>
             </Button>
           </div>
 
-          <OwnerChatQuotaNotice {...quota} initialOnly />
+          {draftReady && !create.isSuccess && hasMaxProjectDraftAnswers(draft) && (
+            <Button type="button" variant="outline" size="lg" className="mb-4" onClick={resumeDraft}>Продолжить черновик</Button>
+          )}
           <div className="max-projects-toolbar">
             <label data-learning="projects-search" className="max-projects-search">
               <Search className="size-4 shrink-0" aria-hidden="true" />
@@ -319,8 +328,8 @@ function OwnedMaxStudio({ email, release }: StudioProps) {
             <section className="max-projects-empty">
               <FolderKanban className="mx-auto size-7 text-accent" />
               <h2>Первого приложения ещё нет</h2>
-              <p>Опишите задачу своими словами — ИИ соберёт рабочее приложение внутри MAX. Или возьмите готовую идею ниже.</p>
-              <Button disabled={quota.initialExhausted} onClick={openWizard}>Создать первое приложение</Button>
+              <p>Соберите приложение из готовых блоков.</p>
+              <Button asChild className="max-[600px]:h-12"><Link href="/max/modules">Создать первое приложение</Link></Button>
             </section>
           ) : (
             <section className="max-projects-list" aria-label="Приложения">

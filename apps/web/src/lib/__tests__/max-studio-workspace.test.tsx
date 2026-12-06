@@ -6,6 +6,7 @@ import { MaxStudio } from "@/components/max/MaxStudio";
 import { LearningProvider } from "@/components/learning/LearningProvider";
 import { ProductLearning } from "@/components/learning/ProductLearning";
 import { saveLandingPrompt } from "@/lib/landing-prompt";
+import { emptyMaxProjectDraft, startMaxProjectDraft } from "@/lib/max-project-draft";
 import type { Project } from "@/lib/api/types";
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), save: vi.fn(), push: vi.fn(), readiness: vi.fn(), integrations: vi.fn(), connect: vi.fn(), quota: {
@@ -32,6 +33,7 @@ async function chooseScenario(label: string) {
   if (label !== "Своя идея" && choice("Своя идея").getAttribute("aria-pressed") === "true") await act(async () => choice("Своя идея").click());
 }
 const button = (name: string) => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === name || b.getAttribute("aria-label") === name)!;
+const link = (name: string) => [...container.querySelectorAll("a")].find(a => a.textContent?.trim() === name || a.getAttribute("aria-label") === name);
 async function click(name: string) { expect(button(name), `button ${name}`).toBeTruthy(); await act(async () => { button(name).click(); }); }
 async function change(selector: string, value: string) {
   const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
@@ -43,7 +45,11 @@ async function change(selector: string, value: string) {
 }
 async function settle(check: () => void) { await act(async () => { await vi.waitFor(check); }); }
 async function render() { await act(async () => { root.render(<QueryClientProvider client={client}><MaxStudio email="owner@example.ru" /></QueryClientProvider>); }); await flushHydration(); }
-async function openWizard() { await render(); await settle(() => expect(button("Создать приложение")).toBeTruthy()); await click("Создать приложение"); }
+async function openWizard() {
+  expect(startMaxProjectDraft("owner@example.ru", emptyMaxProjectDraft())).toBe(true);
+  await render();
+  expect(document.querySelector("#max-project-name")).not.toBeNull();
+}
 
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -93,7 +99,7 @@ function controlledFrames() {
   } };
 }
 
-it.each(["fresh", "dismissed", "completed"])("opens creation immediately for %s learning records without a tour", async status => {
+it.each(["fresh", "dismissed", "completed"])("links to modular creation for %s learning records without a tour", async status => {
   const userKey = `creation-${status}`;
   const key = `yleum:learning:v1:${userKey}`;
   if (status !== "fresh") localStorage.setItem(key, JSON.stringify({ version: 1, tours: { cabinet: status }, progress: { cabinet: "projects-search" } }));
@@ -101,18 +107,21 @@ it.each(["fresh", "dismissed", "completed"])("opens creation immediately for %s 
   await renderHome(userKey);
   await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
   expectNoTraining();
-  await click("Создать приложение");
-  expect(document.querySelector("#max-project-name")).not.toBeNull();
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Что создаём?");
+  expect(link("Создать приложение")?.getAttribute("href")).toBe("/max/modules");
+  expect(link("Создать первое приложение")?.getAttribute("href")).toBe("/max/modules");
+  expect(button("Продолжить черновик")).toBeUndefined();
+  expect(document.querySelector("#max-project-name")).toBeNull();
   expectNoTraining(); expectNoCreation();
   expect(localStorage.getItem(key)).toBe(previous);
 });
 
-it.each(["create", "empty-state", "ready-idea"])("opens the wizard directly from %s before any project or provider request", async entrance => {
+it.each(["saved-draft", "ready-idea"])("opens the wizard directly from %s before creating anything", async entrance => {
+  if (entrance === "saved-draft") {
+    expect(startMaxProjectDraft("owner@example.test", { ...emptyMaxProjectDraft(), idea: "Сохранённое описание" })).toBe(true);
+  }
   await renderHome(`entrance-${entrance}`);
   await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
   if (entrance === "ready-idea") await act(async () => container.querySelector<HTMLButtonElement>(".max-studio-idea")!.click());
-  else await click(entrance === "create" ? "Создать приложение" : "Создать первое приложение");
   expect(document.querySelector("#max-project-name")).not.toBeNull();
   const name = document.querySelector<HTMLInputElement>("#max-project-name")!;
   const idea = document.querySelector<HTMLTextAreaElement>("#max-project-idea");
@@ -127,7 +136,12 @@ it.each(["create", "empty-state", "ready-idea"])("opens the wizard directly from
     await change("#max-project-idea", "Показать любимые напитки");
     expect(idea?.value).toBe("Показать любимые напитки");
   } else {
-    expect(idea?.value).toBe("");
+    expect(idea?.value).toBe("Сохранённое описание");
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage full"); });
+    await change("#max-project-idea", "Изменённое описание");
+    await click("Отмена");
+    await click("Продолжить черновик");
+    expect(document.querySelector<HTMLTextAreaElement>("#max-project-idea")?.value).toBe("Изменённое описание");
   }
   expectNoTraining(); expectNoCreation();
 });
@@ -147,8 +161,10 @@ it("consumes the saved landing prompt once under StrictMode and does not create 
   await renderHome("strict-landing-owner", true);
   await frames.flush();
   expect(document.querySelector("#max-project-idea")).not.toBeNull();
-  await click("Создать приложение");
-  expect(document.querySelector("#max-project-idea")).not.toBeNull();
+  await click("Отмена");
+  expect(document.querySelector("#max-project-idea")).toBeNull();
+  await click("Продолжить черновик");
+  expect(document.querySelector<HTMLTextAreaElement>("#max-project-idea")?.value).toBe(prompt);
   expectNoCreation();
 });
 
@@ -177,8 +193,7 @@ it("keeps an established owner able to create after the last project disappears 
   mocks.list.mockResolvedValue([]);
   await act(async () => { await client.invalidateQueries({ queryKey: ["projects"] }); });
   await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
-  await click("Создать приложение");
-  expect(document.querySelector("#max-project-name")).not.toBeNull();
+  expect(link("Создать первое приложение")?.getAttribute("href")).toBe("/max/modules");
   expectNoTraining(); expectNoCreation();
 });
 
@@ -188,10 +203,10 @@ it("ignores old home replay events without changing an open creation draft", asy
   await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
   await renderHome("current-owner");
   await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
-  await click("Создать приложение");
+  await act(async () => container.querySelector<HTMLButtonElement>(".max-studio-idea")!.click());
   await change("#max-project-name", "Сохранить мой проект");
   for (const userKey of ["previous-owner", "current-owner"]) {
-    await act(async () => window.dispatchEvent(new CustomEvent("yleum:learning:open", { detail: { userKey, scope: "product", surface: "preview", trigger: button("Создать приложение") } })));
+    await act(async () => window.dispatchEvent(new CustomEvent("yleum:learning:open", { detail: { userKey, scope: "product", surface: "preview", trigger: link("Создать приложение") } })));
     expectNoTraining();
     expect(document.querySelector<HTMLInputElement>("#max-project-name")?.value).toBe("Сохранить мой проект");
   }
@@ -208,18 +223,18 @@ it("uses account-scoped project queries without showing cached projects from ano
   expect(container.textContent).not.toContain("Кофе рядом");
   expect(client.getQueryData(["projects", "second-owner"])).toEqual([]);
   expect(client.getQueryData(["projects"])).toBeUndefined();
-  await click("Создать приложение");
-  expect(document.querySelector("#max-project-name")).not.toBeNull();
+  expect(link("Создать приложение")?.getAttribute("href")).toBe("/max/modules");
+  expect(document.querySelector("#max-project-name")).toBeNull();
   expectNoTraining(); expectNoCreation();
 });
 
-it.each(["write", "all"])("opens creation without training when %s access to local storage is denied", async denied => {
+it.each(["write", "all"])("offers modular creation without training when %s access to local storage is denied", async denied => {
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage unavailable"); });
   if (denied === "all") vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("Storage unavailable"); });
   await renderHome(`storage-denied-${denied}`);
   await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
-  await click("Создать приложение");
-  expect(document.querySelector("#max-project-name")).not.toBeNull();
+  expect(link("Создать приложение")?.getAttribute("href")).toBe("/max/modules");
+  expect(link("Создать первое приложение")?.getAttribute("href")).toBe("/max/modules");
   expectNoTraining(); expectNoCreation();
 });
 
@@ -227,9 +242,10 @@ it("preserves quota admission while allowing the owner to review a ready idea", 
   Object.assign(mocks.quota, { limited: true, remaining: 0, initials: 0, edits: 0, exhausted: true, initialExhausted: true });
   await renderHome("exhausted-owner");
   await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
-  expect(button("Создать приложение").disabled).toBe(true);
-  expect(button("Создать первое приложение").disabled).toBe(true);
-  await click("Создать приложение"); await click("Создать первое приложение");
+  expect(container.querySelector('nav[aria-label="Режимы студии"]')).toBeNull();
+  expect(link("Создать приложение")?.getAttribute("href")).toBe("/max/modules");
+  expect(link("Создать первое приложение")?.getAttribute("href")).toBe("/max/modules");
+  expect(container.textContent).toContain("из готовых блоков");
   expect(document.querySelector("#max-project-name")).toBeNull();
   await act(async () => container.querySelector<HTMLButtonElement>(".max-studio-idea")!.click());
   expect(document.querySelector<HTMLInputElement>("#max-project-name")?.value).toBe("Кофейня");
@@ -264,7 +280,7 @@ it("distinguishes loading, query failure, retry and a real empty workspace", asy
   await click("Проверить ещё раз");
   await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
   expect(container.textContent).not.toContain("Продолжите работу или запустите новую идею в MAX.");
-  expect(button("Создать первое приложение")).toBeDefined();
+  expect(link("Создать первое приложение")?.getAttribute("href")).toBe("/max/modules");
 });
 
 it("validates the name, retains optional details through Back, and creates only after review", async () => {

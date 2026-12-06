@@ -54,10 +54,10 @@ it("paid edit units unlock an exhausted Free chat without unlocking a new initia
  expect(container.textContent).toContain("Правок: 5");
 });
 
-it("edit-only credits keep new project creation blocked while existing apps remain accessible", async () => {
+it("edit-only credits allow entry to modular creation and keep existing apps accessible", async () => {
  profile={...base,user_chat_messages_limit:1,user_chat_messages_remaining:0,generation_credit_units_available:5,generation_initials_available:0};
  await render("studio");
- expect(button("Создать приложение")?.disabled).toBe(true);
+ expect(container.querySelector('a[aria-label="Создать приложение"]')?.getAttribute("href")).toBe("/max/modules");
  expect(container.querySelector('a[href="/max/p/dashboard"]')).not.toBeNull();
  expect(mocks.create).not.toHaveBeenCalled();
 });
@@ -103,9 +103,16 @@ it("Free0 permits explicit stable starter replay after unknown outcome and sends
  await render();await act(async()=>{await vi.waitFor(()=>expect(mocks.submit).toHaveBeenCalledTimes(1));});
  expect(mocks.submit).toHaveBeenCalledWith("Сохранённое первое описание","topmix-v1",[],{skipClarify:true,idempotencyKey:"max-starter-p"});
 });
-it("Free0 starter keeps saved apps accessible and disables creating a new authored brief",async()=>{
- profile={...profile,user_chat_messages_remaining:0};await render("studio");expect(button("Создать приложение")?.disabled).toBe(true);
- expect(container.querySelector('a[href="/max/p/dashboard"]')).not.toBeNull();expect(mocks.create).not.toHaveBeenCalled();expect(container.textContent).toContain("Готовое приложение можно настроить и опубликовать");
+it("Free0 allows modular creation and applies its limit inside the AI wizard", async () => {
+  profile = { ...profile, user_chat_messages_remaining: 0 };
+  await render("studio");
+  expect(container.querySelector('a[aria-label="Создать приложение"]')?.getAttribute("href")).toBe("/max/modules");
+  expect(container.querySelector('a[href="/max/p/dashboard"]')).not.toBeNull();
+  expect(container.textContent).not.toContain("Готовое приложение можно настроить и опубликовать");
+  await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+  await act(async () => container.querySelector<HTMLButtonElement>(".max-studio-idea")!.click());
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Готовое приложение можно настроить и опубликовать");
+  expect(mocks.create).not.toHaveBeenCalled();
 });
 
 

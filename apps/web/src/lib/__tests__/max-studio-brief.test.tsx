@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { MaxStudio } from "@/components/max/MaxStudio";
-import { emptyMaxProjectDraft, readMaxProjectDraft, replaceMaxProjectDraft, saveMaxProjectDraft } from "@/lib/max-project-draft";
+import { emptyMaxProjectDraft, readMaxProjectDraft, replaceMaxProjectDraft, saveMaxProjectDraft, startMaxProjectDraft } from "@/lib/max-project-draft";
 import { saveLandingPrompt, peekLandingPrompt } from "@/lib/landing-prompt";
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), save: vi.fn(), push: vi.fn(), error: vi.fn(), warning: vi.fn() }));
@@ -25,7 +25,10 @@ async function fill(id: string, value: string) { await act(async () => change(in
 function scenario(name: string) { return [...document.querySelectorAll(".max-wizard-option")].find(b => b.querySelector("span")?.textContent?.startsWith(name)) as HTMLButtonElement; }
 function module(name: string) { return [...document.querySelectorAll("label")].find(l => l.querySelector("span span")?.textContent === name)?.querySelector<HTMLInputElement>('input[type="checkbox"]')!; }
 async function pickModules(...names: string[]) { for (const name of names) await act(async () => module(name).click()); }
-async function renderStudio(owner = "qa@example.test") {
+async function renderStudio(owner = "qa@example.test", seedDraft = true) {
+  if (seedDraft && !readMaxProjectDraft(owner) && !peekLandingPrompt()) {
+    expect(startMaxProjectDraft(owner, emptyMaxProjectDraft())).toBe(true);
+  }
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.stubGlobal("fetch", vi.fn(async (path: string) => {
     if (path === "/api/auth/me") return Response.json({ generation_initials_available: 1, generation_credit_units_available: 1 });
@@ -36,14 +39,14 @@ async function renderStudio(owner = "qa@example.test") {
   const render = async (email: string) => {
     await act(async () => root.render(<QueryClientProvider client={client}><MaxStudio email={email} /></QueryClientProvider>));
     await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
-    expect(button("Создать приложение").disabled).toBe(false);
+    expect(container.querySelector('a[aria-label="Создать приложение"]')?.getAttribute("href")).toBe("/max/modules");
   };
   await render(owner);
   return { render, hide: async () => { await act(async () => root.render(null)); },
     dispose: async () => { await act(async () => root.unmount()); client.clear(); container.remove(); } };
 }
 async function initial(idea = "Помощник для чтения с личными заметками") {
-  await click("Создать приложение"); await fill("#max-project-name", "Мой помощник"); await fill("#max-project-idea", idea);
+  await fill("#max-project-name", "Мой помощник"); await fill("#max-project-idea", idea);
 }
 async function create() { await click("Создать проект"); await act(async () => { await vi.waitFor(() => expect(mocks.push).toHaveBeenCalled()); }); }
 
@@ -51,13 +54,15 @@ it("keeps the home screen open after dismissing an empty wizard and preserves an
   const owner = "qa@example.test";
   const page = await renderStudio(owner);
   try {
-    await click("Создать приложение");
     await click("Отмена");
     expect(readMaxProjectDraft(owner)).toBeNull();
     await page.hide();
     await page.render(owner);
     expect(input("#max-project-name")).toBeNull();
-    await click("Создать приложение");
+    expect(button("Продолжить черновик")).toBeUndefined();
+    await page.hide();
+    expect(startMaxProjectDraft(owner, emptyMaxProjectDraft())).toBe(true);
+    await page.render(owner);
     const draft = readMaxProjectDraft(owner)!;
     expect(saveMaxProjectDraft(owner, { ...draft, name: "В другой вкладке" })).toBe(true);
     await click("Отмена");
@@ -243,8 +248,8 @@ it("restores the same owner's answers after remount while a different owner rema
   await initial("Сохранённый личный запрос"); await click("Далее"); await fill("#max-audience", "Своя аудитория"); await click("Далее");
   await fill("#max-brand", "Белый и красный"); await pickModules("Каталог", "Заявки");
   await first.dispose();
-  const other = await renderStudio("b@example.test");
-  await click("Создать приложение"); expect(input("#max-project-name").value).toBe(""); await other.dispose();
+  const other = await renderStudio("b@example.test", false);
+  expect(input("#max-project-name")).toBeNull(); expect(button("Продолжить черновик")).toBeUndefined(); await other.dispose();
   const restored = await renderStudio("a@example.test");
   try {
     expect(input("#max-project-idea").value).toBe("Сохранённый личный запрос"); await click("Далее");
@@ -273,8 +278,8 @@ it("successful creation cannot be restored by a stale writer or a later remount"
   const old = readMaxProjectDraft("qa@example.test")!;
   await click("Далее"); await click("Далее"); await click("Далее"); await create();
   expect(saveMaxProjectDraft("qa@example.test",old)).toBe(false); await page.dispose();
-  const again = await renderStudio();
-  try { expect(document.querySelector("#max-project-name")).toBeNull(); await click("Создать приложение"); expect(input("#max-project-name").value).toBe(""); }
+  const again = await renderStudio("qa@example.test", false);
+  try { expect(document.querySelector("#max-project-name")).toBeNull(); expect(button("Продолжить черновик")).toBeUndefined(); }
   finally { await again.dispose(); }
 });
 
@@ -283,6 +288,7 @@ it("pending owner A completion cannot clear owner B or navigate B to A's app", a
   const page = await renderStudio("a@example.test");
   try {
     await initial("Только задача владельца A"); await click("Далее"); await click("Далее"); await click("Далее"); await click("Создать проект");
+    expect(startMaxProjectDraft("b@example.test", emptyMaxProjectDraft())).toBe(true);
     await page.render("b@example.test"); await initial("Только задача владельца B");
     const before = readMaxProjectDraft("b@example.test");
     await act(async () => resolve({id:"owned-by-A"}));
