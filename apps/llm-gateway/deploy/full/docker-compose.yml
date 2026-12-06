@@ -589,6 +589,7 @@ services:
     environment:
       GENERATION_RECOVERY_INVENTORY_DIR: /run/yleum-generation-readers
       GENERATION_RECOVERY_READER_ROLE: worker
+      OWNER_MANAGEMENT_APPS_DOMAIN: ${OWNER_MANAGEMENT_APPS_DOMAIN:-apps.yleum.ru}
       # Support mail rechecks the same administrator allowlist and canonical URLs as API.
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       WEB_BASE_URL: ${WEB_BASE_URL:-https://constructor.lead-generator.ru}

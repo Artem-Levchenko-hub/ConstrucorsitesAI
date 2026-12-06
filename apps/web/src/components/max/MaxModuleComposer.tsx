@@ -211,20 +211,29 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
                   </div>
                 </section>
                 <div className={styles.configuration}>
-                  <section aria-labelledby="composer-modules-title" className={styles.settings}>
-                    <header><h2 id="composer-modules-title">Модули приложения</h2><span>{composition.selectedModules.length} из {modules.length}</span></header>
-                    {composition.warnings.length > 0 && <p className={styles.warning} role="status">{composition.warnings.join(" ")}</p>}
-                    <div className={styles.settingsList}>{modules.map(module => {
-                      const requiredBy = composition.requiredBy.get(module.id);
-                      return <label key={module.id} className={styles.setting} data-module={module.id}>
-                        <SheetTile id={module.id} />
-                        <span><strong>{module.name}</strong><small>{module.summary}</small>
-                          {requiredBy && <small className={styles.depends}>Нужен для {Array.from(requiredBy).join(", ")}</small>}</span>
-                        <input type="checkbox" aria-label={module.name} checked={Boolean(requiredBy) || selection.modules.includes(module.id)}
-                          disabled={Boolean(requiredBy)} onChange={event => updateModule(module.id, event.target.checked)} />
-                      </label>;
-                    })}</div>
-                  </section>
+                  {[
+                    { id: "composer-modules-title", title: "Модули приложения", addon: false },
+                    { id: "composer-addons-title", title: "Дополнительные модули", addon: true },
+                  ].map(group => {
+                    const available = modules.filter(module => Boolean(module.addon) === group.addon);
+                    const selected = composition.selectedModules.filter(module => Boolean(module.addon) === group.addon);
+                    return <section aria-labelledby={group.id} className={styles.settings} key={group.id}>
+                      <header><h2 id={group.id}>{group.title}</h2><span>{selected.length} из {available.length}</span></header>
+                      {group.addon && <p>Выберите нужные функции. Их настройки появятся в управлении приложением.</p>}
+                      {!group.addon && composition.warnings.length > 0 &&
+                        <p className={styles.warning} role="status">{composition.warnings.join(" ")}</p>}
+                      <div className={styles.settingsList}>{available.map(module => {
+                        const requiredBy = composition.requiredBy.get(module.id);
+                        return <label key={module.id} className={styles.setting} data-module={module.id}>
+                          <SheetTile id={module.id} />
+                          <span><strong>{module.name}</strong><small>{module.summary}</small>
+                            {requiredBy && <small className={styles.depends}>Нужен для {Array.from(requiredBy).join(", ")}</small>}</span>
+                          <input type="checkbox" aria-label={module.name} checked={Boolean(requiredBy) || selection.modules.includes(module.id)}
+                            disabled={Boolean(requiredBy)} onChange={event => updateModule(module.id, event.target.checked)} />
+                        </label>;
+                      })}</div>
+                    </section>;
+                  })}
                   <section aria-labelledby="composer-integrations-title" className={styles.settings}>
                     <header><h2 id="composer-integrations-title">Интеграции</h2>{composition.selectedIntegrations.length > 0 && (
                       <span>Выбрано {composition.selectedIntegrations.length}</span>)}</header>

@@ -25,7 +25,12 @@ from yleum_api.services import repo, restorations
 from yleum_api.services.generation_deployment_drain import require_generation_admission
 from yleum_api.services.max_module_composition import compile_module_project
 from yleum_api.services.max_module_interface import DESIGN_PATH, design_overlay, read_design
-from yleum_api.services.max_module_package import APP_VIEW_FILES, assemble_module_sources
+from yleum_api.services.max_module_package import (
+    APP_VIEW_FILES,
+    MODULE_DOCUMENT_ROUTE,
+    MODULE_OWNER_CONTRACT,
+    assemble_module_sources,
+)
 from yleum_api.services.max_project_kit import (
     MAX_RETIRED_MANAGED_FILES,
     render_portable_max_managed_files,
@@ -73,7 +78,9 @@ def composition_overlay(
         raise ValueError("Предыдущий пакет содержит неизвестные файлы модулей.")
     return {
         path: content for path, content in packaged.items()
-        if (path in APP_VIEW_FILES or path in _INTEGRATION_FILES or path.startswith(_MODULE_ROOT)
+        if (path in APP_VIEW_FILES or path == MODULE_DOCUMENT_ROUTE
+            or (path == MODULE_OWNER_CONTRACT and path not in installed)
+            or path in _INTEGRATION_FILES or path.startswith(_MODULE_ROOT)
             or path.startswith("drizzle/01"))
         and (path != DESIGN_PATH or path not in installed)
         and installed.get(path) != content

@@ -104,8 +104,10 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
   });
   const busy = prepare.isPending || finish.isPending;
   const compiled = compileComposition(selection);
+  const availableModules = modules.filter(item => !project.composition.modules.includes(item.id));
   const options = [
-    { group: "modules", label: "Модули", values: modules.filter(item => !project.composition.modules.includes(item.id)) },
+    { group: "modules", label: "Модули", values: availableModules.filter(item => !item.addon) },
+    { group: "modules", label: "Дополнительные модули", values: availableModules.filter(item => item.addon) },
     { group: "integrations", label: "Сервисы", values: integrations.filter(item => !project.composition.integrations.includes(item.id)) },
   ] as const;
   const changed = compiled.selectedModules.length !== project.composition.modules.length
@@ -119,14 +121,14 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
         event.preventDefault();
         if (project.snapshot_id && !busy && !compiled.warnings.length) prepare.mutate(project.snapshot_id);
       }}>
-      {options.map(group => group.values.length > 0 && <fieldset className={styles.updateOptions} key={group.group} disabled={busy}>
+      {options.map(group => group.values.length > 0 && <fieldset className={styles.updateOptions} key={group.label} disabled={busy}>
         <legend>{group.label}</legend>
         {group.group === "modules" ? group.values.map(item => <label className={styles.inlineCheck} key={item.id}>
           <input type="checkbox" checked={compiled.selectedModules.some(module => module.id === item.id)}
             disabled={Boolean(compiled.requiredBy.get(item.id)?.size)}
             onChange={event => setSelection(value => ({ ...value, modules: event.target.checked
               ? [...value.modules, item.id] : value.modules.filter(id => id !== item.id) }))} />
-          {item.name}
+          <span>{item.name}{item.addon && <small className={styles.depends}>{item.summary}</small>}</span>
         </label>) : group.values.map(item => <label className={styles.inlineCheck} key={item.id}>
           <input type="checkbox" checked={selection.integrations.includes(item.id)}
             onChange={event => setSelection(value => ({ ...value, integrations: event.target.checked

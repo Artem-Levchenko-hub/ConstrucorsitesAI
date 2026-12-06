@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import cast
 from urllib.parse import urlsplit
@@ -45,7 +46,9 @@ from yleum_api.services.max_management_contract import (
 
 MAX_RESPONSE_BYTES = 512 * 1024
 MAX_REQUEST_BYTES = 16 * 1024
+MAX_MODULE_AI_RESULT_RPC_BYTES = 32 * 1024  # Match the Project Cell owner request limit.
 RPC_TIMEOUT_SECONDS = 12
+_CONTRACT_CACHE_LIMIT = 64
 
 _ERRORS: dict[str, tuple[int, str]] = {
     "unauthorized": (401, "Доступ к управлению не подтверждён"),
@@ -82,6 +85,9 @@ class _Target:
     snapshot_id: UUID
     commit_sha: str
     url: str
+
+
+_ContractCache = OrderedDict[tuple[UUID, _Target], ManagementContract]
 
 
 @dataclass
@@ -174,9 +180,33 @@ async def _target(project: Project, *, require_idle: bool = False) -> _Target:
         raise _error() from None
 
 
+async def _published_contract(
+    project_id: UUID, target: _Target, cache: _ContractCache | None,
+) -> ManagementContract:
+    key = (project_id, target)
+    if cache is not None and key in cache:
+        cache.move_to_end(key)
+        return cache[key]
+    async with asyncio.timeout(RPC_TIMEOUT_SECONDS):
+        content = await asyncio.to_thread(
+            repo.read_file, project_id, target.commit_sha, ".omnia/management.json"
+        )
+    try:
+        if content is None or len(content) > MAX_RESPONSE_BYTES:
+            raise ValueError("missing or oversized contract")
+        contract = parse_management_contract(json.loads(content))
+    except (ValueError, TypeError, UnicodeError):
+        raise _State("unsupported") from None
+    if cache is not None:
+        cache[key] = contract
+        if len(cache) > _CONTRACT_CACHE_LIMIT:
+            cache.popitem(last=False)
+    return contract
+
+
 async def _prepare(
     session: AsyncSession, project: Project, owner_id: UUID, *, require_idle: bool = False,
-    module_operations: bool = False,
+    module_operations: bool = False, contract_cache: _ContractCache | None = None,
 ) -> _Context:
     target = await _target(project, require_idle=True) if require_idle else await _target(project)
     snapshot = await session.get(Snapshot, target.snapshot_id)
@@ -187,16 +217,7 @@ async def _prepare(
         or snapshot.commit_sha != target.commit_sha
     ):
         raise _error()
-    async with asyncio.timeout(RPC_TIMEOUT_SECONDS):
-        content = await asyncio.to_thread(
-            repo.read_file, project.id, target.commit_sha, ".omnia/management.json"
-        )
-    try:
-        if content is None or len(content) > MAX_RESPONSE_BYTES:
-            raise ValueError("missing or oversized contract")
-        contract = parse_management_contract(json.loads(content))
-    except (ValueError, TypeError, UnicodeError):
-        raise _State("unsupported") from None
+    contract = await _published_contract(project.id, target, contract_cache)
     if not contract.resources and not (module_operations and project.source == "modules"):
         raise _State("unsupported", target, contract)
     # Source loading is an await boundary: a new owner must not inherit a stale
@@ -253,7 +274,11 @@ async def _rpc(
 ) -> object:
     await _unchanged(session, ctx, owner_id)
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if len(body) > MAX_REQUEST_BYTES:
+    limit = (
+        MAX_MODULE_AI_RESULT_RPC_BYTES
+        if payload.get("op") == "module-ai-complete" else MAX_REQUEST_BYTES
+    )
+    if len(body) > limit:
         raise _error("invalid_request")
     assertion = sign_owner_assertion(
         ctx.token,

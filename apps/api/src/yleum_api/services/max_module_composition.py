@@ -18,6 +18,13 @@ REQUIRES: dict[ModuleId, tuple[ModuleId, ...]] = {
     "payments": (),
     "analytics": (),
     "assistant": (),
+    "forms": (),
+    "calculator": ("forms",),
+    "requests": ("forms",),
+    "documents": ("forms",),
+    "resources": (),
+    "ai_tasks": ("forms", "assistant"),
+    "reminders": (),
 }
 INTEGRATIONS: dict[IntegrationId, tuple[ModuleId, ...]] = {
     "max-notifications": (),
@@ -64,10 +71,17 @@ def compile_module_project(selection: ModuleComposition) -> ModuleInstallPlan:
     selected = _selected_modules(selection, integrations)
     if "payments" in selected and not selected.intersection(("cart", "booking")):
         raise ApiError("validation_failed", "Для оплаты добавьте корзину или бронирование", 422)
-    if "max-notifications" in integrations and not selected.intersection(("cart", "booking")):
+    has_reservations = bool(selected.intersection(("booking", "resources")))
+    if "max-notifications" in integrations and "cart" not in selected and not has_reservations:
         raise ApiError(
             "validation_failed", "Для уведомлений добавьте корзину или бронирование", 422
         )
+    if "reminders" in selected and not has_reservations:
+        raise ApiError(
+            "validation_failed", "Для напоминаний добавьте запись или бронь ресурсов", 422,
+        )
+    if "reminders" in selected and "max-notifications" not in integrations:
+        raise ApiError("validation_failed", "Для напоминаний добавьте уведомления MAX", 422)
     installed = _install_order(frozenset(selected))
     return ModuleInstallPlan(
         composition=ModuleComposition(

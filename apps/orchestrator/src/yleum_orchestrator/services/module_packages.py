@@ -47,4 +47,20 @@ MODULE_PACKAGES = {
         "a84dae1d37add01affbaff6d704dbcbd32095db00cabe7c2685134f6011880d7",
         ("module_stock_access",),
     ),
+    "drizzle/0165_module_forms.sql": (
+        "4148e2aa19bbee59cc2c45749af0f157cc254d74b34bb97054402c205d193ebc",
+        ("module_forms", "module_form_submissions", "module_form_requests"),
+    ),
+    "drizzle/0166_module_ai_tasks.sql": (
+        "cd8a118dee6861fb7c201ce90369af2cfc6614b1d40d880fafb8a2db8c9db264",
+        ("module_ai_task_settings", "module_ai_task_runs"),
+    ),
+    "drizzle/0167_module_resources.sql": (
+        "2731101288fa8ec1b038fc26c53e89ab740693883a7c98ae1dfb2d75602abcfc",
+        ("module_resources", "module_resource_reservations"),
+    ),
+    "drizzle/0168_module_reminders.sql": (
+        "d77597019ae388bf748e408402b8c7bbb1baf77e68a38129915ef61d10303179",
+        ("module_reminder_settings", "module_reminder_preferences", "module_reminder_dispatches"),
+    ),
 }

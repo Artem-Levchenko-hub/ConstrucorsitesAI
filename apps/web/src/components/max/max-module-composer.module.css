@@ -520,6 +520,7 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .updateOptions { min-width: 0; padding: 0; border: 0; }
 .updateOptions legend { margin-bottom: 4px; font-weight: 650; }
 .updateOptions label { min-height: 44px; width: fit-content; }
+.updateOptions label small { display: block; color: var(--composer-muted); font-weight: 400; }
 .updateBlockers { margin: 0; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
 .projectActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .formGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; }

@@ -1,0 +1,76 @@
+.work {
+  max-width: 720px;
+}
+
+.fields, .question, .answers {
+  display: grid;
+  min-inline-size: 0;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.question {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--module-radius);
+}
+
+.question legend {
+  max-width: 100%;
+  padding-inline: 5px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 10px;
+}
+
+.fields label > input[type="checkbox"] {
+  flex: none;
+  inline-size: 20px;
+  block-size: 20px;
+  accent-color: var(--module-accent);
+}
+
+.fields label:has(> input[type="checkbox"]) {
+  min-block-size: 44px;
+  cursor: pointer;
+}
+
+.fields [aria-invalid="true"]:not([type="checkbox"]) {
+  border-color: #9c2c2c;
+}
+
+.answer {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.error {
+  color: #9c2c2c;
+}
+
+.answers {
+  gap: 8px;
+  margin-block: 12px;
+}
+
+.answers dt {
+  font-weight: 650;
+}
+
+.answers dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.space {
+  margin-top: 20px;
+}

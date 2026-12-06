@@ -19,30 +19,36 @@ const sheets = {
     art: <><path d="M31 23h66a9 9 0 0 1 9 9v35a9 9 0 0 1-9 9H61L43 90V76H31a9 9 0 0 1-9-9V32a9 9 0 0 1 9-9zM64 33l5 12 12 5-12 5-5 12-5-12-12-5 12-5z"/></> },
 };
 
-type Sheet = keyof typeof sheets;
+const addonSheet = { title: "Дополнительный модуль", aside: "", tint: "#e5eee9", ink: "#245944", art: sheets.orders.art };
 
-export function SheetIcon({ id }: { id: Sheet }) {
-  return (<svg viewBox="0 0 128 106" aria-hidden="true" fill="none" stroke="currentColor"
-      strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">{sheets[id].art}</svg>);
+function moduleSheet(id: string) {
+  return Object.hasOwn(sheets, id) ? sheets[id as keyof typeof sheets] : addonSheet;
 }
 
-export function SheetTile({ id }: { id: Sheet }) {
-  const sheet = sheets[id];
+export function SheetIcon({ id }: { id: string }) {
+  return (<svg viewBox="0 0 128 106" aria-hidden="true" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">{moduleSheet(id).art}</svg>);
+}
+
+export function SheetTile({ id }: { id: string }) {
+  const sheet = moduleSheet(id);
   return <span className={styles.tile} style={{ color: sheet.ink, background: sheet.tint }}>
     <SheetIcon id={id} />
   </span>;
 }
 
-export function ModuleSheet({ id, project, title, description, preview = false }: {
-  id: Sheet; project: string; title?: string | null; description?: string | null; preview?: boolean;
+export function ModuleSheet({ id, project, title, description, label, preview = false }: {
+  id: string; project: string; title?: string | null; description?: string | null; label?: string; preview?: boolean;
 }) {
-  const sheet = sheets[id];
+  const sheet = moduleSheet(id);
+  const heading = title || (sheet === addonSheet ? label || sheet.title : sheet.title);
+  const aside = description || sheet.aside;
   const Heading = preview ? "h4" : "h1";
   return <header className={styles.banner} style={{
     "--sheet-ink": sheet.ink, "--sheet-tint": sheet.tint,
   } as CSSProperties}>
-    <div><span>{project}</span><Heading>{title || sheet.title}</Heading>
-      <p>{description || sheet.aside}</p></div>
+    <div><span>{project}</span><Heading>{heading}</Heading>
+      {aside && <p>{aside}</p>}</div>
     <SheetIcon id={id} />
   </header>;
 }

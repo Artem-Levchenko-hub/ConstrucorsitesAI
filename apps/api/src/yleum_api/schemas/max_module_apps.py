@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from uuid import UUID
 
 from pydantic import (
@@ -11,7 +11,10 @@ from pydantic import (
     model_validator,
 )
 
-ModuleId = Literal["catalog", "cart", "orders", "booking", "payments", "analytics", "assistant"]
+ModuleId = Literal[
+    "catalog", "cart", "orders", "booking", "payments", "analytics", "assistant",
+    "forms", "calculator", "requests", "documents", "resources", "ai_tasks", "reminders",
+]
 IntegrationId = Literal["max-notifications", "yookassa", "moysklad", "iiko"]
 PresetId = Literal["retail", "beauty", "cafe"]
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
@@ -24,7 +27,7 @@ class StrictInput(BaseModel):
 
 class ModuleComposition(StrictInput):
     preset: PresetId
-    modules: Annotated[list[ModuleId], Field(min_length=1, max_length=7)]
+    modules: Annotated[list[ModuleId], Field(min_length=1, max_length=len(get_args(ModuleId)))]
     integrations: Annotated[list[IntegrationId], Field(max_length=4)] = Field(default_factory=list)
 
     @field_validator("modules", "integrations")
@@ -160,7 +163,9 @@ class ModuleScreenDesign(StrictInput):
 
 
 class ModuleRoleDesign(StrictInput):
-    navigation: list[InterfaceSection] = Field(default_factory=list, max_length=8)
+    navigation: list[InterfaceSection] = Field(
+        default_factory=list, max_length=len(get_args(ModuleId)) + 1,
+    )
     home_title: InterfaceTitle | None = None
     home_description: InterfaceText | None = None
     home_layout: Literal["standard", "compact", "sections-first"] = "standard"

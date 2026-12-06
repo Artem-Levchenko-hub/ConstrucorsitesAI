@@ -3,7 +3,7 @@
 Он не обслуживает очередь задач — очередь ушла вместе с отложенным рендером
 превью конструктора сайтов. Остались долгоживущие циклы, которым нужен процесс
 рядом с API: сердцебиение воркера (его видит `/api/health`), тик подписок,
-уборка вложений доски задач, письма поддержки и безопасности аккаунта,
+уборка вложений доски задач, письма поддержки и безопасности аккаунта, напоминания MAX,
 досведение восстановлений версий.
 Удаление приложений также завершается здесь после закрытия браузера.
 Процесс держится на этих потоках и завершается только по сигналу.
@@ -16,6 +16,7 @@ import threading
 
 from yleum_api.core.config import get_settings
 from yleum_api.services.account_security_email import run_account_security_email_forever
+from yleum_api.services.max_module_reminders import run_max_module_reminders_forever
 from yleum_api.services.project_deletion import run_project_deletion_forever
 from yleum_api.services.readiness import run_worker_heartbeat_forever
 from yleum_api.services.restoration_reconciliation import run_restoration_reconciliation_forever
@@ -76,13 +77,16 @@ def _start_workers() -> None:
 
 
 async def _run() -> None:
-    from yleum_api.services.generation.recovery_readers import reader_lifecycle
+    from yleum_api.services.generation.recovery_readers import reader_lifecycle, wait_for_readers
 
     # Existing aggregate heartbeat is liveness only, never reader authority.
     threading.Thread(target=_run_worker_heartbeat, name="worker-heartbeat", daemon=True).start()
     async with reader_lifecycle("worker"):
         _start_workers()
-        await asyncio.Event().wait()
+        if get_settings().owner_management_apps_domain:
+            await run_max_module_reminders_forever(before_tick=wait_for_readers)
+        else:
+            await asyncio.Event().wait()
 
 
 def main() -> None:

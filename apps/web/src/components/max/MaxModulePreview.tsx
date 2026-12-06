@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  ArrowLeft, ArrowRight, BarChart3, BatteryFull, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard,
+  ArrowLeft, ArrowRight, BarChart3, BatteryFull, Bell, Calculator, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard, FileText,
   Ellipsis, House, MessageCircle, Package, Plus, ShoppingBag, Signal, Coffee, Sparkles, Wifi,
 } from "lucide-react";
 import type { ModuleInterfaceDesign, ModuleTheme } from "@/lib/api/max-module-projects";
@@ -23,10 +23,12 @@ const roleModuleLabel = { customer: "Разделы клиента", staff: "Р�
 const sectionIcons = {
   catalog: Package, cart: ShoppingBag, orders: ClipboardList, booking: CalendarDays,
   payments: CreditCard, analytics: BarChart3, assistant: MessageCircle,
+  forms: ClipboardList, calculator: Calculator, requests: ClipboardList, documents: FileText,
+  resources: CalendarDays, ai_tasks: Sparkles, reminders: Bell,
 } satisfies Record<ModuleId, typeof Package>;
-const dockLabels = {
+const dockLabels: Partial<Record<ModuleId, string>> = {
   cart: "Корзина", orders: "Заказы", booking: "Записи", payments: "Оплата", analytics: "Статистика", assistant: "Чат",
-} satisfies Partial<Record<ModuleId, string>>;
+};
 type PreviewPage = ModuleId | "home" | "more";
 const previewScenes = { app: "Приложение", loading: "Загрузка", empty: "Пустой экран", error: "Ошибка" } as const;
 type PreviewScene = keyof typeof previewScenes;
@@ -410,7 +412,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           </button></li>;
         })}</ul>
       </> : active ? (sheet ? <ModuleSheet preview id={sheet} project={projectName || demo.title}
-        title={(fromHome ? roleDesign?.home_title || intro?.title : null) ?? screen?.title} description={description} /> : headline) : guided && !isCustomer ? <>
+        title={(fromHome ? roleDesign?.home_title || intro?.title : null) ?? screen?.title}
+        description={description} label={viewLabel(active)} /> : headline) : guided && !isCustomer ? <>
         <header className={cover.desk} data-office={isAdmin ? "house" : "shift"}>
           <h4>{roleDesign?.home_title ?? (isAdmin ? "Обзор кафе" : "Моя смена")}</h4>
         </header>
@@ -611,6 +614,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           onChange={event => setAssistantRole(event.target.value)} maxLength={180} /></label>
         <p>После установки владелец выбирает провайдера, добавляет ключ и задаёт инструкцию для ответов.</p>
       </> : <PreviewChat role={assistantRole} />)}
+      {active?.addon && <p>{active.summary}. Настройки и данные появятся после установки.</p>}
       {notice && <p className={styles.demoNotice} role="status"><Check aria-hidden="true" />{notice}</p>}
     </div>}
     <footer>
@@ -628,7 +632,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         const label = module.id === "catalog" ? viewLabel(module)
           : module.id === "booking" && guided ? isCustomer ? "Столики" : isAdmin ? "Расписание" : "Брони"
           : module.id === "cart" && guided && !isCustomer ? "Заказы"
-          : module.id === "orders" && role === "staff" ? "Выдача" : dockLabels[module.id];
+          : module.id === "orders" && role === "staff" ? "Выдача" : dockLabels[module.id] ?? viewLabel(module);
         return <DockButton key={module.id} icon={sectionIcons[module.id]} label={label}
           active={active?.id === module.id} open={() => navigate(module.id)} />;
       })}

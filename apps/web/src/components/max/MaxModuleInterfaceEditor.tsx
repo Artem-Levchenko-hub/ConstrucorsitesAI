@@ -11,7 +11,7 @@ import {
   type InterfaceRole, type InterfaceRoleDesign, type InterfaceSection, type ModuleInterfaceState,
   type ModuleProject,
 } from "@/lib/api/max-module-projects";
-import { composerRoles, moduleInterfaceBriefLimit, readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
+import { addonModuleIds, composerRoles, moduleInterfaceBriefLimit, modules, readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { ModuleUpdateProgress, useModuleUpdate } from "./MaxModuleUpdate";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
 import styles from "./max-module-composer.module.css";
@@ -19,16 +19,16 @@ import styles from "./max-module-composer.module.css";
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Администратор" };
 const homeLabel = { customer: "Главная", staff: "Моя смена", admin: "Сегодня" };
 const defaultSections: Record<InterfaceRole, InterfaceSection[]> = {
-  customer: ["catalog", "booking", "cart", "orders", "payments", "assistant", "analytics"],
-  staff: ["orders", "cart", "booking", "catalog", "payments", "analytics", "assistant"],
-  admin: ["orders", "cart", "booking", "catalog", "payments", "analytics", "assistant", "team"],
+  customer: ["catalog", "booking", "cart", "orders", "payments", "assistant", "analytics", ...addonModuleIds],
+  staff: ["orders", "cart", "booking", "catalog", "payments", "analytics", "assistant", ...addonModuleIds],
+  admin: ["orders", "cart", "booking", "catalog", "payments", "analytics", "assistant", ...addonModuleIds, "team"],
 };
 const primaryDefaults: Record<InterfaceRole, InterfaceSection[]> = {
   customer: ["catalog", "booking", "assistant"],
   staff: ["orders", "cart", "booking"],
   admin: ["analytics", "orders", "booking"],
 };
-const sectionLabels: Record<InterfaceSection, Record<InterfaceRole, string>> = {
+const sectionLabels: Partial<Record<InterfaceSection, Record<InterfaceRole, string>>> = {
   catalog: { customer: "Каталог", staff: "Наличие", admin: "Каталог" },
   cart: { customer: "Корзина", staff: "Самовывоз", admin: "Самовывоз" },
   orders: { customer: "Заказы", staff: "Выдача заказов", admin: "Заказы" },
@@ -41,7 +41,7 @@ const sectionLabels: Record<InterfaceSection, Record<InterfaceRole, string>> = {
 
 function sectionName(section: InterfaceSection, project: ModuleProject, role: InterfaceRole) {
   if (section === "catalog" && project.composition.preset === "cafe" && role !== "staff") return "Меню";
-  return sectionLabels[section][role];
+  return sectionLabels[section]?.[role] ?? modules.find(module => module.id === section)?.views[role] ?? section;
 }
 
 function InterfaceSample({ title, project, role, design }: {

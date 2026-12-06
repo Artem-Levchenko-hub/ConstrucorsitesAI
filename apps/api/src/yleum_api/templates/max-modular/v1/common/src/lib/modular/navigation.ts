@@ -11,9 +11,17 @@ const labels = {
   payments: { customer: "Оплата", staff: "Оплата", admin: "Платежи" },
   analytics: { customer: "Активность", staff: "Итоги работы", admin: "Статистика" },
   assistant: { customer: "Помощник", staff: "Помощник", admin: "Помощник" },
+  forms: { customer: "Анкеты", staff: "Анкеты", admin: "Анкеты" },
+  calculator: { customer: "Расчёт цены", staff: "Расчёты", admin: "Тарифы" },
+  requests: { customer: "Мои заявки", staff: "Заявки", admin: "Заявки" },
+  documents: { customer: "Документы", staff: "Документы", admin: "Документы" },
+  resources: { customer: "Бронь ресурсов", staff: "Брони ресурсов", admin: "Ресурсы" },
+  ai_tasks: { customer: "ИИ по анкете", staff: "ИИ по анкете", admin: "Настройка ИИ" },
+  reminders: { customer: "Напоминания", staff: "Напоминания", admin: "Напоминания" },
 } satisfies Record<string, Record<Role, string>>;
 
 export type ModuleSection = keyof typeof labels;
+export const moduleSectionIds = Object.keys(labels) as ModuleSection[];
 export type Section = ModuleSection | "home" | "team";
 
 export type Destination = { id: Section; label: string };
@@ -25,11 +33,14 @@ const order: Record<Role, readonly ModuleSection[]> = {
   staff: ["orders", "cart", "booking", "catalog", "payments", "analytics", "assistant"],
   admin: ["orders", "cart", "booking", "catalog", "payments", "analytics", "assistant"],
 };
+const addons: readonly ModuleSection[] = [
+  "forms", "calculator", "requests", "documents", "resources", "ai_tasks", "reminders",
+];
 
 export function appNavigation(installed: readonly string[], role: Role, cafe: boolean): Destination[] {
   return [
     { id: "home", label: roleHome[role] },
-    ...order[role].filter(id => installed.includes(id) &&
+    ...[...order[role], ...addons].filter(id => installed.includes(id) &&
       !(id === "cart" && role !== "customer" && installed.includes("orders")))
       .map(id => ({
         id,

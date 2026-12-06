@@ -4,7 +4,7 @@ import { Editor } from "@/lib/modular/controls";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import {
-  ArrowRight, BarChart3, CalendarDays, ChevronRight, ClipboardList, CreditCard,
+  ArrowRight, BarChart3, Bell, Calculator, CalendarDays, ChevronRight, ClipboardList, CreditCard, FileText,
   Ellipsis, House, MessageCircle, Package, ShoppingBag, Coffee, Sparkles, UsersRound,
 } from "lucide-react";
 import { z } from "zod";
@@ -47,6 +47,8 @@ const roleLabel = { customer: "MAX", staff: "Сотрудник", admin: "Адм
 const icons = {
   home: House, catalog: Package, cart: ShoppingBag, orders: ClipboardList, booking: CalendarDays,
   payments: CreditCard, analytics: BarChart3, assistant: MessageCircle, team: UsersRound,
+  forms: ClipboardList, calculator: Calculator, requests: ClipboardList, documents: FileText,
+  resources: CalendarDays, ai_tasks: Sparkles, reminders: Bell,
 };
 
 function NavigationLink({ entry, active }: { entry: Destination; active: Section }) {
@@ -225,7 +227,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
       <AppNavigation entries={tabs} active={section === landing ? "home" : section} />
       <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>
         {sheet && <ModuleSheet id={sheet} project={config.app_name}
-          title={screen?.title} description={screen?.description} />}
+          title={screen?.title} description={screen?.description} label={entry?.label} />}
         {cafe && actor.role === "customer" && <CafePlace edit={false} />}
         {cafe && actor.role === "admin" && !taskHome && section === "home" && <CafePlace edit status={query.place} />}
         {section === "home" && taskHome ? <CafeHome actor={actor} query={query} entries={entries} design={design} />

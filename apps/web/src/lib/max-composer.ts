@@ -19,7 +19,8 @@ export function saveModuleInterfaceBrief(projectId: string, brief: string): void
 }
 export type ComposerRole = (typeof composerRoles)[number];
 
-export type ModuleId = "catalog" | "cart" | "orders" | "booking" | "payments" | "analytics" | "assistant";
+export type ModuleId = "catalog" | "cart" | "orders" | "booking" | "payments" | "analytics" | "assistant"
+  | "forms" | "calculator" | "requests" | "documents" | "resources" | "ai_tasks" | "reminders";
 export type IntegrationId = "max-notifications" | "yookassa" | "moysklad" | "iiko";
 export type PresetId = "retail" | "beauty" | "cafe";
 
@@ -27,6 +28,7 @@ type ModuleDefinition = {
   id: ModuleId;
   name: string;
   summary: string;
+  addon?: true;
   requires: readonly ModuleId[];
   views: Record<ComposerRole, string>;
 };
@@ -46,7 +48,23 @@ export const modules: readonly ModuleDefinition[] = [
     views: { customer: "Моя активность", staff: "Итоги смены", admin: "Показатели бизнеса" } },
   { id: "assistant", name: "ИИ-агент", summary: "Чат с ролью бизнеса и ключом его провайдера", requires: [],
     views: { customer: "Чат с помощником", staff: "Проверка помощника", admin: "Роль и провайдер" } },
+  { id: "forms", name: "Анкеты", summary: "Вопросы, условия показа и сохранение ответов", addon: true, requires: [],
+    views: { customer: "Анкеты", staff: "Анкеты", admin: "Настройка анкет" } },
+  { id: "calculator", name: "Расчёт цены", summary: "Тариф за единицу, допуслуги и итог по ответам", addon: true, requires: ["forms"],
+    views: { customer: "Расчёт цены", staff: "Расчёты", admin: "Настройка тарифов" } },
+  { id: "requests", name: "Заявки", summary: "Отправка анкеты владельцу, сумма и статус", addon: true, requires: ["forms"],
+    views: { customer: "Мои заявки", staff: "Заявки", admin: "Управление заявками" } },
+  { id: "documents", name: "PDF", summary: "Скачивание смет и сохранённых ответов", addon: true, requires: ["forms"],
+    views: { customer: "Документы", staff: "Документы", admin: "Документы" } },
+  { id: "resources", name: "Бронь ресурсов", summary: "Прокат оборудования и помещений на даты с учётом наличия", addon: true, requires: [],
+    views: { customer: "Бронь ресурсов", staff: "Брони ресурсов", admin: "Ресурсы и брони" } },
+  { id: "ai_tasks", name: "ИИ по анкете", summary: "Задача для ИИ и сохранение результата", addon: true, requires: ["forms", "assistant"],
+    views: { customer: "ИИ по анкете", staff: "ИИ по анкете", admin: "Настройка ИИ-задачи" } },
+  { id: "reminders", name: "Напоминания", summary: "Сообщение в MAX перед записью или возвратом", addon: true, requires: [],
+    views: { customer: "Напоминания", staff: "Напоминания", admin: "Настройка напоминаний" } },
 ];
+
+export const addonModuleIds = modules.filter(module => module.addon).map(module => module.id);
 
 type IntegrationDefinition = {
   id: IntegrationId;
@@ -104,8 +122,13 @@ export function compileComposition(selection: ComposerSelection) {
   if (enabled.has("payments") && !enabled.has("cart") && !enabled.has("booking")) {
     warnings.push("Для оплаты добавьте корзину или бронирование.");
   }
-  if (selection.integrations.includes("max-notifications") && !enabled.has("cart") && !enabled.has("booking")) {
+  const hasReservations = enabled.has("booking") || enabled.has("resources");
+  if (selection.integrations.includes("max-notifications") && !enabled.has("cart") && !hasReservations) {
     warnings.push("Для уведомлений добавьте корзину или бронирование.");
+  }
+  if (enabled.has("reminders") && !hasReservations) warnings.push("Для напоминаний добавьте запись или бронь ресурсов.");
+  if (enabled.has("reminders") && !selection.integrations.includes("max-notifications")) {
+    warnings.push("Для напоминаний добавьте уведомления MAX.");
   }
   return { selectedModules, selectedIntegrations, requiredBy, warnings };
 }

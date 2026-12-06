@@ -1,0 +1,97 @@
+:global([data-sheet="resources"]) .title {
+  display: none;
+}
+
+.catalog {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.resource {
+  display: grid;
+  gap: 5px;
+  height: 100%;
+  color: var(--ink);
+}
+
+.resource:is(:hover, :focus-visible) {
+  border-color: var(--module-accent);
+  background: var(--selection);
+}
+
+.resource strong {
+  color: var(--module-accent);
+}
+
+.picker,
+.management {
+  display: grid;
+  gap: 12px;
+  max-width: 48rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.picker > a {
+  justify-self: start;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  align-items: end;
+  gap: 12px;
+}
+
+.fields label,
+.fields input {
+  min-width: 0;
+}
+
+.fields input {
+  font-size: 1rem;
+}
+
+.actionFields {
+  display: contents;
+}
+
+.summary {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+
+.summary dt {
+  color: var(--muted);
+}
+
+.summary dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+.cancel {
+  margin-top: 6px;
+}
+
+.cancel summary {
+  width: fit-content;
+  min-height: 44px;
+  align-content: center;
+  color: var(--module-accent);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.notice {
+  margin: 10px 0;
+  color: var(--ink);
+}

@@ -49,7 +49,12 @@ from yleum_api.schemas.integration_runtime import (
     RuntimePaymentRequest,
     RuntimePaymentStatusRequest,
 )
-from yleum_api.schemas.max_module_apps import AssistantContext, AssistantProfile, ModuleComposition
+from yleum_api.schemas.max_module_apps import (
+    AssistantContext,
+    AssistantProfile,
+    AssistantTurn,
+    ModuleComposition,
+)
 from yleum_api.services import (
     integration_operations,
     integration_providers,
@@ -73,6 +78,13 @@ from yleum_api.services.integration_responses import (
     lead_id,
     payment_response,
     response_object,
+)
+from yleum_api.services.max_module_ai_tasks import (
+    FormTaskContext,
+    TaskDispatch,
+    TaskFormat,
+    format_task_result,
+    run_form_task,
 )
 from yleum_api.services.max_module_assistant import request_assistant_answer
 from yleum_api.services.max_module_payment_receipts import ModuleReceiptLine, prepayment_receipt
@@ -680,7 +692,11 @@ async def _run_module_assistant(
     if payload.instructions or payload.provider or payload.json_mode or not payload.idempotency_key:
         raise ApiError("validation_failed", "Настройки помощника задаёт владелец приложения", 422)
     try:
-        chat = AssistantContext.model_validate(payload.context)
+        operation = (
+            FormTaskContext.model_validate(payload.context)
+            if "form_submission_id" in payload.context
+            else AssistantContext.model_validate(payload.context)
+        )
     except ValidationError as exc:
         raise ApiError("validation_failed", "Некорректная история диалога", 422) from exc
     record = await session.get(MaxModuleProject, project.id)
@@ -690,6 +706,11 @@ async def _run_module_assistant(
         or not record.assistant_config or not record.assistant_key_enc
     ):
         raise ApiError("ai_integration_required", "Владелец ещё не подключил помощника", 409)
+    if (
+        isinstance(operation, FormTaskContext)
+        and "ai_tasks" not in ModuleComposition.model_validate(record.composition).modules
+    ):
+        raise ApiError("not_found", "ИИ-задачи не подключены к этому приложению", 404)
     profile = AssistantProfile.model_validate(record.assistant_config)
     if not profile.enabled:
         raise ApiError("ai_integration_required", "Помощник выключен", 409)
@@ -699,7 +720,25 @@ async def _run_module_assistant(
         raise ApiError(
             "integration_credentials_corrupted", "Подключение помощника нужно обновить", 409
         ) from exc
+    if isinstance(operation, FormTaskContext):
+        async def infer(
+            request: RuntimeAIRequest, task_profile: AssistantProfile, output: TaskFormat,
+            start: TaskDispatch,
+        ) -> RuntimeAIPublic:
+            return await _run_module_inference(
+                session, context, request, task_profile, key, [], output, before_dispatch=start,
+            )
 
+        return await run_form_task(session, project, context.max_user_id, operation, profile, infer)
+    return await _run_module_inference(session, context, payload, profile, key, operation.history)
+
+
+async def _run_module_inference(
+    session: SessionDep, context: RuntimeContext, payload: RuntimeAIRequest,
+    profile: AssistantProfile, key: str, history: list[AssistantTurn],
+    output: TaskFormat | None = None,
+    *, before_dispatch: TaskDispatch | None = None,
+) -> RuntimeAIPublic:
     # Scope the paid operation to the signed caller and the actual owner profile.
     request_identity = payload.model_copy(update={
         "instructions": profile.instructions,
@@ -714,11 +753,20 @@ async def _run_module_assistant(
         return reservation
     try:
         await _enforce_runtime_ai_limits(context.project_id, context.max_user_id)
+        if before_dispatch is not None:
+            await before_dispatch()
     except ApiError:
         await reservation.cancel_before_dispatch()
         raise
     try:
-        result = await request_assistant_answer(profile, key, payload.message, chat.history)
+        if output == "meal_plan":
+            result = await request_assistant_answer(
+                profile, key, payload.message, history, max_tokens=5_200,
+            )
+        else:
+            result = await request_assistant_answer(profile, key, payload.message, history)
+        if output is not None:
+            result = format_task_result(result, output)
     except ApiError as exc:
         await reservation.record_outcome(exc)
         raise

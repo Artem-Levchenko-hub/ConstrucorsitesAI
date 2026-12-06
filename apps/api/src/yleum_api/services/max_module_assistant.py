@@ -21,6 +21,8 @@ async def request_assistant_answer(
     key: str,
     message: str,
     history: list[AssistantTurn],
+    *,
+    max_tokens: int = 1400,
 ) -> RuntimeAIPublic:
     messages = [
         {"role": "system", "content": profile.instructions},
@@ -36,7 +38,7 @@ async def request_assistant_answer(
                 headers={"Authorization": f"Bearer {key}"},
                 json={
                     "model": profile.model,
-                    "max_tokens": 1400,
+                    "max_tokens": max_tokens,
                     "stream": False,
                     "messages": messages,
                 },

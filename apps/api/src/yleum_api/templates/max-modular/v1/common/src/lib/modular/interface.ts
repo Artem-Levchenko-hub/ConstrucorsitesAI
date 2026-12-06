@@ -1,7 +1,8 @@
 import { z } from "zod";
-import type { Destination } from "./navigation";
+import { moduleSectionIds, type Destination } from "./navigation";
 
-const section = z.enum(["catalog", "cart", "orders", "booking", "payments", "analytics", "assistant", "team"]);
+const sections = ["team", ...moduleSectionIds] as const;
+const section = z.enum(sections);
 const title = z.string().trim().min(1).max(60).nullable().optional();
 const description = z.string().trim().min(1).max(160).nullable().optional();
 const screen = z.object({
@@ -10,7 +11,7 @@ const screen = z.object({
   layout: z.enum(["list", "cards"]).nullable().optional(),
 }).strict();
 const role = z.object({
-  navigation: z.array(section).max(8).default([]),
+  navigation: z.array(section).max(sections.length).default([]),
   home_title: title,
   home_description: description,
   home_layout: z.enum(["standard", "compact", "sections-first"]).default("standard"),

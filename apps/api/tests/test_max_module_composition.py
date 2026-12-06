@@ -22,6 +22,8 @@ from yleum_api.services import repo
 from yleum_api.services.max_module_composition import compile_module_project
 from yleum_api.services.max_module_package import assemble_module_sources
 
+CORE_MODULES = ("catalog", "cart", "orders", "booking", "payments", "analytics", "assistant")
+
 
 def subsets(values, minimum=0):
     return [
@@ -34,7 +36,7 @@ def subsets(values, minimum=0):
 @pytest.mark.parametrize("preset", get_args(PresetId))
 def test_entire_selection_matrix(preset):
     valid = rejected = 0
-    for selected in subsets(get_args(ModuleId), minimum=1):
+    for selected in subsets(CORE_MODULES, minimum=1):
         for integrations in subsets(get_args(IntegrationId)):
             payload = {"preset": preset, "modules": selected, "integrations": integrations}
             selection = ModuleComposition.model_validate(payload)
@@ -75,6 +77,40 @@ def test_entire_selection_matrix(preset):
             valid += 1
     assert valid + rejected == 127 * 16
     assert valid > 0 and rejected > 0
+
+
+@pytest.mark.parametrize(
+    ("modules", "integrations", "expected"),
+    [
+        (["forms"], [], ("forms",)),
+        (
+            ["calculator", "requests", "documents"], [],
+            ("forms", "calculator", "requests", "documents"),
+        ),
+        (["ai_tasks"], [], ("assistant", "forms", "ai_tasks")),
+        (["resources", "reminders"], ["max-notifications"], ("resources", "reminders")),
+        (["booking", "reminders"], ["max-notifications"], ("booking", "reminders")),
+    ],
+)
+def test_addons_resolve_only_their_dependencies(modules, integrations, expected):
+    selection = ModuleComposition(preset="retail", modules=modules, integrations=integrations)
+    plan = compile_module_project(selection)
+    assert plan.install_order == expected
+    assert compile_module_project(plan.composition) == plan
+
+
+@pytest.mark.parametrize(
+    ("modules", "integrations", "message"),
+    [
+        (["reminders"], [], "запись или бронь ресурсов"),
+        (["resources", "reminders"], [], "уведомления MAX"),
+    ],
+)
+def test_reminders_require_reservation_and_max_notifications(modules, integrations, message):
+    with pytest.raises(ApiError, match=message):
+        compile_module_project(ModuleComposition(
+            preset="retail", modules=modules, integrations=integrations,
+        ))
 
 
 @pytest.mark.parametrize(
@@ -187,17 +223,20 @@ def test_source_package_matrix_has_no_imports_to_disabled_module_code():
 @pytest.mark.parametrize(
     "selection",
     [
-        ModuleComposition(preset="cafe", modules=list(get_args(ModuleId))),
+        ModuleComposition(preset="cafe", modules=list(CORE_MODULES)),
         ModuleComposition(
-            preset="cafe", modules=list(get_args(ModuleId)), integrations=["yookassa"],
+            preset="cafe", modules=list(CORE_MODULES), integrations=["yookassa"],
         ),
         ModuleComposition(
             preset="cafe", modules=["orders", "payments", "analytics"],
             integrations=["max-notifications"],
         ),
         ModuleComposition(preset="beauty", modules=["booking"]),
+        ModuleComposition(
+            preset="retail", modules=list(get_args(ModuleId)), integrations=["max-notifications"],
+        ),
     ],
-    ids=["offline", "online-payment", "without-booking", "booking-only"],
+    ids=["offline", "online-payment", "without-booking", "booking-only", "all-addons"],
 )
 def test_complete_module_package_typechecks_for_optional_integrations(
     tmp_path, selection,

@@ -69,3 +69,30 @@ it.each([false, true])("opens the installation workspace with interface brief=%s
     saveModuleInterfaceBrief(project.id, "");
   }
 });
+
+it("offers add-ons separately and selects only the required form with the calculator", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const client = new QueryClient();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}>
+      <MaxModuleComposer email="owner@example.test" ownerKey="composer-addons-fixture" />
+    </QueryClientProvider>));
+    const addons = host.querySelector('[aria-labelledby="composer-addons-title"]')!;
+    const checkbox = (name: string) => addons.querySelector<HTMLInputElement>(`[aria-label="${name}"]`)!;
+    expect(addons.querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(0);
+    await act(async () => checkbox("Расчёт цены").click());
+    expect(checkbox("Анкеты").checked).toBe(true);
+    expect(checkbox("Анкеты").disabled).toBe(true);
+    expect(checkbox("Заявки").checked).toBe(false);
+    expect(checkbox("PDF").checked).toBe(false);
+    await act(async () => checkbox("Расчёт цены").click());
+    expect(checkbox("Анкеты").checked).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    client.clear();
+  }
+});

@@ -104,6 +104,10 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
         "drizzle/0162_module_pickup_notes.sql",
         "drizzle/0163_module_cafe_profile.sql",
         "drizzle/0164_module_stock_access.sql",
+        "drizzle/0165_module_forms.sql",
+        "drizzle/0166_module_ai_tasks.sql",
+        "drizzle/0167_module_resources.sql",
+        "drizzle/0168_module_reminders.sql",
     }
     initial = {path: sql for path, sql in files.items() if path not in upgrade_paths}
     async with (
@@ -135,9 +139,13 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
             plan = plan_module_publication(binding(), pending, old, target)
             assert set(pending) == upgrade_paths
             assert plan.new_tables == (
+                "module_ai_task_runs", "module_ai_task_settings",
                 "module_booking_capacity", "module_booking_parties", "module_cafe_profile",
-                "module_catalog_details",
+                "module_catalog_details", "module_form_requests", "module_form_submissions",
+                "module_forms",
                 "module_online_payments", "module_payments", "module_pickup_notes",
+                "module_reminder_dispatches", "module_reminder_preferences", "module_reminder_settings",
+                "module_resource_reservations", "module_resources",
                 "module_stock_access",
             )
             assert digest["module_orders"]["count"] == digest["module_bookings"]["count"] == 1
@@ -169,6 +177,9 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
             await live.execute(_transition_sql(statements, plan))
             assert await asyncio.to_thread(read_catalog, published) == target
             assert await asyncio.to_thread(row_proofs, published, old) == digest
+            for table in plan.new_tables:
+                # Restoration applies these same SQL files before copying the earlier business data.
+                assert await live.fetchval(f'SELECT EXISTS(SELECT 1 FROM "{table}")') is False
             await asyncio.to_thread(_record_module_migrations, published, plan, applied)
             await live.execute("COMMIT")
             assert await asyncio.to_thread(_ledger, published) == applied | dict(plan.migrations)
