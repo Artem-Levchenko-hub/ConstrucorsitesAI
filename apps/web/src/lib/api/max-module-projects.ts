@@ -13,10 +13,41 @@ export type ModuleProject = {
 
 const root = "/api/max/module-projects";
 const path = (id: string) => `${root}/${encodeURIComponent(id)}`;
+export const moduleAppearanceFontsPath = `${root}/appearance/fonts/appearance.css`;
 
 export const moduleProjectQueryKey = (id: string) => ["max-module-project", id] as const;
 
-export function createModuleProject(input: { name: string; request_id: string; composition: ComposerSelection }) {
+export type ModuleAppearanceSelection = { palette_id?: string | null; typography_id?: string | null };
+
+export type ModulePalette = {
+  id: string;
+  name: string;
+  colors: { primary: string; background: string; highlight?: string | null };
+  tokens: Record<"primary" | "on_primary" | "background" | "surface" | "text" | "muted" | "border" |
+    "banner" | "on_banner" | "selection" | "on_selection", string>;
+};
+
+export type ModuleTypography = {
+  id: string;
+  heading: string;
+  body: string;
+  heading_stack: string;
+  body_stack: string;
+  heading_scale: number;
+};
+
+export type ModuleAppearanceCatalog = { palettes: ModulePalette[]; typography: ModuleTypography[]; font_stylesheet: string };
+
+export function moduleAppearanceCatalogQuery() {
+  return {
+    queryKey: ["max-module-appearance-catalog"] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch<ModuleAppearanceCatalog>(`${root}/appearance/catalog`, { signal }),
+    staleTime: 15 * 60_000,
+    retry: false,
+  };
+}
+
+export function createModuleProject(input: { name: string; request_id: string; composition: ComposerSelection; appearance?: ModuleAppearanceSelection }) {
   return apiFetch<ModuleProject>(root, { method: "POST", json: input });
 }
 
@@ -62,8 +93,22 @@ export function actOnModuleUpdate(id: string, operation: RestoreOperation, actio
   });
 }
 
-export type ModuleTheme = { accent: string; surface: string; radius: 4 | 8 | 12 | 16 | 20; font: "system" | "sans" | "serif" };
-export type ModuleThemeState = { theme: ModuleTheme; version: number };
+export type ModuleTheme = ModuleAppearanceSelection & {
+  accent: string; surface: string; radius: 4 | 8 | 12 | 16 | 20; font: "system" | "sans" | "serif";
+  legacy?: "none" | "colors" | "font" | "both";
+};
+export type ModuleThemeState = {
+  theme: ModuleTheme;
+  version: number;
+  supports_catalog?: boolean;
+  catalog_status?: "legacy" | "supported" | "needs_update" | "unavailable";
+};
+
+export function legacyThemeAxes(theme: ModuleTheme) {
+  const { legacy = "both" } = theme;
+  return { colors: legacy === "both" || legacy === "colors", font: legacy === "both" || legacy === "font" };
+}
+
 export type AssistantProfile = { provider: "aitunnel" | "llmgw"; model: string; instructions: string; enabled: boolean };
 export type AssistantSettings = { profile: AssistantProfile | null; key_saved: boolean };
 
@@ -77,8 +122,8 @@ export function moduleThemeQuery(id: string) {
     queryFn: ({ signal }: { signal: AbortSignal }) => getModuleTheme(id, signal),
   };
 }
-export function saveModuleTheme(id: string, state: ModuleThemeState) {
-  return apiFetch<ModuleThemeState>(`${path(id)}/theme`, { method: "PUT", json: state });
+export function saveModuleTheme(id: string, state: Pick<ModuleThemeState, "theme" | "version">) {
+  return apiFetch<Pick<ModuleThemeState, "theme" | "version">>(`${path(id)}/theme`, { method: "PUT", json: state });
 }
 export function suggestModuleTheme(id: string, brief: string, requestId: string) {
   return apiFetch<ModuleTheme>(`${path(id)}/theme/suggest`, {

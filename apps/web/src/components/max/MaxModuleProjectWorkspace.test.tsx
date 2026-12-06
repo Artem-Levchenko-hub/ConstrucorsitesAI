@@ -3,9 +3,11 @@ import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import {
-  getModuleCatalog, installModuleProject, moduleInterfaceQuery, moduleProjectQueryKey, moduleThemeQuery, openModulePreview,
+  getModuleCatalog, installModuleProject, moduleAppearanceCatalogQuery, moduleInterfaceQuery, moduleProjectQueryKey,
+  moduleThemeQuery, openModulePreview, saveModuleTheme,
   type ModuleInterfaceState, type ModuleProject, type ModuleThemeState,
 } from "@/lib/api/max-module-projects";
+import { testAppearanceCatalog } from "@/lib/__tests__/fixtures/module-appearance-catalog";
 import { MaxModuleProjectWorkspace } from "./MaxModuleProjectWorkspace";
 
 const navigation = vi.hoisted(() => ({ view: "" }));
@@ -14,13 +16,13 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams({
 vi.mock("./MaxStudioHeader", () => ({ MaxStudioHeader: () => null }));
 vi.mock("./MaxLaunchPanel", () => ({ MaxLaunchPanel: () => null }));
 vi.mock("./MaxModuleInterfaceEditor", () => ({ MaxModuleInterfaceEditor: () => null }));
-vi.mock("./MaxModuleSettings", () => ({ MaxModuleAppearance: () => null, MaxModuleIntegrationSettings: () => null }));
 vi.mock("./MaxModuleUpdate", () => ({ MaxModuleUpdate: () => null }));
 vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
   installModuleProject: vi.fn(),
   openModulePreview: vi.fn(),
   getModuleCatalog: vi.fn(),
+  saveModuleTheme: vi.fn(),
 }));
 
 it("waits through an active install and only offers continuation when it was interrupted", async () => {
@@ -62,6 +64,118 @@ it("waits through an active install and only offers continuation when it was int
   } finally {
     await act(async () => root.unmount());
     client.clear();
+  }
+});
+
+it("keeps installed appearance drafts separate until save and applies the saved catalog tokens to the app view", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const project: ModuleProject = {
+    id: "appearance", name: "Кафе", state: "ready", snapshot_id: "appearance-snapshot",
+    composition: { preset: "cafe", modules: ["catalog", "booking"], integrations: [] },
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(moduleProjectQueryKey(project.id), project);
+  client.setQueryData(moduleInterfaceQuery(project).queryKey, { snapshot_id: project.snapshot_id, editable: true, design: { roles: {} } });
+  client.setQueryData(moduleAppearanceCatalogQuery().queryKey, testAppearanceCatalog);
+  const themeKey = moduleThemeQuery(project.id).queryKey;
+  const initial: ModuleThemeState = {
+    version: 3, supports_catalog: false,
+    theme: { accent: "#345642", surface: "#eee5dc", radius: 8, font: "system" },
+  };
+  const fresh: ModuleThemeState = {
+    ...initial, supports_catalog: true, catalog_status: "supported", theme: { ...initial.theme, legacy: "none" },
+  };
+  client.setQueryData(themeKey, initial);
+  const catalog = vi.mocked(getModuleCatalog);
+  catalog.mockResolvedValue({ items: [], next_cursor: null });
+  const save = vi.mocked(saveModuleTheme);
+  save.mockImplementation(async (_, input) => ({ theme: input.theme, version: 4 }));
+  const retryTheme = vi.fn(async () => Response.json(fresh));
+  vi.stubGlobal("fetch", retryTheme);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = async (view: string) => {
+    navigation.view = view;
+    await act(async () => root.render(<QueryClientProvider client={client}>
+      <MaxModuleProjectWorkspace id={project.id} email="owner@example.test" />
+    </QueryClientProvider>));
+  };
+  const preview = () => host.querySelector<HTMLElement>("[data-preview-layout]");
+  const click = async (name: string) => {
+    const item = [...host.querySelectorAll("button")].find(node => node.textContent === name);
+    expect(item).toBeDefined();
+    await act(async () => item?.click());
+  };
+  const choose = async (id: string) => {
+    const radio = host.querySelector<HTMLInputElement>(`input[type=radio][value="${id}"]`);
+    expect(radio).not.toBeNull();
+    await act(async () => radio?.click());
+  };
+
+  try {
+    await render("appearance");
+    expect(host.querySelector('a[href$="view=modules#module-update-title"]')?.textContent).toBe("К обновлению модулей");
+    expect(host.querySelector("input[type=color]")).not.toBeNull();
+    expect(preview()?.style.getPropertyValue("--preview-accent")).toBe("#345642");
+    const unavailable = { ...initial, catalog_status: "unavailable", theme: { ...initial.theme, palette_id: "graphite", legacy: "none" } };
+    await act(async () => { client.setQueryData(themeKey, unavailable); });
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(host.querySelector("[role=alert]")?.textContent).toBe("Каталог оформления временно недоступен.");
+      expect(host.querySelector("input[type=color]")).toBeNull();
+    });
+    await click("Повторить проверку");
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(host.querySelector('input[value="graphite"]')).not.toBeNull();
+    });
+    expect(retryTheme).toHaveBeenCalledExactlyOnceWith(`/api/max/module-projects/${project.id}/theme`, expect.any(Object));
+    expect(preview()?.style.getPropertyValue("--preview-accent")).toBe("");
+    expect(preview()?.style.getPropertyValue("--preview-heading-font")).toBe("");
+    await choose("graphite");
+    expect(preview()?.style.getPropertyValue("--preview-heading-font")).toBe("");
+    await choose("manrope");
+    expect(preview()?.dataset.previewPalette).toBe("graphite");
+    expect(preview()?.dataset.previewTypography).toBe("manrope");
+    expect(client.getQueryData<ModuleThemeState>(themeKey)?.theme.palette_id).toBeUndefined();
+    await click("Отменить изменения");
+    expect(preview()?.dataset.previewPalette).toBeUndefined();
+    expect(preview()?.dataset.previewTypography).toBeUndefined();
+    await choose("graphite");
+    await choose("manrope");
+    const aborted = vi.fn();
+    let reply: (value: ModuleThemeState) => void = () => {};
+    const stale = new Promise<ModuleThemeState>(resolve => { reply = resolve; });
+    void client.fetchQuery({ queryKey: themeKey, staleTime: 0, queryFn: ({ signal }) => {
+      signal.addEventListener("abort", aborted);
+      return stale;
+    } }).catch(() => undefined);
+    await click("Сохранить оформление");
+    expect(save).toHaveBeenCalledExactlyOnceWith(project.id, {
+      version: 3,
+      theme: { ...fresh.theme, palette_id: "graphite", typography_id: "manrope" },
+    });
+    expect(aborted).toHaveBeenCalledOnce();
+    await act(async () => reply(initial));
+    expect(client.getQueryData<ModuleThemeState>(themeKey)?.version).toBe(4);
+    expect(host.textContent).toContain("Оформление сохранено.");
+    expect(host.querySelector<HTMLInputElement>('input[value="graphite"]')?.checked).toBe(true);
+    await render("app");
+    expect(host.querySelectorAll("[data-preview-layout]")).toHaveLength(1);
+    expect(preview()?.dataset.previewLayout).toBe("project");
+    expect(preview()?.dataset.previewPalette).toBe("graphite");
+    expect(preview()?.style.getPropertyValue("--preview-background")).toBe("#E5F8AD");
+    expect(preview()?.style.getPropertyValue("--preview-body-font")).toContain("Yleum Module Manrope");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    document.head.querySelector(`link[href$="${testAppearanceCatalog.font_stylesheet}"]`)?.remove();
+    client.clear();
+    navigation.view = "";
+    catalog.mockReset();
+    save.mockReset();
+    vi.unstubAllGlobals();
   }
 });
 

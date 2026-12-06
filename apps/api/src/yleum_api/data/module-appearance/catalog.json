@@ -1,0 +1,345 @@
+{
+  "palettes": [
+    {
+      "id": "cobalt",
+      "name": "Кобальт и лёд",
+      "primary": "#2447C8",
+      "background": "#EEF2FF"
+    },
+    {
+      "id": "pine",
+      "name": "Хвоя и овёс",
+      "primary": "#285247",
+      "background": "#F5F0E4"
+    },
+    {
+      "id": "aubergine",
+      "name": "Баклажан и пудра",
+      "primary": "#54294E",
+      "background": "#F9EAF1"
+    },
+    {
+      "id": "graphite",
+      "name": "Графит и лайм",
+      "primary": "#252A20",
+      "background": "#E5F8AD"
+    },
+    {
+      "id": "oxide",
+      "name": "Кирпич и лён",
+      "primary": "#963A2F",
+      "background": "#FFF2E5"
+    },
+    {
+      "id": "ocean",
+      "name": "Океан и туман",
+      "primary": "#123F50",
+      "background": "#E5F5F6"
+    },
+    {
+      "id": "mocha",
+      "name": "Мокко и миндаль",
+      "primary": "#4A2D2A",
+      "background": "#F3E5D6"
+    },
+    {
+      "id": "butter",
+      "name": "Индиго и ваниль",
+      "primary": "#21294C",
+      "background": "#FFF4C8"
+    },
+    {
+      "id": "raspberry",
+      "name": "Малина и лепесток",
+      "primary": "#861D45",
+      "background": "#FBE8EE"
+    },
+    {
+      "id": "clay",
+      "name": "Глина и мел",
+      "primary": "#763C32",
+      "background": "#FAF1EA"
+    },
+    {
+      "id": "emerald-night",
+      "name": "Мятная ночь",
+      "primary": "#9EE6C2",
+      "background": "#142621"
+    },
+    {
+      "id": "cherry-night",
+      "name": "Вишнёвая ночь",
+      "primary": "#FFB5AE",
+      "background": "#301A22"
+    },
+    {
+      "id": "charcoal",
+      "name": "Уголь и бумага",
+      "primary": "#292727",
+      "background": "#F4F2EF"
+    },
+    {
+      "id": "night-pearl",
+      "name": "Ночь и жемчуг",
+      "primary": "#D3D8FF",
+      "background": "#20243A"
+    },
+    {
+      "id": "denim",
+      "name": "Джинса и облако",
+      "primary": "#24465F",
+      "background": "#E8EEF2"
+    },
+    {
+      "id": "teal-sand",
+      "name": "Морская волна и песок",
+      "primary": "#1C5455",
+      "background": "#FBF1DC"
+    },
+    {
+      "id": "lavender",
+      "name": "Чернила и лаванда",
+      "primary": "#4A3291",
+      "background": "#F6F0FF"
+    },
+    {
+      "id": "black-mustard",
+      "name": "Графит и горчица",
+      "primary": "#27252D",
+      "background": "#F9E2A3"
+    },
+    {
+      "id": "espresso",
+      "name": "Эспрессо",
+      "primary": "#523229",
+      "background": "#FFF1E2",
+      "highlight": "#F7AB7C"
+    },
+    {
+      "id": "northern-sea",
+      "name": "Северное море",
+      "primary": "#164A5C",
+      "background": "#E4F1F1",
+      "highlight": "#F2A472"
+    },
+    {
+      "id": "iris",
+      "name": "Ирис и шафран",
+      "primary": "#44336F",
+      "background": "#F4EEFF",
+      "highlight": "#ECC259"
+    },
+    {
+      "id": "olive",
+      "name": "Олива и гранат",
+      "primary": "#2B493A",
+      "background": "#F1F2DF",
+      "highlight": "#E8968B"
+    },
+    {
+      "id": "ink",
+      "name": "Чернила и мята",
+      "primary": "#25356E",
+      "background": "#EDF2FF",
+      "highlight": "#91DDBC"
+    },
+    {
+      "id": "aurora",
+      "name": "Северное сияние",
+      "primary": "#BEE8C0",
+      "background": "#20252E",
+      "highlight": "#BEAFE9"
+    },
+    {
+      "id": "plum",
+      "name": "Слива и янтарь",
+      "primary": "#542945",
+      "background": "#FAEEF4",
+      "highlight": "#E6A662"
+    },
+    {
+      "id": "citron",
+      "name": "Цитрон и чернила",
+      "primary": "#1D3155",
+      "background": "#F0F6FF",
+      "highlight": "#C7E775"
+    },
+    {
+      "id": "apricot",
+      "name": "Ультрамарин и абрикос",
+      "primary": "#284299",
+      "background": "#EFF3FF",
+      "highlight": "#FFC2A2"
+    },
+    {
+      "id": "glacier",
+      "name": "Ледник",
+      "primary": "#294450",
+      "background": "#EEF5F6",
+      "highlight": "#A7C9EB"
+    },
+    {
+      "id": "ember",
+      "name": "Тлеющие угли",
+      "primary": "#FFD0A8",
+      "background": "#281D21",
+      "highlight": "#E3938C"
+    },
+    {
+      "id": "dusk",
+      "name": "Сиреневые сумерки",
+      "primary": "#D6C6FC",
+      "background": "#241F35",
+      "highlight": "#8ED0CF"
+    },
+    {
+      "id": "sherbet",
+      "name": "Розовый шербет",
+      "primary": "#654354",
+      "background": "#FCEFD9",
+      "highlight": "#F0A5A9"
+    },
+    {
+      "id": "moss",
+      "name": "Мох и мёд",
+      "primary": "#3A4C35",
+      "background": "#F5E9D1",
+      "highlight": "#D8AC57"
+    }
+  ],
+  "typography": [
+    {
+      "id": "onest",
+      "heading": "Onest",
+      "body": "Onest"
+    },
+    {
+      "id": "golos",
+      "heading": "Golos Text",
+      "body": "Golos Text"
+    },
+    {
+      "id": "manrope",
+      "heading": "Manrope",
+      "body": "Manrope"
+    },
+    {
+      "id": "montserrat",
+      "heading": "Montserrat",
+      "body": "Montserrat"
+    },
+    {
+      "id": "plex",
+      "heading": "IBM Plex Sans",
+      "body": "IBM Plex Sans"
+    },
+    {
+      "id": "lora",
+      "heading": "Lora",
+      "body": "Lora"
+    },
+    {
+      "id": "lora-onest",
+      "heading": "Lora",
+      "body": "Onest"
+    },
+    {
+      "id": "playfair-manrope",
+      "heading": "Playfair Display",
+      "body": "Manrope"
+    },
+    {
+      "id": "unbounded-golos",
+      "heading": "Unbounded",
+      "body": "Golos Text",
+      "heading_scale": 0.84
+    },
+    {
+      "id": "mono-golos",
+      "heading": "JetBrains Mono",
+      "body": "Golos Text"
+    },
+    {
+      "id": "cormorant-onest",
+      "heading": "Cormorant Garamond",
+      "body": "Onest"
+    },
+    {
+      "id": "montserrat-plex",
+      "heading": "Montserrat",
+      "body": "IBM Plex Sans"
+    },
+    {
+      "id": "lora-plex",
+      "heading": "Lora",
+      "body": "IBM Plex Sans"
+    },
+    {
+      "id": "lora-golos",
+      "heading": "Lora",
+      "body": "Golos Text"
+    },
+    {
+      "id": "playfair-onest",
+      "heading": "Playfair Display",
+      "body": "Onest"
+    },
+    {
+      "id": "playfair-plex",
+      "heading": "Playfair Display",
+      "body": "IBM Plex Sans"
+    },
+    {
+      "id": "cormorant-manrope",
+      "heading": "Cormorant Garamond",
+      "body": "Manrope"
+    },
+    {
+      "id": "cormorant-plex",
+      "heading": "Cormorant Garamond",
+      "body": "IBM Plex Sans"
+    },
+    {
+      "id": "unbounded-onest",
+      "heading": "Unbounded",
+      "body": "Onest",
+      "heading_scale": 0.84
+    },
+    {
+      "id": "unbounded-manrope",
+      "heading": "Unbounded",
+      "body": "Manrope",
+      "heading_scale": 0.84
+    },
+    {
+      "id": "mono-manrope",
+      "heading": "JetBrains Mono",
+      "body": "Manrope"
+    },
+    {
+      "id": "montserrat-onest",
+      "heading": "Montserrat",
+      "body": "Onest"
+    },
+    {
+      "id": "montserrat-golos",
+      "heading": "Montserrat",
+      "body": "Golos Text"
+    },
+    {
+      "id": "manrope-plex",
+      "heading": "Manrope",
+      "body": "IBM Plex Sans"
+    },
+    {
+      "id": "onest-plex",
+      "heading": "Onest",
+      "body": "IBM Plex Sans"
+    },
+    {
+      "id": "golos-lora",
+      "heading": "Golos Text",
+      "body": "Lora"
+    }
+  ]
+}

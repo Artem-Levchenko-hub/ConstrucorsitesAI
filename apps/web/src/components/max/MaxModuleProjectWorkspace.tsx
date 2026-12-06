@@ -3,15 +3,16 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, BriefcaseBusiness, Check, Circle, LayoutDashboard, LoaderCircle, Rocket, Smartphone, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, BriefcaseBusiness, Check, Circle, LayoutDashboard, LoaderCircle, Palette, Rocket, Smartphone, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import {
   getModuleCatalog, getModuleProject, installModuleProject, moduleInterfaceQuery, moduleProjectQueryKey, moduleThemeQuery, openModulePreview,
-  type ModuleProject,
+  type ModuleAppearanceCatalog, type ModuleProject, type ModuleTheme,
 } from "@/lib/api/max-module-projects";
 import { compileComposition, integrations, modules, presets } from "@/lib/max-composer";
 import { MaxLaunchPanel } from "./MaxLaunchPanel";
+import { useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
 import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
 import { MaxModulePreview } from "./MaxModulePreview";
 import { MaxStudioHeader } from "./MaxStudioHeader";
@@ -48,6 +49,7 @@ const installationStates = {
 const panels = [
   { id: "overview", label: "Обзор", icon: LayoutDashboard },
   { id: "app", label: "Приложение", icon: Smartphone },
+  { id: "appearance", label: "Оформление", icon: Palette },
   { id: "operations", label: "Управление", icon: BriefcaseBusiness },
   { id: "modules", label: "Модули и интеграции", icon: Boxes },
   { id: "publish", label: "Публикация", icon: Rocket },
@@ -84,7 +86,7 @@ function ModuleInstallation({ state, starting, start }: {
 
 function WorkspaceOverview({ record, base }: { record: ModuleProject; base: string }) {
   const links = [
-    { id: "app", title: "Оформление", description: "Настройте внешний вид и откройте живой предпросмотр.", icon: Smartphone },
+    { id: "appearance", title: "Оформление", description: "Настройте внешний вид и откройте живой предпросмотр.", icon: Palette },
     { id: "operations", title: "Рабочий кабинет", description: "Откройте управление установленными разделами и командой.", icon: BriefcaseBusiness },
     { id: "publish", title: "Запуск в MAX", description: "Подключите бота и проверьте готовность к публикации.", icon: Rocket },
   ] as const;
@@ -137,9 +139,26 @@ function InstalledModules({ record, projectPath }: { record: ModuleProject; proj
   </>;
 }
 
-function ModuleProjectPreview({ record }: { record: ModuleProject }) {
+function SavedModuleProjectPreview({ record }: { record: ModuleProject }) {
+  const { data } = useQuery(moduleThemeQuery(record.id));
+  const theme = data?.theme;
+  const hasAppearance = Boolean(theme?.palette_id || theme?.typography_id);
+  const appearance = useModuleAppearanceCatalog(hasAppearance);
+  return <>
+    {hasAppearance && appearance.isError && !appearance.data && <div className={styles.workPanel}>
+      <p role="alert">Не удалось загрузить сохранённое оформление.</p>
+      <Button type="button" variant="outline" disabled={appearance.isFetching} onClick={() => void appearance.refetch()}>
+        Повторить загрузку
+      </Button>
+    </div>}
+    <ModuleProjectPreview record={record} theme={theme} appearanceCatalog={appearance.data} />
+  </>;
+}
+
+function ModuleProjectPreview({ record, theme, appearanceCatalog, appearanceStage = false }: {
+  record: ModuleProject; theme?: ModuleTheme; appearanceCatalog?: ModuleAppearanceCatalog; appearanceStage?: boolean;
+}) {
   const design = useQuery(moduleInterfaceQuery(record));
-  const theme = useQuery(moduleThemeQuery(record.id));
   const hasCatalog = record.composition.modules.includes("catalog");
   const catalog = useInfiniteQuery({
     queryKey: ["max-module-catalog", record.id, record.snapshot_id],
@@ -151,8 +170,9 @@ function ModuleProjectPreview({ record }: { record: ModuleProject }) {
     retry: false,
   });
   const projectPath = `/max/modules/${encodeURIComponent(record.id)}`;
-  return <MaxModulePreview manageHref={projectPanel(projectPath, "operations")} layout="project" projectName={record.name} preset={record.composition.preset}
-    composition={compileComposition(record.composition)} design={design.data?.design} theme={theme.data?.theme}
+  return <MaxModulePreview manageHref={projectPanel(projectPath, "operations")} layout={appearanceStage ? "draft" : "project"}
+    projectName={record.name} preset={record.composition.preset} projectData appearanceStage={appearanceStage}
+    composition={compileComposition(record.composition)} design={design.data?.design} theme={theme} appearanceCatalog={appearanceCatalog}
     catalog={hasCatalog ? {
       items: catalog.data?.pages.flatMap(page => page.items.map(item => ({
         id: item.id, name: item.name, detail: item.description,
@@ -164,8 +184,9 @@ function ModuleProjectPreview({ record }: { record: ModuleProject }) {
       more: catalog.hasNextPage ? () => void catalog.fetchNextPage() : undefined,
       loadingMore: catalog.isFetchingNextPage,
     } : undefined}
-    action={<div className={styles.previewActions}>
+    action={!appearanceStage && <div className={styles.previewActions}>
       <Button asChild variant="outline"><a href="#module-interface-title"><Sparkles aria-hidden="true" />ИИ-фронтенд</a></Button>
+      <Button asChild variant="outline"><Link href={projectPanel(projectPath, "appearance")}><Palette aria-hidden="true" />Оформление</Link></Button>
       <Button asChild><Link href={projectPanel(projectPath, "publish")}><Rocket aria-hidden="true" />К публикации</Link></Button>
     </div>} />;
 }
@@ -242,7 +263,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
       {state === "preparing" && project.isRefetchError && <p role="status" className={styles.warning}>
         Временно не удаётся проверить статус. Попробуем снова автоматически.
       </p>}
-      {record && state === "ready" && <div className={styles.projectLayout}>
+      {record && state === "ready" && <div className={styles.projectLayout} data-workspace-panel={section.id}>
         <nav className={styles.projectNav} aria-label="Управление модульным приложением">
           {panels.map(({ id: panel, label, icon: Icon }) => <Link key={panel} href={projectPanel(base, panel)}
             aria-current={section.id === panel ? "page" : undefined}>
@@ -251,10 +272,19 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
         </nav>
         <div className={styles.projectContent}>
           {section.id === "overview" && <WorkspaceOverview record={record} base={base} />}
-          {section.id === "app" && <ModuleProjectPreview key={`${record.id}:${record.snapshot_id}`} record={record} />}
+          {section.id === "app" && <SavedModuleProjectPreview key={`${record.id}:${record.snapshot_id}`} record={record} />}
           {section.id === "operations" && <ModuleAdminCabinet key={`${record.id}:${record.snapshot_id}`} record={record} />}
           {section.id === "app" && <MaxModuleInterfaceEditor key={record.snapshot_id} project={record} />}
-          {section.id === "app" && <MaxModuleAppearance key={record.id} id={record.id} />}
+          {section.id === "appearance" && <section aria-labelledby="module-appearance-title">
+            <header className={styles.builderHeading}>
+              <h2 id="module-appearance-title">Оформление</h2>
+              <p>Меняйте цвета и шрифты и сразу смотрите результат в MAX.</p>
+            </header>
+            <MaxModuleAppearance key={`${record.id}:${record.snapshot_id}`} id={record.id}
+              updateHref={`${projectPanel(base, "modules")}#module-update-title`}
+              renderPreview={(theme, appearanceCatalog) => <ModuleProjectPreview record={record} theme={theme}
+                appearanceCatalog={appearanceCatalog} appearanceStage />} />
+          </section>}
           {section.id === "modules" && <InstalledModules record={record} projectPath={projectPath} />}
           {section.id === "publish" && <section className={styles.workPanel} aria-labelledby="module-publish-heading">
             <div className={styles.workPanelTitle}>

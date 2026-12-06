@@ -5,7 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
-import { actOnModuleUpdate, getModuleUpdate, prepareModuleUpdate, type ModuleProject } from "@/lib/api/max-module-projects";
+import {
+  actOnModuleUpdate, getModuleUpdate, moduleProjectQueryKey, moduleThemeQuery, prepareModuleUpdate, type ModuleProject,
+} from "@/lib/api/max-module-projects";
 import type { RestoreOperation } from "@/lib/api/restorations";
 import { compileComposition, integrations, modules } from "@/lib/max-composer";
 import styles from "./max-module-composer.module.css";
@@ -32,7 +34,9 @@ export function useModuleUpdate(projectId: string, target: "composition" | "inte
   const operation = current.data;
   const completed = operation?.state === "completed" ? operation.id : undefined;
   useEffect(() => {
-    if (completed) void queryClient.invalidateQueries({ queryKey: ["max-module-project", projectId] });
+    if (!completed) return;
+    void queryClient.invalidateQueries({ queryKey: moduleProjectQueryKey(projectId) });
+    void queryClient.invalidateQueries({ queryKey: moduleThemeQuery(projectId).queryKey });
   }, [completed, projectId, queryClient]);
   function remember(value: RestoreOperation) {
     queryClient.setQueryData(latestKey, value);

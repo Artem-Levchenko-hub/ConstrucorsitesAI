@@ -2,10 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { actOnModuleUpdate, prepareModuleUpdate, type ModuleProject } from "@/lib/api/max-module-projects";
+import { actOnModuleUpdate, moduleProjectQueryKey, moduleThemeQuery, prepareModuleUpdate, type ModuleProject } from "@/lib/api/max-module-projects";
 import { MaxModuleUpdate } from "./MaxModuleUpdate";
 
-vi.mock("@/lib/api/max-module-projects", () => ({
+vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
   actOnModuleUpdate: vi.fn(),
   getModuleUpdate: vi.fn(),
   prepareModuleUpdate: vi.fn(),
@@ -54,6 +55,38 @@ it("closes a blocked preparation before allowing a new update", async () => {
       await vi.waitFor(() => expect(prepare).toHaveBeenCalledExactlyOnceWith(project.id, {
         request_id: expect.any(String), expected_snapshot_id: project.snapshot_id, composition: project.composition,
       }));
+    });
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+it("refreshes the saved appearance capability after applying a module update", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const project: ModuleProject = {
+    id: "appearance-upgrade", name: "Кафе", state: "ready", snapshot_id: "old",
+    composition: { preset: "cafe", modules: ["catalog"], integrations: [] },
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const themeKey = moduleThemeQuery(project.id).queryKey;
+  const projectKey = moduleProjectQueryKey(project.id);
+  const updateKey = ["max-module-update", project.id];
+  client.setQueryData(themeKey, { supports_catalog: false });
+  client.setQueryData(projectKey, project);
+  client.setQueryData(updateKey, { id: "upgrade", state: "applying" });
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}>
+      <MaxModuleUpdate project={project} />
+    </QueryClientProvider>));
+    await act(async () => {
+      client.setQueryData(updateKey, { id: "upgrade", state: "completed" });
+    });
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(client.getQueryState(themeKey)?.isInvalidated).toBe(true);
+      expect(client.getQueryState(projectKey)?.isInvalidated).toBe(true);
     });
   } finally {
     await act(async () => root.unmount());

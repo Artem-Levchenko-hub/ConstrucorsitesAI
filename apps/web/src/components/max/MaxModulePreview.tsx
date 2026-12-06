@@ -5,7 +5,10 @@ import {
   ArrowLeft, ArrowRight, BarChart3, BatteryFull, Bell, Calculator, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard, FileText,
   Ellipsis, House, MessageCircle, Package, Plus, ShoppingBag, Signal, Coffee, Sparkles, Wifi,
 } from "lucide-react";
-import type { ModuleInterfaceDesign, ModuleTheme } from "@/lib/api/max-module-projects";
+import {
+  legacyThemeAxes, type ModuleAppearanceCatalog, type ModuleAppearanceSelection, type ModuleInterfaceDesign,
+  type ModulePalette, type ModuleTheme, type ModuleTypography,
+} from "@/lib/api/max-module-projects";
 import { composerRoles, type ComposerRole, type ModuleId, type PresetId, type compileComposition } from "@/lib/max-composer";
 import {
   demoCart, demoOrderStatus, demoPresets, demoTimes, formatDemoPrice, previewQuantityLimit,
@@ -53,7 +56,11 @@ type Props = {
   projectName?: string;
   design?: ModuleInterfaceDesign;
   theme?: ModuleTheme;
+  appearance?: ModuleAppearanceSelection;
+  appearanceCatalog?: ModuleAppearanceCatalog;
+  appearanceStage?: boolean;
   layout?: "draft" | "project";
+  projectData?: boolean;
   logo?: string;
   intro?: { title?: string; description?: string };
   action?: ReactNode;
@@ -61,18 +68,56 @@ type Props = {
   manageHref?: string;
 };
 
-function previewTheme(theme?: ModuleTheme): CSSProperties | undefined {
-  if (!theme) return undefined;
+function previewOnAccent(accent: string) {
   const luminance = [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
-    const channel = parseInt(theme.accent.slice(1 + index * 2, 3 + index * 2), 16) / 255;
+    const channel = parseInt(accent.slice(1 + index * 2, 3 + index * 2), 16) / 255;
     return sum + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
   }, 0);
+  return luminance > 0.179 ? "#000" : "#fff";
+}
+
+function legacyPreviewTheme(theme?: ModuleTheme) {
+  if (!theme) return undefined;
+  const legacy = legacyThemeAxes(theme);
+  const font = { system: "system-ui, sans-serif", sans: "Arial, sans-serif", serif: "Georgia, serif" }[theme.font];
   return {
-    "--preview-accent": theme.accent,
-    "--preview-on-accent": luminance > 0.179 ? "#000" : "#fff",
-    "--preview-surface": theme.surface,
     "--preview-radius": `${theme.radius}px`,
-    "--preview-heading-font": { system: "system-ui, sans-serif", sans: "Arial, sans-serif", serif: "Georgia, serif" }[theme.font],
+    ...(legacy.colors && {
+      "--preview-accent": theme.accent,
+      "--preview-on-accent": previewOnAccent(theme.accent),
+      "--preview-surface": theme.surface,
+    }),
+    ...(legacy.font && {
+      "--preview-heading-font": font,
+      "--sheet-font": font,
+    }),
+  };
+}
+
+function previewTheme(theme?: ModuleTheme, palette?: ModulePalette, typography?: ModuleTypography): CSSProperties {
+  const colors = palette?.tokens;
+  return {
+    ...legacyPreviewTheme(theme),
+    ...(colors && {
+      "--preview-accent": colors.primary,
+      "--preview-on-accent": colors.on_primary,
+      "--preview-background": colors.background,
+      "--preview-surface": colors.surface,
+      "--preview-paper": colors.surface,
+      "--preview-ink": colors.text,
+      "--preview-brand": colors.text,
+      "--preview-muted": colors.muted,
+      "--preview-line": colors.border,
+      "--preview-banner": colors.banner,
+      "--preview-on-banner": colors.on_banner,
+      "--preview-tonal": colors.selection,
+      "--preview-on-tonal": colors.on_selection,
+    }),
+    ...(typography && {
+      "--preview-heading-font": typography.heading_stack,
+      "--preview-body-font": typography.body_stack,
+      "--preview-heading-scale": typography.heading_scale,
+    }),
   } as CSSProperties;
 }
 
@@ -93,15 +138,22 @@ export function MaxModulePreview(props: Props) {
   const [phone, setPhone] = useState<ComposerRole>("customer");
   const draft = props.layout === "draft";
   const project = props.layout === "project";
+  const projectData = project || props.projectData;
+  const appearance = props.appearance ?? props.theme;
+  const palette = props.appearanceCatalog?.palettes.find(item => item.id === appearance?.palette_id);
+  const typography = props.appearanceCatalog?.typography.find(item => item.id === appearance?.typography_id);
   const roles = draft ? (["customer"] as const) : composerRoles;
   return <section className={styles.preview} aria-labelledby="module-preview-title" data-preset={props.preset}
-    data-project-preview={project} data-preview-layout={props.layout} style={previewTheme(props.theme)}>
+    data-project-preview={project} data-preview-layout={props.layout} data-preview-palette={palette?.id}
+    data-preview-typography={typography?.id} data-appearance-preview={props.appearanceStage || undefined}
+    style={previewTheme(props.theme, palette, typography)}>
     <header className={styles.previewHeader}>
       <div>
         <h2 id="module-preview-title">{draft ? "Живой предпросмотр" : "Предпросмотр"}</h2>
-        <p>{project ? (props.catalog ? "Позиции взяты из проекта. Расписание, заказы и оплаты тестовые и не сохраняются." : "Действия в предпросмотре тестовые.")
+        <p>{projectData ? (props.catalog ? "Позиции взяты из проекта. Расписание, заказы и оплаты тестовые и не сохраняются." : "Действия в предпросмотре тестовые.")
           : draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>
       </div>
+      {props.appearanceStage && <span className={styles.appearancePreviewBadge}>Экран MAX</span>}
       {project && <div className={styles.sceneOptions} role="group" aria-label="Состояние макета">
         {(Object.keys(previewScenes) as PreviewScene[]).map(id => <button type="button" key={id}
           aria-pressed={scene === id} onClick={() => setScene(id)}>{previewScenes[id]}</button>)}
@@ -139,7 +191,7 @@ function PreviewPhone({ children }: { children: ReactNode }) {
   </div>;
 }
 
-function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, catalog, manageHref, role, business, scene, restoreScene }: Props & {
+function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, projectData, catalog, manageHref, role, business, scene, restoreScene }: Props & {
   role: ComposerRole;
   business: ReturnType<typeof useDemoBusiness>;
   scene: PreviewScene;
@@ -164,7 +216,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     unavailable, setUnavailable, dayClosed, setDayClosed, assistantRole, setAssistantRole } = business;
 
   const demo = demoPresets[preset];
-  const project = layout === "project";
+  const project = layout === "project" || projectData;
   const roleDesign = design?.roles[role];
   const isCustomer = role === "customer";
   const isAdmin = role === "admin";

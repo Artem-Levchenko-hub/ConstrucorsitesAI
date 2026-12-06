@@ -1,13 +1,11 @@
 import { ModuleSheet } from "./ModuleSheet";
 import cover from "./module-sheet.module.css";
 import { Editor } from "@/lib/modular/controls";
-import type { CSSProperties } from "react";
 import Link from "next/link";
 import {
   ArrowRight, BarChart3, Bell, Calculator, CalendarDays, ChevronRight, ClipboardList, CreditCard, FileText,
   Ellipsis, House, MessageCircle, Package, ShoppingBag, Coffee, Sparkles, UsersRound,
 } from "lucide-react";
-import { z } from "zod";
 import { getYleumServerAppConfig } from "@/lib/omnia/catalog-server";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { arrangeNavigation, readRoleDesign, type RoleDesign } from "@/lib/modular/interface";
@@ -17,30 +15,10 @@ import installed from "@/lib/modular/composition.json";
 import { CafePlace } from "@/lib/modular/cafe-place";
 import { ModuleTeam } from "@/lib/modular/team";
 import { CafeTasks, ModuleViews } from "@/lib/modular/views";
-import theme from "@/lib/modular/theme.json";
+import { resolveAppearance } from "@/lib/modular/appearance";
 import styles from "./module-app.module.css";
 
 export const dynamic = "force-dynamic";
-
-const themePrefix = "module-theme:v1:";
-const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
-const themeFields = z.object({ accent: hex, surface: hex, radius: z.union([z.literal(4), z.literal(8), z.literal(12), z.literal(16), z.literal(20)]), font: z.enum(["system", "sans", "serif"]) }).strict();
-
-function colorStyle(saved: string, sheet = false): CSSProperties {
-  let colors = sheet ? { ...theme, accent: "#20362e", font: "system" } : theme;
-  if (saved.startsWith(themePrefix)) {
-    try {
-      const current = themeFields.safeParse(JSON.parse(saved.slice(themePrefix.length)));
-      if (current.success) colors = current.data;
-    } catch { /* Older settings need no migration. */ }
-  }
-  return {
-    "--module-accent": colors.accent,
-    "--module-surface": colors.surface,
-    "--module-radius": `${colors.radius}px`,
-    "--module-heading": colors.font === "serif" ? "Georgia, serif" : colors.font === "sans" ? "Arial, sans-serif" : "system-ui, sans-serif",
-  } as CSSProperties;
-}
 
 const roleLabel = { customer: "MAX", staff: "Сотрудник", admin: "Администратор" };
 
@@ -197,7 +175,7 @@ type Props = { searchParams: Promise<ModuleViewProps["query"]> };
 
 export default async function ModuleAppPage({ searchParams }: Props) {
   const actor = await resolveModuleActor();
-  if (!actor) return <main className={styles.main} style={colorStyle("")}><p>Откройте приложение в MAX.</p></main>;
+  if (!actor) return <main className={styles.main} style={resolveAppearance("").style}><p>Откройте приложение в MAX.</p></main>;
 
   const [query, { config }] = await Promise.all([searchParams, getYleumServerAppConfig()]);
   const cafe = installed.composition.preset === "cafe";
@@ -218,7 +196,12 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const sheet = actor.role === "customer" && !query.item
     ? section === "home" ? landing : section === "team" ? undefined : section
     : undefined;
-  return <div className={styles.main} data-sheet={sheet} data-custom-theme={config.brand_colors.startsWith(themePrefix)} style={colorStyle(config.brand_colors, Boolean(sheet))} data-role={actor.role} data-cafe={cafe}>
+  const appearance = resolveAppearance(config.brand_colors, Boolean(sheet));
+  return <div className={styles.main} data-sheet={sheet}
+    data-custom-colors={appearance.customColors} data-custom-font={appearance.customFont}
+    data-module-palette={appearance.paletteId} data-module-typography={appearance.typographyId}
+    style={appearance.style} data-role={actor.role} data-cafe={cafe}>
+    {appearance.stylesheet && <link rel="stylesheet" href={appearance.stylesheet} />}
     <div className={styles.shell}>
       <header className={styles.brand}>
         <Link href="/" prefetch={false}>{cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{config.app_name}</Link>

@@ -70,7 +70,7 @@
   overflow-wrap: anywhere;
   color: var(--muted);
 }
-.categories a[aria-current] { color: var(--module-accent); background: var(--selection); font-weight: 650; }
+.categories a[aria-current] { color: var(--module-on-selection, var(--module-accent)); background: var(--selection); font-weight: 650; }
 
 .access.access {
   display: flex;

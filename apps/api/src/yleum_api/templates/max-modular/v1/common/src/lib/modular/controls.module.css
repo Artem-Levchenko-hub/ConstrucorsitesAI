@@ -11,7 +11,7 @@
   background: var(--paper); font-size: .94rem; font-weight: 500; overflow-wrap: anywhere;
 }
 .choices label svg { display: none; flex: none; }
-.choices input:checked + span { background: var(--module-accent); color: white; border-color: var(--module-accent); font-weight: 650; }
+.choices input:checked + span { background: var(--module-accent); color: var(--module-on-accent, white); border-color: var(--module-accent); font-weight: 650; }
 .choices input:checked + span svg { display: block; }
 .choices input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 2px; }
 .editor { min-width: 0; margin-block: 8px; }
@@ -20,7 +20,7 @@
   padding: 8px 15px; border-radius: var(--module-radius); font: inherit; font-weight: 600; cursor: pointer;
 }
 .editor .edit, .panel > header button { background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
-.editor .create { background: var(--module-accent); color: white; border: 0; }
+.editor .create { background: var(--module-accent); color: var(--module-on-accent, white); border: 0; }
 .panel {
   position: fixed; inset: 0; margin: auto; width: min(33rem,calc(100% - 24px)); max-height: 88dvh;
   padding: 0 20px max(22px,env(safe-area-inset-bottom)); border: 1px solid var(--line);
@@ -29,7 +29,7 @@
 }
 .panel::backdrop { background: rgb(17 19 22 / 45%); }
 .panel > header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block: 12px; background: var(--paper); border-bottom: 1px solid var(--line); }
-.panel > header h3 { margin: 0; font: 650 1.18rem/1.25 system-ui,sans-serif; }
+.panel > header h3 { margin: 0; font: 650 calc(1.18rem * var(--heading-scale, 1))/1.25 system-ui,sans-serif; }
 .panel > header button { min-width: 44px; padding: 0; border-radius: 50%; }
 .panel form > button:only-of-type { justify-self: stretch; }
 @media (max-width: 540px) {
@@ -40,7 +40,7 @@
 .choices:has(input[name="minutes"]) label span { padding-inline: 3px; font-size: .88rem; }
 .count { display: grid; align-content: start; gap: 6px; min-width: 0; }
 .count > div { display: grid; grid-template-columns: 44px minmax(40px,1fr) 44px; align-items: center; gap: 3px; }
-.count.count button { display: grid; place-items: center; width: 44px; padding: 0; background: var(--selection); color: var(--ink); }
+.count.count button { display: grid; place-items: center; width: 44px; padding: 0; background: var(--selection); color: var(--module-on-selection, var(--ink)); }
 .count input { text-align: center; appearance: textfield; }
 .count input::-webkit-inner-spin-button { appearance: none; }
 .panel form > button[type="submit"]:only-of-type { position: sticky; bottom: 0; z-index: 1; box-shadow: 0 12px 0 12px var(--paper); }

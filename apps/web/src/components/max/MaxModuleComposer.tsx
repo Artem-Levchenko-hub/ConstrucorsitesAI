@@ -3,16 +3,17 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Blocks, Check, Coffee, ImagePlus, Link2, Rocket, Scissors, Smartphone, Sparkles, Store, X } from "lucide-react";
+import { ArrowRight, Blocks, Check, Coffee, ImagePlus, Link2, Palette, Rocket, Scissors, Smartphone, Sparkles, Store, X } from "lucide-react";
 import { SheetTile } from "./ModuleSheet";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
-import { createModuleProject, installModuleProject, moduleProjectQueryKey } from "@/lib/api/max-module-projects";
+import { createModuleProject, installModuleProject, moduleProjectQueryKey, type ModuleAppearanceSelection } from "@/lib/api/max-module-projects";
 import {
   compileComposition, integrations, moduleInterfaceBriefLimit, modules, presets, restoreComposition,
   saveModuleInterfaceBrief, selectionForPreset,
   type ComposerSelection, type IntegrationId, type ModuleId, type PresetId,
 } from "@/lib/max-composer";
+import { MaxModuleAppearanceLayout, MaxModuleAppearancePicker, useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
 import { MaxModulePreview } from "./MaxModulePreview";
 import { MaxStudioHeader } from "./MaxStudioHeader";
 import { MaxStudioTabs } from "./MaxStudioTabs";
@@ -21,6 +22,7 @@ import styles from "./max-module-composer.module.css";
 const presetIcons = { retail: Store, beauty: Scissors, cafe: Coffee };
 const stages = [
   { id: "constructor", title: "Конструктор", heading: "Соберите своё мини-приложение", icon: Blocks },
+  { id: "appearance", title: "Оформление", heading: "Оформление", icon: Palette },
   { id: "preview", title: "Предпросмотр", heading: "Ваше приложение в действии", icon: Smartphone },
   { id: "publication", title: "Публикация", heading: "Подготовьте приложение к запуску", icon: Rocket },
 ] as const;
@@ -35,6 +37,19 @@ const subscribeToStorage = (listener: () => void) => {
   return () => window.removeEventListener("storage", listener);
 };
 const initialStorage = () => null;
+function readLocalDraft(key: string) {
+  try { return window.localStorage.getItem(key); } catch { return null; }
+}
+
+function restoreAppearance(raw: string | null): ModuleAppearanceSelection {
+  try {
+    const saved = JSON.parse(raw ?? "null");
+    return {
+      palette_id: typeof saved?.palette_id === "string" ? saved.palette_id : undefined,
+      typography_id: typeof saved?.typography_id === "string" ? saved.typography_id : undefined,
+    };
+  } catch { return {}; }
+}
 
 function toggled<T>(items: T[], id: T, enabled: boolean) {
   return enabled ? [...items, id] : items.filter(item => item !== id);
@@ -44,6 +59,8 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
   const router = useRouter();
   const queryClient = useQueryClient();
   const stageScroll = useRef<HTMLElement>(null);
+  const stageHeading = useRef<HTMLHeadingElement>(null);
+  const focusHeading = useRef(false);
   const [name, setName] = useState("");
   const [stage, setStage] = useState<BuilderStage>("constructor");
   const [description, setDescription] = useState("");
@@ -53,22 +70,32 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
   const [logoError, setLogoError] = useState("");
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<ComposerSelection | null>(null);
+  const [appearanceDraft, setAppearanceDraft] = useState<{ owner: string; value: ModuleAppearanceSelection }>();
   const [message, setMessage] = useState("");
   const intent = useRef<{ signature: string; id: string } | null>(null);
   const storageKey = `yleum:module-composer:v1:${ownerKey}`;
   const intentKey = `${storageKey}:create`;
-  const cached = useSyncExternalStore(subscribeToStorage, () => {
-    try { return window.localStorage.getItem(storageKey); } catch { return null; }
-  }, initialStorage);
+  const appearanceKey = `${storageKey}:appearance`;
+  const cached = useSyncExternalStore(subscribeToStorage, () => readLocalDraft(storageKey), initialStorage);
+  const cachedAppearance = useSyncExternalStore(subscribeToStorage, () => readLocalDraft(appearanceKey), initialStorage);
+  const appearance = appearanceDraft?.owner === ownerKey ? appearanceDraft.value : restoreAppearance(cachedAppearance);
+  const hasAppearance = Boolean(appearance.palette_id || appearance.typography_id);
+  const catalog = useModuleAppearanceCatalog(stage === "appearance" || hasAppearance);
   const selection = draft ?? restoreComposition(cached) ?? selectionForPreset(presets.find(preset => preset.id === "cafe") ?? presets[0]);
   const composition = compileComposition(selection);
   const currentStage = stages.find(item => item.id === stage) ?? stages[0];
   const readyToCreate = Boolean(name.trim() && composition.selectedModules.length && !composition.warnings.length);
   const brief = interfaceBrief.trim();
   useEffect(() => () => { if (logo) URL.revokeObjectURL(logo); }, [logo]);
+  useEffect(() => {
+    if (!focusHeading.current) return;
+    focusHeading.current = false;
+    stageHeading.current?.focus({ preventScroll: true });
+  }, [stage]);
 
   function showStage(next: BuilderStage) {
     if (creating || stage === next) return;
+    focusHeading.current = true;
     setStage(next);
     if (stageScroll.current) stageScroll.current.scrollTop = 0;
   }
@@ -89,6 +116,12 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
     try { window.localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Optional local draft. */ }
   }
 
+  function applyAppearance(next: ModuleAppearanceSelection) {
+    setAppearanceDraft({ owner: ownerKey, value: next });
+    setMessage("");
+    try { window.localStorage.setItem(appearanceKey, JSON.stringify(next)); } catch { /* Optional local draft. */ }
+  }
+
   function updateModule(id: ModuleId, enabled: boolean) {
     apply({ ...selection, modules: toggled(selection.modules, id, enabled) });
   }
@@ -106,7 +139,11 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
       modules: composition.selectedModules.map(module => module.id),
       integrations: composition.selectedIntegrations.map(integration => integration.id),
     };
-    const signature = JSON.stringify([title, packageSelection]);
+    const selectedAppearance = hasAppearance ? {
+      ...(appearance.palette_id ? { palette_id: appearance.palette_id } : {}),
+      ...(appearance.typography_id ? { typography_id: appearance.typography_id } : {}),
+    } : undefined;
+    const signature = JSON.stringify(selectedAppearance ? [title, packageSelection, selectedAppearance] : [title, packageSelection]);
     if (!intent.current) {
       try {
         const saved = JSON.parse(window.sessionStorage.getItem(intentKey) ?? "null");
@@ -124,6 +161,7 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
     try {
       const project = await createModuleProject({
         name: title, request_id: id, composition: packageSelection,
+        ...(selectedAppearance ? { appearance: selectedAppearance } : {}),
       });
       if (brief) saveModuleInterfaceBrief(project.id, brief);
       const installed = await installModuleProject(project.id).catch(() => undefined);
@@ -138,7 +176,8 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
   }
 
   const phone = <MaxModulePreview key={selection.preset} preset={selection.preset} composition={composition}
-    layout="draft" projectName={name.trim()} logo={logo} intro={{ title: headline.trim() || draftTitles[selection.preset], description: description.trim() }} />;
+    layout="draft" projectName={name.trim()} logo={logo} intro={{ title: headline.trim() || draftTitles[selection.preset], description: description.trim() }}
+    appearance={appearance} appearanceCatalog={catalog.data} appearanceStage={stage === "appearance"} />;
 
   return <div data-max-studio className="max-studio-workspace">
     <MaxStudioHeader email={email} showLearning={false} />
@@ -153,7 +192,10 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
             </button>)}
           </nav>
           <div className={styles.builderContent}>
-            <header className={styles.builderHeading}><h1>{currentStage.heading}</h1></header>
+            <header className={styles.builderHeading}>
+              <h1 ref={stageHeading} tabIndex={-1}>{currentStage.heading}</h1>
+              {stage === "appearance" && <p>Меняйте цвета и шрифты и сразу смотрите результат в MAX.</p>}
+            </header>
             {stage === "constructor" && <div className={styles.layout}>
               <div className={styles.builderFields}>
                 <section aria-labelledby="composer-brief-title" className={styles.builderBrief}>
@@ -248,9 +290,17 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
               </div>
               <aside className={styles.builderAside} aria-label="Просмотр черновика">
                 {phone}
-                <Button type="button" onClick={() => showStage("preview")}>К предпросмотру <ArrowRight aria-hidden="true" /></Button>
+                <Button type="button" onClick={() => showStage("appearance")}>К оформлению <ArrowRight aria-hidden="true" /></Button>
               </aside>
             </div>}
+            {stage === "appearance" && <>
+              <MaxModuleAppearanceLayout preview={phone}>
+                <MaxModuleAppearancePicker catalog={catalog} selection={appearance} onChange={applyAppearance} />
+              </MaxModuleAppearanceLayout>
+              <div className={styles.appearanceNext}>
+                <Button type="button" onClick={() => showStage("preview")}>К предпросмотру <ArrowRight aria-hidden="true" /></Button>
+              </div>
+            </>}
             {stage === "preview" && <div className={styles.previewStage}>
               {phone}
               <form className={styles.nextPanel} onSubmit={create}>

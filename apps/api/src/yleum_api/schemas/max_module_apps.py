@@ -7,9 +7,13 @@ from pydantic import (
     Field,
     SecretStr,
     StringConstraints,
+    ValidationError,
     field_validator,
     model_validator,
 )
+
+from yleum_api.sections.palettes import contrast_ratio
+from yleum_api.services.max_module_appearance import PALETTE_IDS, TYPOGRAPHY_IDS
 
 ModuleId = Literal[
     "catalog", "cart", "orders", "booking", "payments", "analytics", "assistant",
@@ -19,6 +23,9 @@ IntegrationId = Literal["max-notifications", "yookassa", "moysklad", "iiko"]
 PresetId = Literal["retail", "beauty", "cafe"]
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 MODULE_THEME_PREFIX = "module-theme:v1:"
+MODULE_CATALOG_THEME_PREFIX = "module-theme:v2:"
+CatalogId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
+ModuleCatalogStatus = Literal["legacy", "supported", "needs_update", "unavailable"]
 
 
 class StrictInput(BaseModel):
@@ -38,31 +45,69 @@ class ModuleComposition(StrictInput):
         return values
 
 
-class ModuleTheme(StrictInput):
+class ModuleAppearance(StrictInput):
+    palette_id: CatalogId | None = None
+    typography_id: CatalogId | None = None
+
+    @field_validator("palette_id")
+    @classmethod
+    def known_palette(cls, value: str | None) -> str | None:
+        if value is not None and value not in PALETTE_IDS:
+            raise ValueError("Цветовая палитра отсутствует в каталоге")
+        return value
+
+    @field_validator("typography_id")
+    @classmethod
+    def known_typography(cls, value: str | None) -> str | None:
+        if value is not None and value not in TYPOGRAPHY_IDS:
+            raise ValueError("Шрифты отсутствуют в каталоге")
+        return value
+
+    @property
+    def uses_catalog(self) -> bool:
+        return self.palette_id is not None or self.typography_id is not None
+
+
+class ModuleTheme(ModuleAppearance):
     """The appearance editor can submit only presentation values through this schema."""
 
     accent: Color
     surface: Color
     radius: Literal[4, 8, 12, 16, 20]
     font: Literal["system", "sans", "serif"]
+    legacy: Literal["none", "colors", "font", "both"] | None = None
 
     @model_validator(mode="after")
     def readable_colors(self) -> "ModuleTheme":
-        if _contrast(self.accent, "#ffffff") < 4.5 or _contrast(self.surface, "#17201d") < 4.5:
+        if (
+            contrast_ratio(self.accent, "#ffffff") < 4.5
+            or contrast_ratio(self.surface, "#17201d") < 4.5
+        ):
             raise ValueError("Цвета должны сохранять контраст текста")
         return self
 
 
-def _contrast(first: str, second: str) -> float:
-    def luminance(color: str) -> float:
-        values = [int(color[index : index + 2], 16) / 255 for index in (1, 3, 5)]
-        return sum(
-            weight * (value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4)
-            for weight, value in zip((0.2126, 0.7152, 0.0722), values, strict=True)
-        )
+def encode_module_theme(theme: ModuleTheme, *, default_radius: int | None = None) -> str:
+    if not theme.uses_catalog:
+        if theme.legacy == "none" and theme.radius == default_radius:
+            return ""
+        if theme.legacy in (None, "both"):
+            values = theme.model_dump_json(exclude={"legacy"}, exclude_none=True)
+            return MODULE_THEME_PREFIX + values
+    return MODULE_CATALOG_THEME_PREFIX + theme.model_dump_json(exclude_none=True)
 
-    high, low = sorted((luminance(first), luminance(second)), reverse=True)
-    return (high + 0.05) / (low + 0.05)
+
+def decode_module_theme(source: str) -> ModuleTheme | None:
+    for prefix in (MODULE_THEME_PREFIX, MODULE_CATALOG_THEME_PREFIX):
+        if source.startswith(prefix):
+            try:
+                theme = ModuleTheme.model_validate_json(source.removeprefix(prefix))
+            except ValidationError:
+                return None
+            extended = theme.uses_catalog or theme.legacy is not None
+            if extended == (prefix == MODULE_CATALOG_THEME_PREFIX):
+                return theme
+    return None
 
 
 class ModuleInstallPlan(StrictInput):
@@ -80,6 +125,7 @@ class CreateModuleProject(StrictInput):
     request_id: UUID
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     composition: ModuleComposition
+    appearance: ModuleAppearance | None = None
 
 
 ModuleInstallState = Literal["pending", "preparing", "capacity", "interrupted", "failed", "ready"]
@@ -139,6 +185,11 @@ class ModuleInstallReceipt(StrictInput):
 class ModuleThemeState(StrictInput):
     theme: ModuleTheme
     version: int = Field(ge=1)
+
+
+class ModuleThemeView(ModuleThemeState):
+    supports_catalog: bool
+    catalog_status: ModuleCatalogStatus
 
 
 class SuggestModuleTheme(StrictInput):

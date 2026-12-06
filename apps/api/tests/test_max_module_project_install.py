@@ -1,5 +1,6 @@
+import json
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -8,15 +9,24 @@ from yleum_api.core.deps import get_current_user
 from yleum_api.main import app
 from yleum_api.models.generation_run import GenerationRun
 from yleum_api.models.max_module_project import MaxModuleProject
+from yleum_api.models.max_project_config import MaxProjectConfig
 from yleum_api.models.user import User
 from yleum_api.routers import max_module_projects, projects
-from yleum_api.schemas.max_module_apps import ModuleCatalogPage, ModuleInstallReceipt
+from yleum_api.schemas.max_module_apps import (
+    ModuleCatalogPage,
+    ModuleInstallReceipt,
+    decode_module_theme,
+)
 from yleum_api.services import orchestrator_client, orchestrator_placement
+from yleum_api.services.max_module_package import APPEARANCE_CATALOG_PATH, INITIAL_APPEARANCE_PATH
 from yleum_api.services.promotion_permit import workspace_revision_digest
 
 
+@pytest.mark.parametrize(
+    "appearance", [None, {"palette_id": "espresso", "typography_id": "lora-onest"}],
+)
 async def test_module_creation_and_install_are_owner_bound_and_ai_free(
-    client, db_session, monkeypatch,
+    client, db_session, monkeypatch, appearance,
 ):
     owner = User(email="module-owner@example.test")
     outsider = User(email="other-owner@example.test")
@@ -40,6 +50,13 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
             assert workspace_revision_digest(files) == binding.source_revision
             assert "drizzle/0140_module_booking.sql" in files
             assert str(binding.project_id) in files["src/lib/max/session.ts"]
+            assert APPEARANCE_CATALOG_PATH in files
+            assert "src/app/module-fonts/[file]/route.ts" in files
+            if appearance:
+                assert json.loads(files[INITIAL_APPEARANCE_PATH]) == appearance
+                assert "module-theme:v2:" in files["src/lib/omnia/max-config.ts"]
+            else:
+                assert INITIAL_APPEARANCE_PATH not in files
             successful_starts += 1
             return ModuleInstallReceipt(binding=binding, state="preparing")
         if successful_starts == 1:
@@ -61,19 +78,35 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
         "name": "Проверка онлайн-записи",
         "composition": {"preset": "beauty", "modules": ["catalog", "booking"]},
     }
+    if appearance:
+        payload["appearance"] = appearance
     initial = await client.post("/api/max/module-projects", json=payload)
     assert initial.status_code == 201, initial.text
     repeated = await client.post("/api/max/module-projects", json=payload)
     assert repeated.json() == initial.json()
     changed = await client.post("/api/max/module-projects", json={**payload, "name": "Other"})
     assert changed.status_code == 409
+    changed_theme = await client.post("/api/max/module-projects", json={
+        **payload, "appearance": {"palette_id": "pine"},
+    })
+    assert changed_theme.status_code == 409
     project_id = initial.json()["id"]
+    config = await db_session.get(MaxProjectConfig, UUID(project_id))
+    assert config is not None
+    if appearance:
+        initial_theme = decode_module_theme(config.config["brand_colors"])
+        assert initial_theme is not None
+        assert initial_theme.palette_id == "espresso"
+        assert initial_theme.typography_id == "lora-onest"
+    else:
+        assert config.config["brand_colors"] == ""
     path = f"/api/max/module-projects/{project_id}"
 
     app.dependency_overrides[get_current_user] = lambda: outsider
     denied = await client.post(f"{path}/install")
     assert denied.status_code == 404
     assert (await client.get(f"{path}/catalog")).status_code == 404
+    assert (await client.get(f"{path}/theme")).status_code == 404
     catalog.assert_not_awaited()
     installer.assert_not_awaited()
 
@@ -89,6 +122,51 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
     status = await client.get(path)
     assert status.status_code == 200 and status.json()["state"] == "ready", status.text
     assert (await client.post(f"{path}/install")).json() == status.json()
+    theme = await client.get(f"{path}/theme")
+    assert theme.status_code == 200 and theme.json()["supports_catalog"], theme.text
+    assert theme.json()["catalog_status"] == "supported"
+    assert theme.json()["theme"]["legacy"] == "none"
+    for field in ("palette_id", "typography_id"):
+        assert theme.json()["theme"].get(field) == (appearance or {}).get(field)
+    if appearance:
+        with monkeypatch.context() as legacy:
+            legacy.setattr(max_module_projects, "_snapshot_appearance_catalog", lambda *_: "legacy")
+            old_theme = await client.get(f"{path}/theme")
+            assert old_theme.status_code == 200 and not old_theme.json()["supports_catalog"]
+            assert "palette_id" not in old_theme.json()["theme"]
+            denied_theme = await client.put(
+                f"{path}/theme", json={"theme": theme.json()["theme"], "version": 1},
+            )
+            assert denied_theme.status_code == 409
+
+        with monkeypatch.context() as older_catalog:
+            older_catalog.setattr(
+                max_module_projects, "_snapshot_appearance_catalog", lambda *_: "needs_update",
+            )
+            pinned = await client.get(f"{path}/theme")
+            assert pinned.status_code == 200 and not pinned.json()["supports_catalog"]
+            assert pinned.json()["catalog_status"] == "needs_update"
+            assert pinned.json()["theme"]["palette_id"] == "espresso"
+            cannot_apply = await client.put(
+                f"{path}/theme", json={"theme": theme.json()["theme"], "version": 1},
+            )
+            assert cannot_apply.status_code == 409
+
+        with monkeypatch.context() as offline_repo:
+            def unavailable_catalog(*_):
+                raise RuntimeError("Storage unavailable")
+
+            offline_repo.setattr(
+                max_module_projects, "_snapshot_appearance_catalog", unavailable_catalog,
+            )
+            saved_theme = await client.get(f"{path}/theme")
+            assert saved_theme.status_code == 200 and not saved_theme.json()["supports_catalog"]
+            assert saved_theme.json()["catalog_status"] == "unavailable"
+            assert saved_theme.json()["theme"]["palette_id"] == "espresso"
+            cannot_verify = await client.put(
+                f"{path}/theme", json={"theme": theme.json()["theme"], "version": 1},
+            )
+            assert cannot_verify.status_code == 503
     assert installer.await_count == 4
     cursor = uuid4()
     catalog_response = await client.get(f"{path}/catalog", params={"after": str(cursor)})

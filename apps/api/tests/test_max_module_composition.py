@@ -131,7 +131,7 @@ def test_invalid_or_privileged_project_input_is_rejected(payload):
 
 def test_style_payload_cannot_replace_modules_or_supply_executable_values():
     style = {"accent": "#164b40", "surface": "#e9f2ee", "radius": 12, "font": "system"}
-    assert ModuleTheme.model_validate(style).model_dump() == style
+    assert ModuleTheme.model_validate(style).model_dump(exclude_none=True) == style
     with pytest.raises(ValidationError):
         ModuleTheme.model_validate({**style, "modules": ["payments"]})
     with pytest.raises(ValidationError):

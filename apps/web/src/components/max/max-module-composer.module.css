@@ -29,7 +29,9 @@
 .builderNav button:is(:hover, [aria-current="step"]) { color: var(--composer-accent); background: var(--composer-selected); }
 .builderContent { min-width: 0; }
 .builderHeading { margin-bottom: 24px; }
-.builderHeading h1 { font-size: clamp(1.7rem, 3vw, 2rem); font-weight: 720; line-height: 1.16; letter-spacing: -.033em; text-wrap: balance; }
+.workspace .builderHeading :is(h1, h2) { font-size: clamp(1.7rem, 3vw, 2rem); font-weight: 720; line-height: 1.16; letter-spacing: -.033em; text-wrap: balance; }
+.builderHeading p { margin-top: 6px; color: var(--composer-muted); font-size: .9rem; }
+.appearanceNext { display: flex; justify-content: flex-end; margin-top: 14px; }
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(15rem, 31%);
@@ -131,6 +133,16 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
   --preview-muted: #64564a;
 }
 .preview[data-preview-layout="draft"] .canvas { grid-template-columns: minmax(0, 1fr); }
+.preview[data-appearance-preview="true"] .canvas {
+  border-top: 1px solid var(--composer-line);
+  background-color: #edf0f3;
+  background-image: radial-gradient(circle, #cbd2db 1px, transparent 1px);
+  background-size: 13px 13px;
+}
+.preview[data-appearance-preview="true"] .rolePreview { inline-size: min(100%, 20rem); }
+.preview[data-appearance-preview="true"] .previewPhone { --phone-case: #202630; aspect-ratio: 1 / 2.04; }
+.appearancePreviewBadge { display: inline-flex; align-items: center; gap: 5px; font-size: .75rem; color: #295148; }
+.appearancePreviewBadge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #2b815f; }
 .previewIntro { padding: 14px 12px; border-radius: 12px; background: var(--preview-tonal); }
 .previewHeader { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; padding: 16px; }
 .previewHeader p { color: var(--composer-muted); font-size: .85rem; line-height: 1.5; }
@@ -380,7 +392,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
   border: 0;
   border-radius: 7px;
   background: var(--preview-tonal);
-  color: var(--preview-brand);
+  color: var(--preview-on-tonal, var(--preview-brand));
   font-size: .75rem;
   font-weight: 660;
   cursor: pointer;
@@ -404,7 +416,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
 .detailArt svg { width: 33px; height: 33px; stroke-width: 1.4; }
 .detailFacts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 8px; }
 .detailFacts strong { font-size: 1.3rem; }
-.detailFacts span { padding: 4px 7px; border-radius: 6px; background: var(--preview-tonal); font-size: .73rem; }
+.detailFacts span { padding: 4px 7px; border-radius: 6px; background: var(--preview-tonal); color: var(--preview-on-tonal, inherit); font-size: .73rem; }
 .detailFacts span[data-available="true"] { background: #eaf0e6; color: #42563d; }
 .demoIcon svg, .previewPrimary svg, .bookingLine svg, .demoNotice svg { width: 16px; height: 16px; flex: none; }
 .previewPrimary { width: 100%; justify-content: space-between; gap: 8px; min-height: 44px; padding-inline: 11px; border-radius: var(--preview-radius, 7px); background: var(--preview-accent, var(--preview-brand)); color: var(--preview-on-accent, white); text-align: left; }
@@ -524,8 +536,12 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .updateBlockers { margin: 0; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
 .projectActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .formGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; }
-.themeSample { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; color: #17201d; padding: 1rem; }
-.themeSample span { color: white; padding: .4rem .7rem; }
+.appearanceManual { padding: 14px; border: 1px solid var(--composer-line); border-radius: 12px; background: var(--composer-paper); }
+.appearanceManual summary { min-height: 44px; align-content: center; font-weight: 650; cursor: pointer; }
+.appearanceManual[open] summary { margin-bottom: 8px; }
+.appearanceManualFields { display: grid; justify-items: start; gap: 12px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.appearanceManualFields > :is(label, div, p) { width: 100%; }
+.appearanceManualFields p { color: var(--composer-muted); font-size: .82rem; }
 .interfaceReview { display: grid; width: 100%; gap: 16px; }
 .interfaceComparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 16px; }
 .interfaceSample { display: grid; gap: 8px; align-content: start; min-width: 0; overflow-wrap: anywhere; }
@@ -695,11 +711,11 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 
 /* Give the phones the full row on small laptops. */
 @media (min-width: 811px) and (max-width: 1140px) {
-  .projectLayout:has(.preview[data-project-preview="true"]) {
+  .projectLayout:is([data-workspace-panel="appearance"], :has(.preview[data-project-preview="true"])) {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
   }
-  .projectLayout:has(.preview[data-project-preview="true"]) .projectNav {
+  .projectLayout:is([data-workspace-panel="appearance"], :has(.preview[data-project-preview="true"])) .projectNav {
     display: flex;
     position: static;
     flex-wrap: wrap;
@@ -761,3 +777,52 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .previewChat { padding: 16px; border-radius: 22px; border: 1px solid #dcded4; background: white; color: #20362e; }
 .previewChat textarea { display: block; width: 100%; margin-top: 6px; padding: 10px; border-radius: 12px; border: 1px solid #89958e; background: white; color: inherit; font: inherit; resize: vertical; }
 .previewChat [role="log"] p { width: fit-content; max-width: 92%; margin: 8px 0 8px auto; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: #733955; color: white; overflow-wrap: anywhere; }
+
+.preview[data-preview-palette] .miniApp {
+  --composer-line: var(--preview-line);
+  --composer-muted: var(--preview-muted);
+  --preview-brand: var(--preview-ink);
+  background: var(--preview-background);
+  color: var(--preview-ink);
+}
+.preview[data-preview-palette] .miniApp :is(.previewIntro, .cafeFeature, .resume, .detailArt, .demoMessage) {
+  background: var(--preview-banner);
+  color: var(--preview-on-banner);
+}
+.preview[data-preview-palette] .miniApp :is(.previewIntro p, .cafeFeature span) { color: inherit; }
+.preview[data-preview-palette] .miniApp[data-sheet] .appBody > header {
+  background: var(--preview-banner);
+  color: var(--preview-on-banner);
+}
+.preview[data-preview-palette] .miniApp[data-sheet] .appBody > header svg {
+  background: var(--preview-paper);
+  color: var(--preview-ink);
+}
+.preview[data-preview-palette] .miniApp :is(.demoList > li, .demoSetting, .slotList, .slotList button, .previewChat, .previewChat textarea) {
+  border-color: var(--preview-line);
+  background: var(--preview-paper);
+  color: var(--preview-ink);
+}
+.preview[data-preview-palette] .miniApp .demoSetting input:not([type="checkbox"]) {
+  border-color: var(--preview-line);
+  background: var(--preview-paper);
+  color: var(--preview-ink);
+}
+.preview[data-preview-palette] .miniApp .catalogDemoList .demoActions { border-color: var(--preview-line); }
+.preview[data-preview-palette] .miniApp .previewModules button:is(:hover, [aria-pressed="true"]),
+.preview[data-preview-palette] .miniApp :is(.slotList time, .slotList button[aria-pressed="true"]) {
+  background: var(--preview-tonal);
+  color: var(--preview-on-tonal);
+}
+.preview[data-preview-typography] .miniApp,
+.preview[data-preview-typography] .miniApp[data-sheet] .appBody > header { font-family: var(--preview-body-font); }
+.preview[data-preview-typography] .miniApp :is(.appBody, .phoneScene) h4 {
+  font-family: var(--preview-heading-font);
+  font-size: calc(1rem * var(--preview-heading-scale));
+}
+.preview[data-preview-typography] .miniApp .screenHeadline h4 {
+  font-size: calc(1.55rem * var(--preview-heading-scale));
+}
+.preview[data-preview-typography] .miniApp[data-sheet] .appBody > header h4 {
+  font-size: calc(26px * var(--preview-heading-scale));
+}

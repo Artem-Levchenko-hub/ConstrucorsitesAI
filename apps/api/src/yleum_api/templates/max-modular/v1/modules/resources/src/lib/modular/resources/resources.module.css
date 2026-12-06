@@ -16,10 +16,15 @@
 .resource:is(:hover, :focus-visible) {
   border-color: var(--module-accent);
   background: var(--selection);
+  color: var(--module-on-selection, var(--ink));
 }
 
 .resource strong {
   color: var(--module-accent);
+}
+
+.resource:is(:hover, :focus-visible) strong {
+  color: var(--module-on-selection, var(--module-accent));
 }
 
 .picker,

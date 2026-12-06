@@ -1,15 +1,16 @@
 "use client";
 
-import { useId, useState, type FormEvent, type CSSProperties } from "react";
+import { useId, useState, type FormEvent, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import { getIntegrationCatalog, saveModuleReceiptSettings } from "@/lib/api/app-integrations";
 import {
-  getModuleAssistant, moduleThemeQuery, saveModuleAssistant, saveModuleTheme, suggestModuleTheme,
-  type AssistantProfile, type AssistantSettings, type ModuleTheme, type ModuleThemeState,
+  getModuleAssistant, legacyThemeAxes, moduleThemeQuery, saveModuleAssistant, saveModuleTheme, suggestModuleTheme,
+  type AssistantProfile, type AssistantSettings, type ModuleAppearanceCatalog, type ModuleTheme, type ModuleThemeState,
 } from "@/lib/api/max-module-projects";
+import { MaxModuleAppearanceLayout, MaxModuleAppearancePicker, useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
 import styles from "./max-module-composer.module.css";
 
 function SettingOptions<T extends string | number>({ label, value, choices, onChange }: {
@@ -28,65 +29,123 @@ function SettingOptions<T extends string | number>({ label, value, choices, onCh
   </fieldset>;
 }
 
-function ThemeForm({ id, initial }: { id: string; initial: ModuleThemeState }) {
+type RenderThemePreview = (theme: ModuleTheme, catalog?: ModuleAppearanceCatalog) => ReactNode;
+
+function legacyOnlyTheme({ accent, surface, radius, font }: ModuleTheme): ModuleTheme {
+  return { accent, surface, radius, font };
+}
+
+function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: {
+  id: string; initial: ModuleThemeState; renderPreview: RenderThemePreview; updateHref: string;
+  retrying: boolean; retry: () => void;
+}) {
   const client = useQueryClient();
-  const [theme, setTheme] = useState(initial.theme);
-  const [version, setVersion] = useState(initial.version);
+  const [draft, setDraft] = useState<Pick<ModuleThemeState, "theme" | "version">>();
   const [brief, setBrief] = useState("");
   const [intent, setIntent] = useState<{ brief: string; id: string }>();
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState("");
-  const change = <K extends keyof ModuleTheme>(field: K, value: ModuleTheme[K]) => setTheme(current => ({ ...current, [field]: value }));
+  const theme = draft?.theme ?? initial.theme;
+  const catalogStatus = initial.catalog_status ?? (initial.supports_catalog ? "supported" : "legacy");
+  const supported = catalogStatus === "supported";
+  const hasSelection = Boolean(theme.palette_id || theme.typography_id);
+  const legacy = legacyThemeAxes(theme);
+  const savedTheme = initial.theme;
+  const savedPresetStyle = Boolean(savedTheme.palette_id || savedTheme.typography_id ||
+    (savedTheme.legacy !== undefined && savedTheme.legacy !== "both"));
+  const locked = savedPresetStyle && (catalogStatus === "unavailable" || catalogStatus === "needs_update");
+  const catalog = useModuleAppearanceCatalog(supported || hasSelection);
+
+  function change(patch: Partial<ModuleTheme>) {
+    setDraft(current => {
+      const next = { ...(current?.theme ?? initial.theme), ...patch };
+      return { theme: supported ? next : legacyOnlyTheme(next), version: current?.version ?? initial.version };
+    });
+    setStatus("");
+  }
+
+  function changeManual(axis: "colors" | "font", patch: Partial<ModuleTheme>) {
+    if (axis === "colors") change({ ...patch, palette_id: null, legacy: legacy.font ? "both" : "colors" });
+    else change({ ...patch, typography_id: null, legacy: legacy.colors ? "both" : "font" });
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!draft || pending || locked) return;
     setPending(true);
     try {
-      const saved = await saveModuleTheme(id, { theme, version });
-      setVersion(saved.version);
+      const saved = await saveModuleTheme(id, supported ? draft : { ...draft, theme: legacyOnlyTheme(draft.theme) });
+      const { queryKey } = moduleThemeQuery(id);
+      await client.cancelQueries({ queryKey });
+      client.setQueryData<ModuleThemeState>(queryKey, current => ({ ...current, ...saved }));
+      setDraft(undefined);
       setStatus("Оформление сохранено.");
-      client.setQueryData(moduleThemeQuery(id).queryKey, saved);
     } catch (error) { setStatus(describeApiError(error)); }
     finally { setPending(false); }
   }
 
   async function suggest() {
     const text = brief.trim();
-    if (text.length < 3 || pending) return;
+    if (text.length < 3 || pending || locked) return;
     const requestId = intent?.brief === text ? intent.id : crypto.randomUUID();
     setIntent({ brief: text, id: requestId });
     setPending(true);
     try {
-      setTheme(await suggestModuleTheme(id, text, requestId));
+      const suggestion = await suggestModuleTheme(id, text, requestId);
+      change({ ...suggestion, palette_id: null, typography_id: null, legacy: "both" });
       setStatus("Предложение готово. Сохраните его, чтобы применить.");
       setIntent(undefined);
     } catch (error) { setStatus(describeApiError(error)); }
     finally { setPending(false); }
   }
 
-  return <form className={styles.projectForm} onSubmit={save}>
-    <div className={styles.themeSample} style={{ backgroundColor: theme.surface, borderRadius: theme.radius }}>
-      <strong>Экран клиента</strong><span style={{ backgroundColor: theme.accent, borderRadius: theme.radius }}>Главное действие</span>
-    </div>
+  const manualSettings = <fieldset className={styles.appearanceManualFields} disabled={pending}>
+    <legend className="sr-only">Ручные настройки оформления</legend>
+    {supported && hasSelection &&
+      <p>Изменение цвета или шрифта вручную сбрасывает соответствующий выбор из каталога.</p>}
     <div className={styles.formGrid}>
-      <label>Акцент<input type="color" value={theme.accent} onChange={event => change("accent", event.target.value)} /></label>
-      <label>Фон карточек<input type="color" value={theme.surface} onChange={event => change("surface", event.target.value)} /></label>
+      <label>Акцент<input type="color" value={theme.accent}
+        onChange={event => changeManual("colors", { accent: event.target.value })} /></label>
+      <label>Фон карточек<input type="color" value={theme.surface}
+        onChange={event => changeManual("colors", { surface: event.target.value })} /></label>
       <SettingOptions<ModuleTheme["radius"]> label="Скругление" value={theme.radius}
         choices={([4, 8, 12, 16, 20] as const).map(value => ({ value, label: value + " px", style: { borderRadius: value } }))}
-        onChange={value => change("radius", value)} />
-      <SettingOptions<ModuleTheme["font"]> label="Шрифт заголовков" value={theme.font} choices={[
+        onChange={radius => change({ radius })} />
+      <SettingOptions<ModuleTheme["font"]> label="Шрифт заголовков" value={legacy.font ? theme.font : undefined} choices={[
         { value: "system", label: "Системный", style: { fontFamily: "system-ui" } },
         { value: "sans", label: "Без засечек", style: { fontFamily: "sans-serif" } },
         { value: "serif", label: "С засечками", style: { fontFamily: "serif" } },
-      ]} onChange={value => change("font", value)} />
+      ]} onChange={font => changeManual("font", { font })} />
     </div>
     <label>Пожелания к оформлению<textarea value={brief} onChange={event => setBrief(event.target.value)} maxLength={600} placeholder="Сдержанная палитра, тёмно-зелёные кнопки, мягкие углы" /></label>
-    <div className={styles.createRow}>
-      <Button type="submit" disabled={pending}>Сохранить оформление</Button>
-      <Button type="button" variant="outline" disabled={pending || brief.trim().length < 3} onClick={() => void suggest()}>Предложить стиль с ИИ</Button>
-    </div>
-    {status && <small role="status">{status}</small>}
-  </form>;
+    <Button type="button" variant="outline" disabled={pending || brief.trim().length < 3} onClick={() => void suggest()}>Предложить стиль с ИИ</Button>
+  </fieldset>;
+
+  return <MaxModuleAppearanceLayout preview={renderPreview(theme, catalog.data)}>
+    {supported ? <MaxModuleAppearancePicker catalog={catalog} selection={theme} disabled={pending} manual={legacy}
+      onChange={({ palette_id, typography_id }) => change({ palette_id, typography_id })} />
+      : catalogStatus === "unavailable" ? <section className={styles.workPanel} aria-label="Доступность каталога">
+        <p role="alert">Каталог оформления временно недоступен.</p>
+        <Button type="button" variant="outline" disabled={retrying} onClick={retry}>Повторить проверку</Button>
+      </section> : <section className={styles.workPanel} aria-label="Обновление оформления">
+        <p>Обновите модули, чтобы открыть каталог палитр и шрифтов.</p>
+        <Button type="button" variant="outline" asChild><Link href={updateHref}>К обновлению модулей</Link></Button>
+      </section>}
+    {!locked && <form className={styles.projectForm} onSubmit={save}>
+      {supported ? <details className={styles.appearanceManual}>
+        <summary>Ручные настройки и ИИ</summary>
+        {manualSettings}
+      </details> : <div className={styles.appearanceManual}>{manualSettings}</div>}
+      <div className={styles.createRow}>
+        <Button type="submit" disabled={pending || !draft}>Сохранить оформление</Button>
+        <Button type="button" variant="outline" disabled={pending || !draft} onClick={() => {
+          setDraft(undefined);
+          setStatus("");
+        }}>Отменить изменения</Button>
+      </div>
+      <small role="status">{status || (draft ? "Есть несохранённые изменения." : "")}</small>
+    </form>}
+  </MaxModuleAppearanceLayout>;
 }
 
 function AssistantForm({ id, initial }: { id: string; initial: AssistantSettings }) {
@@ -179,11 +238,17 @@ function ReceiptSettings({ id }: { id: string }) {
   </>;
 }
 
-export function MaxModuleAppearance({ id }: { id: string }) {
+export function MaxModuleAppearance({ id, renderPreview, updateHref }: {
+  id: string; renderPreview: RenderThemePreview; updateHref: string;
+}) {
   const theme = useQuery(moduleThemeQuery(id));
-  return <section className={styles.workPanel} aria-labelledby="module-appearance-title">
-    <h2 id="module-appearance-title">Оформление</h2>
-    {theme.data ? <ThemeForm id={id} initial={theme.data} /> : <p>{theme.error ? describeApiError(theme.error) : "Загружаем настройки…"}</p>}
+  if (theme.data) return <ThemeForm id={id} initial={theme.data} renderPreview={renderPreview} updateHref={updateHref}
+    retrying={theme.isFetching} retry={() => void theme.refetch()} />;
+  return <section className={styles.workPanel} aria-label="Настройки оформления">
+    {theme.isError ? <>
+      <p role="alert">{describeApiError(theme.error)}</p>
+      <Button type="button" variant="outline" disabled={theme.isFetching} onClick={() => void theme.refetch()}>Повторить загрузку</Button>
+    </> : <p role="status">Загружаем настройки…</p>}
   </section>;
 }
 

@@ -6,8 +6,18 @@ from pathlib import Path
 from uuid import UUID
 
 from yleum_api.core.errors import ApiError
-from yleum_api.schemas.max_module_apps import ModuleComposition, ModuleId, ModuleInstallPlan
+from yleum_api.schemas.max_module_apps import (
+    ModuleComposition,
+    ModuleId,
+    ModuleInstallPlan,
+    decode_module_theme,
+)
 from yleum_api.schemas.max_studio import MaxProjectConfigPayload
+from yleum_api.services.max_module_appearance import (
+    APP_FONT_ROOT,
+    appearance_catalog,
+    packaged_font_assets,
+)
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
 from yleum_api.services.max_module_interface import DESIGN_PATH
 from yleum_api.services.max_project_kit import _template_file, render_max_starter_files
@@ -15,6 +25,8 @@ from yleum_api.services.max_project_kit import _template_file, render_max_starte
 COFFEE_ILLUSTRATION = "public/module-coffee.svg"
 MODULE_DOCUMENT_ROUTE = "src/app/api/modules/documents/route.ts"
 MODULE_OWNER_CONTRACT = ".omnia/management.json"
+APPEARANCE_CATALOG_PATH = "src/lib/modular/appearance-catalog.json"
+INITIAL_APPEARANCE_PATH = ".omnia/initial-module-appearance.json"
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent / "templates" / "max-modular" / "v1"
 # Install and upgrade the page together with its render dependencies.
 APP_VIEW_FILES = (
@@ -23,6 +35,8 @@ APP_VIEW_FILES = (
     "src/app/module-sheet.module.css",
     "src/app/page.tsx",
     "src/app/module-app.module.css",
+    "src/app/module-fonts/[file]/route.ts",
+    "src/lib/modular/appearance.ts",
 )
 _BASE_FILES = (
     ".omnia/cell.json",
@@ -190,8 +204,15 @@ def assemble_module_sources(
     files[DESIGN_PATH] = _json_source({})
     files["src/lib/modular/views.tsx"] = _render_views(plan)
     files["src/lib/modular/theme.json"] = _json_source(
-        THEMES[plan.composition.preset].model_dump(mode="json")
+        THEMES[plan.composition.preset].model_dump(mode="json", exclude_none=True)
     )
+    files[APPEARANCE_CATALOG_PATH] = _json_source(appearance_catalog(APP_FONT_ROOT))
+    files["src/lib/modular/appearance-font-assets.json"] = packaged_font_assets()
+    initial_theme = decode_module_theme(config.brand_colors)
+    if initial_theme is not None and initial_theme.uses_catalog:
+        files[INITIAL_APPEARANCE_PATH] = _json_source(
+            initial_theme.model_dump(include={"palette_id", "typography_id"}, exclude_none=True)
+        )
     return MaxModuleSourcePackage(plan=plan, files=dict(sorted(files.items())))
 
 

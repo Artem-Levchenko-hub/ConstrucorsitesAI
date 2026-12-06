@@ -52,6 +52,7 @@ form.party {
   text-align: left; background: var(--paper); color: var(--ink); font-size: .9rem;
 }
 .picker .times time { padding: 8px; background: #e1eee8; color: #245944; border-radius: 8px; font-variant-numeric: tabular-nums; }
+:global([data-module-palette]) .picker .times time { background: var(--selection); color: var(--module-on-selection); }
 .picker .times small { display: block; color: var(--muted); font-weight: 400; }
 .picker .times a:is(:hover,:focus-visible) { border-color: var(--module-accent); background: var(--selection); }
 .days, .times {
@@ -74,7 +75,7 @@ form.party {
 .days a { font-size: .86rem; }
 .onlyDay { margin: 0; color: var(--muted); }
 .onlyDay::first-letter { text-transform: uppercase; }
-.days a[aria-current] { color: white; background: var(--module-accent); border-color: var(--module-accent); }
+.days a[aria-current] { color: var(--module-on-accent, white); background: var(--module-accent); border-color: var(--module-accent); }
 .days a:hover, .times a:hover { border-color: var(--module-accent); }
 .picker h4 { margin: 20px 0 8px; color: var(--muted); font-size: .9rem; font-weight: 530; }
 .review > time { display: block; margin: 8px 0; font-size: 1.15rem; font-weight: 680; }
@@ -104,7 +105,7 @@ form.party {
 .pair label { min-width: 0; align-content: start; }
 .shortcuts { display: flex; gap: 8px; }
 .add .shortcuts button { background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
-.add .shortcuts button[aria-pressed="true"] { background: var(--selection); border-color: currentColor; }
+.add .shortcuts button[aria-pressed="true"] { background: var(--selection); color: var(--module-on-selection, var(--ink)); border-color: currentColor; }
 .scheduleHead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .scheduleHead.scheduleHead h2 { margin: 0; }
 .dayPages { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
@@ -124,6 +125,6 @@ div.home > a {
   border: 0;
   border-radius: var(--module-radius);
   background: var(--module-accent);
-  color: white;
+  color: var(--module-on-accent, white);
 }
 div.home > a small { color: inherit; }

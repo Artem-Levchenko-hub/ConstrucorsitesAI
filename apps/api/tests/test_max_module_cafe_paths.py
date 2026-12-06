@@ -1,7 +1,10 @@
 """Regression checks for optional dependencies in the installed café, not the demo."""
 
+import os
 import sqlite3
 from contextlib import closing
+from pathlib import Path
+from subprocess import run
 from uuid import UUID
 
 import pytest
@@ -94,8 +97,6 @@ def test_installed_controls_are_packaged_and_keep_booking_and_payment_contracts(
 
 
 def test_installed_module_sheets_match_the_interactive_preview():
-    from pathlib import Path
-
     files = assemble_module_sources(
         UUID(int=3),
         MaxProjectConfigPayload.default_for("Кафе"),
@@ -106,3 +107,35 @@ def test_installed_module_sheets_match_the_interactive_preview():
         assert files[f"src/app/{name}"] == (
             web / "src/components/max" / name
         ).read_text(encoding="utf-8")
+
+
+def test_installed_appearance_runtime(tmp_path):
+    template = Path(__file__).resolve().parents[2] / "orchestrator/templates/max-miniapp-nextjs"
+    dependencies = Path(os.environ.get(
+        "QA_MAX_MODULE_NODE_MODULES", str(template / "node_modules"),
+    )).resolve()
+    if not (dependencies / "typescript/lib/typescript.js").is_file():
+        pytest.skip("The locked MAX template dependencies are not installed")
+
+    files = assemble_module_sources(
+        UUID(int=4),
+        MaxProjectConfigPayload.default_for("Кафе"),
+        ModuleComposition(preset="cafe", modules=["catalog"]),
+    ).files
+    for path in (
+        "src/lib/modular/appearance.ts",
+        "src/lib/modular/appearance-catalog.json",
+        "src/lib/modular/appearance-font-assets.json",
+        "src/lib/modular/theme.json",
+        "src/app/module-fonts/[file]/route.ts",
+    ):
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(files[path], encoding="utf-8")
+
+    fixture = Path(__file__).with_name("fixtures") / "max_module_appearance_runtime.test.mjs"
+    result = run(
+        ["node", str(fixture), str(tmp_path), str(dependencies)],
+        check=False, capture_output=True, text=True, encoding="utf-8", timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
