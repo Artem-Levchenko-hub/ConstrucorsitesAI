@@ -13,13 +13,16 @@ const workspaceShell = readFileSync(
 );
 const editorStyles = readFileSync(resolve(process.cwd(), "src/components/max/max-editor.css"), "utf8");
 const editorLayout = readFileSync(resolve(process.cwd(), "src/components/max/MaxEditorLayout.tsx"), "utf8");
+const phoneFrameStyles = readFileSync(resolve(process.cwd(), "src/components/max/max-phone-frame.module.css"), "utf8");
 
 describe("MAX live preview surface", () => {
   it("keeps the phone on a transparent stage without a grey framing card", () => {
     expect(livePreview).toMatch(/<aside\s+className="[^"]*\bbg-transparent\b/);
     expect(livePreview).not.toContain('bg-[#f5f3ee]');
     expect(livePreview).not.toContain("0_30px_80px");
-    expect(livePreview).toContain("0_12px_28px");
+    expect(livePreview).toMatch(/<MaxPhoneFrame\s+className="max-preview-device-frame\b/);
+    expect(phoneFrameStyles).not.toContain("0 30px 80px");
+    expect(phoneFrameStyles).toMatch(/box-shadow:\s*0 12px 28px/);
   });
 
   it("separates the preview with a white workspace, not an extra rounded card", () => {
