@@ -130,7 +130,9 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
         assert theme.json()["theme"].get(field) == (appearance or {}).get(field)
     if appearance:
         with monkeypatch.context() as legacy:
-            legacy.setattr(max_module_projects, "_snapshot_appearance_catalog", lambda *_: "legacy")
+            legacy.setattr(
+                max_module_projects, "_snapshot_appearance_catalog", lambda *_: ("legacy", None),
+            )
             old_theme = await client.get(f"{path}/theme")
             assert old_theme.status_code == 200 and not old_theme.json()["supports_catalog"]
             assert "palette_id" not in old_theme.json()["theme"]
@@ -141,7 +143,8 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
 
         with monkeypatch.context() as older_catalog:
             older_catalog.setattr(
-                max_module_projects, "_snapshot_appearance_catalog", lambda *_: "needs_update",
+                max_module_projects, "_snapshot_appearance_catalog",
+                lambda *_: ("needs_update", None),
             )
             pinned = await client.get(f"{path}/theme")
             assert pinned.status_code == 200 and not pinned.json()["supports_catalog"]
@@ -151,6 +154,23 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
                 f"{path}/theme", json={"theme": theme.json()["theme"], "version": 1},
             )
             assert cannot_apply.status_code == 409
+
+        with monkeypatch.context() as compatible:
+            choices = max_module_projects.ModuleCatalogChoices(
+                palette_ids=("espresso",), typography_ids=("lora-onest",),
+            )
+            compatible.setattr(
+                max_module_projects, "_snapshot_appearance_catalog",
+                lambda *_: ("supported", choices),
+            )
+            available = await client.get(f"{path}/theme")
+            assert available.status_code == 200 and available.json()["supports_catalog"]
+            assert available.json()["catalog_choices"] == {
+                "palette_ids": ["espresso"], "typography_ids": ["lora-onest"],
+            }
+            missing_theme = {**theme.json()["theme"], "palette_id": "cobalt"}
+            missing = await client.put(f"{path}/theme", json={"theme": missing_theme, "version": 1})
+            assert missing.status_code == 409
 
         with monkeypatch.context() as offline_repo:
             def unavailable_catalog(*_):

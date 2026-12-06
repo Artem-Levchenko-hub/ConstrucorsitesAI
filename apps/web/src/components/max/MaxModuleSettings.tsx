@@ -122,7 +122,7 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
   </fieldset>;
 
   return <MaxModuleAppearanceLayout preview={renderPreview(theme, catalog.data)}>
-    {supported ? <MaxModuleAppearancePicker catalog={catalog} selection={theme} disabled={pending} manual={legacy}
+    {supported ? <MaxModuleAppearancePicker catalog={catalog} selection={theme} disabled={pending} manual={legacy} choices={initial.catalog_choices}
       onChange={({ palette_id, typography_id }) => change({ palette_id, typography_id })} />
       : catalogStatus === "unavailable" ? <section className={styles.workPanel} aria-label="Доступность каталога">
         <p role="alert">Каталог оформления временно недоступен.</p>

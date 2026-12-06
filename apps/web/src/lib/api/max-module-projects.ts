@@ -18,6 +18,8 @@ export const moduleAppearanceFontsPath = `${root}/appearance/fonts/appearance.cs
 export const moduleProjectQueryKey = (id: string) => ["max-module-project", id] as const;
 
 export type ModuleAppearanceSelection = { palette_id?: string | null; typography_id?: string | null };
+export type ModuleCustomColors = { accent: string; surface: string };
+export type ModuleProjectAppearance = ModuleAppearanceSelection & { custom_colors?: ModuleCustomColors | null };
 
 export type ModulePalette = {
   id: string;
@@ -47,7 +49,7 @@ export function moduleAppearanceCatalogQuery() {
   };
 }
 
-export function createModuleProject(input: { name: string; request_id: string; composition: ComposerSelection; appearance?: ModuleAppearanceSelection }) {
+export function createModuleProject(input: { name: string; request_id: string; composition: ComposerSelection; appearance?: ModuleProjectAppearance }) {
   return apiFetch<ModuleProject>(root, { method: "POST", json: input });
 }
 
@@ -97,11 +99,14 @@ export type ModuleTheme = ModuleAppearanceSelection & {
   accent: string; surface: string; radius: 4 | 8 | 12 | 16 | 20; font: "system" | "sans" | "serif";
   legacy?: "none" | "colors" | "font" | "both";
 };
+export type ModuleCatalogChoices = { palette_ids: string[]; typography_ids: string[] };
+
 export type ModuleThemeState = {
   theme: ModuleTheme;
   version: number;
   supports_catalog?: boolean;
   catalog_status?: "legacy" | "supported" | "needs_update" | "unavailable";
+  catalog_choices?: ModuleCatalogChoices;
 };
 
 export function legacyThemeAxes(theme: ModuleTheme) {

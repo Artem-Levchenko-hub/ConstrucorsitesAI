@@ -4,6 +4,7 @@ import { publicInitialCatalog, publicMaxBriefText } from "./max-initial-catalog"
 
 export type MaxProjectDraft = Omit<MaxProjectBrief, "catalogItemCount"> & {
   id: string;
+  wizardStep?: number;
   appTypes: NonNullable<MaxProjectBrief["appTypes"]>;
   managementModules: ManagementModule[];
   managementModuleOptOuts: ManagementModule[];
@@ -29,12 +30,13 @@ export function hasMaxProjectDraftAnswers(draft: MaxProjectDraft): boolean {
 function validDraft(value: unknown): value is MaxProjectDraft {
   if (!value || typeof value !== "object") return false;
   const v = value as MaxProjectDraft;
-  const allowed = ["id", ...texts, "supportEmail", "appType", "appTypes", "features", "managementModules", "managementModuleOptOuts", "catalogDraft"];
+  const allowed = ["id", "wizardStep", ...texts, "supportEmail", "appType", "appTypes", "features", "managementModules", "managementModuleOptOuts", "catalogDraft"];
   const list = (items: unknown, options: readonly string[], maximum: number) => Array.isArray(items)
     && items.length <= maximum && new Set(items).size === items.length
     && items.every(item => typeof item === "string" && options.includes(item));
   if (Object.keys(v).some(key => !allowed.includes(key))
     || typeof v.id !== "string" || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u.test(v.id)
+    || (v.wizardStep !== undefined && ![0, 1, 2, 3].includes(v.wizardStep))
     || !texts.every(key => typeof v[key] === "string" && v[key].length <= 100_000)
     || (v.supportEmail !== undefined && (typeof v.supportEmail !== "string" || v.supportEmail.length > 254))
     || !list(v.appTypes, MAX_APP_TYPES.map(t => t.id), 6) || !v.appTypes.length || v.appType !== v.appTypes[0]

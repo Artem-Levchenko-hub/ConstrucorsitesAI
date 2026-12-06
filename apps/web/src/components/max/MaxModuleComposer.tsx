@@ -1,95 +1,120 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Check, Coffee, ImagePlus, Link2, Scissors, Store, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Boxes, Check, ChevronLeft, ChevronRight, CreditCard, ImagePlus, LockKeyhole, MessageSquare, Plus, Utensils, X } from "lucide-react";
 import { SheetTile } from "./ModuleSheet";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
-import { createModuleProject, installModuleProject, moduleProjectQueryKey, type ModuleAppearanceSelection } from "@/lib/api/max-module-projects";
 import {
-  compileComposition, integrations, moduleInterfaceBriefLimit, modules, presets, restoreComposition,
+  completeModuleDraft, emptyModuleDraft, emptyStorageSnapshot, isCompletedModuleDraft, moduleDraftKey, moduleDraftRequestId, parseModuleDraft,
+  readLegacyModuleDraft, readModuleStorage, saveModuleDraft, subscribeToModuleStorage, type ModuleDraft,
+} from "@/lib/max-module-draft";
+import { createModuleProject, installModuleProject, moduleProjectQueryKey, type ModuleProjectAppearance } from "@/lib/api/max-module-projects";
+import { moduleColorContrastHint, readableModuleColors } from "@/lib/max-module-colors";
+import {
+  compileComposition, integrations, moduleInterfaceBriefLimit, modules, presets,
   saveModuleInterfaceBrief, selectionForPreset,
   type ComposerSelection, type IntegrationId, type ModuleId, type PresetId,
 } from "@/lib/max-composer";
 import { MaxModuleAppearanceLayout, MaxModuleAppearancePicker, useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
 import { MaxModulePreview } from "./MaxModulePreview";
 import { MaxStudioHeader } from "./MaxStudioHeader";
+import { ModulePresetIcon } from "./MaxStudioIdeas";
 import styles from "./max-module-composer.module.css";
 
-const presetIcons = { retail: Store, beauty: Scissors, cafe: Coffee };
 const stages = [
-  { id: "basics", title: "Основное", heading: "Начнём с основ", lead: "Название, описание и логотип вашего приложения.", action: "" },
+  { id: "basics", title: "Основное", heading: "Начнём с основ", lead: "Выберите готовое решение и расскажите о своём приложении.", action: "" },
   { id: "modules", title: "Модули", heading: "Выберите модули", lead: "Добавьте блоки для нужных действий в приложении.", action: "К модулям" },
+  { id: "addons", title: "Дополнения", heading: "Добавьте нужные функции", lead: "Выберите дополнительные модули и сервисы для вашего приложения.", action: "К дополнениям" },
   { id: "appearance", title: "Оформление", heading: "Настройте стиль", lead: "Подберите палитру и шрифты. Изменения видны в превью.", action: "К оформлению" },
   { id: "preview", title: "Предпросмотр", heading: "Ваше приложение в действии", lead: "Проверьте клиентский экран перед сборкой.", action: "К предпросмотру" },
 ] as const;
 type BuilderStage = (typeof stages)[number]["id"];
+const moduleGroups = {
+  modules: { id: "composer-modules-title", title: "Модули приложения", items: modules.filter(module => !module.addon) },
+  addons: { id: "composer-addons-title", title: "Дополнительные модули", items: modules.filter(module => module.addon) },
+};
+const integrationIcons = { "max-notifications": MessageSquare, yookassa: CreditCard, moysklad: Boxes, iiko: Utensils } satisfies Record<IntegrationId, typeof MessageSquare>;
 const draftTitles: Record<PresetId, string> = {
   cafe: "Хороший день начинается с кофе",
   retail: "Ваша новая любимая вещь",
   beauty: "Красота начинается с заботы",
 };
-const subscribeToStorage = (listener: () => void) => {
-  window.addEventListener("storage", listener);
-  return () => window.removeEventListener("storage", listener);
-};
-const initialStorage = () => null;
-function readLocalDraft(key: string) {
-  try { return window.localStorage.getItem(key); } catch { return null; }
-}
-
-function restoreAppearance(raw: string | null): ModuleAppearanceSelection {
-  try {
-    const saved = JSON.parse(raw ?? "null");
-    return {
-      palette_id: typeof saved?.palette_id === "string" ? saved.palette_id : undefined,
-      typography_id: typeof saved?.typography_id === "string" ? saved.typography_id : undefined,
-    };
-  } catch { return {}; }
-}
-
 function toggled<T>(items: T[], id: T, enabled: boolean) {
   return enabled ? [...items, id] : items.filter(item => item !== id);
 }
 
-export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey: string }) {
+function ComposerChoice({ icon, name, summary, checked, requiredBy, onChange }: {
+  icon: ReactNode;
+  name: string;
+  summary: string;
+  checked: boolean;
+  requiredBy?: Set<string>;
+  onChange: (enabled: boolean) => void;
+}) {
+  const descriptionId = useId();
+  const Indicator = requiredBy ? LockKeyhole : checked ? Check : Plus;
+  return <label className={styles.choice}>
+    <input className={styles.choiceControl} type="checkbox" aria-label={name} aria-describedby={descriptionId}
+      checked={checked} disabled={Boolean(requiredBy)} onChange={event => onChange(event.target.checked)} />
+    <span className={styles.choiceMark} aria-hidden="true"><Indicator /></span>
+    <span className={styles.choiceArt} aria-hidden="true">{icon}</span>
+    <strong>{name}</strong>
+    <span id={descriptionId} className={styles.choiceDescription}>
+      <small>{summary}</small>
+      {requiredBy && <small className={styles.depends}>Нужен для {Array.from(requiredBy).join(", ")}</small>}
+    </span>
+  </label>;
+}
+
+export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }: {
+  email: string; ownerKey: string; presetId?: PresetId; initialDraftId?: string;
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const workspaceScroll = useRef<HTMLElement>(null);
   const stageScroll = useRef<HTMLDivElement>(null);
   const stageHeading = useRef<HTMLHeadingElement>(null);
+  const addonsRail = useRef<HTMLDivElement>(null);
+  const addonsRailId = useId();
   const focusHeading = useRef(false);
-  const [name, setName] = useState("");
-  const [stage, setStage] = useState<BuilderStage>("basics");
+  const initializedDraft = useRef(false);
+  const [localDraft, setLocalDraft] = useState<{ snapshot: string | null; fields: ModuleDraft }>();
+  const [draftId] = useState(() => initialDraftId ?? crypto.randomUUID());
   const [appearancePane, setAppearancePane] = useState<"settings" | "preview">("settings");
-  const [description, setDescription] = useState("");
-  const [headline, setHeadline] = useState("");
-  const [interfaceBrief, setInterfaceBrief] = useState("");
+  const [addonEdges, setAddonEdges] = useState({ start: true, end: false });
   const [logo, setLogo] = useState("");
   const [logoError, setLogoError] = useState("");
   const [creating, setCreating] = useState(false);
-  const [draft, setDraft] = useState<ComposerSelection | null>(null);
-  const [appearanceDraft, setAppearanceDraft] = useState<{ owner: string; value: ModuleAppearanceSelection }>();
   const [message, setMessage] = useState("");
-  const intent = useRef<{ signature: string; id: string } | null>(null);
   const storageKey = `yleum:module-composer:v1:${ownerKey}`;
-  const intentKey = `${storageKey}:create`;
-  const appearanceKey = `${storageKey}:appearance`;
-  const cached = useSyncExternalStore(subscribeToStorage, () => readLocalDraft(storageKey), initialStorage);
-  const cachedAppearance = useSyncExternalStore(subscribeToStorage, () => readLocalDraft(appearanceKey), initialStorage);
-  const appearance = appearanceDraft?.owner === ownerKey ? appearanceDraft.value : restoreAppearance(cachedAppearance);
-  const hasAppearance = Boolean(appearance.palette_id || appearance.typography_id);
+  const draftKey = moduleDraftKey(ownerKey, draftId);
+  const rawDraft = useSyncExternalStore(subscribeToModuleStorage, () => (
+    readModuleStorage(draftKey) ?? (initialDraftId || presetId ? null : readLegacyModuleDraft(storageKey))
+  ), emptyStorageSnapshot);
+  const fields = localDraft && localDraft.snapshot === rawDraft ? localDraft.fields : parseModuleDraft(rawDraft) ?? emptyModuleDraft;
+  const { name, stage, description, headline, interfaceBrief } = fields;
+  const appearance = fields.appearance ?? {};
+  const hasAppearance = Boolean(appearance.palette_id || appearance.typography_id || appearance.custom_colors);
   const catalog = useModuleAppearanceCatalog(stage === "appearance" || hasAppearance);
-  const selection = draft ?? restoreComposition(cached) ?? selectionForPreset(presets.find(preset => preset.id === "cafe") ?? presets[0]);
+  const preset = presets.find(item => item.id === (presetId ?? "cafe")) ?? presets[0];
+  const selection = fields.selection ?? selectionForPreset(preset);
   const composition = compileComposition(selection);
   const stageIndex = stages.findIndex(item => item.id === stage);
   const currentStage = stages[stageIndex] ?? stages[0];
   const previousStage = stages[stageIndex - 1];
   const nextStage = stages[stageIndex + 1];
-  const readyToCreate = Boolean(name.trim() && composition.selectedModules.length && !composition.warnings.length);
+  const moduleGroup = stage === "modules" || stage === "addons" ? moduleGroups[stage] : null;
+  const colorsReady = !appearance.custom_colors || readableModuleColors(appearance.custom_colors);
+  const readyToCreate = Boolean(name.trim() && composition.selectedModules.length && !composition.warnings.length && colorsReady);
   const brief = interfaceBrief.trim();
+  useEffect(() => {
+    if (initializedDraft.current) return;
+    initializedDraft.current = true;
+    if (initialDraftId && !parseModuleDraft(readModuleStorage(draftKey))) router.replace("/max");
+  }, [draftKey, initialDraftId, router]);
   useEffect(() => () => { if (logo) URL.revokeObjectURL(logo); }, [logo]);
   useEffect(() => {
     if (!focusHeading.current) return;
@@ -97,13 +122,38 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
     stageHeading.current?.focus({ preventScroll: true });
   }, [stage]);
 
+  function updateFields(patch: Partial<ModuleDraft> | ((currentDraft: ModuleDraft) => Partial<ModuleDraft>)) {
+    const snapshot = readModuleStorage(draftKey);
+    if (isCompletedModuleDraft(snapshot)) {
+      router.replace("/max");
+      return;
+    }
+    const currentDraft = snapshot === rawDraft ? fields : parseModuleDraft(snapshot) ?? fields;
+    const next = { ...currentDraft, selection: currentDraft.selection ?? selection, ...(typeof patch === "function" ? patch(currentDraft) : patch) };
+    const saved = saveModuleDraft(draftKey, next);
+    setLocalDraft({ snapshot: saved ?? snapshot, fields: next });
+    if (saved && !snapshot && window.location.pathname === "/max/modules") {
+      const location = new URL(window.location.href);
+      location.searchParams.delete("preset");
+      location.searchParams.set("draft", draftId);
+      window.history.replaceState(window.history.state, "", location);
+    }
+  }
+
   function showStage(next: BuilderStage) {
     if (creating || stage === next) return;
     focusHeading.current = true;
     setAppearancePane("settings");
-    setStage(next);
+    if (next === "addons") setAddonEdges({ start: true, end: false });
+    updateFields({ stage: next });
     if (workspaceScroll.current) workspaceScroll.current.scrollTop = 0;
     if (stageScroll.current) stageScroll.current.scrollTop = 0;
+  }
+
+  function scrollAddons(direction: -1 | 1) {
+    const rail = addonsRail.current;
+    if (!rail || (direction < 0 ? addonEdges.start : addonEdges.end)) return;
+    rail.scrollBy({ left: direction * rail.clientWidth * .8 });
   }
 
   function chooseLogo(file?: File) {
@@ -117,29 +167,45 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
   }
 
   function apply(next: ComposerSelection) {
-    setDraft(next);
+    updateFields({ selection: next });
     setMessage("");
-    try { window.localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Optional local draft. */ }
   }
 
-  function applyAppearance(next: ModuleAppearanceSelection) {
-    setAppearanceDraft({ owner: ownerKey, value: next });
+  function applyAppearance(next: ModuleProjectAppearance) {
+    updateFields(current => ({ appearance: {
+      ...current.appearance,
+      ...(next.palette_id !== appearance.palette_id || next.custom_colors !== appearance.custom_colors
+        ? { palette_id: next.palette_id, custom_colors: next.custom_colors } : {}),
+      ...(next.typography_id !== appearance.typography_id ? { typography_id: next.typography_id } : {}),
+    } }));
     setMessage("");
-    try { window.localStorage.setItem(appearanceKey, JSON.stringify(next)); } catch { /* Optional local draft. */ }
   }
 
   function updateModule(id: ModuleId, enabled: boolean) {
-    apply({ ...selection, modules: toggled(selection.modules, id, enabled) });
+    updateFields(current => {
+      const selected = current.selection ?? selection;
+      return { selection: { ...selected, modules: toggled(selected.modules, id, enabled) } };
+    });
+    setMessage("");
   }
 
   function updateIntegration(id: IntegrationId, enabled: boolean) {
-    apply({ ...selection, integrations: toggled(selection.integrations, id, enabled) });
+    updateFields(current => {
+      const selected = current.selection ?? selection;
+      return { selection: { ...selected, integrations: toggled(selected.integrations, id, enabled) } };
+    });
+    setMessage("");
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (stage !== "preview" || creating || !readyToCreate) return;
+    if (isCompletedModuleDraft(readModuleStorage(draftKey))) {
+      router.replace("/max");
+      return;
+    }
     const title = name.trim();
+    const draftReceipt = fields;
     const packageSelection: ComposerSelection = {
       preset: selection.preset,
       modules: composition.selectedModules.map(module => module.id),
@@ -148,23 +214,13 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
     const selectedAppearance = hasAppearance ? {
       ...(appearance.palette_id ? { palette_id: appearance.palette_id } : {}),
       ...(appearance.typography_id ? { typography_id: appearance.typography_id } : {}),
+      ...(appearance.custom_colors ? { custom_colors: appearance.custom_colors } : {}),
     } : undefined;
     const signature = JSON.stringify(selectedAppearance ? [title, packageSelection, selectedAppearance] : [title, packageSelection]);
-    if (!intent.current) {
-      try {
-        const saved = JSON.parse(window.sessionStorage.getItem(intentKey) ?? "null");
-        if (saved?.signature === signature && typeof saved.id === "string" &&
-            /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(saved.id)) {
-          intent.current = { signature, id: saved.id };
-        }
-      } catch { /* The in-memory receipt is sufficient when storage is disabled. */ }
-    }
-    const id = intent.current?.signature === signature ? intent.current.id : crypto.randomUUID();
-    intent.current = { signature, id };
-    try { window.sessionStorage.setItem(intentKey, JSON.stringify(intent.current)); } catch {}
     setMessage("");
     setCreating(true);
     try {
+      const id = await moduleDraftRequestId(draftId, signature);
       const project = await createModuleProject({
         name: title, request_id: id, composition: packageSelection,
         ...(selectedAppearance ? { appearance: selectedAppearance } : {}),
@@ -172,16 +228,16 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
       if (brief) saveModuleInterfaceBrief(project.id, brief);
       const installed = await installModuleProject(project.id).catch(() => undefined);
       if (installed) queryClient.setQueryData(moduleProjectQueryKey(project.id), installed);
+      completeModuleDraft(draftKey, draftReceipt);
       const editorAnchor = brief ? "#module-interface-title" : "";
-      router.push(`/max/modules/${encodeURIComponent(project.id)}?view=app${editorAnchor}`);
-      try { window.sessionStorage.removeItem(intentKey); } catch {}
+      router.replace(`/max/modules/${encodeURIComponent(project.id)}?view=app${editorAnchor}`);
     } catch (error) {
       setMessage(describeApiError(error, "Не удалось создать проект. Попробуйте ещё раз."));
       setCreating(false);
     }
   }
 
-  const phone = <MaxModulePreview key={selection.preset} preset={selection.preset} composition={composition}
+  const phone = <MaxModulePreview key={selection.preset} preset={selection.preset} composition={composition} phoneDevice="iphone-15-pro"
     layout="draft" projectName={name.trim()} logo={logo} intro={{ title: headline.trim() || draftTitles[selection.preset], description: description.trim() }}
     appearance={appearance} appearanceCatalog={catalog.data} appearanceStage={stage === "appearance"} />;
 
@@ -204,97 +260,103 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
               <h1 ref={stageHeading} id="composer-stage-title" tabIndex={-1}>{currentStage.heading}</h1>
               <p>{currentStage.lead}</p>
             </header>
-            <div className={styles.stageBody} ref={stageScroll} tabIndex={0} role="region" aria-label="Содержимое шага">
-              {stage === "basics" && <section aria-labelledby="composer-stage-title" className={styles.briefFields}>
-                <label>Название компании
-                  <input id="module-project-name" value={name} onChange={event => setName(event.target.value)}
-                    placeholder="Например, Кофе и люди" maxLength={100} />
-                </label>
-                <div className={styles.logoField}>
-                  <p>Логотип</p>
-                  <div className={styles.logoActions}>
-                    <label className={styles.logoUpload} data-filled={Boolean(logo)}>
-                      <span className={styles.logoIcon} aria-hidden="true" style={logo ? { backgroundImage: `url("${logo}")` } : undefined}>
-                        {!logo && <ImagePlus />}
-                      </span>
-                      <span>{logo ? "Заменить логотип" : "Добавить логотип"}</span>
-                      <input type="file" aria-label={logo ? "Заменить логотип" : "Добавить логотип"}
-                        aria-describedby={logoError ? "module-logo-error" : "module-logo-types"}
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={event => { chooseLogo(event.target.files?.[0]); event.target.value = ""; }} />
-                    </label>
-                    {logo && <Button type="button" variant="ghost" aria-label="Убрать логотип"
-                      onClick={() => { setLogo(""); setLogoError(""); }}><X /></Button>}
-                  </div>
-                  <span className="sr-only" id="module-logo-types">PNG, JPG или WebP до 2 МБ</span>
-                  {logoError && <p className={styles.logoError} id="module-logo-error" role="alert">{logoError}</p>}
-                </div>
-                <label>О компании
-                  <textarea value={description} onChange={event => setDescription(event.target.value)} maxLength={500}
-                    placeholder="Чем занимаетесь и кому будет полезно приложение?" />
-                </label>
-                <label>Заголовок на главном экране
-                  <input value={headline} onChange={event => setHeadline(event.target.value)} maxLength={60}
-                    placeholder={draftTitles[selection.preset]} />
-                </label>
-                <small className={styles.briefWide}>Логотип и тексты видны в черновом превью.</small>
-                <label className={styles.briefWide}>Каким должен быть интерфейс?
-                  <textarea value={interfaceBrief} maxLength={moduleInterfaceBriefLimit}
-                    onChange={event => setInterfaceBrief(event.target.value)}
-                    placeholder="Например, покажи блюда плиткой и вынеси корзину в нижнее меню." />
-                </label>
-                <small className={styles.briefWide}>Пожелания к интерфейсу откроются в ИИ-редакторе после сборки.</small>
-              </section>}
-              {stage === "modules" && <div className={styles.builderFields}>
+            <div className={styles.stageBody} data-stage={stage} ref={stageScroll} tabIndex={0} role="region" aria-label="Содержимое шага">
+              {stage === "basics" && <div className={`${styles.builderFields} ${styles.basicsFields}`}>
                 <section aria-labelledby="preset-title" className={styles.presets}>
                   <h2 id="preset-title">Начните с готового решения</h2>
                   <div className={styles.presetList} role="group" aria-label="Пресет приложения">
-                    {presets.map(preset => {
-                      const Icon = presetIcons[preset.id];
-                      return <button key={preset.id} type="button" aria-pressed={preset.id === selection.preset}
+                    {presets.map(preset => <button key={preset.id} type="button" aria-pressed={preset.id === selection.preset}
                         onClick={() => { if (preset.id !== selection.preset) apply(selectionForPreset(preset)); }}>
-                        <Icon aria-hidden="true" /><strong>{preset.name}</strong><small>{preset.summary}</small>
-                      </button>;
-                    })}
+                        <ModulePresetIcon preset={preset.id} /><strong>{preset.name}</strong><small>{preset.summary}</small>
+                      </button>)}
                   </div>
                 </section>
-                <div className={styles.configuration}>
-                  {[
-                    { id: "composer-modules-title", title: "Модули приложения", addon: false },
-                    { id: "composer-addons-title", title: "Дополнительные модули", addon: true },
-                  ].map(group => {
-                    const available = modules.filter(module => Boolean(module.addon) === group.addon);
-                    const selected = composition.selectedModules.filter(module => Boolean(module.addon) === group.addon);
-                    return <section aria-labelledby={group.id} className={styles.settings} key={group.id}>
-                      <header><h2 id={group.id}>{group.title}</h2><span>{selected.length} из {available.length}</span></header>
-                      {group.addon && <p>Выберите нужные функции. Их настройки появятся в управлении приложением.</p>}
-                      {!group.addon && composition.warnings.length > 0 &&
-                        <p className={styles.warning} role="status">{composition.warnings.join(" ")}</p>}
-                      <div className={styles.settingsList}>{available.map(module => {
-                        const requiredBy = composition.requiredBy.get(module.id);
-                        return <label key={module.id} className={styles.setting} data-module={module.id}>
-                          <SheetTile id={module.id} />
-                          <span><strong>{module.name}</strong><small>{module.summary}</small>
-                            {requiredBy && <small className={styles.depends}>Нужен для {Array.from(requiredBy).join(", ")}</small>}</span>
-                          <input type="checkbox" aria-label={module.name} checked={Boolean(requiredBy) || selection.modules.includes(module.id)}
-                            disabled={Boolean(requiredBy)} onChange={event => updateModule(module.id, event.target.checked)} />
-                        </label>;
-                      })}</div>
-                    </section>;
-                  })}
-                  <section aria-labelledby="composer-integrations-title" className={styles.settings}>
-                    <header><h2 id="composer-integrations-title">Интеграции</h2>{composition.selectedIntegrations.length > 0 && (
-                      <span>Выбрано {composition.selectedIntegrations.length}</span>)}</header>
-                    <p>Сервисы добавятся в сборку. Подключить аккаунты можно в кабинете проекта.</p>
-                    <div className={`${styles.settingsList} ${styles.integrationGrid}`}>{integrations.map(integration => <label key={integration.id} className={styles.setting}>
-                      <span className={styles.moduleIcon}><Link2 aria-hidden="true" /></span><span><strong>{integration.name}</strong><small>{integration.summary}</small></span>
-                      <input type="checkbox" aria-label={integration.name} checked={selection.integrations.includes(integration.id)}
-                        onChange={event => updateIntegration(integration.id, event.target.checked)} />
-                    </label>)}</div>
-                  </section>
-                </div>
+                <section aria-labelledby="composer-brief-title" className={styles.briefFields}>
+                  <header className={styles.briefHeading}>
+                    <h2 id="composer-brief-title">О приложении</h2>
+                    <div className={styles.logoField}>
+                      <div className={styles.logoActions}>
+                        <label className={styles.logoUpload} title="Логотип предпросмотра · PNG, JPG, WebP до 2 МБ">
+                          <span className={styles.logoIcon} aria-hidden="true" style={logo ? { backgroundImage: `url("${logo}")` } : undefined}>
+                            {!logo && <ImagePlus />}
+                          </span>
+                          <span>{logo ? "Заменить логотип" : "Логотип для превью"}</span>
+                          <small id="module-logo-types" className="sr-only">Логотип предпросмотра · PNG, JPG, WebP до 2 МБ</small>
+                          <input type="file" aria-label={logo ? "Заменить логотип" : "Добавить логотип для превью"}
+                            aria-describedby={logoError ? "module-logo-types module-logo-error" : "module-logo-types"}
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={event => { chooseLogo(event.target.files?.[0]); event.target.value = ""; }} />
+                        </label>
+                        {logo && <Button className={styles.removeLogo} type="button" variant="ghost" size="icon" aria-label="Убрать логотип"
+                          onClick={() => { setLogo(""); setLogoError(""); }}><X /></Button>}
+                      </div>
+                      {logoError && <p className={styles.logoError} id="module-logo-error" role="alert">{logoError}</p>}
+                    </div>
+                  </header>
+                  <div className={styles.briefGrid}>
+                    <label className={styles.briefField}><span>Название компании</span>
+                      <input id="module-project-name" value={name} onChange={event => updateFields({ name: event.target.value })}
+                        placeholder="Например, Кофе и люди" maxLength={100} />
+                    </label>
+                    <label className={styles.briefField}><span>Заголовок на главном экране</span>
+                      <input value={headline} onChange={event => updateFields({ headline: event.target.value })} maxLength={60}
+                        placeholder={draftTitles[selection.preset]} />
+                    </label>
+                    <label className={styles.briefField}><span>О компании</span>
+                      <textarea value={description} onChange={event => updateFields({ description: event.target.value })} maxLength={500}
+                        placeholder="Чем занимаетесь и кому будет полезно приложение?" />
+                    </label>
+                    <label className={styles.briefField}><span>Каким должен быть интерфейс?</span>
+                      <textarea value={interfaceBrief} maxLength={moduleInterfaceBriefLimit}
+                        aria-describedby="composer-interface-help"
+                        onChange={event => updateFields({ interfaceBrief: event.target.value })}
+                        placeholder="Например, покажи блюда плиткой, а корзину вынеси в меню." />
+                    </label>
+                    <small id="composer-interface-help" className={styles.briefHint}>Пожелания откроются в ИИ-редакторе после сборки.</small>
+                  </div>
+                </section>
               </div>}
-              {stage === "appearance" && <MaxModuleAppearancePicker catalog={catalog} selection={appearance} onChange={applyAppearance} />}
+              {moduleGroup && <div className={styles.builderFields}>
+                <section aria-labelledby={moduleGroup.id} className={styles.settings}>
+                  <header><h2 id={moduleGroup.id}>{moduleGroup.title}</h2>
+                    <div className={styles.choiceTools}>
+                      <span>{composition.selectedModules.filter(module => Boolean(module.addon) === (stage === "addons")).length} из {moduleGroup.items.length}</span>
+                      {stage === "addons" && <div className={styles.railControls}>
+                        <button type="button" aria-label="Предыдущие дополнения" aria-controls={addonsRailId} aria-disabled={addonEdges.start}
+                          onClick={() => scrollAddons(-1)}><ChevronLeft aria-hidden="true" /></button>
+                        <button type="button" aria-label="Следующие дополнения" aria-controls={addonsRailId} aria-disabled={addonEdges.end}
+                          onClick={() => scrollAddons(1)}><ChevronRight aria-hidden="true" /></button>
+                      </div>}
+                    </div>
+                  </header>
+                  {composition.warnings.length > 0 && <p className={styles.warning} role="status">{composition.warnings.join(" ")}</p>}
+                  <div id={stage === "addons" ? addonsRailId : undefined} ref={stage === "addons" ? addonsRail : undefined}
+                    className={stage === "addons" ? styles.choiceRail : styles.choiceGrid}
+                    onScroll={stage === "addons" ? event => {
+                      const { scrollLeft, scrollWidth, clientWidth } = event.currentTarget;
+                      const start = scrollLeft < 1;
+                      const end = scrollLeft + clientWidth >= scrollWidth - 1;
+                      setAddonEdges(current => current.start === start && current.end === end ? current : { start, end });
+                    } : undefined}>{moduleGroup.items.map(module => {
+                    const requiredBy = composition.requiredBy.get(module.id);
+                    return <ComposerChoice key={module.id} icon={<SheetTile id={module.id} />} name={module.name}
+                      summary={module.summary} checked={Boolean(requiredBy) || selection.modules.includes(module.id)}
+                      requiredBy={requiredBy} onChange={enabled => updateModule(module.id, enabled)} />;
+                  })}</div>
+                </section>
+                {stage === "addons" && <section aria-labelledby="composer-integrations-title" className={styles.settings}>
+                  <header><h2 id="composer-integrations-title">Интеграции</h2>{composition.selectedIntegrations.length > 0 && (
+                    <span>Выбрано {composition.selectedIntegrations.length}</span>)}</header>
+                  <p>Аккаунты сервисов подключаются в настройках проекта после сборки.</p>
+                  <div className={`${styles.choiceGrid} ${styles.integrationChoices}`}>{integrations.map(integration => {
+                    const Icon = integrationIcons[integration.id];
+                    return <ComposerChoice key={integration.id} icon={<Icon />} name={integration.name} summary={integration.summary}
+                      checked={selection.integrations.includes(integration.id)}
+                      onChange={enabled => updateIntegration(integration.id, enabled)} />;
+                  })}</div>
+                </section>}
+              </div>}
+              {stage === "appearance" && <MaxModuleAppearancePicker catalog={catalog} selection={appearance} onChange={applyAppearance} allowCustom />}
               {stage === "preview" && (
                 <section className={styles.nextPanel} aria-labelledby="composer-summary-title">
                   <h2 id="composer-summary-title">Состав приложения</h2>
@@ -303,6 +365,7 @@ export function MaxModuleComposer({ email, ownerKey }: { email: string; ownerKey
                     <li><Check aria-hidden="true" /> {composition.selectedIntegrations.length} интеграций</li>
                   </ul>
                   {!name.trim() && <p>Укажите название компании на шаге «Основное».</p>}
+                  {!colorsReady && <p className={styles.warning}>{moduleColorContrastHint}</p>}
                   {composition.warnings.length > 0 && <p className={styles.warning}>{composition.warnings.join(" ")}</p>}
                   {message && <p role="alert">{message}</p>}
                   {brief && <div className={styles.queuedInterfaceBrief}>

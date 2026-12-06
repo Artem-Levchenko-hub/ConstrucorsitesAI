@@ -18,7 +18,7 @@ type WizardValues = Omit<MaxProjectBrief, "catalogItemCount">;
 const titles = ["Что создаём?", "Для кого приложение?", "Функции и оформление", "Проверьте описание"];
 
 /** Presentation only: the parent owns all answers and the real creation mutation. */
-export function MaxProjectWizard({ open, onOpenChange, values, onChange, pending, onSubmit, submitDisabled = false, quotaNotice, initialCatalog }: {
+export function MaxProjectWizard({ open, onOpenChange, values, onChange, pending, onSubmit, submitDisabled = false, quotaNotice, initialCatalog, progress }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   values: WizardValues;
@@ -28,8 +28,11 @@ export function MaxProjectWizard({ open, onOpenChange, values, onChange, pending
   quotaNotice?: ReactNode;
   initialCatalog?: ReactNode;
   onSubmit: () => Promise<unknown>;
+  progress?: { step: number; change: (step: number) => void };
 }) {
-  const [step, setStep] = useState(0);
+  const [localStep, setLocalStep] = useState(0);
+  const step = progress?.step ?? localStep;
+  const setStep = progress?.change ?? setLocalStep;
   const [pinnedFeature, setPinnedFeature] = useState<MaxFeature | null>(null);
   const [hoveredFeature, setHoveredFeature] = useState<MaxFeature | null>(null);
   const previewedFeature = hoveredFeature ?? pinnedFeature;

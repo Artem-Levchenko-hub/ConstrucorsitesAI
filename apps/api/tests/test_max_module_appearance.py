@@ -14,13 +14,17 @@ from yleum_api.schemas.max_module_apps import (
     decode_module_theme,
     encode_module_theme,
 )
+from yleum_api.schemas.max_studio import MaxProjectConfigPayload
 from yleum_api.sections.palettes import contrast_ratio
 from yleum_api.services import repo
 from yleum_api.services.max_module_appearance import (
     APP_FONT_ROOT,
     appearance_catalog,
+    compatible_catalog_options,
     packaged_font_assets,
 )
+from yleum_api.services.max_module_composition import THEMES
+from yleum_api.services.max_module_package import INITIAL_APPEARANCE_PATH, assemble_module_sources
 
 
 def module_create_payload():
@@ -36,12 +40,30 @@ def test_create_accepts_catalog_theme_and_keeps_legacy_input_compatible():
     assert CreateModuleProject.model_validate(payload).appearance is None
     themed = CreateModuleProject.model_validate({
         **payload,
-        "appearance": {"palette_id": "espresso", "typography_id": "lora-onest"},
+        "appearance": {"palette_id": "copper-night", "typography_id": "literata-geo"},
     })
     assert themed.appearance.model_dump(exclude_none=True) == {
-        "palette_id": "espresso",
-        "typography_id": "lora-onest",
+        "palette_id": "copper-night",
+        "typography_id": "literata-geo",
     }
+
+
+def test_custom_colors_survive_project_configuration_and_creation_retry():
+    colors = {"accent": "#284470", "surface": "#F8F3E9"}
+    appearance = {"custom_colors": colors, "typography_id": "rubik"}
+    project = CreateModuleProject.model_validate(
+        {**module_create_payload(), "appearance": appearance}
+    )
+    assert project.appearance is not None
+    theme = project.appearance.apply_to(THEMES[project.composition.preset])
+    saved = encode_module_theme(theme)
+    assert decode_module_theme(saved) == theme and len(saved) <= 200
+    assert theme.legacy == "colors" and theme.accent == colors["accent"]
+    config = MaxProjectConfigPayload.default_for(project.name).model_copy(
+        update={"brand_colors": saved}
+    )
+    package = assemble_module_sources(uuid4(), config, project.composition)
+    assert json.loads(package.files[INITIAL_APPEARANCE_PATH]) == appearance
 
 
 @pytest.mark.parametrize(
@@ -51,6 +73,8 @@ def test_create_accepts_catalog_theme_and_keeps_legacy_input_compatible():
         {"typography_id": "unknown"},
         {"typography_id": "url(https://example.test/unknown)"},
         {"palette_id": "espresso", "surface": "#000000"},
+        {"custom_colors": {"accent": "#FFFFFF", "surface": "#000000"}},
+        {"palette_id": "espresso", "custom_colors": {"accent": "#284470", "surface": "#F8F3E9"}},
     ],
 )
 def test_create_rejects_unknown_presets_and_arbitrary_style(appearance):
@@ -65,11 +89,12 @@ def test_catalog_has_independent_accessible_palettes_and_cyrillic_font_pairs():
     palettes = catalog["palettes"]
     typography = catalog["typography"]
     assert len({palette["id"] for palette in palettes}) == len(palettes)
-    assert sum("highlight" not in palette["colors"] for palette in palettes) >= 16
-    assert sum("highlight" in palette["colors"] for palette in palettes) >= 12
+    assert sum("highlight" not in palette["colors"] for palette in palettes) >= 26
+    assert sum("highlight" in palette["colors"] for palette in palettes) >= 22
     assert len({style["id"] for style in typography}) == len(typography)
     assert len({(style["heading"], style["body"]) for style in typography}) == len(typography)
-    assert sum(style["heading"] != style["body"] for style in typography) >= 18
+    assert sum(style["heading"] == style["body"] for style in typography) >= 12
+    assert sum(style["heading"] != style["body"] for style in typography) >= 32
     for palette in palettes:
         tokens = palette["tokens"]
         for ink, bg in (
@@ -93,7 +118,7 @@ def test_catalog_has_independent_accessible_palettes_and_cyrillic_font_pairs():
         assert font_bytes.startswith(b"wOF2")
         with TTFont(io.BytesIO(font_bytes)) as font:
             glyphs_by_family.setdefault(family, set()).update(font.getBestCmap())
-    assert len(glyphs_by_family) >= 10
+    assert {"Geologica", "Literata", "Rubik"} <= glyphs_by_family.keys()
     for style in typography:
         for role in ("heading", "body"):
             assert set(map(ord, "МукаиёЁкофеAa")) <= glyphs_by_family[style[role]]
@@ -104,6 +129,20 @@ def test_catalog_has_independent_accessible_palettes_and_cyrillic_font_pairs():
         typography_id=max((choice["id"] for choice in typography), key=len),
     )
     assert len(encode_module_theme(longest)) <= 200
+
+
+def test_installed_catalog_can_use_a_canonical_subset_of_current_options():
+    current = appearance_catalog(APP_FONT_ROOT)
+    palettes = current["palettes"][:2]
+    typography = current["typography"][:2]
+    installed = {**current, "palettes": palettes, "typography": typography}
+    assert compatible_catalog_options(installed) == {
+        "palette_ids": tuple(palette["id"] for palette in palettes),
+        "typography_ids": tuple(style["id"] for style in typography),
+    }
+    assert compatible_catalog_options({**installed, "palettes": [palettes[0], palettes[0]]}) is None
+    changed = {**palettes[0], "name": "Несовместимая палитра"}
+    assert compatible_catalog_options({**installed, "palettes": [changed]}) is None
 
 
 def test_theme_encoding_keeps_old_four_field_format_and_round_trips_new_selection():

@@ -10,6 +10,7 @@ from yleum_api.schemas.max_module_apps import (
     ModuleComposition,
     ModuleId,
     ModuleInstallPlan,
+    ModuleProjectAppearance,
     decode_module_theme,
 )
 from yleum_api.schemas.max_studio import MaxProjectConfigPayload
@@ -209,10 +210,10 @@ def assemble_module_sources(
     files[APPEARANCE_CATALOG_PATH] = _json_source(appearance_catalog(APP_FONT_ROOT))
     files["src/lib/modular/appearance-font-assets.json"] = packaged_font_assets()
     initial_theme = decode_module_theme(config.brand_colors)
-    if initial_theme is not None and initial_theme.uses_catalog:
-        files[INITIAL_APPEARANCE_PATH] = _json_source(
-            initial_theme.model_dump(include={"palette_id", "typography_id"}, exclude_none=True)
-        )
+    if initial_theme is not None:
+        appearance = ModuleProjectAppearance.from_theme(initial_theme)
+        if appearance.uses_catalog or appearance.custom_colors is not None:
+            files[INITIAL_APPEARANCE_PATH] = _json_source(appearance.model_dump(exclude_none=True))
     return MaxModuleSourcePackage(plan=plan, files=dict(sorted(files.items())))
 
 

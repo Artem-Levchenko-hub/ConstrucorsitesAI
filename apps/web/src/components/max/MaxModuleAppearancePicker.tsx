@@ -2,12 +2,13 @@
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown, Eye, Palette, SlidersHorizontal, Type } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Eye, Palette, SlidersHorizontal, Type } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiUrl } from "@/lib/api/client";
 import {
-  moduleAppearanceCatalogQuery, moduleAppearanceFontsPath, type ModuleAppearanceSelection, type ModulePalette, type ModuleTypography,
+  moduleAppearanceCatalogQuery, moduleAppearanceFontsPath, type ModuleCatalogChoices, type ModuleCustomColors, type ModulePalette, type ModuleProjectAppearance, type ModuleTypography,
 } from "@/lib/api/max-module-projects";
+import { isModuleColor, moduleColorContrastHint, readableModuleColors } from "@/lib/max-module-colors";
 import styles from "./max-module-appearance.module.css";
 
 export function useModuleAppearanceCatalog(enabled: boolean) {
@@ -61,36 +62,73 @@ export function MaxModuleAppearanceLayout({ children, preview, className = "", m
   </div>;
 }
 
-function ModeSwitch({ label, modes, alternate, switchMode }: {
-  label: string; modes: [string, string]; alternate: boolean; switchMode: (alternate: boolean) => void;
+function ModeSwitch<T extends string>({ label, modes, active, switchMode }: {
+  label: string; modes: readonly (readonly [T, string])[]; active: T; switchMode: (mode: T) => void;
 }) {
   return <div className={styles.modeSwitch} role="group" aria-label={label}>
-    {modes.map((mode, index) => <button key={mode} type="button" aria-pressed={alternate === Boolean(index)}
-      onClick={() => switchMode(Boolean(index))}>{mode}</button>)}
+    {modes.map(([id, title]) => <button key={id} type="button" aria-pressed={active === id}
+      onClick={() => switchMode(id)}>{title}</button>)}
   </div>;
 }
 
-function CatalogField<T extends { id: string }>({ label, kind, options, selected, initialCount, choose, render }: {
-  label: string; kind: "palette" | "typography"; options: T[]; selected?: string | null; initialCount: number;
-  choose: (value: string) => void; render: (item: T) => ReactNode;
+const paletteModes = [["pairs", "Пары"], ["triples", "Тройки"], ["custom", "Своя"]] as const;
+const fontModes = [["single", "Один шрифт"], ["pairs", "Пары"]] as const;
+const choicesPerPage = 4;
+const defaultCustomColors = { accent: "#2447C8", surface: "#EEF2FF" };
+
+function CustomColorField({ label, value, choose }: { label: string; value: string; choose: (value: string) => void }) {
+  const [hex, setHex] = useState<string>();
+  return <div className={styles.customColorField}>
+    <input type="color" aria-label={label} value={value.toLowerCase()} onChange={event => choose(event.target.value)} />
+    <div><span>{label}</span>
+      <input type="text" inputMode="text" spellCheck={false} aria-label={`${label}, HEX`} maxLength={7}
+        value={hex ?? value.toUpperCase()} onBlur={() => setHex(undefined)} onChange={event => {
+          const next = event.target.value;
+          setHex(next);
+          if (isModuleColor(next)) choose(next);
+        }} />
+    </div>
+  </div>;
+}
+
+function CustomColors({ value, choose }: { value: ModuleCustomColors; choose: (value: ModuleCustomColors) => void }) {
+  return <div role="group" aria-label="Свои цвета" className={styles.customColors}>
+    {([["accent", "Цвет кнопок"], ["surface", "Фон карточек"]] as const).map(([field, label]) =>
+      <CustomColorField key={field} label={label} value={value[field]} choose={color => choose({ ...value, [field]: color })} />)}
+    {!readableModuleColors(value) && <p role="alert">{moduleColorContrastHint}</p>}
+  </div>;
+}
+
+function CatalogField<T extends { id: string }>({ label, kind, options, selected, choose, render, details }: {
+  label: string; kind: "palette" | "typography"; options: T[]; selected?: string | null;
+  choose: (value: string) => void; render: (item: T) => ReactNode; details: ReactNode;
 }) {
   const name = useId();
-  const moreId = useId();
-  const [expanded, setExpanded] = useState(false);
-  const visible = expanded ? options : options.filter((item, index) => index < initialCount || item.id === selected);
+  const [requestedPage, setPage] = useState<number>();
+  const pageCount = Math.ceil(options.length / choicesPerPage);
+  const selectedPage = Math.floor(Math.max(0, options.findIndex(item => item.id === selected)) / choicesPerPage);
+  const page = Math.min(requestedPage ?? selectedPage, Math.max(0, pageCount - 1));
+  const pageOptions = options.slice(page * choicesPerPage, (page + 1) * choicesPerPage);
+
   return <fieldset className={styles.catalog}>
     <legend className="sr-only">{label}</legend>
-    {options.length === 0 && <p>В этом разделе пока нет вариантов.</p>}
-    <div id={moreId} className={styles.cards} data-kind={kind}>
-      {visible.map(item => <label key={item.id} className={styles.choice}>
-        <input type="radio" name={name} value={item.id} checked={selected === item.id} onChange={() => choose(item.id)} />
-        <span className={styles.choiceFace}>{render(item)}<span className={styles.check} aria-hidden="true"><Check /></span></span>
-      </label>)}
+    {options.length === 0 ? <p>В этом разделе пока нет вариантов.</p> :
+      <div id={name} className={styles.cards} data-kind={kind}>
+        {pageOptions.map(item => <label key={item.id} className={styles.choice}>
+          <input type="radio" name={name} value={item.id} checked={selected === item.id} onChange={() => choose(item.id)} />
+          <span className={styles.choiceFace}>{render(item)}<span className={styles.check} aria-hidden="true"><Check /></span></span>
+        </label>)}
+      </div>}
+    <div className={styles.catalogFooter}>
+      <div className={styles.selection}>{details}</div>
+      {pageCount > 1 && <div className={styles.pagination} role="group" aria-label={`Страницы каталога «${label}»`}>
+        <button type="button" aria-controls={name} aria-label={`Предыдущая страница — ${label}`} aria-disabled={page === 0}
+          onClick={() => { if (page > 0) setPage(page - 1); }}><ChevronLeft aria-hidden="true" /></button>
+        <span aria-live="polite" aria-atomic="true">{page + 1} / {pageCount}</span>
+        <button type="button" aria-controls={name} aria-label={`Следующая страница — ${label}`} aria-disabled={page === pageCount - 1}
+          onClick={() => { if (page < pageCount - 1) setPage(page + 1); }}><ChevronRight aria-hidden="true" /></button>
+      </div>}
     </div>
-    {options.length > initialCount && <Button type="button" variant="ghost" size="sm" className={styles.more}
-      aria-expanded={expanded} aria-controls={moreId} onClick={() => setExpanded(value => !value)}>
-      {expanded ? "Свернуть список" : `Показать все (${options.length})`} <ChevronDown aria-hidden="true" />
-    </Button>}
   </fieldset>;
 }
 
@@ -109,9 +147,9 @@ function TypographyCard({ item }: { item: ModuleTypography }) {
   return <>
     <span className={styles.fontSample} aria-hidden="true">
       <span style={{ fontFamily: item.heading_stack, "--appearance-heading-scale": item.heading_scale } as CSSProperties}>
-        Заголовок экрана
+        Заголовок
       </span>
-      <small style={{ fontFamily: item.body_stack }}>Обычный текст приложения</small>
+      <small style={{ fontFamily: item.body_stack }}>Текст приложения</small>
     </span>
     <strong>{item.heading === item.body ? item.heading : `${item.heading} + ${item.body}`}</strong>
   </>;
@@ -125,17 +163,19 @@ function ColorLegend({ item }: { item: ModulePalette }) {
   </div>;
 }
 
-export function MaxModuleAppearancePicker({ catalog, selection, onChange, manual, disabled }: {
+export function MaxModuleAppearancePicker({ catalog, selection, onChange, manual, choices, disabled, allowCustom = false }: {
   catalog: ReturnType<typeof useModuleAppearanceCatalog>;
-  selection: ModuleAppearanceSelection;
-  onChange: (selection: ModuleAppearanceSelection) => void;
+  selection: ModuleProjectAppearance;
+  onChange: (selection: ModuleProjectAppearance) => void;
   manual?: { colors: boolean; font: boolean };
+  choices?: ModuleCatalogChoices;
   disabled?: boolean;
+  allowCustom?: boolean;
 }) {
   const paletteTitle = useId();
   const typeTitle = useId();
-  const [useTriples, setTriples] = useState<boolean>();
-  const [usePairs, setPairs] = useState<boolean>();
+  const [requestedPaletteMode, setPaletteMode] = useState<(typeof paletteModes)[number][0]>();
+  const [requestedFontMode, setFontMode] = useState<(typeof fontModes)[number][0]>();
   if (!catalog.data) return <div className={styles.card}>
     {catalog.isError ? <>
       <p role="alert">Не удалось загрузить цвета и шрифты.</p>
@@ -145,43 +185,60 @@ export function MaxModuleAppearancePicker({ catalog, selection, onChange, manual
     </> : <p role="status">Загружаем цвета и шрифты…</p>}
   </div>;
 
-  const { palettes, typography } = catalog.data;
+  const palettes = choices ? catalog.data.palettes.filter(item => choices.palette_ids.includes(item.id)) : catalog.data.palettes;
+  const typography = choices ? catalog.data.typography.filter(item => choices.typography_ids.includes(item.id)) : catalog.data.typography;
   const palette = palettes.find(item => item.id === selection.palette_id);
   const type = typography.find(item => item.id === selection.typography_id);
-  const triples = useTriples ?? Boolean(palette?.colors.highlight);
-  const pairs = usePairs ?? Boolean(type && type.heading !== type.body);
+  const paletteMode = requestedPaletteMode ?? (selection.custom_colors ? "custom" : palette?.colors.highlight ? "triples" : "pairs");
+  const fontMode = requestedFontMode ?? (type && type.heading !== type.body ? "pairs" : "single");
+  function chooseCustomColors(custom_colors: ModuleCustomColors) {
+    onChange({ ...selection, palette_id: null, custom_colors });
+  }
+  const paletteDetails = <>
+    {palette ? <ColorLegend item={palette} /> : <p>{selection.custom_colors ? "Используются свои цвета." : manual?.colors ? "Используются цвета из ручных настроек." : "Используются цвета шаблона."}</p>}
+    {(selection.palette_id || selection.custom_colors) && <Button type="button" variant="ghost" size="sm"
+      onClick={() => { setPaletteMode(undefined); onChange({ ...selection, palette_id: null, custom_colors: null }); }}>Сбросить цвета</Button>}
+  </>;
+  const fontDetails = <>
+    {type ? <div className={styles.fontLegend} aria-label="Выбранные шрифты">
+      {type.heading === type.body ? <span>Заголовки и текст <strong>{type.body}</strong></span>
+        : <><span>Заголовки <strong>{type.heading}</strong></span><span>Текст <strong>{type.body}</strong></span></>}
+    </div> : <p>{manual?.font ? "Используется шрифт из ручных настроек." : "Используются шрифты шаблона."}</p>}
+    {selection.typography_id && <Button type="button" variant="ghost" size="sm"
+      onClick={() => { setFontMode(undefined); onChange({ ...selection, typography_id: null }); }}>Сбросить шрифты</Button>}
+  </>;
   return <fieldset className={styles.picker} disabled={disabled}>
     <legend className="sr-only">Каталог оформления</legend>
     <section className={styles.card} aria-labelledby={paletteTitle}>
       <header className={styles.cardHeading}>
-        <div><h2 id={paletteTitle}><Palette aria-hidden="true" />Цветовая палитра</h2><p>Цвет кнопок, фон и акцент на экране.</p></div>
-        <ModeSwitch label="Количество цветов" modes={["Пары", "Тройки"]} alternate={triples} switchMode={setTriples} />
+        <h2 id={paletteTitle}><Palette aria-hidden="true" />Цветовая палитра</h2>
+        <ModeSwitch label="Цветовая палитра" modes={allowCustom ? paletteModes : paletteModes.slice(0, 2)} active={paletteMode}
+          switchMode={mode => {
+            setPaletteMode(mode);
+            if (mode === "custom" && !selection.custom_colors) {
+              const colors = palette && { accent: palette.colors.primary, surface: palette.colors.background };
+              chooseCustomColors(colors && readableModuleColors(colors) ? colors : defaultCustomColors);
+            }
+          }} />
       </header>
-      <CatalogField key={String(triples)} label="Цветовые палитры" kind="palette" initialCount={6}
-        options={palettes.filter(item => Boolean(item.colors.highlight) === triples)} selected={selection.palette_id}
-        choose={id => onChange({ ...selection, palette_id: id })} render={item => <PaletteCard item={item} />} />
-      <div className={styles.selection}>
-        {palette ? <ColorLegend item={palette} /> : <p>{manual?.colors ? "Используются цвета из ручных настроек." : "Используются цвета шаблона."}</p>}
-        {selection.palette_id && <Button type="button" variant="ghost" size="sm"
-          onClick={() => { setTriples(undefined); onChange({ ...selection, palette_id: null }); }}>Сбросить цвета</Button>}
-      </div>
+      {paletteMode === "custom" ? <>
+        <CustomColors value={selection.custom_colors ?? defaultCustomColors} choose={chooseCustomColors} />
+        <div className={styles.catalogFooter}><div className={styles.selection}>{paletteDetails}</div></div>
+      </> :
+        <CatalogField key={paletteMode} label="Цветовые палитры" kind="palette"
+          options={palettes.filter(item => Boolean(item.colors.highlight) === (paletteMode === "triples"))} selected={selection.palette_id}
+          choose={id => onChange({ ...selection, palette_id: id, custom_colors: null })} render={item => <PaletteCard item={item} />}
+          details={paletteDetails} />}
     </section>
     <section className={styles.card} aria-labelledby={typeTitle}>
       <header className={styles.cardHeading}>
-        <div><h2 id={typeTitle}><Type aria-hidden="true" />Шрифты</h2><p>Шрифты для заголовков и обычного текста.</p></div>
-        <ModeSwitch label="Типографика" modes={["Один шрифт", "Пары"]} alternate={pairs} switchMode={setPairs} />
+        <h2 id={typeTitle}><Type aria-hidden="true" />Шрифты</h2>
+        <ModeSwitch label="Типографика" modes={fontModes} active={fontMode} switchMode={setFontMode} />
       </header>
-      <CatalogField key={String(pairs)} label="Варианты шрифтов" kind="typography" initialCount={4}
-        options={typography.filter(item => (item.heading !== item.body) === pairs)} selected={selection.typography_id}
-        choose={id => onChange({ ...selection, typography_id: id })} render={item => <TypographyCard item={item} />} />
-      <div className={styles.selection}>
-        {type ? <div className={styles.fontLegend} aria-label="Выбранные шрифты">
-          {type.heading === type.body ? <span>Заголовки и текст <strong>{type.body}</strong></span>
-            : <><span>Заголовки <strong>{type.heading}</strong></span><span>Текст <strong>{type.body}</strong></span></>}
-        </div> : <p>{manual?.font ? "Используется шрифт из ручных настроек." : "Используются шрифты шаблона."}</p>}
-        {selection.typography_id && <Button type="button" variant="ghost" size="sm"
-          onClick={() => { setPairs(undefined); onChange({ ...selection, typography_id: null }); }}>Сбросить шрифты</Button>}
-      </div>
+      <CatalogField key={fontMode} label="Варианты шрифтов" kind="typography"
+        options={typography.filter(item => (item.heading !== item.body) === (fontMode === "pairs"))} selected={selection.typography_id}
+        choose={id => onChange({ ...selection, typography_id: id })} render={item => <TypographyCard item={item} />}
+        details={fontDetails} />
     </section>
   </fieldset>;
 }

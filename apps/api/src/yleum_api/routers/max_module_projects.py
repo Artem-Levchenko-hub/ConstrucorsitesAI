@@ -35,7 +35,7 @@ from yleum_api.schemas.max_module_apps import (
     AssistantSettings,
     AssistantSettingsUpdate,
     CreateModuleProject,
-    ModuleAppearance,
+    ModuleCatalogChoices,
     ModuleCatalogPage,
     ModuleCatalogStatus,
     ModuleComposition,
@@ -43,6 +43,7 @@ from yleum_api.schemas.max_module_apps import (
     ModuleInstallState,
     ModuleInterfaceDesign,
     ModuleInterfaceState,
+    ModuleProjectAppearance,
     ModuleProjectPublic,
     ModuleTheme,
     ModuleThemeState,
@@ -66,6 +67,7 @@ from yleum_api.services.max_module_appearance import (
     LICENSES,
     STYLESHEET,
     appearance_catalog,
+    compatible_catalog_options,
     font_file,
     font_licenses,
     font_stylesheet,
@@ -177,33 +179,40 @@ def _current_theme(
     return _preset_theme(record).model_copy(update={"legacy": "none"})
 
 
+_AppearanceSupport = tuple[ModuleCatalogStatus, ModuleCatalogChoices | None]
+
+
 @lru_cache(maxsize=512)
-def _snapshot_appearance_catalog(project_id: UUID, commit_sha: str) -> ModuleCatalogStatus:
+def _snapshot_appearance_catalog(project_id: UUID, commit_sha: str) -> _AppearanceSupport:
     try:
         packed = repo.read_file(
             project_id, commit_sha, APPEARANCE_CATALOG_PATH, max_bytes=64 * 1024,
         )
         if packed is None:
-            return "legacy"
-        if json.loads(packed) == appearance_catalog(APP_FONT_ROOT):
-            return "supported"
+            return "legacy", None
+        catalog = json.loads(packed)
+        if catalog == appearance_catalog(APP_FONT_ROOT):
+            return "supported", None
+        options = compatible_catalog_options(catalog)
+        if options is not None:
+            return "supported", ModuleCatalogChoices.model_validate(options)
     except ValueError:
         pass
-    return "needs_update"
+    return "needs_update", None
 
 
-async def _appearance_catalog_state(session: SessionDep, project: Project) -> ModuleCatalogStatus:
+async def _appearance_catalog_state(session: SessionDep, project: Project) -> _AppearanceSupport:
     snapshot_id = project.current_snapshot_id
     snapshot = await session.get(Snapshot, snapshot_id) if snapshot_id else None
     if snapshot is None or snapshot.project_id != project.id:
-        return "legacy"
+        return "legacy", None
     try:
         # The catalog is part of the immutable source snapshot.
         return await asyncio.to_thread(
             _snapshot_appearance_catalog, project.id, snapshot.commit_sha,
         )
     except (OSError, RuntimeError, HTTPError, S3Error):
-        return "unavailable"
+        return "unavailable", None
 
 async def _style_config(session: SessionDep, project: Project) -> MaxProjectConfig:
     config = await session.get(MaxProjectConfig, project.id)
@@ -221,7 +230,7 @@ async def get_module_theme(
 ) -> ModuleThemeView:
     project, record, _ = await _owned(session, project_id, current_user.id)
     config = await _style_config(session, project)
-    catalog_state = await _appearance_catalog_state(session, project)
+    catalog_state, catalog_choices = await _appearance_catalog_state(session, project)
     response.headers["Cache-Control"] = "no-store"
     return ModuleThemeView(
         theme=_current_theme(
@@ -232,6 +241,7 @@ async def get_module_theme(
         version=config.config_version,
         supports_catalog=catalog_state == "supported",
         catalog_status=catalog_state,
+        catalog_choices=catalog_choices,
     )
 
 
@@ -259,10 +269,17 @@ async def save_module_theme(
         raise ApiError("revision_conflict", "Оформление изменилось. Обновите настройки", 409)
     if brand.startswith(MODULE_CATALOG_THEME_PREFIX):
         await session.refresh(project, attribute_names=["current_snapshot_id"])
-        catalog_state = await _appearance_catalog_state(session, project)
+        catalog_state, choices = await _appearance_catalog_state(session, project)
         if catalog_state == "unavailable":
             raise ApiError("unavailable", "Каталог оформления временно недоступен", 503)
-        if catalog_state != "supported":
+        missing_choice = choices is not None and (
+            (theme.palette_id is not None and theme.palette_id not in choices.palette_ids)
+            or (
+                theme.typography_id is not None
+                and theme.typography_id not in choices.typography_ids
+            )
+        )
+        if catalog_state != "supported" or missing_choice:
             raise ApiError("conflict", "Обновите модули для выбора палитр и шрифтов", 409)
     desired = current.model_copy(update={"brand_colors": brand})
     selection = await project_cell_runtime.resolve_project_cell_public_selection(
@@ -498,7 +515,7 @@ async def _owned(
 
 async def _initial_appearance(
     session: SessionDep, record: MaxModuleProject,
-) -> ModuleAppearance:
+) -> ModuleProjectAppearance:
     snapshot = await session.get(Snapshot, record.snapshot_id)
     if snapshot is None or snapshot.project_id != record.project_id:
         raise ApiError("conflict", "Исходный снимок установки недоступен", 409)
@@ -507,9 +524,9 @@ async def _initial_appearance(
             repo.read_file, record.project_id, snapshot.commit_sha,
             INITIAL_APPEARANCE_PATH, max_bytes=512,
         )
-        return (
-            ModuleAppearance.model_validate_json(saved) if saved is not None else ModuleAppearance()
-        )
+        if saved is None:
+            return ModuleProjectAppearance()
+        return ModuleProjectAppearance.model_validate_json(saved)
     except (ValueError, FileNotFoundError) as exc:
         raise ApiError("conflict", "Не удалось проверить исходное оформление", 409) from exc
 
@@ -522,7 +539,7 @@ async def create_module_project(
 ) -> ModuleProjectPublic:
     owner = current_user.id
     canonical = compile_module_project(payload.composition).composition
-    appearance = payload.appearance or ModuleAppearance()
+    appearance = payload.appearance or ModuleProjectAppearance()
     await session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
         {
@@ -556,10 +573,8 @@ async def create_module_project(
         return source
 
     initial_config = None
-    if appearance.uses_catalog:
-        theme = THEMES[canonical.preset].model_copy(
-            update={"legacy": "none", **appearance.model_dump(exclude_none=True)},
-        )
+    if appearance.uses_catalog or appearance.custom_colors is not None:
+        theme = appearance.apply_to(THEMES[canonical.preset])
         initial_config = MaxProjectConfigPayload.default_for(payload.name).model_copy(
             update={"brand_colors": encode_module_theme(theme)}
         )

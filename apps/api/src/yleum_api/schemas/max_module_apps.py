@@ -79,12 +79,53 @@ class ModuleTheme(ModuleAppearance):
 
     @model_validator(mode="after")
     def readable_colors(self) -> "ModuleTheme":
-        if (
-            contrast_ratio(self.accent, "#ffffff") < 4.5
-            or contrast_ratio(self.surface, "#17201d") < 4.5
-        ):
-            raise ValueError("Цвета должны сохранять контраст текста")
+        _check_readable_colors(self.accent, self.surface)
         return self
+
+
+def _check_readable_colors(accent: str, surface: str) -> None:
+    if contrast_ratio(accent, "#ffffff") < 4.5 or contrast_ratio(surface, "#17201d") < 4.5:
+        raise ValueError("Цвета должны сохранять контраст текста")
+
+
+class ModuleCustomColors(StrictInput):
+    accent: Color
+    surface: Color
+
+    @model_validator(mode="after")
+    def readable_colors(self) -> "ModuleCustomColors":
+        _check_readable_colors(self.accent, self.surface)
+        return self
+
+
+class ModuleProjectAppearance(ModuleAppearance):
+    custom_colors: ModuleCustomColors | None = None
+
+    @model_validator(mode="after")
+    def one_palette(self) -> "ModuleProjectAppearance":
+        if self.palette_id is not None and self.custom_colors is not None:
+            raise ValueError("Выберите готовую палитру или свои цвета")
+        return self
+
+    def apply_to(self, preset: ModuleTheme) -> ModuleTheme:
+        colors = self.custom_colors
+        return preset.model_copy(update={
+            "palette_id": self.palette_id, "typography_id": self.typography_id,
+            "legacy": "colors" if colors else "none",
+            **(colors.model_dump() if colors else {}),
+        })
+
+    @classmethod
+    def from_theme(cls, theme: ModuleTheme) -> "ModuleProjectAppearance":
+        colors = (
+            ModuleCustomColors(accent=theme.accent, surface=theme.surface)
+            if theme.legacy == "colors" and theme.palette_id is None else None
+        )
+        return cls(
+            palette_id=theme.palette_id,
+            typography_id=theme.typography_id,
+            custom_colors=colors,
+        )
 
 
 def encode_module_theme(theme: ModuleTheme, *, default_radius: int | None = None) -> str:
@@ -125,7 +166,7 @@ class CreateModuleProject(StrictInput):
     request_id: UUID
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     composition: ModuleComposition
-    appearance: ModuleAppearance | None = None
+    appearance: ModuleProjectAppearance | None = None
 
 
 ModuleInstallState = Literal["pending", "preparing", "capacity", "interrupted", "failed", "ready"]
@@ -187,9 +228,15 @@ class ModuleThemeState(StrictInput):
     version: int = Field(ge=1)
 
 
+class ModuleCatalogChoices(StrictInput):
+    palette_ids: tuple[str, ...]
+    typography_ids: tuple[str, ...]
+
+
 class ModuleThemeView(ModuleThemeState):
     supports_catalog: bool
     catalog_status: ModuleCatalogStatus
+    catalog_choices: ModuleCatalogChoices | None = None
 
 
 class SuggestModuleTheme(StrictInput):

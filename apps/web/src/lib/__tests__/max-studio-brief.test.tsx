@@ -20,6 +20,11 @@ function change(input: HTMLTextAreaElement | HTMLInputElement, value: string) {
 }
 const button = (name: string) => [...document.querySelectorAll("button")].find(candidate => candidate.textContent?.trim() === name || candidate.getAttribute("aria-label") === name)!;
 async function click(name: string) { expect(button(name), name).toBeDefined(); await act(async () => button(name).click()); }
+async function openLegacyDraft() {
+  const control = document.querySelector<HTMLButtonElement>("[data-project-draft] button");
+  expect(control).not.toBeNull();
+  await act(async () => control?.click());
+}
 const input = (id: string) => document.querySelector<HTMLInputElement>(id)!;
 async function fill(id: string, value: string) { await act(async () => change(input(id), value)); }
 function scenario(name: string) { return [...document.querySelectorAll(".max-wizard-option")].find(b => b.querySelector("span")?.textContent?.startsWith(name)) as HTMLButtonElement; }
@@ -42,6 +47,7 @@ async function renderStudio(owner = "qa@example.test", seedDraft = true) {
     expect(container.querySelector('a[aria-label="Создать приложение"]')?.getAttribute("href")).toBe("/max/modules");
   };
   await render(owner);
+  if (seedDraft && readMaxProjectDraft(owner) && !document.querySelector('[role="dialog"]')) await openLegacyDraft();
   return { render, hide: async () => { await act(async () => root.render(null)); },
     dispose: async () => { await act(async () => root.unmount()); client.clear(); container.remove(); } };
 }
@@ -63,6 +69,7 @@ it("keeps the home screen open after dismissing an empty wizard and preserves an
     await page.hide();
     expect(startMaxProjectDraft(owner, emptyMaxProjectDraft())).toBe(true);
     await page.render(owner);
+    await openLegacyDraft();
     const draft = readMaxProjectDraft(owner)!;
     expect(saveMaxProjectDraft(owner, { ...draft, name: "В другой вкладке" })).toBe(true);
     await click("Отмена");
@@ -252,9 +259,9 @@ it("restores the same owner's answers after remount while a different owner rema
   expect(input("#max-project-name")).toBeNull(); expect(button("Продолжить черновик")).toBeUndefined(); await other.dispose();
   const restored = await renderStudio("a@example.test");
   try {
-    expect(input("#max-project-idea").value).toBe("Сохранённый личный запрос"); await click("Далее");
-    expect(input("#max-audience").value).toBe("Своя аудитория"); await click("Далее");
     expect(input("#max-brand").value).toBe("Белый и красный"); expect(module("Каталог").checked).toBe(true); expect(module("Заявки").checked).toBe(true);
+    await click("Назад"); expect(input("#max-audience").value).toBe("Своя аудитория");
+    await click("Назад"); expect(input("#max-project-idea").value).toBe("Сохранённый личный запрос");
   } finally { await restored.dispose(); }
 });
 
@@ -289,7 +296,7 @@ it("pending owner A completion cannot clear owner B or navigate B to A's app", a
   try {
     await initial("Только задача владельца A"); await click("Далее"); await click("Далее"); await click("Далее"); await click("Создать проект");
     expect(startMaxProjectDraft("b@example.test", emptyMaxProjectDraft())).toBe(true);
-    await page.render("b@example.test"); await initial("Только задача владельца B");
+    await page.render("b@example.test"); await openLegacyDraft(); await initial("Только задача владельца B");
     const before = readMaxProjectDraft("b@example.test");
     await act(async () => resolve({id:"owned-by-A"}));
     expect(mocks.push).not.toHaveBeenCalled(); expect(readMaxProjectDraft("b@example.test")).toEqual(before);
@@ -309,23 +316,19 @@ it("failed creation retains a complete editable draft and allows an explicit ret
   } finally { await page.dispose(); }
 });
 
-it("switching to an example is deliberate and does not inherit old colors/features", async () => {
+it("modular preset links leave an existing saved generation brief intact", async () => {
   const page = await renderStudio();
   try {
-    await initial(); await click("Далее"); await click("Далее"); await fill("#max-brand","старый красный");
-    await act(async () => document.querySelector<HTMLButtonElement>('.max-feature-chip__toggle')!.click());
+    await initial(); await click("Далее"); await click("Далее"); await fill("#max-brand", "Старый красный");
     await click("Назад"); await click("Назад"); await click("Отмена");
-    const example = [...document.querySelectorAll<HTMLButtonElement>(".max-studio-idea")].find(b => b.textContent?.includes("Барбершоп"))!;
-    const confirm = vi.spyOn(window,"confirm").mockReturnValue(false);
-    await act(async () => example.click()); expect(readMaxProjectDraft("qa@example.test")?.brandColors).toBe("старый красный");
-    confirm.mockReturnValue(true); await act(async () => example.click());
-    expect(input("#max-project-name").value).toBe("Барбершоп"); await click("Далее"); await click("Далее");
-    expect(input("#max-brand").value).toBe(""); expect(document.querySelectorAll('.max-feature-chip[data-selected="true"]')).toHaveLength(0);
+    const example = document.querySelector<HTMLAnchorElement>('.max-studio-idea[href="/max/modules?preset=beauty"]');
+    expect(example).not.toBeNull();
+    expect(readMaxProjectDraft("qa@example.test")?.brandColors).toBe("Старый красный");
     expect(mocks.create).not.toHaveBeenCalled();
   } finally { await page.dispose(); }
 });
 
-it("actual confirmed applyIdea survives completion of an earlier same-owner pending create", async () => {
+it("pending creation cannot complete a different same-owner draft", async () => {
   let resolve!: (value: { id: string }) => void;
   mocks.create.mockImplementation(() => new Promise(r => { resolve = r; }));
   const page = await renderStudio();
@@ -333,36 +336,14 @@ it("actual confirmed applyIdea survives completion of an earlier same-owner pend
     await initial("Создающийся первый продукт A");
     const old = readMaxProjectDraft("qa@example.test")!;
     await click("Далее"); await click("Далее"); await click("Далее"); await click("Создать проект");
-    // Keep the pending mutation alive, but mount a second same-owner view as
-    // another tab reading the shared durable draft would do.
-    await page.hide(); await page.render("qa@example.test"); await click("Отмена");
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    await act(async () => [...document.querySelectorAll<HTMLButtonElement>(".max-studio-idea")].find(b => b.textContent?.includes("Барбершоп"))!.click());
-    const replacement = readMaxProjectDraft("qa@example.test")!;
-    expect(replacement.id).not.toBe(old.id); expect(replacement.name).toBe("Барбершоп");
+    const replacement = { ...emptyMaxProjectDraft(), name: "Черновик B", idea: "Сохранённый другой проект" };
+    expect(replaceMaxProjectDraft("qa@example.test", old.id, replacement)).toBe(true);
+    await page.hide(); await page.render("qa@example.test"); await openLegacyDraft();
     await act(async () => resolve({ id: "created-A" }));
     expect(readMaxProjectDraft("qa@example.test")).toEqual(replacement);
-    expect(input("#max-project-name").value).toBe("Барбершоп");
+    expect(input("#max-project-name").value).toBe("Черновик B");
     expect(saveMaxProjectDraft("qa@example.test", old)).toBe(false);
     expect(mocks.create).toHaveBeenCalledOnce(); expect(mocks.push).not.toHaveBeenCalled();
-  } finally { await page.dispose(); }
-});
-
-it("a conflicting newer stored idea refuses confirmed replacement without changing either draft", async () => {
-  const page = await renderStudio();
-  try {
-    await initial("Старый черновик A"); const old = readMaxProjectDraft("qa@example.test")!;
-    await click("Отмена");
-    const newer = { ...emptyMaxProjectDraft(), name: "Новый C", idea: "Изменение из другой вкладки" };
-    vi.spyOn(window, "confirm").mockImplementation(() => {
-      expect(replaceMaxProjectDraft("qa@example.test", old.id, newer)).toBe(true);
-      return true;
-    });
-    await act(async () => document.querySelector<HTMLButtonElement>(".max-studio-idea")!.click());
-    expect(readMaxProjectDraft("qa@example.test")).toEqual(newer);
-    expect(document.querySelector("#max-project-name")).toBeNull();
-    expect(mocks.warning).toHaveBeenCalledWith("Не удалось заменить черновик", expect.objectContaining({ description: expect.stringContaining("Текущие ответы не изменены") }));
-    expect(mocks.create).not.toHaveBeenCalled();
   } finally { await page.dispose(); }
 });
 
@@ -396,7 +377,7 @@ it("retains an explicitly cleared parsed catalog after reload without selecting 
     await click("Начать с пустого каталога");
     expect(readMaxProjectDraft("qa@example.test")?.catalogDraft?.items).toEqual([]);
     await page.dispose(); page = await renderStudio();
-    await click("Далее"); await click("Далее"); expect(module("Каталог").checked).toBe(false); await click("Далее");
+    await click("Назад"); expect(module("Каталог").checked).toBe(false); await click("Далее");
     expect(document.querySelectorAll(".max-initial-catalog__row")).toHaveLength(0);
     expect(button("Начать с пустого каталога")).toBeDefined();
     await create();

@@ -6,7 +6,7 @@ import {
   Ellipsis, House, MessageCircle, Package, Plus, ShoppingBag, Signal, Coffee, Sparkles, Wifi,
 } from "lucide-react";
 import {
-  legacyThemeAxes, type ModuleAppearanceCatalog, type ModuleAppearanceSelection, type ModuleInterfaceDesign,
+  legacyThemeAxes, type ModuleAppearanceCatalog, type ModuleCustomColors, type ModuleProjectAppearance, type ModuleInterfaceDesign,
   type ModulePalette, type ModuleTheme, type ModuleTypography,
 } from "@/lib/api/max-module-projects";
 import { composerRoles, type ComposerRole, type ModuleId, type PresetId, type compileComposition } from "@/lib/max-composer";
@@ -57,10 +57,11 @@ type Props = {
   projectName?: string;
   design?: ModuleInterfaceDesign;
   theme?: ModuleTheme;
-  appearance?: ModuleAppearanceSelection;
+  appearance?: ModuleProjectAppearance;
   appearanceCatalog?: ModuleAppearanceCatalog;
   appearanceStage?: boolean;
   layout?: "draft" | "project";
+  phoneDevice?: "iphone-15-pro";
   projectData?: boolean;
   logo?: string;
   intro?: { title?: string; description?: string };
@@ -69,12 +70,12 @@ type Props = {
   manageHref?: string;
 };
 
-function previewOnAccent(accent: string) {
-  const luminance = [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
-    const channel = parseInt(accent.slice(1 + index * 2, 3 + index * 2), 16) / 255;
-    return sum + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
-  }, 0);
-  return luminance > 0.179 ? "#000" : "#fff";
+function legacyPreviewColors({ accent, surface }: ModuleCustomColors) {
+  return {
+    "--preview-accent": accent,
+    "--preview-on-accent": "#fff",
+    "--preview-surface": surface,
+  };
 }
 
 function legacyPreviewTheme(theme?: ModuleTheme) {
@@ -83,11 +84,7 @@ function legacyPreviewTheme(theme?: ModuleTheme) {
   const font = { system: "system-ui, sans-serif", sans: "Arial, sans-serif", serif: "Georgia, serif" }[theme.font];
   return {
     "--preview-radius": `${theme.radius}px`,
-    ...(legacy.colors && {
-      "--preview-accent": theme.accent,
-      "--preview-on-accent": previewOnAccent(theme.accent),
-      "--preview-surface": theme.surface,
-    }),
+    ...(legacy.colors && legacyPreviewColors(theme)),
     ...(legacy.font && {
       "--preview-heading-font": font,
       "--sheet-font": font,
@@ -95,10 +92,11 @@ function legacyPreviewTheme(theme?: ModuleTheme) {
   };
 }
 
-function previewTheme(theme?: ModuleTheme, palette?: ModulePalette, typography?: ModuleTypography): CSSProperties {
+function previewTheme(theme?: ModuleTheme, palette?: ModulePalette, typography?: ModuleTypography, custom?: ModuleCustomColors | null): CSSProperties {
   const colors = palette?.tokens;
   return {
     ...legacyPreviewTheme(theme),
+    ...(custom && legacyPreviewColors(custom)),
     ...(colors && {
       "--preview-accent": colors.primary,
       "--preview-on-accent": colors.on_primary,
@@ -147,14 +145,14 @@ export function MaxModulePreview(props: Props) {
   return <section className={styles.preview} aria-labelledby="module-preview-title" data-preset={props.preset}
     data-project-preview={project} data-preview-layout={props.layout} data-preview-palette={palette?.id}
     data-preview-typography={typography?.id} data-appearance-preview={props.appearanceStage || undefined}
-    style={previewTheme(props.theme, palette, typography)}>
+    style={previewTheme(props.theme, palette, typography, props.appearance?.custom_colors)}>
     <header className={styles.previewHeader}>
       <div>
-        <h2 id="module-preview-title">{draft ? "Живой предпросмотр" : "Предпросмотр"}</h2>
+        <h2 id="module-preview-title">{props.phoneDevice ? "Живое превью" : draft ? "Живой предпросмотр" : "Предпросмотр"}</h2>
         <p>{projectData ? (props.catalog ? "Позиции взяты из проекта. Расписание, заказы и оплаты тестовые и не сохраняются." : "Действия в предпросмотре тестовые.")
           : draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>
       </div>
-      {props.appearanceStage && <span className={styles.appearancePreviewBadge}>Экран MAX</span>}
+      {props.appearanceStage && !props.phoneDevice && <span className={styles.appearancePreviewBadge}>Экран MAX</span>}
       {project && <div className={styles.sceneOptions} role="group" aria-label="Состояние макета">
         {(Object.keys(previewScenes) as PreviewScene[]).map(id => <button type="button" key={id}
           aria-pressed={scene === id} onClick={() => setScene(id)}>{previewScenes[id]}</button>)}
@@ -178,21 +176,22 @@ export function MaxModulePreview(props: Props) {
   </section>;
 }
 
-function PreviewPhone({ children }: { children: ReactNode }) {
-  return <MaxPhoneFrame className={styles.previewPhone}>
-    <div className={styles.phoneDisplay}>
-      <div className={styles.phoneStatus} aria-hidden="true">
-        <span>09:41</span>
-        <span className={styles.phoneCamera} />
-        <span className={styles.phoneMeters}><Signal /><Wifi /><BatteryFull /></span>
-      </div>
-      {children}
-      <div className={styles.phoneGesture} aria-hidden="true"><span /></div>
+function PreviewPhone({ children, device }: { children: ReactNode; device: Props["phoneDevice"] }) {
+  const screen = <>
+    <div className={styles.phoneStatus} aria-hidden="true">
+      <span>09:41</span>
+      <span className={styles.phoneCamera} />
+      <span className={styles.phoneMeters}><Signal /><Wifi /><BatteryFull /></span>
     </div>
+    {children}
+    <div className={styles.phoneGesture} aria-hidden="true"><span /></div>
+  </>;
+  return <MaxPhoneFrame className={styles.previewPhone} device={device}>
+    <div className={styles.phoneDisplay}>{device ? <div className={styles.phoneViewport}>{screen}</div> : screen}</div>
   </MaxPhoneFrame>;
 }
 
-function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, projectData, catalog, manageHref, role, business, scene, restoreScene }: Props & {
+function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, phoneDevice, projectData, catalog, manageHref, role, business, scene, restoreScene }: Props & {
   role: ComposerRole;
   business: ReturnType<typeof useDemoBusiness>;
   scene: PreviewScene;
@@ -438,7 +437,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     <OrderList orders={focusedOrder === null ? filteredOrders : orders.filter(order => order.id === focusedOrder)}
       advance={isCustomer ? undefined : advanceOrder} pay={payOrder} cancel={cafe ? cancelOrder : undefined} />
   </>;
-  return <PreviewPhone><div className={styles.miniApp} data-role={role} data-sheet={sheet}>
+  return <PreviewPhone device={phoneDevice}><div className={styles.miniApp} data-role={role} data-sheet={sheet}>
     <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>
       {logo ? <span className={styles.previewLogo} aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }} />
         : cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}

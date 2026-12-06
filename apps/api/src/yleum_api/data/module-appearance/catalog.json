@@ -205,6 +205,110 @@
       "primary": "#3A4C35",
       "background": "#F5E9D1",
       "highlight": "#D8AC57"
+    },
+    {
+      "id": "cranberry-cream",
+      "name": "Клюква и фарфор",
+      "primary": "#842746",
+      "background": "#FFF7FA"
+    },
+    {
+      "id": "cedar-frost",
+      "name": "Кедр и иней",
+      "primary": "#264638",
+      "background": "#EDF5ED"
+    },
+    {
+      "id": "indigo-coal",
+      "name": "Ледяной индиго",
+      "primary": "#BFCBFF",
+      "background": "#181B37"
+    },
+    {
+      "id": "bronze-oat",
+      "name": "Бронза и овёс",
+      "primary": "#74411E",
+      "background": "#FBF0DD"
+    },
+    {
+      "id": "violet-slate",
+      "name": "Фиалка и сланец",
+      "primary": "#E2C2F3",
+      "background": "#282031"
+    },
+    {
+      "id": "marine-pearl",
+      "name": "Лазурь и жемчуг",
+      "primary": "#154A68",
+      "background": "#F1F8FA"
+    },
+    {
+      "id": "ruby-cream",
+      "name": "Рубин и сливки",
+      "primary": "#912729",
+      "background": "#FFF2E8"
+    },
+    {
+      "id": "black-chalk",
+      "name": "Тушь и мел",
+      "primary": "#191C20",
+      "background": "#FFFFFF"
+    },
+    {
+      "id": "biscuit-blue",
+      "name": "Бисквит и василёк",
+      "primary": "#293969",
+      "background": "#FCF4E6",
+      "highlight": "#B8CAF8"
+    },
+    {
+      "id": "anise-coral",
+      "name": "Анис и коралл",
+      "primary": "#195048",
+      "background": "#ECF7ED",
+      "highlight": "#F7A396"
+    },
+    {
+      "id": "mulberry",
+      "name": "Шелковица и крем",
+      "primary": "#68344E",
+      "background": "#FDF3E1",
+      "highlight": "#E6B3C9"
+    },
+    {
+      "id": "terracotta-sage",
+      "name": "Терракота и шалфей",
+      "primary": "#7C3A2D",
+      "background": "#FFF2E9",
+      "highlight": "#C0CF9E"
+    },
+    {
+      "id": "copper-night",
+      "name": "Медная ночь",
+      "primary": "#FFD8A9",
+      "background": "#20252A",
+      "highlight": "#DEA784"
+    },
+    {
+      "id": "acid-ink",
+      "name": "Лайм и чернила",
+      "primary": "#DCFB98",
+      "background": "#242A23",
+      "highlight": "#BABCFE"
+    },
+    {
+      "id": "snowberry",
+      "name": "Снежная ягода",
+      "primary": "#3C396B",
+      "background": "#F5F4FE",
+      "highlight": "#F5B5CE"
+    },
+    {
+      "id": "citrus-blue",
+      "name": "Лимон и сапфир",
+      "primary": "#123D8C",
+      "background": "#EDF4FF",
+      "highlight": "#F6DD6C"
     }
   ],
   "typography": [
@@ -340,6 +444,96 @@
       "id": "golos-lora",
       "heading": "Golos Text",
       "body": "Lora"
+    },
+    {
+      "id": "rubik",
+      "heading": "Rubik",
+      "body": "Rubik"
+    },
+    {
+      "id": "geologica",
+      "heading": "Geologica",
+      "body": "Geologica"
+    },
+    {
+      "id": "literata",
+      "heading": "Literata",
+      "body": "Literata"
+    },
+    {
+      "id": "playfair",
+      "heading": "Playfair Display",
+      "body": "Playfair Display"
+    },
+    {
+      "id": "cormorant",
+      "heading": "Cormorant Garamond",
+      "body": "Cormorant Garamond"
+    },
+    {
+      "id": "jetbrains",
+      "heading": "JetBrains Mono",
+      "body": "JetBrains Mono"
+    },
+    {
+      "id": "rubik-onest",
+      "heading": "Rubik",
+      "body": "Onest"
+    },
+    {
+      "id": "rubik-golos",
+      "heading": "Rubik",
+      "body": "Golos Text"
+    },
+    {
+      "id": "rubik-lora",
+      "heading": "Rubik",
+      "body": "Lora"
+    },
+    {
+      "id": "geo-golos",
+      "heading": "Geologica",
+      "body": "Golos Text"
+    },
+    {
+      "id": "geo-onest",
+      "heading": "Geologica",
+      "body": "Onest"
+    },
+    {
+      "id": "geo-rubik",
+      "heading": "Geologica",
+      "body": "Rubik"
+    },
+    {
+      "id": "literata-onest",
+      "heading": "Literata",
+      "body": "Onest"
+    },
+    {
+      "id": "literata-golos",
+      "heading": "Literata",
+      "body": "Golos Text"
+    },
+    {
+      "id": "literata-geo",
+      "heading": "Literata",
+      "body": "Geologica"
+    },
+    {
+      "id": "playfair-rubik",
+      "heading": "Playfair Display",
+      "body": "Rubik"
+    },
+    {
+      "id": "cormorant-rubik",
+      "heading": "Cormorant Garamond",
+      "body": "Rubik"
+    },
+    {
+      "id": "mono-rubik",
+      "heading": "JetBrains Mono",
+      "body": "Rubik"
     }
   ]
 }

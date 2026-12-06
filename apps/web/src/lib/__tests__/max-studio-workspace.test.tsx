@@ -7,6 +7,7 @@ import { LearningProvider } from "@/components/learning/LearningProvider";
 import { ProductLearning } from "@/components/learning/ProductLearning";
 import { saveLandingPrompt } from "@/lib/landing-prompt";
 import { emptyMaxProjectDraft, startMaxProjectDraft } from "@/lib/max-project-draft";
+import { emptyModuleDraft, moduleDraftKey, saveModuleDraft } from "@/lib/max-module-draft";
 import type { Project } from "@/lib/api/types";
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), save: vi.fn(), push: vi.fn(), readiness: vi.fn(), integrations: vi.fn(), connect: vi.fn(), quota: {
@@ -45,9 +46,15 @@ async function change(selector: string, value: string) {
 }
 async function settle(check: () => void) { await act(async () => { await vi.waitFor(check); }); }
 async function render() { await act(async () => { root.render(<QueryClientProvider client={client}><MaxStudio email="owner@example.ru" /></QueryClientProvider>); }); await flushHydration(); }
+async function openLegacyDraft() {
+  const control = container.querySelector<HTMLButtonElement>("[data-project-draft] button");
+  expect(control).not.toBeNull();
+  await act(async () => control?.click());
+}
 async function openWizard() {
   expect(startMaxProjectDraft("owner@example.ru", emptyMaxProjectDraft())).toBe(true);
   await render();
+  await openLegacyDraft();
   expect(document.querySelector("#max-project-name")).not.toBeNull();
 }
 
@@ -115,34 +122,19 @@ it.each(["fresh", "dismissed", "completed"])("links to modular creation for %s l
   expect(localStorage.getItem(key)).toBe(previous);
 });
 
-it.each(["saved-draft", "ready-idea"])("opens the wizard directly from %s before creating anything", async entrance => {
-  if (entrance === "saved-draft") {
-    expect(startMaxProjectDraft("owner@example.test", { ...emptyMaxProjectDraft(), idea: "Сохранённое описание" })).toBe(true);
-  }
-  await renderHome(`entrance-${entrance}`);
-  await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
-  if (entrance === "ready-idea") await act(async () => container.querySelector<HTMLButtonElement>(".max-studio-idea")!.click());
-  expect(document.querySelector("#max-project-name")).not.toBeNull();
-  const name = document.querySelector<HTMLInputElement>("#max-project-name")!;
-  const idea = document.querySelector<HTMLTextAreaElement>("#max-project-idea");
-  expect(name.value).toBe(entrance === "ready-idea" ? "Кофейня" : "");
-  if (entrance === "ready-idea") {
-    expect(idea?.value).toContain("предзаказ");
-    idea!.focus();
-    await change("#max-project-idea", "");
-    expect(document.querySelector("#max-project-idea")).toBe(idea);
-    expect(document.activeElement).toBe(idea);
-    expect(idea?.value).toBe("");
-    await change("#max-project-idea", "Показать любимые напитки");
-    expect(idea?.value).toBe("Показать любимые напитки");
-  } else {
-    expect(idea?.value).toBe("Сохранённое описание");
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage full"); });
-    await change("#max-project-idea", "Изменённое описание");
-    await click("Отмена");
-    await click("Продолжить черновик");
-    expect(document.querySelector<HTMLTextAreaElement>("#max-project-idea")?.value).toBe("Изменённое описание");
-  }
+it("shows an unnamed legacy draft in the list and reopens its answers on demand", async () => {
+  expect(startMaxProjectDraft("owner@example.test", { ...emptyMaxProjectDraft(), idea: "Сохранённое описание" })).toBe(true);
+  await renderHome("draft-entrance");
+  expect(container.querySelector("[data-project-draft]")?.textContent).toContain("Без названия");
+  expect(container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("0");
+  expect(document.querySelector("#max-project-name")).toBeNull();
+  await openLegacyDraft();
+  expect(document.querySelector<HTMLTextAreaElement>("#max-project-idea")?.value).toBe("Сохранённое описание");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage full"); });
+  await change("#max-project-idea", "Изменённое описание");
+  await click("Отмена");
+  await openLegacyDraft();
+  expect(document.querySelector<HTMLTextAreaElement>("#max-project-idea")?.value).toBe("Изменённое описание");
   expectNoTraining(); expectNoCreation();
 });
 
@@ -160,10 +152,8 @@ it("consumes the saved landing prompt once under StrictMode and does not create 
   await act(async () => root.render(<></>));
   await renderHome("strict-landing-owner", true);
   await frames.flush();
-  expect(document.querySelector("#max-project-idea")).not.toBeNull();
-  await click("Отмена");
   expect(document.querySelector("#max-project-idea")).toBeNull();
-  await click("Продолжить черновик");
+  await openLegacyDraft();
   expect(document.querySelector<HTMLTextAreaElement>("#max-project-idea")?.value).toBe(prompt);
   expectNoCreation();
 });
@@ -201,9 +191,9 @@ it("ignores old home replay events without changing an open creation draft", asy
   localStorage.setItem("yleum:learning:v1:previous-owner", JSON.stringify({ version: 1, tours: { cabinet: "completed" } }));
   await renderHome("previous-owner");
   await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
+  expect(startMaxProjectDraft("owner@example.test", emptyMaxProjectDraft())).toBe(true);
   await renderHome("current-owner");
-  await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
-  await act(async () => container.querySelector<HTMLButtonElement>(".max-studio-idea")!.click());
+  await openLegacyDraft();
   await change("#max-project-name", "Сохранить мой проект");
   for (const userKey of ["previous-owner", "current-owner"]) {
     await act(async () => window.dispatchEvent(new CustomEvent("yleum:learning:open", { detail: { userKey, scope: "product", surface: "preview", trigger: link("Создать приложение") } })));
@@ -238,16 +228,14 @@ it.each(["write", "all"])("offers modular creation without training when %s acce
   expectNoTraining(); expectNoCreation();
 });
 
-it("preserves quota admission while allowing the owner to review a ready idea", async () => {
+it("preserves quota admission when the owner opens a saved generation draft", async () => {
   Object.assign(mocks.quota, { limited: true, remaining: 0, initials: 0, edits: 0, exhausted: true, initialExhausted: true });
+  expect(startMaxProjectDraft("owner@example.test", { ...emptyMaxProjectDraft(), name: "Кофейня", idea: "Меню и предзаказ кофе" })).toBe(true);
   await renderHome("exhausted-owner");
-  await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
   expect(container.querySelector('nav[aria-label="Режимы студии"]')).toBeNull();
   expect(link("Создать приложение")?.getAttribute("href")).toBe("/max/modules");
-  expect(link("Создать первое приложение")?.getAttribute("href")).toBe("/max/modules");
-  expect(container.textContent).toContain("из готовых блоков");
   expect(document.querySelector("#max-project-name")).toBeNull();
-  await act(async () => container.querySelector<HTMLButtonElement>(".max-studio-idea")!.click());
+  await openLegacyDraft();
   expect(document.querySelector<HTMLInputElement>("#max-project-name")?.value).toBe("Кофейня");
   await click("Далее"); await click("Далее"); await click("Далее");
   expect(button("Создать проект").disabled).toBe(true);
@@ -479,23 +467,18 @@ it("uses readiness for the next project action and falls back to management when
   expect(container.querySelector('.max-project-next')?.getAttribute("href")).toBe("/max/coffee/settings?tab=app&section=policies");
 });
 
-it("предлагает готовые идеи вместо пустых двух третей экрана", async () => {
-  // На первом экране список занимал верхнюю треть, ниже — пустота: ни
-  // подсказки «с чего начать», ни примеров.
-  mocks.list.mockResolvedValue([project]);
-  mocks.readiness.mockResolvedValue({ items: [{ id: "build", done: true }] });
+it("links each ready solution to its modular preset alongside saved drafts", async () => {
+  const id = "b3ebd74b-3b4e-4e51-9ad0-b68d40901dea";
+  saveModuleDraft(moduleDraftKey("owner@example.ru", id), { ...emptyModuleDraft, name: "Студия Линия", stage: "appearance" });
   await render();
-  await settle(() => expect(container.querySelector("#max-ideas-heading")?.textContent).toBe("Идеи для старта"));
-  expect(container.textContent).toContain("Выберите описание, дополните его и создайте своё приложение");
-  const ideas = [...container.querySelectorAll<HTMLButtonElement>(".max-studio-idea")];
-  expect(ideas).toHaveLength(3);
-
-  // Идея не создаёт проект молча — она заполняет мастер, который можно поправить.
-  await act(async () => ideas[0].click());
-  await settle(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
-  const dialog = document.querySelector('[role="dialog"]')!;
-  expect(dialog.textContent).toContain("Что создаём?");
-  expect(dialog.querySelector<HTMLInputElement>("#max-project-name")?.value).toBe("Кофейня");
-  expect(dialog.querySelector<HTMLTextAreaElement>("#max-project-idea")?.value).toContain("предзаказ");
-  expect(mocks.create).not.toHaveBeenCalled();
+  await settle(() => expect(container.querySelector("#max-ideas-heading")?.textContent).toBe("Готовые решения"));
+  expect([...container.querySelectorAll<HTMLAnchorElement>("a.max-studio-idea")].map(link => link.getAttribute("href"))).toEqual([
+    "/max/modules?preset=retail", "/max/modules?preset=beauty", "/max/modules?preset=cafe",
+  ]);
+  const draft = container.querySelector("[data-project-draft]");
+  expect(draft?.textContent).toContain("Студия Линия");
+  expect(draft?.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("3");
+  expect(draft?.querySelector("a")?.getAttribute("href")).toBe(`/max/modules?draft=${id}`);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expectNoCreation();
 });

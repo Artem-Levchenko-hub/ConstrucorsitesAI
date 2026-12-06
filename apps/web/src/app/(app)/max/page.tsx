@@ -21,5 +21,5 @@ export default async function MaxStudioPage() {
   const access = await getMaxAccessServer();
   if (!access?.can_create_project) redirect("/max/onboarding");
 
-  return <MaxStudio email={session.email} release={normalizeReleaseSha(process.env.OMNIA_RELEASE_SHA)} />;
+  return <MaxStudio email={session.email} ownerKey={session.id} release={normalizeReleaseSha(process.env.OMNIA_RELEASE_SHA)} />;
 }

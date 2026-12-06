@@ -2,7 +2,7 @@
 
 import { useRef, useState, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Copy, MoreVertical, Trash2 } from "lucide-react";
+import { ArrowRight, Copy, FileText, MoreVertical, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { DeleteProjectDialog } from "@/components/projects/DeleteProjectDialog";
 import { Button } from "@/components/ui/button";
@@ -27,14 +27,40 @@ const PUBLISHED_FOLLOWUP = {
 };
 
 /** Полоса пройденного пути: шесть делений вместо мелкой подписи «1 из 6». */
-function JourneyProgress({ done, total }: { done: number; total: number }) {
+function JourneyProgress({ done, total, draft }: { done: number; total: number; draft?: boolean }) {
   return (
-    <span className="max-project-progress" role="img" aria-label={`Пройдено ${done} из ${total} шагов до запуска`}>
+    <span className="max-project-progress" role={draft ? "progressbar" : "img"}
+      aria-label={`Пройдено ${done} из ${total} шагов${draft ? "" : " до запуска"}`}
+      aria-valuenow={draft ? done : undefined} aria-valuemax={draft ? total : undefined} aria-valuemin={draft ? 0 : undefined}>
       {Array.from({ length: total }, (_, index) => (
         <span key={index} data-done={index < done} />
       ))}
     </span>
   );
+}
+
+export function MaxStudioDraftCard({ name, done, total, next, action }: {
+  name: string; done: number; total: number; next: string;
+  action: { href: string } | { open: () => void };
+}) {
+  const label = name.trim() || "Без названия";
+  const openLabel = `Открыть черновик «${label}»`;
+  const open = <>Открыть черновик <ArrowRight className="size-4 shrink-0" aria-hidden="true" /></>;
+  return <article className="max-project-row" data-project-draft>
+    <div className="max-project-identity">
+      <span className="max-project-monogram" aria-hidden="true"><FileText className="size-5" /></span>
+      <div className="min-w-0"><h2>{label}</h2><p>Черновик</p></div>
+    </div>
+    <div className="max-project-state">
+      <strong>Шаг {done + 1} из {total}</strong>
+      <JourneyProgress done={done} total={total} draft />
+      <small>{next}</small>
+    </div>
+    <div className="max-project-actions">
+      {"href" in action ? <Link className="max-project-next" aria-label={openLabel} href={action.href}>{open}</Link>
+        : <button className="max-project-next" aria-label={openLabel} type="button" onClick={action.open}>{open}</button>}
+    </div>
+  </article>;
 }
 
 function safeProjectPreviewUrl(value: string | null | undefined): string | null {

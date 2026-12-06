@@ -145,6 +145,33 @@ def appearance_catalog(font_root: str = EDITOR_FONT_ROOT) -> dict[str, object]:
     }
 
 
+def compatible_catalog_options(candidate: object) -> dict[str, tuple[str, ...]] | None:
+    """Keep installed catalogs editable when new releases only add options."""
+    expected = appearance_catalog(APP_FONT_ROOT)
+    if not isinstance(candidate, dict) or candidate.keys() != expected.keys():
+        return None
+    if candidate["font_stylesheet"] != expected["font_stylesheet"]:
+        return None
+    options: dict[str, tuple[str, ...]] = {}
+    for field, section in (("palette_ids", "palettes"), ("typography_ids", "typography")):
+        rows = candidate[section]
+        if not isinstance(rows, list) or not rows:
+            return None
+        canonical = {row["id"]: row for row in cast(list[dict[str, object]], expected[section])}
+        ids: dict[str, None] = {}
+        for row in rows:
+            option_id = row.get("id") if isinstance(row, dict) else None
+            if (
+                not isinstance(option_id, str)
+                or option_id in ids
+                or row != canonical.get(option_id)
+            ):
+                return None
+            ids[option_id] = None
+        options[field] = tuple(ids)
+    return options
+
+
 @lru_cache(maxsize=1)
 def packaged_font_assets() -> str:
     return json.dumps(

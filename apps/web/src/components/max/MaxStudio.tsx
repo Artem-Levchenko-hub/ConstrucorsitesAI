@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, FolderKanban, Plus, Search } from "lucide-react";
 import Link from "next/link";
@@ -15,7 +15,8 @@ import { describeApiError } from "@/lib/api/errors";
 import { peekLandingPrompt, takeLandingPrompt } from "@/lib/landing-prompt";
 import { createProject, listProjects } from "@/lib/api/projects";
 import { MAX_DEFAULT_SUMMARY, availableManagementModules, briefManagementModuleOptOuts, briefSupportEmail, buildMaxProjectPrompt, newProjectManagementModules, selectedMaxAppTypes, serializeMaxProjectFeatures, type MaxProjectBrief } from "@/lib/max-brief";
-import { completeMaxProjectDraft, dismissEmptyMaxProjectDraft, emptyMaxProjectDraft, hasMaxProjectDraftAnswers, readMaxProjectDraft, replaceMaxProjectDraft, saveMaxProjectDraft, startMaxProjectDraft, type MaxProjectDraft } from "@/lib/max-project-draft";
+import { completeMaxProjectDraft, dismissEmptyMaxProjectDraft, emptyMaxProjectDraft, hasMaxProjectDraftAnswers, readMaxProjectDraft, saveMaxProjectDraft, startMaxProjectDraft, type MaxProjectDraft } from "@/lib/max-project-draft";
+import { emptyStorageSnapshot, readModuleDraftRows, subscribeToModuleStorage } from "@/lib/max-module-draft";
 import { containsChatSecret, resolveChatCredential } from "@/lib/max-chat-credentials";
 import { extractInitialCatalog } from "@/lib/max-catalog-brief";
 import { newMaxContentItem } from "@/lib/max-catalog";
@@ -24,23 +25,24 @@ import { useOwnerChatQuota } from "@/hooks/useOwnerChatQuota";
 import { FREE_CHAT_UPGRADE_MESSAGE } from "@/lib/owner-chat-quota";
 import { OwnerChatQuotaNotice } from "@/components/workspace/OwnerChatQuotaNotice";
 import { useLearningGate } from "@/components/learning/LearningProvider";
-import { MaxStudioProjectCard } from "./MaxStudioProjectCard";
+import { MaxStudioDraftCard, MaxStudioProjectCard } from "./MaxStudioProjectCard";
 import { MaxStudioHeader } from "./MaxStudioHeader";
 import { MAX_STATUS_COPY } from "@/lib/max-status-copy";
-import { MaxStudioIdeas, type MaxStudioIdea } from "./MaxStudioIdeas";
+import { MaxStudioIdeas } from "./MaxStudioIdeas";
 import { MaxProjectWizard } from "./MaxProjectWizard";
 import { MaxInitialCatalog } from "./MaxInitialCatalog";
 import { useStudioActivity } from "@/lib/use-studio-activity";
 import "./max-studio.css";
 
-type StudioProps = { email: string; release?: string };
+type StudioProps = { email: string; ownerKey?: string; release?: string };
+const legacyDraftSteps = ["Описать приложение", "Указать аудиторию и главное действие", "Выбрать функции и оформление", "Проверить описание и создать приложение"];
 
 export function MaxStudio(props: StudioProps) {
   // A changed authenticated owner gets a distinct in-memory and durable draft.
-  return <OwnedMaxStudio key={props.email.trim().toLowerCase()} {...props} />;
+  return <OwnedMaxStudio key={props.ownerKey ?? props.email.trim().toLowerCase()} {...props} />;
 }
 
-function OwnedMaxStudio({ email, release }: StudioProps) {
+function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
   useStudioActivity(release);
   const router = useRouter();
   const quota = useOwnerChatQuota();
@@ -54,7 +56,10 @@ function OwnedMaxStudio({ email, release }: StudioProps) {
   const completedDraft = useRef(false);
   const mounted = useRef(false);
   const [draftReady, setDraftReady] = useState(false);
+  const [legacyExists, setLegacyExists] = useState(false);
   const [draftStorageFailed, setDraftStorageFailed] = useState(false);
+  const rawModuleDrafts = useSyncExternalStore(subscribeToModuleStorage, () => readModuleDraftRows(ownerKey), emptyStorageSnapshot);
+  const needle = search.trim().toLocaleLowerCase("ru-RU");
   const { name, idea, appTypes, audience, primaryAction, features, brandColors, managementModules,
     managementModuleOptOuts, catalogDraft } = draft;
   const appType = appTypes[0];
@@ -84,6 +89,7 @@ function OwnedMaxStudio({ email, release }: StudioProps) {
     const next = { ...draftRef.current, ...patch };
     draftRef.current = next;
     setDraft(next);
+    setLegacyExists(true);
     setDraftStorageFailed(!saveMaxProjectDraft(email, next));
   }
 
@@ -96,20 +102,20 @@ function OwnedMaxStudio({ email, release }: StudioProps) {
     const frame = window.requestAnimationFrame(() => {
       draftRef.current = next;
       setDraft(next);
+      setLegacyExists(Boolean(saved || pending));
       if (pending) {
         const persisted = startMaxProjectDraft(email, next);
         setDraftStorageFailed(!persisted);
         if (persisted && peekLandingPrompt() === pending) takeLandingPrompt();
       }
-      setDialogOpen(Boolean(saved || pending));
+      setDialogOpen(Boolean(pending));
       setDraftReady(true);
     });
     return () => window.cancelAnimationFrame(frame);
   }, [email]);
   const maxProjects = useMemo(() => {
-    const needle = search.trim().toLocaleLowerCase("ru-RU");
     return allMaxProjects.filter(project => !needle || project.name.toLocaleLowerCase("ru-RU").includes(needle));
-  }, [allMaxProjects, search]);
+  }, [allMaxProjects, needle]);
 
   const create = useMutation({
     mutationFn: async () => {
@@ -229,7 +235,7 @@ function OwnedMaxStudio({ email, release }: StudioProps) {
   function resumeDraft() {
     if (completedDraft.current) return;
     const saved = draftStorageFailed ? draftRef.current : readMaxProjectDraft(email);
-    if (!saved || !hasMaxProjectDraftAnswers(saved)) {
+    if (!saved) {
       toast.warning("Сохранённый черновик недоступен", { description: "Обновите страницу и проверьте его ещё раз." });
       return;
     }
@@ -239,31 +245,16 @@ function OwnedMaxStudio({ email, release }: StudioProps) {
   }
 
   function changeWizardOpen(open: boolean) {
-    if (!open) dismissEmptyMaxProjectDraft(email, draftRef.current);
-    setDialogOpen(open);
-  }
-
-  /** Готовая идея заполняет мастер, а не создаёт проект молча. */
-  function applyIdea(idea: MaxStudioIdea) {
-    if (!draftReady || completedDraft.current) return;
-    const current = draftRef.current;
-    const dirty = hasMaxProjectDraftAnswers(current);
-    if (dirty && !window.confirm("Заменить текущий черновик выбранной идеей?")) return;
-    const replacement = { ...emptyMaxProjectDraft(), name: idea.title, idea: idea.idea,
-      appType: idea.appType, appTypes: [idea.appType], audience: idea.audience, primaryAction: idea.primaryAction };
-    const persisted = replaceMaxProjectDraft(email, current.id, replacement)
-      || (!dirty && startMaxProjectDraft(email, replacement));
-    if (!persisted) {
-      setDraftStorageFailed(true);
-      toast.warning("Не удалось заменить черновик", {
-        description: "Он изменился в другой вкладке или хранилище недоступно. Текущие ответы не изменены. Обновите страницу и проверьте сохранённую идею.",
-      });
-      return;
+    if (!open && !hasMaxProjectDraftAnswers(draftRef.current)) {
+      dismissEmptyMaxProjectDraft(email, draftRef.current);
+      const saved = readMaxProjectDraft(email);
+      setLegacyExists(Boolean(saved));
+      if (saved) {
+        draftRef.current = saved;
+        setDraft(saved);
+      }
     }
-    draftRef.current = replacement;
-    setDraft(replacement);
-    setDraftStorageFailed(false);
-    setDialogOpen(true);
+    setDialogOpen(open);
   }
 
   function updateBrief(patch: Partial<Omit<MaxProjectBrief, "catalogItemCount">>) {
@@ -275,6 +266,24 @@ function OwnedMaxStudio({ email, release }: StudioProps) {
     updateDraft({ ...fields, ...(changingTypes ? { appTypes: nextTypes, appType: nextTypes[0] } : {}),
       managementModuleOptOuts: excluded === undefined ? draftRef.current.managementModuleOptOuts : [...excluded] });
   }
+
+  const legacyStep = draft.wizardStep ?? 0;
+  const moduleDrafts = JSON.parse(rawModuleDrafts ?? "[]") as { id: string; name: string; done: number; total: number; next: string }[];
+  const drafts = [
+    ...moduleDrafts,
+    ...(draftReady && !create.isSuccess && legacyExists ? [{
+      id: "wizard", name: draft.name, done: legacyStep, total: legacyDraftSteps.length, next: legacyDraftSteps[legacyStep],
+    }] : []),
+  ];
+  const visibleDrafts = drafts.filter(item => (item.name.trim() || "Без названия").toLocaleLowerCase("ru-RU").includes(needle));
+  const visibleCount = maxProjects.length + visibleDrafts.length;
+  const totalCount = allMaxProjects.length + drafts.length;
+  const projectLoadError = <section role="alert" className="max-projects-empty">
+    <CircleAlert className="mx-auto size-7 text-danger-fg" />
+    <h2>{MAX_STATUS_COPY.projects.title}</h2>
+    <p>{MAX_STATUS_COPY.projects.hint}</p>
+    <Button variant="outline" disabled={projects.isFetching} onClick={() => void projects.refetch()}>{MAX_STATUS_COPY.projects.retry}</Button>
+  </section>;
 
   return (
     <div data-max-studio className="max-studio-workspace">
@@ -293,38 +302,28 @@ function OwnedMaxStudio({ email, release }: StudioProps) {
             </Button>
           </div>
 
-          {draftReady && !create.isSuccess && hasMaxProjectDraftAnswers(draft) && (
-            <Button type="button" variant="outline" size="lg" className="mb-4" onClick={resumeDraft}>Продолжить черновик</Button>
-          )}
           <div className="max-projects-toolbar">
             <label data-learning="projects-search" className="max-projects-search">
               <Search className="size-4 shrink-0" aria-hidden="true" />
               <Input ref={searchField} type="search" aria-label="Найти проект" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Найти проект" />
             </label>
             {projects.isSuccess && <span className="max-projects-count text-sm text-fg-secondary" data-filtering={Boolean(search.trim())} aria-live="polite">
-              {search.trim() ? `Найдено: ${maxProjects.length} из ${allMaxProjects.length}` : `Всего: ${allMaxProjects.length}`}
+              {needle ? `Найдено: ${visibleCount} из ${totalCount}` : `Всего: ${totalCount}`}
             </span>}
           </div>
 
-          {projects.isPending ? (
+          {projects.isPending && !visibleCount ? (
             <div role="status" aria-label="Загрузка приложений" className="space-y-3">
               <span className="sr-only">Загружаем приложения</span>
               {Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-28 rounded-lg" />)}
             </div>
-          ) : projects.isError ? (
-            <section role="alert" className="max-projects-empty">
-              <CircleAlert className="mx-auto size-7 text-danger-fg" />
-              <h2>{MAX_STATUS_COPY.projects.title}</h2>
-              <p>{MAX_STATUS_COPY.projects.hint}</p>
-              <Button variant="outline" disabled={projects.isFetching} onClick={() => void projects.refetch()}>{MAX_STATUS_COPY.projects.retry}</Button>
-            </section>
-          ) : search.trim() && maxProjects.length === 0 ? (
+          ) : projects.isError && !visibleCount ? projectLoadError : needle && !visibleCount ? (
             <section className="max-projects-empty">
               <h2>Ничего не найдено</h2>
               <p>Попробуйте другое название или сбросьте поиск.</p>
               <Button variant="outline" onClick={() => setSearch("")}>Сбросить поиск</Button>
             </section>
-          ) : allMaxProjects.length === 0 ? (
+          ) : totalCount === 0 ? (
             <section className="max-projects-empty">
               <FolderKanban className="mx-auto size-7 text-accent" />
               <h2>Первого приложения ещё нет</h2>
@@ -336,21 +335,21 @@ function OwnedMaxStudio({ email, release }: StudioProps) {
               <div className="max-projects-list-heading" aria-hidden="true">
                 <span>Приложение</span><span>Состояние</span><span>Следующее действие</span>
               </div>
+              {visibleDrafts.map(({ id, ...item }) => <MaxStudioDraftCard key={id} {...item}
+                action={id === "wizard" ? { open: resumeDraft } : { href: `/max/modules?draft=${id}` }} />)}
               {maxProjects.map((project) => <MaxStudioProjectCard key={project.id} project={project} fallbackFocus={searchField} />)}
             </section>
           )}
+          {projects.isError && visibleCount > 0 && projectLoadError}
 
-          {/* Две трети первого экрана оставались пустыми: ни подсказки, ни
-              примеров. Идеи показываем и новичку, и владельцу пары проектов. */}
-          {!projects.isPending && !projects.isError && !search.trim() && (
-            <MaxStudioIdeas onPick={applyIdea} />
-          )}
+          {!projects.isPending && !projects.isError && !needle && <MaxStudioIdeas />}
         </div>
       </main>
       <MaxProjectWizard
         open={dialogOpen}
         onOpenChange={changeWizardOpen}
         pending={create.isPending}
+        progress={{ step: legacyStep, change: wizardStep => updateDraft({ wizardStep }) }}
         submitDisabled={quota.initialExhausted || Boolean(catalogError)}
         quotaNotice={<><OwnerChatQuotaNotice {...quota} initialOnly />{draftStorageFailed && <p role="status" className="text-sm text-fg-secondary">Не удалось сохранить черновик в этом браузере. Не закрывайте страницу до создания проекта.</p>}</>}
         initialCatalog={reviewCatalog && <MaxInitialCatalog
