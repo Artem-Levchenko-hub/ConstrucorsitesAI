@@ -139,3 +139,22 @@ def test_installed_appearance_runtime(tmp_path):
         check=False, capture_output=True, text=True, encoding="utf-8", timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_service_kind_is_additive_and_cart_rechecks_it_at_checkout():
+    files = assemble_module_sources(
+        UUID(int=4), MaxProjectConfigPayload.default_for("Салон"),
+        ModuleComposition(
+            preset="beauty", modules=["catalog", "booking", "cart", "orders"], integrations=[],
+        ),
+    ).files
+    root = "src/lib/modular/"
+    assert "REFERENCES module_catalog_items" in files["drizzle/0169_module_catalog_kind.sql"]
+    assert "module_catalog_kind" in files[root + "catalog/kind.ts"]
+    assert 'name="kind"' in files[root + "catalog/sale-fields.tsx"]
+    assert "item.service" in files[root + "catalog/view.tsx"]
+    cart = files[root + "cart/store.ts"]
+    assert cart.count("not (${serviceSql})") == 3
+    assert 'cartSql + " for update of item"' in cart
+    assert "OMNIA_MODULAR_APP" in files["src/app/layout.tsx"]
+    assert 'existsSync("src/lib/modular/composition.json")' in files["next.config.ts"]

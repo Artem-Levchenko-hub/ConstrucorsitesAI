@@ -1,6 +1,9 @@
+import { existsSync } from "node:fs";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Resolve at build time. Standalone deployments do not ship the source tree.
+  env: { OMNIA_MODULAR_APP: existsSync("src/lib/modular/composition.json") ? "1" : "0" },
   reactStrictMode: true,
   output: "standalone",
   outputFileTracingIncludes: {

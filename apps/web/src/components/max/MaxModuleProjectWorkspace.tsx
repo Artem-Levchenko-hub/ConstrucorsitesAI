@@ -159,7 +159,7 @@ function ModuleProjectPreview({ record, theme, appearanceCatalog, appearanceStag
     catalog={hasCatalog ? {
       items: catalog.data?.pages.flatMap(page => page.items.map(item => ({
         id: item.id, name: item.name, detail: item.description,
-        price: item.price_minor / 100, stock: item.in_stock, category: item.category, photo: item.photo, bookable: item.bookable,
+        price: item.price_minor / 100, stock: item.in_stock, category: item.category, photo: item.photo, bookable: item.bookable, kind: item.kind,
       }))) ?? [],
       pending: catalog.isPending,
       failed: catalog.isError,
@@ -172,21 +172,43 @@ function ModuleProjectPreview({ record, theme, appearanceCatalog, appearanceStag
 
 type CabinetSection = "team" | "catalog" | "today";
 
-function ModuleCabinetFrame({ projectId, session, section }: {
+function ModuleCabinetFrame({ projectId, session, section, retry }: {
+  retry: () => void;
   projectId: string; session: Awaited<ReturnType<typeof openModulePreview>>; section: CabinetSection;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const [started, setStarted] = useState(false);
+  const [phase, setPhase] = useState<"session" | "section" | "ready" | "slow">("session");
+  const [entered, setEntered] = useState(false);
+  useEffect(() => {
+    if (phase === "ready" || phase === "slow") return;
+    const timer = window.setTimeout(() => setPhase("slow"), 15000);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
   const origin = new URL(session.url).origin;
   useLayoutEffect(() => installPreviewSessionRenewal({
     window, origin, frame: () => frame.current?.contentWindow,
     mint: () => openModulePreview(projectId),
   }), [origin, projectId]);
   const path = section === "team" ? "/?section=team#module-team" : section === "catalog" ? "/?section=catalog" : "/";
-  // Establish the signed owner session before entering a management section.
-  return <iframe ref={frame} title="Кабинет администратора" className={styles.installedPreview}
-    src={started ? `${origin}${path}` : session.url} referrerPolicy="no-referrer"
-    onLoad={started ? undefined : () => setStarted(true)} />;
+  // The signed bootstrap already redirects to /. Only deep links need a second navigation.
+  function loaded() {
+    if (!entered && path !== "/") {
+      setEntered(true);
+      setPhase("section");
+    } else setPhase("ready");
+  }
+  return <>
+    <iframe ref={frame} title="Кабинет администратора" className={styles.installedPreview}
+      style={{ visibility: phase === "ready" ? "visible" : "hidden" }}
+      src={entered ? `${origin}${path}` : session.url} referrerPolicy="no-referrer"
+      onLoad={loaded} onError={() => setPhase("slow")} />
+    {phase !== "ready" && <div className={styles.cabinetLoading} role="status">
+      <LoaderCircle aria-hidden="true" className={styles.installationSpinner} />
+      {phase === "slow" ? <><p>Кабинет открывается дольше обычного.</p>
+        <Button variant="outline" onClick={retry}>Подключиться заново</Button></> :
+        <p>{phase === "section" ? "Открываем раздел…" : "Загружаем кабинет…"}</p>}
+    </div>}
+  </>;
 }
 
 function ModuleAdminCabinet({ record, section }: { record: ModuleProject; section: CabinetSection }) {
@@ -206,7 +228,7 @@ function ModuleAdminCabinet({ record, section }: { record: ModuleProject; sectio
       </div> : session.isError ? <div className={styles.previewWait}>
         <p role="alert">{describeApiError(session.error, "Не удалось подключиться к приложению.")}</p>
         <Button size="lg" variant="outline" onClick={() => void session.refetch()}>Повторить подключение</Button>
-      </div> : <ModuleCabinetFrame key={section} projectId={record.id} session={session.data} section={section} />}
+      </div> : <ModuleCabinetFrame key={section} projectId={record.id} session={session.data} section={section} retry={() => void session.refetch()} />}
     </div>
   </section>;
 }

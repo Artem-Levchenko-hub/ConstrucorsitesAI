@@ -10,6 +10,7 @@ from yleum_orchestrator.services import module_catalog_preview as preview
 
 @pytest.mark.parametrize("details,capabilities", [
     (False, None), (True, [False, False]), (True, [True, False]), (True, [True, True]),
+    (True, [True, True, True]), (True, [False, False, True]),
 ])
 def test_catalog_projection_follows_installed_tables(monkeypatch, details, capabilities):
     cursor = uuid4()
@@ -30,6 +31,10 @@ def test_catalog_projection_follows_installed_tables(monkeypatch, details, capab
         if capabilities and capabilities[1]:
             assert "other.id <> item.id" in sql
             item.update(bookable=True)
+        has_kind = bool(capabilities and len(capabilities) > 2 and capabilities[2])
+        assert ("public.module_catalog_kind" in sql) == has_kind
+        if has_kind:
+            item.update(kind="product")
         return json.dumps([item]).encode()
 
     monkeypatch.setattr(preview, "admin_sql", query)

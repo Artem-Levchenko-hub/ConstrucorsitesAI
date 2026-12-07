@@ -184,6 +184,7 @@ def test_module_package_combines_real_files_without_writing_unselected_modules()
         "drizzle/0162_module_pickup_notes.sql",
         "drizzle/0163_module_cafe_profile.sql",
         "drizzle/0164_module_stock_access.sql",
+        "drizzle/0169_module_catalog_kind.sql",
     }
     booking = assemble_module_sources(
         project, config, ModuleComposition(preset="beauty", modules=["booking"])

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,6 +28,7 @@ class ModuleCatalogItem(BaseModel):
     category: str = Field(default="", max_length=48)
     photo: str = Field(default="", max_length=2048)
     bookable: bool = False
+    kind: Literal["product", "service"] | None = None
 
 
 class ModuleCatalogPage(BaseModel):
@@ -52,12 +53,17 @@ def read_module_catalog(
             f"BEGIN READ ONLY; SET LOCAL ROLE {PROJECT_RUNTIME_ROLE}; "
             "SELECT pg_catalog.json_build_array("
             "pg_catalog.to_regclass('public.module_catalog_details') IS NOT NULL, "
-            "pg_catalog.to_regclass('public.module_booking_slots') IS NOT NULL); ROLLBACK;",
+            "pg_catalog.to_regclass('public.module_booking_slots') IS NOT NULL, "
+            "pg_catalog.to_regclass('public.module_catalog_kind') IS NOT NULL); ROLLBACK;",
             max_bytes=128, lifetime_seconds=4,
         ))
         if capabilities[0]:
             fields = ", coalesce(d.category, '') AS category, coalesce(d.photo, '') AS photo"
             join = "LEFT JOIN public.module_catalog_details d ON d.item_id = item.id"
+        if len(capabilities) > 2 and capabilities[2]:
+            fields += (
+                ", (SELECT kind FROM public.module_catalog_kind WHERE item_id = item.id) AS kind"
+            )
         if capabilities[1]:
             # Match the installed schedule, including sold-out days. Duplicate
             # names cannot identify a service. This flag never promises a free slot.

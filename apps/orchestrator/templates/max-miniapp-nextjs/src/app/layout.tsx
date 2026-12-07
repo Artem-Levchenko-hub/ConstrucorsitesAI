@@ -23,9 +23,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <Script src="https://st.max.ru/js/max-web-app.js" strategy="beforeInteractive" />
         <MaxAppProvider>{children}</MaxAppProvider>
-        <Script src="/omnia-inspector.js" strategy="afterInteractive" />
+        {process.env.OMNIA_MODULAR_APP !== "1" && <Script src="/omnia-inspector.js" strategy="afterInteractive" />}
         <Script src="/omnia-remix-cta.js" strategy="afterInteractive" />
-        <Script src="/omnia-brief-narration.js" strategy="afterInteractive" />
+        {process.env.OMNIA_MODULAR_APP !== "1" && <Script src="/omnia-brief-narration.js" strategy="afterInteractive" />}
       </body>
     </html>
   );

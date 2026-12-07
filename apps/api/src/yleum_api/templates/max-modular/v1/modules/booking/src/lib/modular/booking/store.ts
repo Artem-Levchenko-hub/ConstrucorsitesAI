@@ -121,7 +121,9 @@ export async function listBookingTeam(actor: ModuleActor) {
 
 export async function listBookableServices() {
   return (await pool.query<{ id: string; name: string }>(`
-    select id, name from module_catalog_items where visible order by name, id limit 150
+    select id, name from module_catalog_items item where visible
+      and not exists (select 1 from module_catalog_kind where item_id = item.id and kind = 'product')
+      order by name, id limit 150
   `)).rows;
 }
 
@@ -172,7 +174,8 @@ export async function addBookingSlot(form: FormData, hasCatalog = false): Promis
       const id = z.string().uuid().safeParse(service);
       if (!id.success) return "invalid";
       const selected = await client.query<{ name: string; price_minor: number }>(
-        "select name, price_minor from module_catalog_items where id = $1 and visible for share", [id.data],
+        `select name, price_minor from module_catalog_items item where id = $1 and visible
+          and not exists (select 1 from module_catalog_kind where item_id = item.id and kind = 'product') for share`, [id.data],
       );
       if (!selected.rows[0]) return "invalid";
       serviceName = selected.rows[0].name;

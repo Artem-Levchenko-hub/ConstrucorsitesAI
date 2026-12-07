@@ -189,6 +189,7 @@ class ModuleCatalogItem(StrictInput):
     category: str = Field(default="", max_length=48)
     photo: str = Field(default="", max_length=2048)
     bookable: bool = False
+    kind: Literal["product", "service"] | None = None
 
 
 class ModuleCatalogPage(StrictInput):

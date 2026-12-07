@@ -1,6 +1,6 @@
 import type { PresetId } from "./max-composer";
 
-export type DemoItem = { id: string; name: string; detail: string; price: number; stock?: number; photo?: string; bookable?: boolean; category?: string };
+export type DemoItem = { id: string; name: string; detail: string; price: number; stock?: number; photo?: string; bookable?: boolean; kind?: "product" | "service" | null; category?: string };
 export type DemoOrder = { id: number; name: string; total: number; lines: { id: string; quantity: number }[]; pickup?: string; comment?: string; status: "accepted" | "ready" | "completed" | "cancelled"; paid: boolean };
 export type DemoBooking = { id: number; time: string; name: string; total: number; paid: boolean; done: boolean; cancelled?: boolean };
 
@@ -26,10 +26,10 @@ const cafeItems: DemoItem[] = [
 ];
 
 export const demoPresets = {
-  retail: { title: "Тёплый склад", description: "Выберите товары и заберите заказ в магазине.", items: retailItems, bookingName: "Визит в магазин" },
-  beauty: { title: "Студия Линия", description: "Выберите услугу, мастера и свободное время.", items: beautyItems, bookingName: "Стрижка и укладка" },
-  cafe: { title: "Мука и кофе", description: "Закажите заранее или забронируйте столик.", items: cafeItems, bookingName: "Столик на двоих" },
-} satisfies Record<PresetId, { title: string; description: string; items: DemoItem[]; bookingName: string }>;
+  retail: { title: "Тёплый склад", description: "Выберите товары и заберите заказ в магазине.", items: retailItems },
+  beauty: { title: "Студия Линия", description: "Выберите услугу, мастера и свободное время.", items: beautyItems },
+  cafe: { title: "Мука и кофе", description: "Закажите заранее или забронируйте столик.", items: cafeItems },
+} satisfies Record<PresetId, { title: string; description: string; items: DemoItem[] }>;
 
 export function demoCart(items: DemoItem[], quantities: Record<string, number>) {
   return items.flatMap(item => {

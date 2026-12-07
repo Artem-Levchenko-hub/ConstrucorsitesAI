@@ -174,3 +174,37 @@ it("keeps the payment step on a custom staff home", async () => {
     expect(customer.textContent).toContain("Выдан");
   });
 });
+
+it("keeps salon services out of pickup and shares the selected real service with staff", async () => {
+  const plan = compileComposition({ preset: "beauty", modules: ["catalog", "booking", "cart", "orders"], integrations: [] });
+  const items = [
+    { id: "cut", name: "Спортивная", detail: "", price: 1100, stock: 5 },
+    { id: "gel", name: "Гель", detail: "", price: 300, stock: 3, kind: "product" as const },
+  ];
+  await preview(<MaxModulePreview preset="beauty" composition={plan} layout="project"
+    catalog={{ items, pending: false, failed: false, retry() {} }} />, async ({ customer, staff }) => {
+    await press(customer, "Услуги");
+    expect(customer.querySelector('[aria-label="Добавить «Спортивная»"]')).toBeNull();
+    expect(customer.querySelector('[aria-label="Добавить «Гель»"]')).not.toBeNull();
+    await press(customer, "Спортивная");
+    expect(customer.textContent).not.toContain("Добавить в корзину");
+    await press(customer, "Выбрать время");
+    expect(customer.textContent).not.toContain("Стрижка и укладка");
+    await press(customer, "10:30");
+    await press(customer, "Подтвердить запись");
+    await press(staff, "Записи");
+    expect(staff.textContent).toContain("Спортивная");
+    expect(staff.textContent).toContain("10:30");
+  });
+});
+
+it("never substitutes a sample service for an empty saved salon", async () => {
+  const plan = compileComposition({ preset: "beauty", modules: ["catalog", "booking"], integrations: [] });
+  await preview(<MaxModulePreview preset="beauty" composition={plan} layout="project"
+    catalog={{ items: [], pending: false, failed: false, retry() {} }} />, async ({ customer }) => {
+    await press(customer, "Записаться");
+    expect(customer.textContent).toContain("Пока нет доступных услуг");
+    expect(customer.textContent).not.toContain("10:30");
+    expect(customer.textContent).not.toContain("Стрижка и укладка");
+  });
+});

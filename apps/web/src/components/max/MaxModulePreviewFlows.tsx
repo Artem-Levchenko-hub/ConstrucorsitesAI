@@ -97,12 +97,13 @@ export function BookingList({ bookings, finish, cancel, pay, move, times }: Book
   </li>)}</ul>;
 }
 
-export function CafeReservation({ bookings, closed, service, reserve, cancel, mine, setMine, pay, move }: BookingActions & {
+export function PreviewReservation({ children, cafe, ready, bookings, closed, service, reserve, cancel, mine, setMine, pay, move }: BookingActions & {
+  children: React.ReactNode; cafe: boolean; ready: boolean;
   mine: boolean; setMine: (value: boolean) => void;
   bookings: DemoBooking[]; closed: boolean; service?: DemoItem;
   reserve: (time: string, guests: number) => void; cancel: (id: number) => void;
 }) {
-  const name = service?.name ?? "Столик у окна";
+  const name = service?.name ?? (cafe ? "Столик у окна" : "Визит");
   const [guests, setGuests] = useState(2);
   const [slot, setSlot] = useState<string | null>(null);
   const available = closed ? [] : demoTimes.filter(time => !bookings.some(b => b.time === time && !b.cancelled));
@@ -110,28 +111,29 @@ export function CafeReservation({ bookings, closed, service, reserve, cancel, mi
   return <>
     <div className={styles.timeOptions} role="group" aria-label="Бронирование">
       <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>Выбрать время</button>
-      <button type="button" aria-pressed={mine} onClick={() => setMine(true)}>Мои брони</button>
+      <button type="button" aria-pressed={mine} onClick={() => setMine(true)}>{cafe ? "Мои брони" : "Мои записи"}</button>
     </div>
     {mine ? bookings.length ? <BookingList bookings={bookings} cancel={cancel} move={move} times={available} pay={pay} /> : <p>У вас пока нет броней.</p> : <>
-      <p className={styles.bookingLine}><CalendarDays aria-hidden="true" />{name}</p>
-      {!service && <div className={styles.timeOptions} role="group" aria-label="Сколько гостей">
+      {children}
+      {ready && <><p className={styles.bookingLine}><CalendarDays aria-hidden="true" />{name}</p>
+      {cafe && !service && <div className={styles.timeOptions} role="group" aria-label="Сколько гостей">
         {[1, 2, 3, 4].map(n => <button type="button" key={n} aria-pressed={n === guests}
           onClick={() => setGuests(n)}>{n} {n === 1 ? "гость" : "гостя"}</button>)}
       </div>}
       <strong>Сегодня · пример расписания</strong>
       {available.length ? <div className={styles.slotList}>{available.map(time =>
         <button type="button" key={time} aria-pressed={time === slot} aria-label={time} onClick={() => setSlot(time)}>
-          <time>{time}</time><span><strong>{name}</strong><small>{service ? formatDemoPrice(service.price) : `Гостей · ${guests}`}</small></span>
+          <time>{time}</time><span><strong>{name}</strong><small>{service ? formatDemoPrice(service.price) : cafe ? `Гостей · ${guests}` : "Свободно"}</small></span>
         </button>)}</div>
         : <p>Свободного времени пока нет.</p>}
       {slot && !valid && <p role="status">Это время больше недоступно.</p>}
       {slot && valid && <div className={styles.review}>
         <strong>Проверьте бронь</strong>
-        <p>{name} · сегодня в {slot} · {service ? formatDemoPrice(service.price) : "гостей " + guests}</p>
+        <p>{name} · сегодня в {slot} · {service ? formatDemoPrice(service.price) : cafe ? "гостей " + guests : "визит"}</p>
         <button className={styles.previewPrimary} type="button" onClick={() => {
           reserve(slot, guests); setSlot(null); setMine(true);
-        }}>Забронировать</button>
-      </div>}
+        }}>{cafe ? "Забронировать" : "Подтвердить запись"}</button>
+      </div>}</>}
     </>}
   </>;
 }

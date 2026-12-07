@@ -1,5 +1,6 @@
 /* Same proportions inside a narrow phone and an installed MAX webview. */
 .banner.banner {
+  container-type: inline-size;
   position: relative; isolation: isolate; overflow: hidden; display: grid;
   grid-template-columns: minmax(0, 1fr) min(24%, 106px); align-items: center;
   gap: 8px; min-height: 160px; padding: 16px; margin: 0 0 16px;
@@ -12,7 +13,7 @@
   box-shadow: 0 0 0 18px #ffffff0d, 0 0 0 36px #ffffff0d; pointer-events: none;
 }
 .banner.banner :is(h1,h4) {
-  margin: 8px 0; color: inherit; font: 600 26px/1.08 var(--sheet-font, "Golos Text", system-ui, sans-serif);
+  margin: 8px 0; color: inherit; font: 600 clamp(18px, 8.2cqi, 26px)/1.12 var(--sheet-font, "Golos Text", system-ui, sans-serif);
   letter-spacing: -.025em; text-wrap: balance;
 }
 .banner.banner p { margin: 0; color: inherit; font: inherit; font-weight: 400; }

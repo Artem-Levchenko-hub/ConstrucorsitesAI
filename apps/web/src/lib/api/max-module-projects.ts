@@ -66,7 +66,7 @@ export function openModulePreview(id: string) {
 }
 
 export type ModuleCatalogPage = {
-  items: { id: string; name: string; description: string; price_minor: number; in_stock: number; category?: string; photo?: string; bookable?: boolean }[];
+  items: { id: string; name: string; description: string; price_minor: number; in_stock: number; category?: string; photo?: string; bookable?: boolean; kind?: "product" | "service" | null }[];
   next_cursor: string | null;
 };
 

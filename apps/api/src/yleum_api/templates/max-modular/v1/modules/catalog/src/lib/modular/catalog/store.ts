@@ -1,3 +1,4 @@
+import { kindSql, serviceSql } from "./kind";
 import { z } from "zod";
 import type { ModuleActor } from "@/lib/modular/actor";
 import { pool } from "@/lib/db";
@@ -5,6 +6,8 @@ import { inProjectTransaction } from "@/lib/modular/transaction";
 import { money } from "@/lib/modular/money";
 
 export type CatalogItem = {
+  kind: "product" | "service" | null;
+  service: boolean;
   id: string;
   name: string;
   description: string;
@@ -16,13 +19,14 @@ export type CatalogItem = {
   revision: number;
 };
 
-const catalog = `module_catalog_items left join module_catalog_details on item_id = id`;
-const columns = `id, name, description, price_minor, in_stock, visible, revision,
+const catalog = `module_catalog_items item left join module_catalog_details on item_id = id`;
+const columns = `${kindSql} as kind, ${serviceSql} as service, id, name, description, price_minor, in_stock, visible, revision,
   coalesce(category, '') as category, coalesce(photo, '') as photo`;
 const catalogId = z.string().uuid();
 const stock = z.string().regex(/^\d{1,7}$/).transform(Number).pipe(z.number().max(1_000_000));
 
 const itemFields = z.object({
+  kind: z.enum(["auto", "product", "service"]),
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(1200),
   category: z.string().trim().max(48),
@@ -82,7 +86,7 @@ export async function getVisibleCatalogItem(id: string): Promise<CatalogItem | n
 
 export async function saveCatalogItem(form: FormData): Promise<"saved" | "invalid" | "conflict"> {
   const fields = itemFields.safeParse({
-    name: form.get("name"), description: form.get("description"),
+    kind: form.get("kind") ?? "auto", name: form.get("name"), description: form.get("description"),
     category: form.get("category") ?? "", photo: form.get("photo") ?? "",
     price: form.get("price"), stock: form.get("stock"), visible: form.get("visible") === "on",
   });
@@ -101,6 +105,14 @@ export async function saveCatalogItem(form: FormData): Promise<"saved" | "invali
       values ($1, $2, $3, $4, $5) returning id
     `, values);
     if (!result.rows.length) return "conflict";
+    if (form.has("kind")) {
+      const id = result.rows[0].id;
+      if (fields.data.kind === "auto") await client.query("delete from module_catalog_kind where item_id = $1", [id]);
+      else await client.query(`
+        insert into module_catalog_kind (item_id, kind) values ($1, $2)
+        on conflict (item_id) do update set kind = excluded.kind
+      `, [id, fields.data.kind]);
+    }
     if (form.has("photo") || form.has("category")) {
       await client.query(`
         insert into module_catalog_details (item_id, category, photo) values ($1, $2, $3)
@@ -175,8 +187,8 @@ export async function changeStock(actor: ModuleActor, form: FormData) {
     );
     if (!member.rowCount || !(await client.query(accessQuery, [actor.id])).rowCount) return "access-denied";
     const changed = await client.query(`
-      update module_catalog_items set in_stock = $1, revision = revision + 1
-      where id = $2 and revision = $3
+      update module_catalog_items item set in_stock = $1, revision = revision + 1
+      where id = $2 and revision = $3 and not (${serviceSql})
     `, [item.data.stock, item.data.id, item.data.revision]);
     return changed.rowCount === 1 ? "stock-saved" : "conflict";
   });

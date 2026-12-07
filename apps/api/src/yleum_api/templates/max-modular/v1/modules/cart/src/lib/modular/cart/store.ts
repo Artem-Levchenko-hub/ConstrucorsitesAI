@@ -1,3 +1,4 @@
+import { serviceSql } from "../catalog/kind";
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
@@ -10,7 +11,7 @@ type CartLine = { id: string; name: string; price_minor: number; in_stock: numbe
 type Cart = { lines: CartLine[]; amount: number; quote: string; available: boolean };
 
 const cartSql = `
-  select item.id, item.name, item.price_minor, item.in_stock, item.visible, cart.quantity
+  select item.id, item.name, item.price_minor, item.in_stock, (item.visible and not (${serviceSql})) as visible, cart.quantity
   from module_cart_items as cart join module_catalog_items as item on item.id = cart.item_id
   where cart.customer_id = $1 order by item.id
 `;
@@ -44,7 +45,7 @@ export async function repeatOrder(actor: ModuleActor, order: unknown) {
     }
     const result = await client.query<{ changed: boolean; available: boolean }>(`
       select (item.price_minor <> line.price_minor or item.name <> line.name) as changed,
-             (item.visible and item.in_stock >= line.quantity) as available
+             (item.visible and not (${serviceSql}) and item.in_stock >= line.quantity) as available
       from module_orders o join module_order_items line on line.order_id = o.id
       join module_catalog_items item on item.id = line.item_id
       where o.customer_id = $1 and o.id = $2 and o.status = 'collected'
@@ -81,7 +82,7 @@ export async function changeCart(actor: ModuleActor, form: FormData) {
     const result = await client.query(`
       insert into module_cart_items as cart (customer_id, item_id, quantity)
       select $1, item.id, 1 from module_catalog_items as item
-      where item.id = $2 and item.visible and item.in_stock >= 1
+      where item.id = $2 and item.visible and not (${serviceSql}) and item.in_stock >= 1
         and (exists (select 1 from module_cart_items where customer_id = $1 and item_id = item.id)
           or (select count(*) from module_cart_items where customer_id = $1) < 50)
       on conflict (customer_id, item_id) do update set quantity = cart.quantity + 1

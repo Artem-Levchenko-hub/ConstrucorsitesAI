@@ -11,12 +11,13 @@ import {
 } from "@/lib/api/max-module-projects";
 import { composerRoles, type ComposerRole, type ModuleId, type PresetId, type compileComposition } from "@/lib/max-composer";
 import {
-  demoCart, demoOrderStatus, demoPresets, demoTimes, formatDemoPrice, previewQuantityLimit,
+  demoCart, demoOrderStatus, demoPresets, formatDemoPrice, previewQuantityLimit,
   type DemoBooking, type DemoItem, type DemoOrder,
 } from "@/lib/max-composer-demo";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
 import { MaxPhoneFrame } from "./MaxPhoneFrame";
-import { BookingList, CafeOverview, CafeReservation, OrderList, Quantity } from "./MaxModulePreviewFlows";
+import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
+import { BookingList, CafeOverview, PreviewReservation, OrderList, Quantity } from "./MaxModulePreviewFlows";
 import styles from "./max-module-composer.module.css";
 import { ModuleSheet, OrderBreakdown, ProductArt } from "./ModuleSheet";
 import cover from "./module-sheet.module.css";
@@ -128,7 +129,8 @@ function useDemoBusiness() {
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const [dayClosed, setDayClosed] = useState(false);
   const [assistantRole, setAssistantRole] = useState("Помощник по заказам и услугам");
-  return { quantities, setQuantities, orders, setOrders, bookings, setBookings,
+  const addons = useAddonDemo();
+  return { addons, quantities, setQuantities, orders, setOrders, bookings, setBookings,
     unavailable, setUnavailable, dayClosed, setDayClosed, assistantRole, setAssistantRole };
 }
 
@@ -212,7 +214,6 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const [orderFilter, setOrderFilter] = useState("Все");
   const [paymentFilter, setPaymentFilter] = useState("Все");
   const [search, setSearch] = useState("");
-  const [time, setTime] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const { quantities, setQuantities, orders, setOrders, bookings, setBookings,
     unavailable, setUnavailable, dayClosed, setDayClosed, assistantRole, setAssistantRole } = business;
@@ -233,13 +234,27 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const items = sourceItems.map(item => item.stock === undefined ? item :
     { ...item, stock: Math.max(0, item.stock - (held.get(item.id) ?? 0)) });
   const isHidden = (item: DemoItem) => unavailable.includes(item.id);
-  const canAdd = (item: DemoItem) => !isHidden(item) && previewQuantityLimit(item) > 0;
   const menu = (project || cafe) && isCustomer ? items.filter(item => !isHidden(item)) : items;
   const emptyCatalog = preset === "cafe" ? "Меню пока пусто." : "Каталог пока пуст.";
   const showEmptyCatalog = menu.length === 0 && !catalog?.pending && !catalog?.failed && !catalog?.more;
   const has = (id: ModuleId) => composition.selectedModules.some(module => module.id === id);
-  const bookable = (item: DemoItem) => has("booking") && !!item.bookable;
-  const service = menu.find(item => item.id === serviceId && bookable(item));
+  const bookable = (item: DemoItem) => has("booking") &&
+    (item.kind ? item.kind === "service" : preset === "beauty" || !!item.bookable);
+  const canAdd = (item: DemoItem) => !bookable(item) && !isHidden(item) && previewQuantityLimit(item) > 0;
+  const services = has("catalog") ? menu.filter(item => bookable(item) && !isHidden(item)) : [];
+  const service = services.find(item => item.id === serviceId);
+  const needsService = !cafe && has("catalog") && (preset === "beauty" || services.length > 0 || !!serviceId);
+  const catalogStatus = <>
+        {catalog?.pending && <p role="status">Загружаем каталог…</p>}
+        {catalog?.failed && <>
+          <p role="status">Не удалось загрузить каталог. Если приложение спит, откройте «Управление».</p>
+          <button type="button" className={styles.previewSecondary} onClick={catalog.retry}>Обновить каталог</button>
+        </>}
+        {catalog?.more && !catalog.failed && <button type="button" className={styles.previewSecondary}
+          disabled={catalog.loadingMore} onClick={catalog.more}>
+          {catalog.loadingMore ? "Загружаем…" : "Показать ещё"}
+        </button>}
+  </>;
   const visible = composition.selectedModules.filter(module => isCustomer || module.id !== "cart" || !has("orders"));
   const landing = guided && !isAdmin
     ? isCustomer && has("catalog") ? "catalog"
@@ -282,7 +297,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const homeActive = !active && !showMore;
   const cafeHome = homeActive && isCustomer && preset === "cafe" && (has("catalog") || has("booking"));
   const homeDescription = roleDesign?.home_description ?? (isCustomer ? intro?.description || demo.description : undefined);
-  const productSamples = isCustomer && has("catalog") ? menu.filter(canAdd).slice(0, 2) : [];
+  const productSamples = isCustomer && has("catalog") ? menu.filter(item => bookable(item) || canAdd(item)).slice(0, 2) : [];
 
   const cart = demoCart(items.filter(canAdd), quantities);
   const count = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -385,7 +400,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     setNotice("");
   }
 
-  const payBooking = cafe && has("payments") ? (id: number) => markPaid("booking", id) : undefined;
+  const payBooking = has("payments") ? (id: number) => markPaid("booking", id) : undefined;
 
   function moveBooking(id: number, slot: string) {
     if (dayClosed) return;
@@ -401,11 +416,11 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     setNotice("");
   }
 
-  function reserve(slot = time, guests?: number) {
+  function reserve(slot: string, guests: number) {
+    if (needsService && !service) return;
     if (!slot || dayClosed || bookings.some(booking => !booking.cancelled && booking.time === slot)) return;
-    setBookings(current => [...current, { id: current.length + 1, time: slot, name: service?.name ?? (guests ? "Столик · гостей " + guests : demo.bookingName),
-      total: service?.price ?? (preset === "beauty" && !project ? demo.items[0].price : 0), paid: false, done: false }]);
-    setTime(null);
+    setBookings(current => [...current, { id: current.length + 1, time: slot, name: service?.name ?? (cafe ? "Столик · гостей " + guests : "Визит"),
+      total: service?.price ?? 0, paid: false, done: false }]);
     setNotice(cafe ? "" : "Тестовая запись подтверждена.");
   }
 
@@ -554,12 +569,12 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         <div className={styles.detailFacts}><strong>{formatDemoPrice(detail.price)}</strong>
           {has("cart") && !bookable(detail) && <span data-available={canAdd(detail)}>{canAdd(detail) ? "В наличии" : "Нет в наличии"}</span>}
         </div>
-        {has("cart") && (canAdd(detail) || !bookable(detail)) && <button type="button" className={styles.previewPrimary}
+        {has("cart") && !bookable(detail) && <button type="button" className={styles.previewPrimary}
           disabled={!canAdd(detail) || (quantities[detail.id] ?? 0) >= previewQuantityLimit(detail)}
           onClick={() => { changeQuantity(detail, 1); setNotice("Добавлено в корзину."); }}>
           {cafe && canAdd(detail) ? "Добавить за " + formatDemoPrice(detail.price) : "Добавить в корзину"}<Plus aria-hidden="true" />
         </button>}
-        {has("booking") && (bookable(detail) || (!cafe && !has("cart"))) && <button type="button" className={styles.previewPrimary} onClick={() => chooseTime(detail)}>
+        {has("booking") && bookable(detail) && <button type="button" className={styles.previewPrimary} onClick={() => chooseTime(detail)}>
           Выбрать время<ArrowRight aria-hidden="true" />
         </button>}
       </div> : active?.id === "catalog" && <>
@@ -588,7 +603,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             <small>{isHidden(item) ? "Скрыто в предпросмотре" : item.stock === 0 && !bookable(item) ? "Нет в наличии" : item.detail}</small>}
             {isCustomer && bookable(item) && <button type="button" onClick={() => chooseTime(item)}>Выбрать время</button>}</span>
           <span className={styles.demoActions}><strong>{formatDemoPrice(item.price)}</strong>
-            {!isCustomer && item.stock !== undefined && <small>Остаток · {item.stock} шт.</small>}
+            {!isCustomer && bookable(item) && <small>По записи</small>}
+            {!isCustomer && !bookable(item) && item.stock !== undefined && <small>Остаток · {item.stock} шт.</small>}
             {isAdmin && <button type="button" onClick={() => setUnavailable(current => current.includes(item.id)
               ? current.filter(id => id !== item.id) : [...current, item.id])}>{isHidden(item) ? "Показать" : "Скрыть"}</button>}
             {isCustomer && has("cart") && canAdd(item) &&
@@ -596,15 +612,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           </span>
         </li>)}</ul> : showEmptyCatalog && (guided && isCustomer ?
           <p className={styles.menuNotice}>Меню пока пусто. Здесь появятся блюда и цены.</p> : <p>{emptyCatalog}</p>)}
-        {catalog?.pending && <p role="status">Загружаем каталог…</p>}
-        {catalog?.failed && <>
-          <p role="status">Не удалось загрузить каталог. Если приложение спит, откройте «Управление».</p>
-          <button type="button" className={styles.previewSecondary} onClick={catalog.retry}>Обновить каталог</button>
-        </>}
-        {catalog?.more && !catalog.failed && <button type="button" className={styles.previewSecondary}
-          disabled={catalog.loadingMore} onClick={catalog.more}>
-          {catalog.loadingMore ? "Загружаем…" : "Показать ещё"}
-        </button>}
+        {catalogStatus}
       </>}
       {active?.id === "cart" && (isCustomer ? <>
         {cart.length ? <><ul className={styles.demoList}>{cart.map(item => <li key={item.id}>
@@ -632,14 +640,23 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       {active?.id === "booking" && <>
         {isAdmin && <label className={styles.demoSetting}><input type="checkbox" checked={!dayClosed}
           onChange={event => setDayClosed(!event.target.checked)} /> Принимать записи на сегодня</label>}
-        {isCustomer && (cafe ? <CafeReservation mine={showMyBookings} setMine={setShowMyBookings} bookings={bookings} closed={dayClosed} service={service}
-          reserve={reserve} pay={payBooking} move={moveBooking} cancel={id => updateBooking(id, "cancelled")} /> : <>
-          <p className={styles.bookingLine}><CalendarDays aria-hidden="true" />{demo.bookingName}</p>
-          <div className={styles.timeOptions}>{demoTimes.map(slot => <button type="button" key={slot} aria-pressed={time === slot}
-            disabled={dayClosed || bookings.some(booking => booking.time === slot)} onClick={() => setTime(slot)}>{slot}</button>)}</div>
-          <button type="button" className={styles.previewPrimary} disabled={!time || dayClosed} onClick={() => reserve()}>Подтвердить запись <ArrowRight aria-hidden="true" /></button></>)}
-        {(!cafe || !isCustomer) && bookings.length > 0 && <BookingList bookings={bookings} pay={payBooking}
-          finish={isCustomer ? undefined : id => updateBooking(id, "done")} />}
+        {isCustomer && <PreviewReservation key={service?.id ?? "general"} cafe={cafe} mine={showMyBookings}
+          setMine={setShowMyBookings} bookings={bookings} closed={dayClosed} service={service}
+          ready={(!needsService || !!service) && !(has("catalog") && !cafe && !service && (catalog?.pending || catalog?.failed))}
+          reserve={reserve} pay={payBooking} move={moveBooking} cancel={id => updateBooking(id, "cancelled")}>
+          {has("catalog") && <>
+            {!!services.length && <div className={styles.serviceChoices} role="group" aria-label="Что забронировать">
+              {cafe && <button type="button" aria-pressed={!service} onClick={() => setServiceId(undefined)}>Столик</button>}
+              {services.map(item => <button type="button" key={item.id} aria-pressed={service === item}
+                onClick={() => setServiceId(item.id)}>{item.name}<strong>{formatDemoPrice(item.price)}</strong></button>)}
+            </div>}
+            {needsService && !service && (services.length ? <p>Выберите услугу, чтобы увидеть время.</p> :
+              !catalog?.failed && !catalog?.pending && !catalog?.more && <p>Пока нет доступных услуг для записи.</p>)}
+            {catalogStatus}
+          </>}
+        </PreviewReservation>}
+        {!isCustomer && bookings.length > 0 && <BookingList bookings={bookings} pay={payBooking}
+          finish={id => updateBooking(id, "done")} />}
         {!isCustomer && !bookings.length && <p>Записи появятся здесь после подтверждения клиентом.</p>}
       </>}
       {active?.id === "payments" && <>
@@ -668,7 +685,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           onChange={event => setAssistantRole(event.target.value)} maxLength={180} /></label>
         <p>После установки владелец выбирает провайдера, добавляет ключ и задаёт инструкцию для ответов.</p>
       </> : <PreviewChat role={assistantRole} />)}
-      {active?.addon && <p>{active.summary}. Настройки и данные появятся после установки.</p>}
+      {active?.addon && <AddonPreview id={active.id} role={role} demo={business.addons} has={has} navigate={navigate} />}
       {notice && <p className={styles.demoNotice} role="status"><Check aria-hidden="true" />{notice}</p>}
     </div>}
     <footer>

@@ -292,6 +292,9 @@ it("shows all three configured roles on the installed project and opens the live
     expect(frame.title).toBe("Кабинет администратора");
     await act(async () => frame.dispatchEvent(new Event("load")));
     expect(frame.src).toBe("https://example.test/?section=team#module-team");
+    expect(frame.style.visibility).toBe("hidden");
+    await act(async () => frame.dispatchEvent(new Event("load")));
+    expect(frame.style.visibility).toBe("visible");
     expect(request).toHaveBeenCalledTimes(2);
 
     expect(host.querySelector('a[href$="section=catalog"]')).not.toBeNull();

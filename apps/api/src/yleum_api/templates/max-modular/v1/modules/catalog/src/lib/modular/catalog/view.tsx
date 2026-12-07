@@ -1,3 +1,5 @@
+import { SaleFields } from "./sale-fields";
+import { defaultService, hasSchedule } from "./kind";
 import { Editor } from "@/lib/modular/controls";
 import { ArrowLeft, ChevronRight, Package } from "lucide-react";
 import Link from "next/link";
@@ -79,23 +81,22 @@ function EditCatalogItem({ item }: { item?: CatalogItem }) {
     <div className={styles.row}>
       <label>Цена, ₽<input name="price" inputMode="decimal" required
         defaultValue={item ? (item.price_minor / 100).toFixed(2) : undefined} /></label>
-      <label>В наличии, шт.<input name="stock" type="number" min="0" max="1000000" required
-        defaultValue={item?.in_stock ?? 0} /></label>
     </div>
-    <small>При нулевом остатке покупка недоступна.</small>
+    <SaleFields schedule={hasSchedule} initial={item?.kind ?? "auto"} autoService={item?.kind ? defaultService : item?.service ?? defaultService}
+      stock={item?.in_stock ?? 0} />
     <label className={styles.check}><input name="visible" type="checkbox" defaultChecked={item?.visible ?? true} /> Видно клиентам</label>
-    <button type="submit">{item ? "Сохранить" : "Добавить товар"}</button>
+    <button type="submit">{item ? "Сохранить" : hasSchedule ? "Добавить позицию" : "Добавить товар"}</button>
   </form>;
 }
 
 const feedback: Record<string, string> = {
-  saved: "Товар сохранён.",
+  saved: "Позиция сохранена.",
   "access-denied": "Доступ изменился. Проверьте состав команды и разрешения.",
   "access-saved": "Доступ к остаткам обновлён.",
   "stock-saved": "Остаток обновлён.",
   "invalid-stock": "Укажите целое количество от 0 до 1 000 000.",
   invalid: "Проверьте название, цену, остаток и ссылку на фото.",
-  conflict: "Товар изменился. Откройте свежую версию и повторите правку.",
+  conflict: "Позиция изменилась. Откройте свежую версию и повторите правку.",
 };
 
 type CartControl = ComponentType<{ item: CatalogItem; quantity: number; detail?: boolean }>;
@@ -129,7 +130,7 @@ function CustomerAvailability({ service, quantity, time }: { service: string; qu
       Свободно <time dateTime={time.dateTime}>{time.label}</time>
     </Link>
   </small>;
-  if (time === null) return <small>Свободного времени пока нет.</small>;
+  if (time === null) return <small>Свободного времени пока нет. <Link className={styles.scheduleLink} href={sectionHref("booking", { service }, "booking-title")} prefetch={false}>Расписание</Link></small>;
   return quantity === 0 ? <small>Нет в наличии</small> : null;
 }
 
@@ -145,7 +146,7 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
     {role === "staff" && !stockEditable && <p>Здесь можно проверить остатки. Чтобы изменить количество или скрыть позицию, обратитесь к администратору.</p>}
     {role !== "customer" && status && Object.hasOwn(feedback, status) && <p role="status">{feedback[status]}</p>}
     {edit && <div className={styles.tools}>
-      <Editor primary id="new-item" initial={add} label={customerTitle === "Меню" ? "Добавить в меню" : "Добавить товар"}>
+      <Editor primary id="new-item" initial={add} label={customerTitle === "Меню" ? "Добавить в меню" : hasSchedule ? "Добавить позицию" : "Добавить товар"}>
         <EditCatalogItem />
       </Editor>
       <StockAccess members={members} open={accessOpen} />
@@ -179,7 +180,7 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
     </div>}
     <ul className={`${styles.list} ${styles.catalogList} ${role === "customer" ? commerce.menu : ""}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id}>
       {edit ? <><div className={styles.itemHeader}>
-        <span>{item.name}<small>{rubles.format(item.price_minor / 100)} · остаток {item.in_stock}</small></span>
+        <span>{item.name}<small>{rubles.format(item.price_minor / 100)} · {item.service ? "По записи" : `остаток ${item.in_stock}`}</small></span>
         <WorkStatus tone={item.visible ? "active" : "neutral"}>{item.visible ? "В каталоге" : "Скрыт"}</WorkStatus>
       </div><Editor label="Изменить" title={item.name}><EditCatalogItem item={item} /></Editor></> : <>
         <div><h3>{role === "customer" ? <Link className={styles.productLink}
@@ -188,11 +189,11 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
         </Link> : item.name}</h3>{item.description && <p>{item.description}</p>}</div>
         <div className={styles.values}>
           <strong>{rubles.format(item.price_minor / 100)}</strong>
-          {role === "staff" && <WorkStatus tone={item.visible && item.in_stock > 0 ? "done" : "neutral"}>{item.visible ? `${item.in_stock} шт.` : "Скрыт"}</WorkStatus>}
-          {role === "customer" && <CustomerAvailability service={item.name} quantity={item.in_stock} time={bookingTimes?.get(item.id)} />}
-          {role === "customer" && item.in_stock > 0 && CartButton && <CartButton item={item} quantity={quantities.get(item.id) ?? 0} />}
+          {role === "staff" && <WorkStatus tone={item.visible && item.in_stock > 0 ? "done" : "neutral"}>{item.visible ? item.service ? "По записи" : `${item.in_stock} шт.` : "Скрыт"}</WorkStatus>}
+          {role === "customer" && <CustomerAvailability service={item.name} quantity={item.in_stock} time={item.service ? bookingTimes?.get(item.id) ?? null : undefined} />}
+          {role === "customer" && !item.service && item.in_stock > 0 && CartButton && <CartButton item={item} quantity={quantities.get(item.id) ?? 0} />}
         </div>
-        {stockEditable && <StockEditor item={item} filters={detailQuery} />}
+        {stockEditable && !item.service && <StockEditor item={item} filters={detailQuery} />}
       </>}
     </li>)}</ul>
   </section>;
@@ -209,10 +210,10 @@ function ProductDetail({ item, back, CartButton, bookingTimes, quantity }: {
       {item.description && <p>{item.description}</p>}
       <div className={styles.summaryLine}>
         <strong>{rubles.format(item.price_minor / 100)}</strong>
-        {item.in_stock > 0 && CartButton && <WorkStatus tone="done">В наличии</WorkStatus>}
-        <CustomerAvailability service={item.name} quantity={item.in_stock} time={bookingTimes?.get(item.id)} />
+        {!item.service && item.in_stock > 0 && CartButton && <WorkStatus tone="done">В наличии</WorkStatus>}
+        <CustomerAvailability service={item.name} quantity={item.in_stock} time={item.service ? bookingTimes?.get(item.id) ?? null : undefined} />
       </div>
-      {item.in_stock > 0 && CartButton && <CartButton item={item} quantity={quantity} detail />}
+      {!item.service && item.in_stock > 0 && CartButton && <CartButton item={item} quantity={quantity} detail />}
     </>}
   </section>;
 }
