@@ -208,3 +208,35 @@ it("never substitutes a sample service for an empty saved salon", async () => {
     expect(customer.textContent).not.toContain("Стрижка и укладка");
   });
 });
+
+it("keeps the selected state across fullscreen changes and browser exit", async () => {
+  const original = Object.getOwnPropertyDescriptor(document, "fullscreenEnabled");
+  const current = Object.getOwnPropertyDescriptor(document, "fullscreenElement");
+  let active: Element | null = null;
+  Object.defineProperty(document, "fullscreenEnabled", { configurable: true, value: true });
+  Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => active });
+  try {
+    await preview(<MaxModulePreview preset="cafe" composition={composition} layout="project" />, async ({ host }) => {
+      const panel = host.querySelector<HTMLElement>('[data-preview-layout="project"]')!;
+      panel.requestFullscreen = async () => {
+        active = panel;
+        document.dispatchEvent(new Event("fullscreenchange"));
+      };
+      await act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); });
+      await press(host, "Загрузка");
+      await press(host, "На весь экран");
+      expect(host.querySelector('[aria-label="Свернуть"]')).toBeTruthy();
+      await act(async () => {
+        active = null;
+        document.dispatchEvent(new Event("fullscreenchange"));
+      });
+      expect(host.querySelector('[aria-label="На весь экран"]')).toBeTruthy();
+      expect(host.querySelector('[aria-label="Состояние макета"] [aria-pressed="true"]')?.textContent).toBe("Загрузка");
+    });
+  } finally {
+    if (original) Object.defineProperty(document, "fullscreenEnabled", original);
+    else Reflect.deleteProperty(document, "fullscreenEnabled");
+    if (current) Object.defineProperty(document, "fullscreenElement", current);
+    else Reflect.deleteProperty(document, "fullscreenElement");
+  }
+});

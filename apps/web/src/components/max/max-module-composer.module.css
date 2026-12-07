@@ -400,7 +400,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
   aspect-ratio: var(--phone-proportions);
   padding: 0;
 }
-.builderAside .phoneDisplay {
+:is(.builderAside, .deviceSlot) .phoneDisplay {
   position: absolute;
   inset: 1.88% 3.9%;
   display: block;
@@ -450,13 +450,13 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
   .phoneViewport .phoneGesture { padding-block-end: 8px; }
   .phoneViewport .phoneGesture span { height: 5px; }
 }
-.builderAside .appBody { scrollbar-width: none; }
-.builderAside .miniApp[data-sheet] .appBody { grid-auto-rows: max-content; }
-.builderAside .miniApp[data-sheet] .appBody > header:has(> svg) {
+:is(.builderAside, .deviceSlot) .appBody { scrollbar-width: none; }
+:is(.builderAside, .deviceSlot) .miniApp[data-sheet] .appBody { grid-auto-rows: max-content; }
+:is(.builderAside, .deviceSlot) .miniApp[data-sheet] .appBody > header:has(> svg) {
   grid-template-columns: minmax(0, 1fr) 32px;
   padding: 12px;
 }
-.builderAside .miniApp[data-sheet] .appBody > header:has(> svg) h4 {
+:is(.builderAside, .deviceSlot) .miniApp[data-sheet] .appBody > header:has(> svg) h4 {
   font-size: calc(1.25rem * var(--preview-heading-scale, 1));
 }
 .builderAside .previewModules button > span {
@@ -1167,15 +1167,34 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
 }
 .flow .preview[data-preview-layout="project"] .rolePreview {
   grid-template-rows: auto minmax(0, 1fr); gap: 6px; height: 100%;
-  inline-size: min(100%, clamp(248px, 34dvh, 340px));
+  inline-size: 100%;
 }
 .flow .roleHeading p { display: none; }
-.flow .preview[data-preview-layout="project"] .previewPhone {
-  align-self: start; height: min(100%, 700px); min-height: 0; aspect-ratio: auto;
-  grid-template-rows: minmax(0, 1fr); background: #191a1d;
+.deviceContents { display: contents; }
+.deviceSlot {
+  container-type: size; display: grid; place-items: center;
+  width: 100%; height: 100%; min-width: 0; min-height: 0;
 }
-.flow .preview[data-appearance-preview="true"] .previewPhone {
-  height: clamp(360px, calc(100dvh - 310px), 650px); aspect-ratio: auto; grid-template-rows: minmax(0, 1fr);
+.preview .deviceSlot .previewPhone {
+  width: min(100cqw, calc(100cqh * var(--phone-proportions)));
+  height: auto; min-height: 0; aspect-ratio: var(--phone-proportions);
+  padding: 0; align-self: center;
+}
+.preview[data-appearance-preview="true"] .deviceSlot {
+  height: clamp(360px, calc(100dvh - 310px), 680px);
+}
+.flow .preview[data-preview-layout="project"]:fullscreen {
+  width: 100%; height: 100%; max-width: none; border: 0; border-radius: 0; background: white;
+}
+.previewHeader .expandPhones {
+  flex: none; display: grid; place-items: center; width: 38px; height: 38px;
+  border: 1px solid var(--composer-line); border-radius: 10px;
+}
+.expandPhones span { display: none; }
+.expandPhones svg { width: 18px; height: 18px; }
+.expandPhones:hover { background: #edf1f6; }
+@media (min-width: 701px) {
+  .flow .previewHeader .sceneOptions { margin-inline-start: auto; }
 }
 .flow .preview[data-appearance-preview="true"] .canvas { padding: 9px; }
 .flow .preview[data-appearance-preview="true"] .rolePreview { inline-size: min(100%, 18rem); }
@@ -1194,7 +1213,7 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   .flow .sceneOptions { flex-wrap: nowrap; overflow: auto; }
   .flow .sceneOptions button { flex: none; }
   .flow .preview[data-preview-layout="project"] .roleHeading { display: none; }
-  .flow .preview[data-preview-layout="project"] .rolePreview { grid-template-rows: minmax(0, 1fr); inline-size: min(100%, 21rem); }
+  .flow .preview[data-preview-layout="project"] .rolePreview { grid-template-rows: minmax(0, 1fr); inline-size: 100%; }
   .flow .preview .roleTabs { margin: 2px 0; gap: 0; }
   .flow .roleTabs button { padding-inline: 6px; font-size: .74rem; }
   .flowFooter a { padding-inline: 8px; }
@@ -1219,3 +1238,67 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
 .miniApp :is(.serviceChoices,.addonDemo) button[aria-pressed="true"] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
 .frameStage { position: relative; }
 .frameStage .cabinetLoading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; background: white; }
+/* Keep the entire simulated screen, including navigation, at one scale. */
+@supports (scale: calc(100cqw / 320px)) {
+  .deviceSlot .phoneViewport {
+    inline-size: 320px;
+    block-size: 694px;
+    grid-template-rows: 48px minmax(0, 1fr) 23px;
+    scale: calc(100cqw / 320px);
+  }
+  .deviceSlot .phoneCamera { inset-block-start: 8px; block-size: 29px; }
+  .deviceSlot .phoneStatus { font-size: .78rem; }
+}
+@media (min-width: 1000px) and (min-height: 630px) {
+  .workspace.flow:has(.preview[data-preview-layout="project"]) {
+    display: grid;
+    grid-template-columns: 190px minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    column-gap: 14px;
+  }
+  .workspace.flow:has(.preview[data-preview-layout="project"]) > :is(.flowHead, .warning) { grid-column: 1 / -1; }
+  .flowStage:has(.preview[data-preview-layout="project"]) { display: contents; }
+  .flowStage:has(.preview[data-preview-layout="project"]) > .sections {
+    grid-area: 3 / 1; z-index: 1; flex-direction: column; align-items: stretch;
+  }
+  .flowStage:has(.preview[data-preview-layout="project"]) > .flowBody,
+  .flow .preview[data-preview-layout="project"]:not(:fullscreen) {
+    grid-area: 3 / 1 / 6 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; container-type: normal;
+    padding: 0; border: 0; background: transparent;
+  }
+  .flow .preview[data-preview-layout="project"]:not(:fullscreen) {
+    grid-area: 1 / 1 / -1 / -1;
+  }
+  .flow .preview[data-preview-layout="project"]:not(:fullscreen) .previewHeader {
+    grid-area: 2 / 1; flex-direction: column; align-items: stretch; justify-content: start;
+    overflow: auto; padding: 10px 5px; gap: 10px; border-top: 1px solid var(--composer-line);
+  }
+  .flow .preview[data-preview-layout="project"]:not(:fullscreen) .sceneOptions {
+    margin: 0; flex-direction: column;
+  }
+  .flow .preview[data-preview-layout="project"]:not(:fullscreen) .sceneOptions button { text-align: left; min-height: 32px; }
+  .flow .preview:not(:fullscreen) .expandPhones {
+    display: flex; justify-content: center; gap: 8px; width: 100%; font-size: .82rem;
+  }
+  .flow .preview:not(:fullscreen) .expandPhones span { display: inline; }
+  .flow .preview[data-preview-layout="project"]:not(:fullscreen) .canvas {
+    grid-area: 1 / 2 / -1 / -1; border-radius: 16px;
+  }
+  .flowStage:has(.preview[data-preview-layout="project"]) + .flowFooter {
+    grid-area: 5 / 1; z-index: 1; flex-direction: column; align-items: stretch; padding: 10px 0;
+  }
+}
+@media (max-width: 740px) {
+  .flow .preview[data-preview-layout="project"] .previewPhone {
+    width: 100%; height: 100%; aspect-ratio: auto; border-radius: 12px;
+    box-shadow: none; background: transparent;
+  }
+  .flow .preview[data-preview-layout="project"] .deviceSlot .previewPhone > span,
+  .flow .preview[data-preview-layout="project"] .deviceSlot .previewPhone::before,
+  .flow .preview[data-preview-layout="project"] .deviceSlot .previewPhone::after { display: none; }
+  .flow .preview[data-preview-layout="project"] .deviceSlot .phoneDisplay { inset: 0; border-radius: 12px; }
+  .flow .preview[data-preview-layout="project"] .deviceSlot .phoneViewport {
+    width: 100%; height: 100%; scale: none; grid-template-rows: minmax(0, 1fr);
+  }
+  .flow .preview[data-preview-layout="project"] .deviceSlot :is(.phoneStatus, .phoneGesture) { display: none; }
+}

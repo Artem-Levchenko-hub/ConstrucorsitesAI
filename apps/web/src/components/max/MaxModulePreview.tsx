@@ -1,8 +1,8 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  ArrowLeft, ArrowRight, BarChart3, BatteryFull, Bell, Calculator, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard, FileText,
+  Maximize2, Minimize2, ArrowLeft, ArrowRight, BarChart3, BatteryFull, Bell, Calculator, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard, FileText,
   Ellipsis, House, MessageCircle, Package, Plus, ShoppingBag, Signal, Coffee, Sparkles, Wifi,
 } from "lucide-react";
 import {
@@ -142,18 +142,32 @@ export function MaxModulePreview(props: Props) {
   const team = props.layout === "team";
   const [phone, setPhone] = useState<ComposerRole>(team ? "staff" : "customer");
   const projectData = project || props.projectData;
+  const fitted = project || (props.projectData && props.appearanceStage);
+  const preview = useRef<HTMLElement>(null);
+  const [fullscreen, setFullscreen] = useState<boolean | null>(null);
+  const [expandError, setExpandError] = useState(false);
+  useEffect(() => {
+    if (!project || !document.fullscreenEnabled) return;
+    const sync = () => setFullscreen(document.fullscreenElement === preview.current);
+    const initial = window.requestAnimationFrame(sync);
+    document.addEventListener("fullscreenchange", sync);
+    return () => {
+      window.cancelAnimationFrame(initial);
+      document.removeEventListener("fullscreenchange", sync);
+    };
+  }, [project]);
   const appearance = props.appearance ?? props.theme;
   const palette = props.appearanceCatalog?.palettes.find(item => item.id === appearance?.palette_id);
   const typography = props.appearanceCatalog?.typography.find(item => item.id === appearance?.typography_id);
   const roles = draft ? (["customer"] as const) : team ? (["staff", "admin"] as const) : composerRoles;
-  return <section className={styles.preview} aria-labelledby="module-preview-title" data-preset={props.preset}
+  return <section ref={preview} className={styles.preview} aria-labelledby="module-preview-title" data-preset={props.preset}
     data-project-preview={project} data-preview-layout={props.layout} data-preview-palette={palette?.id}
     data-preview-typography={typography?.id} data-appearance-preview={props.appearanceStage || undefined}
     style={previewTheme(props.theme, palette, typography, props.appearance?.custom_colors)}>
     <header className={styles.previewHeader}>
       <div>
         <h2 id="module-preview-title">{props.phoneDevice ? "Живое превью" : draft ? "Живой предпросмотр" : "Предпросмотр"}</h2>
-        <p>{projectData ? (props.catalog ? "Позиции взяты из проекта. Расписание, заказы и оплаты тестовые и не сохраняются." : "Действия в предпросмотре тестовые.")
+        <p>{projectData ? (props.catalog ? "Каталог из проекта. Записи, заказы и оплаты здесь тестовые." : "Действия в предпросмотре тестовые.")
           : draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>
       </div>
       {props.appearanceStage && !props.phoneDevice && <span className={styles.appearancePreviewBadge}>Экран MAX</span>}
@@ -161,6 +175,19 @@ export function MaxModulePreview(props: Props) {
         {(Object.keys(previewScenes) as PreviewScene[]).map(id => <button type="button" key={id}
           aria-pressed={scene === id} onClick={() => setScene(id)}>{previewScenes[id]}</button>)}
       </div>}
+      {project && fullscreen !== null && <button type="button" className={styles.expandPhones}
+        title={fullscreen ? "Свернуть" : "На весь экран"} aria-label={fullscreen ? "Свернуть" : "На весь экран"}
+        onClick={async () => {
+          setExpandError(false);
+          try {
+            if (fullscreen) await document.exitFullscreen();
+            else await preview.current?.requestFullscreen();
+          } catch { setExpandError(true); }
+        }}>
+        {fullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+        <span>{fullscreen ? "Свернуть" : "На весь экран"}</span>
+      </button>}
+      {expandError && <small role="status">Браузер не разрешил полноэкранный режим.</small>}
       {props.action}
     </header>
     {!draft && <div className={styles.roleTabs} role="group" aria-label="Чей экран показать">
@@ -174,7 +201,10 @@ export function MaxModulePreview(props: Props) {
           {project && <p>{roleDescription[role]}</p>}
         </div>}
         {draft && <h3 id="preview-role-customer" className="sr-only">Клиент</h3>}
-        <DemoScreen {...props} role={role} business={business} scene={project ? scene : "app"} restoreScene={() => setScene("app")} />
+        <div className={fitted ? styles.deviceSlot : styles.deviceContents}>
+          <DemoScreen {...props} phoneDevice={fitted ? "iphone-15-pro" : props.phoneDevice}
+            role={role} business={business} scene={project ? scene : "app"} restoreScene={() => setScene("app")} />
+        </div>
       </section>)}
     </div>
   </section>;
