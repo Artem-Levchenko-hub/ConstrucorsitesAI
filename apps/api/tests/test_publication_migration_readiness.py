@@ -18,7 +18,8 @@ async def readiness(monkeypatch, deployment, operation=None):
         id=UUID(int=3), commit_sha="a" * 40, created_at=datetime(2026, 1, 1, tzinfo=UTC)
     )
     project = SimpleNamespace(
-        id=UUID(int=2), owner_id=owner.id, template="max_miniapp", current_snapshot_id=snapshot.id
+        id=UUID(int=2), owner_id=owner.id, template="max_miniapp", source="native",
+        current_snapshot_id=snapshot.id,
     )
 
     class Session:
@@ -30,6 +31,10 @@ async def readiness(monkeypatch, deployment, operation=None):
             assert model is MaxProjectConfig
             return None
 
+        async def scalar(self, statement):
+            assert statement.column_descriptions[0]["entity"] is Snapshot
+            return snapshot.id
+
         async def execute(self, statement):
             if statement.column_descriptions[0].get("entity") is MaxProjectConfig:
                 return SimpleNamespace(one_or_none=lambda: (None, None, None))
@@ -37,7 +42,7 @@ async def readiness(monkeypatch, deployment, operation=None):
                 params = statement.compile().params
                 assert params["id_1"] == project.id and params["owner_id_1"] == owner.id
                 return SimpleNamespace(scalar_one_or_none=lambda: project)
-            return SimpleNamespace(scalar_one_or_none=lambda: None, scalar_one=lambda: 1)
+            raise AssertionError("unexpected readiness query")
 
     async def get_deploy(project_id):
         assert project_id == project.id
