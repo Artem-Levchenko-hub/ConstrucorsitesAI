@@ -108,11 +108,11 @@ export function MaxPublicationRequirements({ projectId, items, status, promotedI
         <li data-requirement="max_url" data-state={addressDone ? "done" : "later"}>
           <span className="max-requirement-icon" aria-hidden="true">{addressDone ? <Check /> : <Rocket />}</span>
           <div>
-            <h4>После публикации: вставить адрес в кабинет MAX</h4>
-            <p>Дадим готовый адрес приложения и покажем, куда его вставить.</p>
+            <h4>Первый вход через MAX</h4>
+            <p>Один раз сохраните адрес у бота и откройте приложение в MAX.</p>
           </div>
-          {addressDone ? <span className="max-requirement-status">Адрес подтверждён</span>
-            : <Link className="max-requirement-action" href={getMaxJourneyItemHref(projectId, "max_url")}>Как это сделать<ArrowRight aria-hidden="true" /></Link>}
+          {addressDone ? <span className="max-requirement-status">Вход подтверждён</span>
+            : <Link className="max-requirement-action" href={published ? "#max-address-setup" : getMaxJourneyItemHref(projectId, "max_url")}>Как это сделать<ArrowRight aria-hidden="true" /></Link>}
         </li>
       </ul>
     </section>

@@ -21,4 +21,5 @@ class MaxIntegrationPublic(BaseModel):
     deep_link: str | None = None
     last_error: str | None = None
     verified_at: datetime | None = None
+    launch_verified_at: datetime | None = None
     published_at: datetime | None = None

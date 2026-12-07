@@ -14,7 +14,7 @@ const STEP_INSTRUCTIONS: Record<string, string> = {
   bot: "Подключите секрет промодерированного бота для безопасной проверки пользователей MAX.",
   publish: "Запустите публикацию: студия подготовит постоянный HTTPS-адрес.",
   webhook: "Webhook настраивается автоматически после успешной публикации.",
-  max_url: "Добавьте HTTPS-адрес в кабинете MAX и подтвердите привязку здесь.",
+  max_url: "Сохраните HTTPS-адрес в кабинете MAX и откройте приложение через бота.",
 };
 
 export function getMaxLaunchStepInstruction(itemId: string): string {

@@ -2,14 +2,18 @@
 
 import json
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 
 from tests.test_app_integrations_api import _max_init_data
 from tests.test_integration_runtime_contracts import connect
 from tests.test_max_project_kit import _config
+from yleum_api.models.max_integration import MaxIntegration
+from yleum_api.services import orchestrator_client
 from yleum_api.services.max_project_kit import render_max_managed_files
 
 HARNESS = (Path(__file__).parent / "fixtures/max_analytics_core_harness.cjs").read_text()
@@ -53,6 +57,22 @@ async def test_real_core_login_event_reaches_owner_aggregate(
     tmp_path, client, db_session, monkeypatch
 ):
     project = await connect(client, db_session, monkeypatch)
+    bot = await db_session.scalar(
+        select(MaxIntegration).where(MaxIntegration.project_id == UUID(project))
+    )
+    url = "https://example.test"
+    bot.status, bot.bot_id, bot.app_url = "active", "123", url
+    bot.webhook_url = f"{url}/api/max/webhook"
+    bot.verified_at = bot.published_at = datetime.now(UTC)
+    await db_session.commit()
+    live = {"prod_url": url, "phase": "done"}
+
+    async def deployed(_project):
+        return live
+
+    monkeypatch.setattr(orchestrator_client, "get_deploy", deployed)
+    base = f"/api/projects/{project}"
+    assert (await client.get(f"{base}/integrations/max")).json()["launch_verified_at"] is None
     result = run(
         tmp_path,
         "max/session",
@@ -63,6 +83,12 @@ async def test_real_core_login_event_reaches_owner_aggregate(
     assert result["trace"].index("persisted:maxAnalyticsEvents") < result["trace"].index("forward")
     assert result["trace"].index("session-cookie") < result["trace"].index("forward")
     sent = result["sent"][0]
+    tampered = await client.post(
+        f"/api/runtime/projects/{project}/analytics",
+        content=sent["body"] + " ", headers=sent["headers"],
+    )
+    assert tampered.status_code == 401
+    assert (await client.get(f"{base}/integrations/max")).json()["launch_verified_at"] is None
     for _ in range(2):
         accepted = await client.post(
             f"/api/runtime/projects/{project}/analytics",
@@ -72,6 +98,18 @@ async def test_real_core_login_event_reaches_owner_aggregate(
         assert accepted.status_code == 204
     data = (await client.get(f"/api/projects/{project}/max/analytics")).json()
     assert data["users"] == 1 and data["opens"] == 1 and data["events"] == 1
+    assert (await client.get(f"{base}/integrations/max")).json()["launch_verified_at"]
+    assert (await client.get(f"{base}/max/readiness")).json()["max_url_bot_id"] == "123"
+    live["prod_url"] = "https://other.test"
+    assert (await client.get(f"{base}/max/readiness")).json()["max_url_bot_id"] is None
+    await db_session.refresh(bot)
+    bot.launch_verified_at = None
+    await db_session.commit()
+    replay = await client.post(
+        f"/api/runtime/projects/{project}/analytics", content=sent["body"], headers=sent["headers"],
+    )
+    assert replay.status_code == 204
+    assert (await client.get(f"{base}/integrations/max")).json()["launch_verified_at"] is None
 
 
 @pytest.mark.parametrize(

@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import case, distinct, func, literal, select, tuple_
+from sqlalchemy import case, distinct, func, literal, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +23,7 @@ from yleum_api.models.max_analytics import (
     AnalyticsKind,
     MaxAnalyticsEvent,
 )
+from yleum_api.models.max_integration import MaxIntegration
 
 ANALYTICS_TIMEZONE = "Europe/Moscow"
 
@@ -95,11 +96,13 @@ async def record_event(
     event_id: UUID,
     kind: str,
     event_type: AnalyticsEventType | None = None,
+    *,
+    pending_launch: tuple[UUID, datetime] | None = None,
 ) -> None:
     if event_type is not None and kind not in EVENT_TYPE_KINDS.get(event_type, ()):
         raise ApiError("validation_failed", "Event type does not match kind", 422)
     key = actor_key(project_id, user_id)
-    await session.execute(
+    inserted = await session.scalar(
         insert(MaxAnalyticsEvent)
         .values(
             project_id=project_id,
@@ -109,7 +112,31 @@ async def record_event(
             event_type=event_type,
         )
         .on_conflict_do_nothing(constraint="uq_max_analytics_receipt")
+        .returning(MaxAnalyticsEvent.event_id)
     )
+    if inserted is not None:
+        if pending_launch and user_id > 0 and kind == "open" and event_type == "app_open":
+            # Bind only a fresh signed receipt to the exact integration verified
+            # before insertion. A duplicate must never confirm a replacement bot.
+            binding_id, revision = pending_launch
+            await session.execute(
+                update(MaxIntegration)
+                .where(
+                    MaxIntegration.project_id == project_id,
+                    MaxIntegration.id == binding_id,
+                    MaxIntegration.updated_at == revision,
+                    MaxIntegration.launch_verified_at.is_(None),
+                    MaxIntegration.status == "active",
+                    MaxIntegration.bot_id != "",
+                    MaxIntegration.verified_at.is_not(None),
+                    MaxIntegration.published_at.is_not(None),
+                    MaxIntegration.app_url.startswith("https://"),
+                    MaxIntegration.webhook_url == MaxIntegration.app_url + "/api/max/webhook",
+                )
+                .values(launch_verified_at=func.now())
+            )
+        await session.commit()
+        return
     existing = (
         await session.execute(
             select(MaxAnalyticsEvent.kind, MaxAnalyticsEvent.event_type).where(

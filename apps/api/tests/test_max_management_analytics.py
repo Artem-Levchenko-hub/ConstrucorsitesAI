@@ -109,4 +109,6 @@ async def test_committed_managed_order_uses_separate_auth_and_durable_receipt(mo
     )
     assert result.status_code == 204
     assert context.call_args.kwargs == {"business_analytics": True}
-    record.assert_awaited_once_with(session, project, 42, event, "action", "order_created")
+    record.assert_awaited_once_with(
+        session, project, 42, event, "action", "order_created", pending_launch=None,
+    )

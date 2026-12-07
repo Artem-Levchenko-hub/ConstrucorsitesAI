@@ -883,10 +883,10 @@ async def get_max_readiness(
     project_id: UUID, session: SessionDep, current_user: CurrentUserDep
 ) -> MaxReadinessPublic:
     project = await _owned_max_project(session, project_id, current_user.id)
-    # Read the confirmed flag and its bot identity in one database snapshot.
+    # Owner-edited configuration cannot prove a signed launch.
     binding = (
         await session.execute(
-            select(MaxProjectConfig, MaxIntegration.bot_id, MaxIntegration.verified_at)
+            select(MaxProjectConfig, MaxIntegration)
             .select_from(Project)
             .outerjoin(MaxProjectConfig, MaxProjectConfig.project_id == Project.id)
             .outerjoin(MaxIntegration, MaxIntegration.project_id == Project.id)
@@ -894,9 +894,8 @@ async def get_max_readiness(
             .execution_options(populate_existing=True)
         )
     ).one_or_none()
-    record, bot_id, bot_verified_at = binding if binding is not None else (None, None, None)
+    record, integration = binding if binding is not None else (None, None)
     config = MaxProjectConfigPayload.model_validate(record.config) if record else None
-    max_url_confirmed = bool(config and config.max_url_attached)
     try:
         deployment = await orchestrator_client.get_deploy(project.id)
     except Exception:
@@ -932,6 +931,13 @@ async def get_max_readiness(
     # supersedes the last attempt, including a historical success.
     has_active = "active_publication" in deployment
     live = (deployment.get("active_publication") or {}) if has_active else deployment
+    live_url = str(live.get("prod_url") or "").rstrip("/")
+    confirmed_bot = (
+        integration.bot_id
+        if integration and integration.status == "active" and integration.launch_verified_at
+        and live_url and integration.app_url == live_url
+        else None
+    )
     published = False
     if current_snapshot and live.get("prod_url") and (has_active or live.get("phase") == "done"):
         if has_active or exact_version:
@@ -997,7 +1003,7 @@ async def get_max_readiness(
         MaxReadinessItem(
             id="bot",
             label="Безопасный доступ MAX подключён",
-            done=bool(bot_verified_at),
+            done=bool(integration and integration.verified_at),
             action="Подключить безопасный вход",
         ),
         MaxReadinessItem(
@@ -1008,9 +1014,9 @@ async def get_max_readiness(
         ),
         MaxReadinessItem(
             id="max_url",
-            label="URL приложения привязан в кабинете MAX",
-            done=max_url_confirmed,
-            action="Подтвердить привязку",
+            label="Приложение открывалось через MAX",
+            done=bool(confirmed_bot),
+            action="Открыть приложение в MAX",
         ),
     ]
     done = sum(item.done for item in items)
@@ -1018,7 +1024,7 @@ async def get_max_readiness(
         ready_to_launch=done == len(items),
         progress=round(done / len(items) * 100),
         items=items,
-        max_url_bot_id=bot_id if max_url_confirmed else None,
+        max_url_bot_id=confirmed_bot,
         publication_migration=migration,
     )
 

@@ -134,8 +134,7 @@ it("waits for deployment details before announcing the already-ready version as 
 });
 
 it.each([
-  ["a confirmed release with a verified bot and no webhook", release, { ...connectedBot, status: "verified", app_url: null, webhook_url: null, published_at: null }],
-  ["a confirmed release with an older webhook address", release, { ...connectedBot, app_url: "https://old.example.com" }],
+  ["a confirmed release with the current bot", release, connectedBot],
   ["a legacy release without a deploy URL", { ...release, prod_url: null }, { ...connectedBot, deep_link: null }],
 ] as const)("opens the mini app in MAX for %s and keeps its HTTPS address", async (_name, deploy, integration) => {
   api.readiness.mockResolvedValue(readiness(true));
@@ -161,6 +160,8 @@ it("waits for fresh integration and address confirmation before using a cached M
 it.each([
   ["the MAX address has not been confirmed", false, connectedBot],
   ["the confirmed address belongs to the previous bot", true, { ...connectedBot, bot_id: "2", deep_link: "https://max.ru/New_bot" }],
+  ["the webhook belongs to another address", true, { ...connectedBot, app_url: "https://old.example.com" }],
+  ["the bot has no active webhook", true, { ...connectedBot, status: "verified", app_url: null }],
   ["the bot connection is invalid", true, { ...connectedBot, status: "error" }],
   ["the bot link points outside MAX", true, { ...connectedBot, deep_link: "https://max.ru@other.example/Example_bot" }],
   ["the legacy bot name is invalid", true, { ...connectedBot, deep_link: null, bot_username: "Example_bot?redirect=elsewhere" }],

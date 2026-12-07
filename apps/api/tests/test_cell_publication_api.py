@@ -279,6 +279,26 @@ async def test_deploy_wire_preserves_active_projection_and_legacy_absence(
     assert "private-token" not in response.text
 
 
+def mock_verified_publication(value, integration, monkeypatch):
+    integration.status = "active"
+    integration.bot_id = "42"
+    integration.app_url = "https://qa.example.test"
+    integration.webhook_url = f"{integration.app_url}/api/max/webhook"
+    integration.published_at = integration.launch_verified_at = datetime.now(UTC)
+    monkeypatch.setattr(
+        orchestrator_client,
+        "get_deploy",
+        AsyncMock(
+            return_value={
+                "phase": "done",
+                "prod_url": integration.app_url,
+                "snapshot_id": str(value["snapshot"].id),
+                "commit_sha": value["snapshot"].commit_sha,
+            }
+        ),
+    )
+
+
 @pytest.mark.parametrize("explicit_empty_brief", [False, True])
 async def test_launch_ready_without_optional_app_brief(
     client,
@@ -286,7 +306,7 @@ async def test_launch_ready_without_optional_app_brief(
     monkeypatch,
     explicit_empty_brief,
 ):
-    value, _ = await seed(db_session)
+    value, integration = await seed(db_session)
     project = value["project"]
     record = await db_session.get(MaxProjectConfig, project.id)
     config = {
@@ -296,24 +316,12 @@ async def test_launch_ready_without_optional_app_brief(
         "operator": {"legal_name": "QA owner"},
         "support": {"email": "qa@example.com"},
         "legal": {"terms_accepted": True},
-        "max_url_attached": True,
     }
     if explicit_empty_brief:
         config.update(audience="", primary_action="", features=[], content=[], style="brand")
     record.config = config
+    mock_verified_publication(value, integration, monkeypatch)
     await db_session.commit()
-    monkeypatch.setattr(
-        orchestrator_client,
-        "get_deploy",
-        AsyncMock(
-            return_value={
-                "phase": "done",
-                "prod_url": "https://qa.example.test",
-                "snapshot_id": str(value["snapshot"].id),
-                "commit_sha": value["snapshot"].commit_sha,
-            }
-        ),
-    )
 
     readiness = await client.get(f"/api/projects/{project.id}/max/readiness")
 
@@ -367,23 +375,12 @@ async def test_launch_never_asks_for_owner_requisites(
 ):
     """An account is an email and a password; the business behind a bot is
     verified by MAX. Empty owner/support fields block nothing."""
-    value, _ = await seed(db_session)
+    value, integration = await seed(db_session)
     project = value["project"]
     record = await db_session.get(MaxProjectConfig, project.id)
-    record.config = {**record.config, "max_url_attached": True, **override}
+    record.config = {**record.config, **override}
+    mock_verified_publication(value, integration, monkeypatch)
     await db_session.commit()
-    monkeypatch.setattr(
-        orchestrator_client,
-        "get_deploy",
-        AsyncMock(
-            return_value={
-                "phase": "done",
-                "prod_url": "https://qa.example.test",
-                "snapshot_id": str(value["snapshot"].id),
-                "commit_sha": value["snapshot"].commit_sha,
-            }
-        ),
-    )
 
     readiness = await client.get(f"/api/projects/{project.id}/max/readiness")
     assert readiness.status_code == 200, readiness.text
@@ -420,23 +417,12 @@ async def test_launch_requires_explicit_document_acceptance(
     blocked_item,
     check,
 ):
-    value, _ = await seed(db_session)
+    value, integration = await seed(db_session)
     project = value["project"]
     record = await db_session.get(MaxProjectConfig, project.id)
-    record.config = {**record.config, "max_url_attached": True, **override}
+    record.config = {**record.config, **override}
+    mock_verified_publication(value, integration, monkeypatch)
     await db_session.commit()
-    monkeypatch.setattr(
-        orchestrator_client,
-        "get_deploy",
-        AsyncMock(
-            return_value={
-                "phase": "done",
-                "prod_url": "https://qa.example.test",
-                "snapshot_id": str(value["snapshot"].id),
-                "commit_sha": value["snapshot"].commit_sha,
-            }
-        ),
-    )
 
     if check == "readiness":
         readiness = await client.get(f"/api/projects/{project.id}/max/readiness")

@@ -43,10 +43,14 @@ async def _owned_project(
     return project
 
 
-async def _integration(session: SessionDep, project_id: UUID) -> MaxIntegration | None:
-    return (
-        await session.execute(select(MaxIntegration).where(MaxIntegration.project_id == project_id))
-    ).scalar_one_or_none()
+async def _integration(
+    session: SessionDep, project_id: UUID, *, lock: bool = False,
+) -> MaxIntegration | None:
+    query = select(MaxIntegration).where(MaxIntegration.project_id == project_id)
+    if lock:
+        # Serialize binding changes with the first signed launch receipt.
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return (await session.execute(query)).scalar_one_or_none()
 
 
 async def _clear_max_url_confirmation(session: SessionDep, project_id: UUID) -> bool:
@@ -110,6 +114,7 @@ def _public(project: Project, integration: MaxIntegration | None) -> MaxIntegrat
         deep_link=_deep_link(integration),
         last_error=integration.last_error,
         verified_at=integration.verified_at,
+        launch_verified_at=integration.launch_verified_at,
         published_at=integration.published_at,
     )
 
@@ -174,7 +179,7 @@ async def connect_max(
 
     # Preserve the existing public lifecycle's advisory-before-row lock order.
     project = await _owned_project(session, project_id, current_user.id, lock=True)
-    integration = await _integration(session, project_id)
+    integration = await _integration(session, project_id, lock=True)
     previous_bot_id = integration.bot_id if integration is not None else None
     now = datetime.now(UTC)
     if integration is None:
@@ -207,11 +212,13 @@ async def connect_max(
                     raise _map_client_error(exc) from exc
             integration.bot_token_enc = encrypt_strong(token)
             integration.webhook_secret_enc = encrypt_strong(secrets.token_urlsafe(32))
+            integration.launch_verified_at = None
             integration.app_url = None
             integration.webhook_url = None
             integration.published_at = None
 
     if previous_bot_id != bot_id:
+        integration.launch_verified_at = None
         await _clear_max_url_confirmation(session, project.id)
     integration.bot_id = bot_id
     integration.bot_name = bot.name
@@ -236,7 +243,7 @@ async def verify_max(
     _require_max_project(project)
     await _lock_public_cell_auth(session, project)
     project = await _owned_project(session, project_id, current_user.id, lock=True)
-    integration = await _integration(session, project_id)
+    integration = await _integration(session, project_id, lock=True)
     if integration is None:
         raise ApiError(
             "max_integration_not_found",
@@ -252,6 +259,7 @@ async def verify_max(
         raise _map_client_error(exc) from exc
     bot_id = _validated_bot_id(bot)
     if integration.bot_id != bot_id:
+        integration.launch_verified_at = None
         await _clear_max_url_confirmation(session, project.id)
     integration.bot_id = bot_id
     integration.bot_name = bot.name
@@ -272,7 +280,7 @@ async def activate_max(
     _require_max_project(project)
     await _lock_public_cell_auth(session, project)
     project = await _owned_project(session, project_id, current_user.id, lock=True)
-    integration = await _integration(session, project_id)
+    integration = await _integration(session, project_id, lock=True)
     if integration is None:
         raise ApiError(
             "max_integration_not_found",
@@ -297,6 +305,7 @@ async def activate_max(
     try:
         if integration.webhook_url and integration.webhook_url != webhook_url:
             await max_client.unsubscribe(token, integration.webhook_url)
+            integration.launch_verified_at = None
             integration.app_url = None
             integration.webhook_url = None
         if not await max_client.has_subscription(token, webhook_url):
@@ -306,6 +315,8 @@ async def activate_max(
         integration.last_error = str(exc)[:500]
         await session.commit()
         raise _map_client_error(exc) from exc
+    if integration.app_url != app_url:
+        integration.launch_verified_at = None
     integration.app_url = app_url
     integration.webhook_url = webhook_url
     integration.status = "active"
@@ -326,7 +337,7 @@ async def disconnect_max(
     project = await _owned_project(session, project_id, current_user.id)
     await _lock_public_cell_auth(session, project)
     project = await _owned_project(session, project_id, current_user.id, lock=True)
-    integration = await _integration(session, project_id)
+    integration = await _integration(session, project_id, lock=True)
     # Fail closed if public session invalidation cannot be confirmed. The
     # integration remains persisted so the same disconnect can be retried.
     await _sync_public_cell_auth(session, project, None)

@@ -45,7 +45,9 @@ async def collect_event(
         session, project_id, "", request, **({"business_analytics": True} if business else {}),
     )
     await record_event(
-        session, project_id, context.max_user_id, payload.event_id, payload.kind, payload.event_type
+        session, project_id, context.max_user_id,
+        payload.event_id, payload.kind, payload.event_type,
+        pending_launch=context.pending_launch if core else None,
     )
     return Response(status_code=204)
 

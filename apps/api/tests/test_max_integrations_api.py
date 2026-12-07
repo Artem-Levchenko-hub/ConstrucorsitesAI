@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import UUID
 
 import httpx
@@ -8,6 +9,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.account_fixture import register_verified_account
+from yleum_api.models.max_integration import MaxIntegration
 from yleum_api.models.project import Project
 from yleum_api.routers import projects as projects_router
 from yleum_api.services import max_client, orchestrator_client
@@ -57,6 +59,7 @@ async def _register_and_create(
 
 
 async def test_max_connection_activation_and_disconnect_never_expose_secrets(
+    db_session: AsyncSession,
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -115,7 +118,7 @@ async def test_max_connection_activation_and_disconnect_never_expose_secrets(
     assert confirmed_config["config"]["max_url_attached"] is True
     readiness = await client.get(f"/api/projects/{project_id}/max/readiness")
     assert readiness.status_code == 200
-    assert readiness.json()["max_url_bot_id"] == body["bot_id"]
+    assert readiness.json()["max_url_bot_id"] is None  # A manual flag is not a signed launch.
 
     rotated = await client.post(
         f"/api/projects/{project_id}/integrations/max/connect",
@@ -139,9 +142,24 @@ async def test_max_connection_activation_and_disconnect_never_expose_secrets(
     assert "token" not in active
     assert "secret" not in active
 
+    await db_session.execute(
+        update(MaxIntegration).where(MaxIntegration.project_id == UUID(project_id))
+        .values(launch_verified_at=datetime.now(UTC))
+    )
+    await db_session.commit()
+    same = await client.post(f"/api/projects/{project_id}/integrations/max/activate")
+    assert same.json()["launch_verified_at"]
+
+    async def moved(_project_id):
+        return {"phase": "done", "prod_url": "https://new.example.com"}
+
+    monkeypatch.setattr(orchestrator_client, "get_deploy", moved)
+    changed = await client.post(f"/api/projects/{project_id}/integrations/max/activate")
+    assert changed.json()["launch_verified_at"] is None
+
     disconnected = await client.delete(f"/api/projects/{project_id}/integrations/max")
     assert disconnected.status_code == 204
-    assert unsubscribed == ["https://max-project.example.com/api/max/webhook"]
+    assert unsubscribed == [active["webhook_url"], "https://new.example.com/api/max/webhook"]
     readiness = await client.get(f"/api/projects/{project_id}/max/readiness")
     assert readiness.status_code == 200
     assert readiness.json()["max_url_bot_id"] is None

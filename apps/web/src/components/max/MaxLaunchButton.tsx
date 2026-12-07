@@ -81,7 +81,7 @@ export function MaxLaunchButton({ projectId }: { projectId: string }) {
   if (canCheck && technicalReady && !maxUrlReady && !launch.isPending && !launch.isError && guard === "none") {
     return (
       <div className="rounded-xl border border-warning/25 bg-warning/[0.06] px-3 py-2.5 text-center text-[11px] leading-4 text-fg-secondary">
-        Вставьте HTTPS-адрес в кабинете MAX, затем подтвердите это в настройках.
+        Сохраните адрес в кабинете MAX и откройте приложение через бота.
       </div>
     );
   }

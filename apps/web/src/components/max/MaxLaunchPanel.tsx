@@ -1,18 +1,18 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, ChevronRight, CircleAlert, Copy, ExternalLink, Loader2, Plug, X } from "lucide-react";
+import { Bot, ChevronRight, CircleAlert, ExternalLink, Loader2, Plug, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { getMaxIntegration } from "@/lib/api/max-integration";
 import { getMaxReadiness } from "@/lib/api/max-studio";
 import { getLastDeploy } from "@/lib/api/runtime";
-import type { DeployPhase, MaxIntegration, Project } from "@/lib/api/types";
-import { getMaxJourney } from "@/lib/max-journey";
+import type { DeployPhase, Project } from "@/lib/api/types";
+import { getMaxJourney, getMaxJourneyItemHref } from "@/lib/max-journey";
 import { isMaxDeployActive } from "@/lib/max-launch-state";
-import { copyMaxLaunchUrl } from "@/lib/max-launch-steps";
+import { getMaxMiniAppUrl, httpsAddress, publishedMaxAddress } from "@/lib/max-integration-flow";
+import { MaxAddressSetup } from "./MaxAddressSetup";
 import { type HeartbeatWatch, heartbeatStale, formatElapsed, observeHeartbeat, publicationBytesLabel, publicationElapsedMs, publicationFailureText, publicationStageLabel } from "@/lib/max-publication-progress";
 import { useMaxPublicationGuard } from "@/hooks/useMaxPublicationGuard";
 import { guardedMaxReadiness } from "@/lib/max-publication-guard";
@@ -30,18 +30,6 @@ import "./max-launch-page.css";
 
 const ACTIVE_PHASES = new Set<DeployPhase>(["queued", "building", "pushing", "swapping", "cancelling"]);
 const TERMINAL_PHASES = new Set<DeployPhase>(["done", "failed", "cancelled"]);
-
-function getMaxMiniAppUrl(integration: MaxIntegration | undefined): string | null {
-  if (!integration?.connected || !integration.eligible) return null;
-  if (integration.status !== "verified" && integration.status !== "active") return null;
-
-  // The API currently returns the bot's profile URL. Older responses may only
-  // have the username verified by MAX. Only link to a plain MAX bot path.
-  const botName = integration.deep_link == null
-    ? /^([a-zA-Z0-9_-]+)$/.exec(integration.bot_username ?? "")?.[1]
-    : /^https:\/\/max\.ru\/([a-zA-Z0-9_-]+)(?:\?startapp)?$/.exec(integration.deep_link)?.[1];
-  return botName ? `https://max.ru/${botName}?startapp` : null;
-}
 
 export function MaxLaunchPanel({ project, onClose, standalone = false, moduleHref }: {
   project: Pick<Project, "id" | "name" | "template">; onClose?: () => void; standalone?: boolean; moduleHref?: string;
@@ -99,13 +87,13 @@ export function MaxLaunchPanel({ project, onClose, standalone = false, moduleHre
   const migrationPending = !busyDeploy && !stateError && (guard === "migration_required" || Boolean(effectiveReadiness?.publication_migration));
   const [migrationReviewOpen, setMigrationReviewOpen] = useState(false);
   const maxIntegration = integration.isSuccess ? integration.data : undefined;
-  const productionUrl = published ? deploy.data?.prod_url ?? maxIntegration?.app_url ?? null : null;
+  const productionUrl = published ? publishedMaxAddress(deploy.data, maxIntegration?.app_url) : null;
   const maxAddressConfirmed = items.find(item => item.id === "max_url")?.done === true;
   const confirmedBotId = effectiveReadiness?.max_url_bot_id;
-  const botActive = maxIntegration?.status === "active" && maxIntegration.app_url === productionUrl;
+  const botActive = maxIntegration?.status === "active" && httpsAddress(maxIntegration.app_url) === productionUrl;
   const activationRun = moduleHref && published && !botActive && maxIntegration?.connected
     && deploy.data?.phase === "done" ? deploy.data.run_id : null;
-  const maxLaunchReady = (!moduleHref || botActive) && maxAddressConfirmed && productionUrl && integration.isFetchedAfterMount && readiness.isFetchedAfterMount
+  const maxLaunchReady = botActive && maxAddressConfirmed && productionUrl && integration.isFetchedAfterMount && readiness.isFetchedAfterMount
     && confirmedBotId && confirmedBotId === maxIntegration?.bot_id;
   const maxMiniAppUrl = maxLaunchReady ? getMaxMiniAppUrl(maxIntegration) : null;
   const openUrl = maxMiniAppUrl ?? productionUrl;
@@ -118,16 +106,6 @@ export function MaxLaunchPanel({ project, onClose, standalone = false, moduleHre
     : published ? "Приложение опубликовано"
     : failed ? "Публикация не завершилась"
     : currentStage?.id === "publish" ? "Всё готово к публикации" : currentStage?.label ?? "Проверьте готовность";
-
-  async function copyUrl() {
-    if (!productionUrl) return;
-    const copied = await copyMaxLaunchUrl(productionUrl);
-    if (copied) toast.success("Ссылка на приложение скопирована");
-    else toast.error("Не удалось скопировать ссылку", { description: "Скопируйте адрес вручную." });
-  }
-  function openMaxCabinet(event: React.MouseEvent<HTMLAnchorElement>) {
-    event.preventDefault(); void copyUrl(); window.open("https://business.max.ru/", "_blank", "noopener,noreferrer");
-  }
 
   return (
     <aside data-product-shell data-max-studio data-testid="max-launch-panel" className={`max-launch-panel max-studio-launch${standalone ? " max-studio-launch-standalone max-launch-page" : ""}`}>
@@ -163,8 +141,9 @@ export function MaxLaunchPanel({ project, onClose, standalone = false, moduleHre
             {!standalone && <Button asChild variant="outline"><Link href={`/max/${project.id}`} onClick={onClose}>{published ? "Подготовить обновление" : "В редактор"}</Link></Button>}
           </div>
           {activationRun && activate.isError && <p role="alert">{getMaxLaunchErrorDescription(activate.error)}</p>}
-          {productionUrl && <div className="max-launch-address"><span data-testid="max-launch-app-url" title={productionUrl}>{productionUrl}</span><Button variant="ghost" size="icon" aria-label="Скопировать адрес приложения" onClick={() => void copyUrl()}><Copy className="size-4" /></Button></div>}
-          {published && !activationRun && !maxAddressConfirmed && <div className="max-launch-notice"><p>Добавьте адрес в кнопку приложения в кабинете MAX, затем подтвердите его в «Подключениях».</p><a href="https://business.max.ru/" target="_blank" rel="noreferrer" onClick={openMaxCabinet} data-testid="max-open-business-cabinet">Открыть кабинет MAX ↗</a><Link href={`/max/${project.id}/integrations`}>Подтвердить адрес</Link></div>}
+          {published && !moduleHref && !botActive && <Link href={getMaxJourneyItemHref(project.id, "max_url")}>Настроить подключение бота</Link>}
+          {productionUrl && <MaxAddressSetup key={productionUrl + maxIntegration?.bot_id} url={productionUrl}
+            bot={maxIntegration} state={maxLaunchReady ? "verified" : botActive ? "waiting" : "address"} />}
         </section>
         <MaxPublicationRequirements moduleHref={moduleHref} published={published} projectId={project.id} items={items} status={readiness.isError ? "error" : available ? "ready" : "loading"} promotedId={published || busyDeploy ? null : currentStage?.id ?? null} />
         {!standalone && <section aria-label="Другие разделы проекта" data-testid="max-launch-actions" className="max-launch-options">

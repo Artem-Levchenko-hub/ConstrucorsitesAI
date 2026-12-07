@@ -31,7 +31,7 @@ from yleum_api.core.config import get_settings
 
 _VERSIONS = Path(__file__).resolve().parent.parent / "migrations" / "versions"
 _API_ROOT = Path(__file__).resolve().parents[1]
-_CURRENT_HEAD = "0114_attempt_project_deleted"
+_CURRENT_HEAD = "0115_max_launch_verified"
 _RECOVERY_REVISION = "0088_generation_recovery_effects"
 # Migrations use either bare (`revision = "x"`) or annotated
 # (`revision: str = "x"`, `down_revision: Union[str, None] = "x"`) declarations —
@@ -208,7 +208,8 @@ def test_security_and_analytics_extend_the_only_migration_head() -> None:
     downs = {down for down in chain.values() if down is not None}
     heads = sorted(revision for revision in chain if revision not in downs)
     assert heads == [_CURRENT_HEAD]
-    assert chain[_CURRENT_HEAD] == "0113_max_module_projects"
+    assert chain[_CURRENT_HEAD] == "0114_attempt_project_deleted"
+    assert chain["0114_attempt_project_deleted"] == "0113_max_module_projects"
     assert chain["0113_max_module_projects"] == "0112_max_booking_solution"
     assert chain["0112_max_booking_solution"] == "0111_max_owner_chat_question"
     assert chain["0111_max_owner_chat_question"] == "0110_studio_activity"

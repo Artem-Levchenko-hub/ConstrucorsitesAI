@@ -11,6 +11,7 @@ import time
 from asyncio import timeout
 from contextlib import nullcontext
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal, cast
 from urllib.parse import parse_qsl, urlsplit
@@ -121,6 +122,7 @@ class RuntimeContext:
     project_id: UUID
     max_user_id: int
     same_origin: bool = False
+    pending_launch: tuple[UUID, datetime] | None = None
 
 
 class RuntimeConsentRequest(BaseModel):
@@ -263,7 +265,13 @@ async def _runtime_context(
             "Не удалось подтвердить запуск приложения из MAX",
             status.HTTP_401_UNAUTHORIZED,
         ) from exc
-    return RuntimeContext(project_id=project_id, max_user_id=max_user_id, same_origin=same_origin)
+    pending_launch = None
+    if assertion and not business_analytics and max_integration.launch_verified_at is None:
+        pending_launch = (max_integration.id, max_integration.updated_at)
+    return RuntimeContext(
+        project_id=project_id, max_user_id=max_user_id, same_origin=same_origin,
+        pending_launch=pending_launch,
+    )
 
 
 async def _connections(session: SessionDep, project_id: UUID) -> dict[str, AccountIntegration]:

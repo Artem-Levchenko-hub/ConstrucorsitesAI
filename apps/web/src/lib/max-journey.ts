@@ -82,7 +82,7 @@ const STAGE_DEFINITIONS: Array<{
     id: "max",
     label: "Подключение в MAX",
     shortLabel: "MAX",
-    description: "Добавьте ссылку на приложение в настройках бота MAX. Покажем, куда её вставить.",
+    description: "Сохраните ссылку в настройках бота и откройте приложение в MAX. Yleum проверит вход автоматически.",
     itemIds: ["max_url"],
     suffix: "/integrations",
     actionLabel: "Подключить в MAX",

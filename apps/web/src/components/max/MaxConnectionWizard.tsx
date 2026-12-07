@@ -1,39 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Bot, Check, ChevronDown, Copy, ExternalLink, KeyRound, Loader2, Rocket, Smartphone } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Check, ChevronDown, ExternalLink, KeyRound, Loader2, Rocket, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   activateMaxIntegration, connectMaxIntegration, disconnectMaxIntegration, getMaxIntegration, verifyMaxIntegration,
 } from "@/lib/api/max-integration";
-import { getMaxProjectConfig, saveMaxUrlAttached } from "@/lib/api/max-studio";
 import { getLastDeploy } from "@/lib/api/runtime";
-import type { DeployStatus, MaxIntegration } from "@/lib/api/types";
-import { canActivateMaxWebhook } from "@/lib/max-integration-flow";
-import { copyMaxLaunchUrl } from "@/lib/max-launch-steps";
+import type { MaxIntegration } from "@/lib/api/types";
+import { httpsAddress, publishedMaxAddress } from "@/lib/max-integration-flow";
+import { MaxAddressSetup } from "./MaxAddressSetup";
 import { ApiError } from "@/lib/api/client";
 
 const steps = ["Бот", "Подключение", "Публикация", "Адрес в MAX"];
-
-type AddressBinding = { url: string; botId: string };
-type AddressState = AddressBinding & { proof: "historical" | "pending" | "confirmed" };
-
-function matchesBinding(saved: AddressBinding | null, current: AddressBinding | null) {
-  return Boolean(saved && current && saved.url === current.url && saved.botId === current.botId);
-}
-
-function httpsAddress(value: string | null | undefined) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password ? value : null;
-  } catch {
-    return null;
-  }
-}
 
 export function MaxConnectionWizard({ projectId, onNavigate, onBusyChange }: {
   projectId: string;
@@ -43,30 +25,29 @@ export function MaxConnectionWizard({ projectId, onNavigate, onBusyChange }: {
   const qc = useQueryClient();
   const [botPrepared, setBotPrepared] = useState(false);
   const [token, setToken] = useState("");
-  const [addressState, setAddressState] = useState<AddressState | null>(null);
-  const addressSummary = useRef<HTMLElement>(null);
-  const [copyNotice, setCopyNotice] = useState("");
   const [disconnectRequested, setDisconnectRequested] = useState(false);
   const [maintenanceNotice, setMaintenanceNotice] = useState("");
   const integrationKey = ["max-integration", projectId];
   const configKey = ["max-config", projectId];
-  const integration = useQuery({ queryKey: integrationKey, queryFn: () => getMaxIntegration(projectId), retry: false, refetchOnMount: "always" });
-  const config = useQuery({ queryKey: configKey, queryFn: () => getMaxProjectConfig(projectId), retry: false, refetchOnMount: "always" });
+  const integration = useQuery({
+    queryKey: integrationKey, queryFn: () => getMaxIntegration(projectId), retry: false, refetchOnMount: "always",
+    refetchInterval: query => query.state.data?.status === "active" && !query.state.data.launch_verified_at ? 10_000 : false,
+  });
   const deploy = useQuery({
     queryKey: ["deploy", projectId], queryFn: () => getLastDeploy(projectId), retry: false,
+    refetchOnMount: "always",
     refetchInterval: query => ["queued", "building", "pushing", "swapping", "cancelling"].includes(query.state.data?.phase ?? "") && query.state.data?.run_id ? 1_500 : false,
   });
-  const dataReady = integration.isSuccess && integration.isFetchedAfterMount && config.isSuccess && config.isFetchedAfterMount && deploy.isSuccess;
+  const dataReady = integration.isSuccess && integration.isFetchedAfterMount && deploy.isSuccess && deploy.isFetchedAfterMount;
   const data = integration.data;
   const connected = dataReady && data?.eligible && data.connected && (data.status === "verified" || data.status === "active");
-  const productionUrl = dataReady ? httpsAddress(deploy.data.prod_url ?? data?.app_url) : null;
+  const productionUrl = dataReady ? publishedMaxAddress(deploy.data, data?.app_url) : null;
   const step = connected ? productionUrl ? 4 : 3 : botPrepared || data?.connected ? 2 : 1;
-  const binding = productionUrl && data?.bot_id ? { url: productionUrl, botId: data.bot_id } : null;
-  const currentBinding = matchesBinding(addressState, binding);
-  if (binding && !currentBinding) {
-    setAddressState({ ...binding, proof: addressState ? "pending" : "historical" });
-  }
-  const confirmed = currentBinding && addressState?.proof === "confirmed" && config.data?.config.max_url_attached;
+  const active = step === 4 && data?.status === "active" && httpsAddress(data.app_url) === productionUrl;
+  const configured = active && Boolean(data?.launch_verified_at);
+  useEffect(() => {
+    if (configured) void qc.invalidateQueries({ queryKey: ["max-readiness", projectId] });
+  }, [configured, projectId, qc]);
 
   function refreshIntegration() {
     void qc.invalidateQueries({ queryKey: integrationKey });
@@ -105,48 +86,17 @@ export function MaxConnectionWizard({ projectId, onNavigate, onBusyChange }: {
     onSuccess: () => {
       qc.setQueryData<MaxIntegration>(integrationKey, previous => previous && ({
         ...previous, connected: false, status: "disconnected", bot_id: null, bot_name: null, bot_username: null,
-        app_url: null, webhook_url: null, deep_link: null, last_error: null, verified_at: null, published_at: null,
+        launch_verified_at: null, app_url: null, webhook_url: null, deep_link: null, last_error: null, verified_at: null, published_at: null,
       }));
       refreshBinding();
       setToken(""); setBotPrepared(false);
-      setAddressState(current => current && { ...current, proof: "pending" });
       setDisconnectRequested(false); setMaintenanceNotice("");
     },
   });
-  const confirmUrl = useMutation({
-    mutationFn: async ({ url, botId }: AddressBinding) => {
-      await fetch(url, { method: "GET", mode: "no-cors", cache: "no-store" });
-      const latestDeploy = qc.getQueryState<DeployStatus>(["deploy", projectId]);
-      const latestIntegration = qc.getQueryState<MaxIntegration>(integrationKey);
-      const currentUrl = httpsAddress(latestDeploy?.data?.prod_url ?? latestIntegration?.data?.app_url);
-      if (latestDeploy?.status !== "success" || latestIntegration?.status !== "success" || currentUrl !== url || latestIntegration.data?.bot_id !== botId) {
-        throw new Error("Адрес или бот изменился. Проверьте подключение и подтвердите адрес заново.");
-      }
-      return saveMaxUrlAttached(projectId, true, botId);
-    },
-    onSuccess: (result, savedBinding) => {
-      qc.setQueryData(configKey, result);
-      void qc.invalidateQueries({ queryKey: ["max-readiness", projectId] });
-      if (result.config.max_url_attached) {
-        setAddressState(current => matchesBinding(current, savedBinding)
-          ? { ...savedBinding, proof: "confirmed" }
-          : current);
-      }
-    },
-    onError: error => {
-      if (error instanceof ApiError && error.details?.reason === "max_bot_binding_changed") {
-        refreshBinding();
-      }
-    },
-  });
-  const busy = connect.isPending || verify.isPending || activate.isPending || disconnect.isPending || confirmUrl.isPending;
+  const busy = connect.isPending || verify.isPending || activate.isPending || disconnect.isPending;
   useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
   useEffect(() => () => { onBusyChange?.(false); }, [onBusyChange]);
-  useEffect(() => {
-    const summary = addressSummary.current;
-    if (confirmed && summary && !summary.closest("details")?.open) summary.focus();
-  }, [confirmed]);
-  const activationReady = connected && Boolean(httpsAddress(data?.app_url)) && canActivateMaxWebhook(data);
+  const activationReady = connected && Boolean(productionUrl);
 
   function resetMaintenance() {
     setMaintenanceNotice(""); verify.reset(); activate.reset(); disconnect.reset(); connect.reset();
@@ -168,30 +118,14 @@ export function MaxConnectionWizard({ projectId, onNavigate, onBusyChange }: {
   );
   const cabinetLink = <a className="max-connect-cabinet" href="https://business.max.ru/" target="_blank" rel="noreferrer">Открыть кабинет MAX <ExternalLink aria-hidden="true" /></a>;
 
-  if (integration.isError || config.isError || deploy.isError) {
-    return <div className="max-connect-state" role="alert"><h2>Не удалось загрузить подключение</h2><p>Повторите проверку, чтобы получить актуальные данные.</p><Button onClick={() => { void integration.refetch(); void config.refetch(); void deploy.refetch(); }}>Повторить</Button></div>;
+  if (integration.isError || deploy.isError) {
+    return <div className="max-connect-state" role="alert"><h2>Не удалось загрузить подключение</h2><p>Повторите проверку, чтобы получить актуальные данные.</p><Button onClick={() => { void integration.refetch(); void deploy.refetch(); }}>Повторить</Button></div>;
   }
   if (!dataReady || !data) return <div className="max-connect-state" role="status"><Loader2 className="animate-spin" aria-hidden="true" />Загружаем настройки MAX…</div>;
   if (!data.eligible) return <div className="max-connect-state"><h2>Подключение MAX недоступно для этого проекта</h2><p>Откройте проект мини-приложения MAX.</p></div>;
 
-  const configured = step === 4 && config.data.config.max_url_attached && currentBinding && addressState?.proof !== "pending";
-  const addressForm = productionUrl && <>
-    {configured && !confirmed && <p className="max-connect-hint">Адрес подтверждали ранее. Если он изменился, сохраните новый адрес в MAX и подтвердите здесь.</p>}
-    <div className="max-connect-address"><code>{productionUrl}</code><Button variant="outline" onClick={async () => {
-      const copied = await copyMaxLaunchUrl(productionUrl);
-      setCopyNotice(copied ? "Адрес скопирован" : "Не удалось скопировать. Выделите адрес и скопируйте его вручную.");
-    }}><Copy aria-hidden="true" />Скопировать адрес</Button></div>
-    {copyNotice && <p className="max-connect-hint" role="status">{copyNotice}</p>}
-    <p className="max-connect-instructions">Сохраните адрес в настройках нужного бота.</p>
-    <p className="max-connect-path">Чат-боты → ⋮ у нужного бота → Настройки → Мини-приложение → Введите ссылку → Сохранить</p>
-    {cabinetLink}
-    {confirmUrl.isError && <p role="alert" className="max-connect-error">Не удалось сохранить подтверждение. Проверьте адрес и соединение, затем повторите попытку.</p>}
-    <div className="max-connect-primary">
-      <Button disabled={busy || !binding} onClick={() => { if (connected && binding) confirmUrl.mutate(binding); }}>
-        {confirmUrl.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}Я сохранил адрес в MAX
-      </Button>
-    </div>
-  </>;
+  const addressForm = productionUrl && <MaxAddressSetup key={productionUrl + data.bot_id}
+    url={productionUrl} bot={data} state={configured ? "address" : "waiting"} />;
   const botSettings = data.connected && <details className="max-connect-advanced max-connect-disclosure">
     <summary>
       <span className="max-connect-bot-name">{data.bot_name || data.bot_username || "Бот MAX"}</span>
@@ -228,10 +162,10 @@ export function MaxConnectionWizard({ projectId, onNavigate, onBusyChange }: {
       </ol>}
       {configured ? <div className="max-connect-step">
         <details className="max-connect-address-settings max-connect-disclosure">
-          <summary ref={addressSummary}><span>Адрес приложения в MAX</span><ChevronDown className="max-connect-chevron" aria-hidden="true" /></summary>
+          <summary><span>Адрес приложения в MAX</span><ChevronDown className="max-connect-chevron" aria-hidden="true" /></summary>
           {addressForm}
         </details>
-        {confirmed && <p role="status" className="max-connect-success">Подтверждение сохранено</p>}
+        <p role="status" className="max-connect-success">Вход через MAX подтверждён</p>
       </div> : <section className="max-connect-step" aria-labelledby="max-connect-step-title">
         {step === 1 && <>
           <h2 id="max-connect-step-title">Создайте бота в MAX</h2>
@@ -263,10 +197,11 @@ export function MaxConnectionWizard({ projectId, onNavigate, onBusyChange }: {
         </>}
         {step === 4 && productionUrl && <>
           <h2 id="max-connect-step-title">Добавьте адрес в MAX</h2>
-          <p className="max-connect-lead">{addressState?.proof === "pending"
-            ? "Проверьте адрес в настройках бота и подтвердите его заново."
-            : "Осталось указать в настройках бота, какое приложение открывать."}</p>
-          {addressForm}
+          {active ? addressForm : <>
+            <p>Сначала свяжите опубликованное приложение с ботом. Повторная публикация не нужна.</p>
+            <Button disabled={busy} onClick={() => activate.mutate()}>Завершить подключение MAX</Button>
+            {activate.isError && <p role="alert">Не удалось подключить бота. Проверьте настройки подключения.</p>}
+          </>}
         </>}
       </section>}
     </div>

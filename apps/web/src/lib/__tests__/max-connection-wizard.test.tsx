@@ -4,17 +4,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MaxConnectionWizard } from "@/components/max/MaxConnectionWizard";
 import { ApiError } from "@/lib/api/client";
-import type { DeployStatus, MaxIntegration, MaxProjectConfig } from "@/lib/api/types";
+import type { DeployStatus, MaxIntegration } from "@/lib/api/types";
 
 const api = vi.hoisted(() => ({
-  integration: vi.fn(), config: vi.fn(), deploy: vi.fn(), connect: vi.fn(), verify: vi.fn(), activate: vi.fn(),
+  integration: vi.fn(), deploy: vi.fn(), connect: vi.fn(), verify: vi.fn(), activate: vi.fn(),
   disconnect: vi.fn(), saveAttached: vi.fn(), navigate: vi.fn(), clipboard: vi.fn(), fetch: vi.fn(),
 }));
 vi.mock("@/lib/api/max-integration", () => ({
   getMaxIntegration: api.integration, connectMaxIntegration: api.connect, verifyMaxIntegration: api.verify,
   activateMaxIntegration: api.activate, disconnectMaxIntegration: api.disconnect,
 }));
-vi.mock("@/lib/api/max-studio", () => ({ getMaxProjectConfig: api.config, saveMaxUrlAttached: api.saveAttached }));
+vi.mock("@/lib/api/max-studio", () => ({ saveMaxUrlAttached: api.saveAttached }));
 vi.mock("@/lib/api/runtime", () => ({ getLastDeploy: api.deploy }));
 
 const disconnected: MaxIntegration = {
@@ -22,22 +22,13 @@ const disconnected: MaxIntegration = {
   app_url: null, webhook_url: null, deep_link: null, last_error: null, verified_at: null, published_at: null,
 };
 const connected: MaxIntegration = { ...disconnected, connected: true, status: "verified", bot_id: "current-bot", bot_name: "Мой бот" };
-const config: MaxProjectConfig = {
-  project_id: "project-1", config_version: 1, synced_snapshot_id: null, updated_at: null,
-  config: {
-    app_name: "Приложение", app_type: "custom", summary: "", audience: "", primary_action: "", features: [],
-    style: "clean", brand_colors: "", content: [], operator: { legal_name: "" },
-    support: { email: null, response_time: "" },
-    legal: { age_rating: "0+", has_sales: false, has_user_content: false, marketing_notifications: false, personal_data_consent: false, terms_accepted: false, policy_url: "" },
-    max_url_attached: false,
-  },
-};
 const deploy: DeployStatus = {
   run_id: null, phase: "idle", started_at: null, finished_at: null, prod_url: null, image_tag: null,
   error: null, detail: null, target_label: null, target_id: null, can_cancel: false, logs: [],
 };
 const published = { ...deploy, phase: "done" as const, prod_url: "https://app.example.com" };
-const confirmAddress = "Я сохранил адрес в MAX";
+const active: MaxIntegration = { ...connected, status: "active", app_url: published.prod_url, bot_username: "Test_bot" };
+const verified = { ...active, launch_verified_at: "2026-12-07T10:00:00Z" };
 
 describe("MAX connection wizard", () => {
   let root: Root;
@@ -47,7 +38,6 @@ describe("MAX connection wizard", () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     vi.resetAllMocks();
     api.integration.mockResolvedValue(disconnected);
-    api.config.mockResolvedValue(config);
     api.deploy.mockResolvedValue(deploy);
     api.clipboard.mockResolvedValue(undefined);
     api.fetch.mockResolvedValue(new Response(null, { status: 200 }));
@@ -177,170 +167,84 @@ describe("MAX connection wizard", () => {
     expectNoWrites();
   });
 
-  it("uses a single explicit address confirmation and lets the user retry", async () => {
-    api.integration.mockResolvedValue({ ...connected, app_url: published.prod_url });
+  it("copies the permanent address on the cabinet click and waits for a signed launch", async () => {
+    api.integration.mockResolvedValue(active);
     api.deploy.mockResolvedValue(published);
-    api.saveAttached.mockResolvedValue({ ...config, config: { ...config.config, max_url_attached: true } });
     await render();
-    expect(container.querySelector("h2")?.textContent).toBe("Добавьте адрес в MAX");
-    expect(button(confirmAddress)?.disabled).toBe(false);
-    await click("Скопировать адрес");
-    expect(api.clipboard).toHaveBeenCalledWith("https://app.example.com");
-    expect(container.querySelector('input[type="checkbox"]')).toBeNull();
-    expect(container.textContent).not.toContain("Что подтверждает этот шаг");
-    expectNoWrites();
-    api.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    await click(confirmAddress);
-    expect(container.querySelector('[role="alert"]')).not.toBeNull();
-    expect(api.saveAttached).not.toHaveBeenCalled();
-    await click(confirmAddress);
-    expect(api.fetch).toHaveBeenLastCalledWith("https://app.example.com", { method: "GET", mode: "no-cors", cache: "no-store" });
-    expect(api.saveAttached).toHaveBeenCalledWith("project-1", true, "current-bot");
-    expect(container.textContent).toContain("Подтверждение сохранено");
-    expect(document.activeElement?.textContent?.trim()).toBe("Адрес приложения в MAX");
-    expect(container.textContent).not.toContain("Приложение работает");
-    expect(container.textContent).not.toContain("MAX проверен");
-  });
-
-  it("only confirms the address shown at the time of the explicit click", async () => {
-    api.integration.mockResolvedValue(connected);
-    api.deploy.mockResolvedValue(published);
-    api.saveAttached.mockResolvedValue({ ...config, config: { ...config.config, max_url_attached: true } });
-    await render();
-    await act(async () => client.setQueryData(["deploy", "project-1"], { ...published, prod_url: "https://other.example.com" }));
-    await settle();
-    expect(container.querySelector("code")?.textContent).toBe("https://other.example.com");
-    expectNoWrites();
-    await click(confirmAddress);
-    expect(api.fetch).toHaveBeenCalledWith("https://other.example.com", expect.any(Object));
-    expect(api.saveAttached).toHaveBeenCalledWith("project-1", true, "current-bot");
-  });
-
-  it.each(["verified", "active"] as const)("shows a compact saved bot in status %s and keeps address actions", async status => {
-    api.integration.mockResolvedValue({ ...connected, status });
-    api.deploy.mockResolvedValue(published);
-    api.config.mockResolvedValue({ ...config, config: { ...config.config, max_url_attached: true } });
-    await render();
-
-    const summaries = Array.from(container.querySelectorAll("summary"));
-    const bot = summaries.find(summary => summary.textContent?.includes("Мой бот"));
-    const address = summaries.find(summary => summary.textContent?.trim() === "Адрес приложения в MAX");
-    expect(bot?.textContent).toContain("Бот подключён");
-    expect(bot?.closest("details")?.open).toBe(false);
-    expect(address?.closest("details")?.open).toBe(false);
-    expect(container.querySelector('ol[aria-label="Шаги подключения MAX"]')).toBeNull();
-    expect(container.textContent).not.toContain("Подтверждение сохранено");
-    expect(container.textContent).not.toContain("в сети");
-    expectNoWrites();
-
-    await act(async () => address!.click());
-    expect(address?.closest("details")?.open).toBe(true);
-    expect(address?.closest("details")?.textContent).toContain("Адрес подтверждали ранее");
-    await click("Скопировать адрес");
+    const link = container.querySelector<HTMLAnchorElement>('[data-testid="max-open-business-cabinet"]')!;
+    expect(link.href).toBe("https://business.max.ru/self/chat-bots");
+    expect(link.target).toBe("_blank");
+    expect(api.clipboard).not.toHaveBeenCalled();
+    link.addEventListener("click", event => event.preventDefault());
+    await act(async () => link.click());
     expect(api.clipboard).toHaveBeenCalledWith(published.prod_url);
-    expect(button(confirmAddress)?.disabled).toBe(false);
+    expect(container.textContent).toContain("Адрес скопирован");
+    expect(container.textContent).toContain("Ждём первого входа");
+    expect(container.querySelector('a[href="https://max.ru/Test_bot?startapp"]')).not.toBeNull();
+    expectNoWrites();
+    api.integration.mockResolvedValue(verified);
+    await act(async () => { await client.invalidateQueries({ queryKey: ["max-integration", "project-1"] }); });
+    await settle();
+    expect(container.textContent).toContain("Вход через MAX подтверждён");
+    expect(container.textContent).not.toContain("Ждём первого входа");
     expectNoWrites();
   });
 
-  it("reopens the address step when the known URL changes for the same bot", async () => {
-    api.integration.mockResolvedValue(connected);
+  it("keeps a selectable URL when clipboard access fails", async () => {
+    api.integration.mockResolvedValue(active);
     api.deploy.mockResolvedValue(published);
-    const previous = { ...config, config: { ...config.config, max_url_attached: true } };
-    api.config.mockResolvedValue(previous);
-    api.saveAttached.mockResolvedValue(previous);
+    api.clipboard.mockRejectedValue(new Error("denied"));
     await render();
-    expect(container.querySelector(".max-connect-address-settings")).not.toBeNull();
-
-    const prod_url = "https://other.example.com";
-    await act(async () => client.setQueryData(["deploy", "project-1"], { ...published, prod_url }));
-    await settle();
-    expect(container.querySelector("h2")?.textContent).toBe("Добавьте адрес в MAX");
-    expect(container.querySelector(".max-connect-address-settings")).toBeNull();
-    expect(container.querySelector("code")?.textContent).toBe(prod_url);
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Скопировать адрес приложения"]')!.click());
+    expect(container.textContent).toContain("скопируйте вручную");
+    expect(container.textContent).toContain(published.prod_url);
     expectNoWrites();
-
-    await click(confirmAddress);
-    expect(api.fetch).toHaveBeenCalledWith(prod_url, expect.any(Object));
-    expect(api.saveAttached).toHaveBeenCalledWith("project-1", true, "current-bot");
-    expect(container.querySelector(".max-connect-address-settings")).not.toBeNull();
   });
 
-  it("reopens the address step for a replacement bot before config finishes refetching", async () => {
-    api.integration.mockResolvedValue(connected);
+  it("restores verified status on reload and drops it when the live URL changes", async () => {
+    api.integration.mockResolvedValue(verified);
     api.deploy.mockResolvedValue(published);
-    api.config.mockResolvedValue({ ...config, config: { ...config.config, max_url_attached: true } });
-    api.connect.mockResolvedValue({ ...connected, bot_id: "replacement-bot", bot_name: "Новый бот" });
     await render();
-    expect(container.querySelector(".max-connect-address-settings")).not.toBeNull();
-
-    await act(async () => container.querySelector<HTMLElement>(".max-connect-advanced > summary")!.click());
-    await act(async () => container.querySelector<HTMLElement>(".max-connect-technical > summary")!.click());
-    await fillToken("replacement-token-12345");
-    let finishConfig!: (result: MaxProjectConfig) => void;
-    api.config.mockImplementationOnce(() => new Promise(resolve => { finishConfig = resolve; }));
-    await click("Заменить токен");
-
-    expect(api.config).toHaveBeenCalledTimes(2);
-    expect(container.querySelector(".max-connect-advanced > summary")?.textContent).toContain("Новый бот");
-    expect(container.querySelector("h2")?.textContent).toBe("Добавьте адрес в MAX");
-    expect(container.querySelector(".max-connect-address-settings")).toBeNull();
-    expect(api.saveAttached).not.toHaveBeenCalled();
-
-    await act(async () => finishConfig({ ...config, config_version: 2 }));
+    expect(container.textContent).toContain("Вход через MAX подтверждён");
+    await act(async () => { client.setQueryData(["deploy", "project-1"], { ...published, prod_url: "https://new.example.com" }); });
     await settle();
-    expect(container.querySelector(".max-connect-address-settings")).toBeNull();
+    expect(container.textContent).not.toContain("Вход через MAX подтверждён");
+    expect(button("Завершить подключение MAX")).toBeDefined();
+    expectNoWrites();
   });
 
-  it.each(["http://app.example.com", "https://user:password@app.example.com", "javascript:alert(1)"])("does not offer address confirmation for invalid production URL %s", async (prod_url) => {
-    api.integration.mockResolvedValue(connected);
-    api.deploy.mockResolvedValue({ ...published, prod_url });
+  it("does not offer a past address if the server explicitly reports no active publication", async () => {
+    api.integration.mockResolvedValue(verified);
+    api.deploy.mockResolvedValue({ ...published, active_publication: null });
     await render();
+    expect(container.textContent).not.toContain("Вход через MAX подтверждён");
+    expect(container.textContent).not.toContain(published.prod_url);
     expect(button("Перейти к публикации")).toBeDefined();
-    expect(button(confirmAddress)).toBeUndefined();
     expectNoWrites();
   });
 
-  it.each(["publication", "bot"])("rejects confirmation if the %s changes during the network request", async changed => {
-    api.integration.mockResolvedValue(connected);
-    api.deploy.mockResolvedValue(published);
-    let finish!: (response: Response) => void;
-    api.fetch.mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }));
-    await render();
-    await click(confirmAddress);
-    expect(button(confirmAddress)?.disabled).toBe(true);
-    await act(async () => {
-      if (changed === "publication") client.setQueryData(["deploy", "project-1"], { ...published, prod_url: "https://replacement.example.com" });
-      else client.setQueryData(["max-integration", "project-1"], { ...connected, bot_id: "replacement-bot" });
-    });
-    await act(async () => finish(new Response(null, { status: 200 })));
-    await settle();
-    expect(api.saveAttached).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')).not.toBeNull();
-    expect(button(confirmAddress)?.disabled).toBe(false);
-  });
-
-  it("shows loading until all three sources have returned", async () => {
-    api.config.mockImplementationOnce(() => new Promise(() => {}));
+  it("shows loading until both sources have returned", async () => {
+    api.deploy.mockImplementationOnce(() => new Promise(() => {}));
     await render();
     expect(container.querySelector('[role="status"]')).not.toBeNull();
     expect(button("Бот готов — далее")).toBeUndefined();
     expectNoWrites();
   });
 
-  it.each(["max-integration", "max-config", "deploy"])("hides cached connected state after a %s refresh fails and lets the user retry", async (queryKey) => {
+  it.each(["max-integration", "deploy"])("hides cached connected state after a %s refresh fails and lets the user retry", async (queryKey) => {
     api.integration.mockResolvedValue(connected);
     api.deploy.mockResolvedValue(published);
     await render();
-    const source = queryKey === "max-integration" ? api.integration : queryKey === "max-config" ? api.config : api.deploy;
+    const source = queryKey === "max-integration" ? api.integration : api.deploy;
     source.mockRejectedValueOnce(new Error("Сеть недоступна"));
     await act(async () => { await client.invalidateQueries({ queryKey: [queryKey, "project-1"] }); });
     await settle();
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
-    expect(button(confirmAddress)).toBeUndefined();
+    expect(button("Завершить подключение MAX")).toBeUndefined();
     expect(container.querySelector("details")).toBeNull();
     expectNoWrites();
     await click("Повторить");
-    expect(button(confirmAddress)).toBeDefined();
+    expect(button("Завершить подключение MAX")).toBeDefined();
   });
 
   it("does not expose connection actions for an ineligible project", async () => {
@@ -377,7 +281,7 @@ describe("MAX connection wizard", () => {
     await click("Да, отключить");
     expect(api.disconnect).toHaveBeenCalledWith("project-1");
     expect(button("Бот готов — далее")).toBeDefined();
-    expect(button(confirmAddress)).toBeUndefined();
+    expect(button("Завершить подключение MAX")).toBeUndefined();
   });
 
   it("does not advance a server connection in error to publication", async () => {
@@ -395,17 +299,16 @@ describe("MAX connection wizard", () => {
     api.integration.mockResolvedValue(connected);
     api.deploy.mockResolvedValue(published);
     await render();
-    expect(button(confirmAddress)).toBeDefined();
+    expect(button("Завершить подключение MAX")).toBeDefined();
     api.verify.mockRejectedValueOnce(new Error("Токен больше не действует"));
     api.integration.mockResolvedValue({ ...connected, status: "error", last_error: "Токен больше не действует" });
     await click("Проверить подключение");
-    expect(button(confirmAddress)).toBeUndefined();
+    expect(button("Завершить подключение MAX")).toBeUndefined();
     expect(container.querySelector('input[type="password"]')).not.toBeNull();
   });
 
   it("keeps settings open and focused when checking an errored bot restores the compact view", async () => {
     api.integration.mockResolvedValue({ ...connected, status: "error" });
-    api.config.mockResolvedValue({ ...config, config: { ...config.config, max_url_attached: true } });
     api.deploy.mockResolvedValue(published);
     let finishVerify!: (result: MaxIntegration) => void;
     api.verify.mockImplementationOnce(() => new Promise(resolve => { finishVerify = resolve; }));
@@ -420,7 +323,7 @@ describe("MAX connection wizard", () => {
     expect(document.activeElement).toBe(verifyButton);
     await click("Проверить подключение");
     expect(api.verify).toHaveBeenCalledTimes(1);
-    await act(async () => finishVerify(connected));
+    await act(async () => finishVerify(verified));
     await settle();
 
     expect(container.querySelector(".max-connect-address-settings")).not.toBeNull();
@@ -431,15 +334,13 @@ describe("MAX connection wizard", () => {
   });
 
   it("refreshes the bot and confirmation after a replacement persists but its response fails", async () => {
-    api.integration.mockResolvedValue(connected);
-    api.config.mockResolvedValue({ ...config, config: { ...config.config, max_url_attached: true } });
+    api.integration.mockResolvedValue(verified);
     api.deploy.mockResolvedValue(published);
     await render();
     expect(container.querySelector(".max-connect-address-settings")).not.toBeNull();
     await fillToken("replacement-token-12345");
     api.connect.mockRejectedValueOnce(new Error("Связь с сервером потеряна"));
     api.integration.mockResolvedValue({ ...connected, bot_id: "replacement-bot", bot_name: "Новый бот" });
-    api.config.mockResolvedValue({ ...config, config_version: 2 });
     await click("Заменить токен");
     expect(container.textContent).toContain("Новый бот");
     expect(container.querySelector(".max-connect-address-settings")).toBeNull();

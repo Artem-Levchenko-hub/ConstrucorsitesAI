@@ -628,6 +628,7 @@ export type MaxIntegration = {
   deep_link: string | null;
   last_error: string | null;
   verified_at: IsoDateTime | null;
+  launch_verified_at?: IsoDateTime | null;
   published_at: IsoDateTime | null;
 };
 
