@@ -99,7 +99,7 @@ _MODULE_INTEGRATION_OVERRIDES = json.loads(
         / "orchestrator/tests/fixtures/max_template_module_integration_overrides.json"
     ).read_text(encoding="utf-8")
 )
-assert _MODULE_INTEGRATION_OVERRIDES.keys() == _BOOKING_OVERRIDES.keys()
+assert _MODULE_INTEGRATION_OVERRIDES.keys() == _BOOKING_OVERRIDES.keys() | {"src/app/layout.tsx"}
 
 
 _LEGACY_PREVIEW_HASHES = {
@@ -474,6 +474,20 @@ def _normalize_aitunnel_starter_test(files):
     return {**files, path: legacy["source"]}
 
 
+def _normalize_module_layout(files):
+    path = "src/app/layout.tsx"
+    if path not in files:
+        return files
+    reviewed = _MODULE_INTEGRATION_OVERRIDES[path]["sha256"]
+    assert hashlib.sha256(files[path].encode()).hexdigest() == reviewed, path
+    fixture = Path(__file__).parent / "fixtures/max_config_render_legacy_layout.json"
+    original = json.loads(fixture.read_text(encoding="utf-8"))["source"]
+    assert hashlib.sha256(original.encode()).hexdigest() == (
+        "a138893ed4a6400ec073a565496b41ea964acfad37d5c25a22005d83a4c3f142"
+    )
+    return files | {path: original}
+
+
 def _reviewed_render_signature(files, *, portable=False):
     """Validate reviewed overrides before fingerprinting the historical SDK view."""
     fixture = Path(__file__).parent / "fixtures/max_portable_app_starter.json"
@@ -485,6 +499,7 @@ def _reviewed_render_signature(files, *, portable=False):
             assert hashlib.sha256(files.pop(path).encode()).hexdigest() == sha256, path
     else:
         assert not set(starter_overrides).intersection(files)
+    files = _normalize_module_layout(files)
     files = _normalize_aitunnel_starter_test(
         _normalize_checkout_receipt(_normalize_catalog(_normalize_owner_management(files)))
     )
@@ -936,6 +951,7 @@ async def test_real_process_config_render(caller, stored, portable, fallback, fa
         "src/lib/omnia/consent.ts",
         "src/app/api/omnia/consents/route.ts",
         _CHECKOUT_RECEIPT_HELPER,
+        "src/app/layout.tsx",
         "src/lib/omnia/integration-client.ts",
         "tests/starter.test.mjs",
         "src/app/api/omnia/integrations/[...path]/route.ts",
