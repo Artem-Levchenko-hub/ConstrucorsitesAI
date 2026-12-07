@@ -24,6 +24,7 @@ from yleum_orchestrator.services.publication_module_migrations import (
     _PACKAGES,
     plan_module_publication,
 )
+from yleum_orchestrator.services.restoration_catalog import CATALOG_SQL, describe_catalog
 
 from .test_publication_additive_resolver import binding
 from .test_publication_additive_resolver_postgres import owned_additive_database
@@ -119,6 +120,21 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
         try:
             await install(live, initial)
             await install(draft, files)
+            # The same package must pass draft restoration before publication.
+            for search_path in ("pg_catalog", "pg_catalog, public"):
+                await draft.execute(f"SET search_path = {search_path}")
+                contract, blockers, unsupported = describe_catalog(
+                    json.loads(await draft.fetchval(CATALOG_SQL)),
+                )
+                assert not blockers and not unsupported
+                resources = next(
+                    t for t in contract.tables if t.name == "module_resource_reservations"
+                )
+                assert set(resources.observed_guard_digests) == {
+                    "module_resource_reservations_availability_idx",
+                    "module_resource_reservations_return_date_idx",
+                }
+            await draft.execute("RESET search_path")
             await live.execute("""
                 INSERT INTO module_orders (customer_id, checkout_id, total_minor)
                   VALUES ('customer', gen_random_uuid(), 22000);

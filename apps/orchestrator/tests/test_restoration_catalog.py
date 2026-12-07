@@ -251,3 +251,36 @@ def test_startup_sql_is_rejected_before_candidate_execution():
         candidate_contract(
             object(), {"package.json": '{"scripts":{"prestart":"psql -f reset.sql"}}'}
         )
+
+
+@pytest.mark.parametrize("schema", ["", "public."])
+@pytest.mark.parametrize("suffix, columns", [
+    ("availability", "resource_id, ends_on, starts_on"), ("return_date", "ends_on"),
+])
+def test_resource_indexes_require_the_exact_planner_definition(schema, suffix, columns):
+    from yleum_orchestrator.services.restoration_catalog import CATALOG_SQL, describe_catalog
+
+    relation = "module_resource_reservations"
+    index = f"{relation}_{suffix}_idx"
+    assert index in CATALOG_SQL
+    definition = (
+        f"CREATE INDEX {index} ON {schema}{relation} USING btree ({columns})"
+        " WHERE (status = 'booked'::text)"
+    )
+    data = catalog_payload()
+    table = data["tables"][0]
+    table.update(name=relation, custom_indexes=[index], known_partial_indexes={index: definition})
+    live, blockers, unsupported = describe_catalog(data)
+    assert blockers == unsupported == []
+    assert set(live.tables[0].observed_guard_digests) == {index}
+    for changed in (
+        definition.replace("booked", "cancelled"),
+        definition.replace("ends_on", "starts_on"),
+        definition.replace("CREATE INDEX", "CREATE UNIQUE INDEX"),
+        definition.replace("public.", "").replace(" ON ", " ON other."),
+    ):
+        table["known_partial_indexes"] = {index: changed}
+        observed, blockers, unsupported = describe_catalog(data)
+        assert observed != live
+        assert blockers == [f"custom_indexes:{relation}"]
+        assert unsupported

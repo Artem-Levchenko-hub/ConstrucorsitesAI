@@ -280,6 +280,16 @@ class NextTypeSourceClosureTests(unittest.TestCase):
                 ):
                     self.checker._require_reviewed_portable_sources(mixed)
 
+    def test_resource_index_reader_preserves_the_writer_fences(self):
+        previous = self.checker._PORTABLE_QUIESCENCE_CATALOG_KIND_SOURCES
+        current = self.checker._PORTABLE_QUIESCENCE_RESOURCE_INDEX_SOURCES
+        self.assertEqual(set(current), set(previous))
+        self.assertEqual(
+            {key for key in current if current[key] != previous[key]}, {"services.restoration_catalog"},
+        )
+        self.checker._require_reviewed_portable_sources(current)
+        self.assertIn(current, self.checker._SHELL_TIMEOUT_PRODUCERS)
+
     def test_catalog_kind_requires_the_complete_reviewed_pair(self):
         previous = self.checker._PORTABLE_QUIESCENCE_STORAGE_READY_SOURCES
         current = self.checker._PORTABLE_QUIESCENCE_CATALOG_KIND_SOURCES

@@ -65,6 +65,32 @@ def database_state(backend: Any) -> RestorationDatabaseState:
         return "unknown"
 
 
+_MODULE_INDEX_DEFINITIONS = {
+    ("module_catalog_items", "module_catalog_visible_order"):
+        "CREATE INDEX module_catalog_visible_order ON module_catalog_items USING btree (id)"
+        " WHERE visible",
+    ("module_bookings", "module_booking_single_reservation"):
+        "CREATE UNIQUE INDEX module_booking_single_reservation ON module_bookings USING btree"
+        " (slot_id) WHERE (status <> 'cancelled'::text)",
+    ("module_online_payments", "module_online_payment_single_current"):
+        "CREATE UNIQUE INDEX module_online_payment_single_current ON module_online_payments"
+        " USING btree (kind, subject_id) WHERE (state <> 'canceled'::text)",
+    ("module_resource_reservations", "module_resource_reservations_availability_idx"):
+        "CREATE INDEX module_resource_reservations_availability_idx"
+        " ON module_resource_reservations USING btree (resource_id, ends_on, starts_on)"
+        " WHERE (status = 'booked'::text)",
+    ("module_resource_reservations", "module_resource_reservations_return_date_idx"):
+        "CREATE INDEX module_resource_reservations_return_date_idx"
+        " ON module_resource_reservations USING btree (ends_on) WHERE (status = 'booked'::text)",
+}
+
+# Only deparse the reviewed names. Trust still requires the exact table and
+# PostgreSQL definition below. No project input participates in this SQL.
+_REVIEWED_INDEX_FILTER = " OR ".join(
+    "ci.relname OPERATOR(pg_catalog.=) '" + name.replace("'", "''") + "'"
+    for _, name in _MODULE_INDEX_DEFINITIONS
+)
+
 CATALOG_SQL = """
 SELECT pg_catalog.json_build_object('event_triggers', EXISTS(
  SELECT FROM pg_catalog.pg_event_trigger WHERE evtenabled OPERATOR(pg_catalog.<>) 'D'),
@@ -153,9 +179,7 @@ SELECT pg_catalog.json_build_object('event_triggers', EXISTS(
    ON ci.oid OPERATOR(pg_catalog.=) i.indexrelid WHERE i.indrelid OPERATOR(pg_catalog.=) c.oid
    AND i.indpred IS NOT NULL AND i.indexprs IS NULL
    AND i.indisvalid AND i.indisready AND i.indislive AND NOT i.indnullsnotdistinct
-   AND (ci.relname OPERATOR(pg_catalog.=) 'module_catalog_visible_order'
-     OR ci.relname OPERATOR(pg_catalog.=) 'module_booking_single_reservation'
-     OR ci.relname OPERATOR(pg_catalog.=) 'module_online_payment_single_current'))
+   AND (__REVIEWED_INDEX_FILTER__))
    AS known_partial_indexes,
  (SELECT coalesce(pg_catalog.json_agg(k.conname ORDER BY k.conname),'[]')
    FROM pg_catalog.pg_constraint k WHERE k.conrelid OPERATOR(pg_catalog.=) c.oid AND
@@ -184,7 +208,7 @@ SELECT pg_catalog.json_build_object('event_triggers', EXISTS(
    AND c.relname OPERATOR(pg_catalog.!~~) 'omnia_%'
  ORDER BY c.relname
 ) t;
-"""
+""".replace("__REVIEWED_INDEX_FILTER__", _REVIEWED_INDEX_FILTER)
 
 
 def infer_ownership(tables: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -259,17 +283,6 @@ def contract_from_catalog(payload: dict[str, Any]) -> tuple[DataContract, list[s
     return contract, blockers
 
 
-_MODULE_INDEX_DEFINITIONS = {
-    ("module_catalog_items", "module_catalog_visible_order"):
-        "CREATE INDEX module_catalog_visible_order ON module_catalog_items USING btree (id)"
-        " WHERE visible",
-    ("module_bookings", "module_booking_single_reservation"):
-        "CREATE UNIQUE INDEX module_booking_single_reservation ON module_bookings USING btree"
-        " (slot_id) WHERE (status <> 'cancelled'::text)",
-    ("module_online_payments", "module_online_payment_single_current"):
-        "CREATE UNIQUE INDEX module_online_payment_single_current ON module_online_payments"
-        " USING btree (kind, subject_id) WHERE (state <> 'canceled'::text)",
-}
 _OWNER_GUARD_SOURCE_SHA = "a266de0dd283467c8c77a5512a72790e7695be3bce76d77c561bc6bde5f863da"
 _OWNER_GUARD_TRIGGER = {
     "name": "max_managed_snapshot_immutable",
