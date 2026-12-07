@@ -220,7 +220,7 @@ def _validate_init_data(init_data: str, bot_token: str) -> int:
 
 async def _runtime_context(
     session: SessionDep, project_id: UUID, init_data: str, request: Request,
-    *, business_analytics: bool = False,
+    *, business_analytics: bool = False, capture_launch: bool = False,
 ) -> RuntimeContext:
     max_integration = (
         await session.execute(select(MaxIntegration).where(MaxIntegration.project_id == project_id))
@@ -266,7 +266,10 @@ async def _runtime_context(
             status.HTTP_401_UNAUTHORIZED,
         ) from exc
     pending_launch = None
-    if assertion and not business_analytics and max_integration.launch_verified_at is None:
+    if (
+        capture_launch and assertion and not business_analytics
+        and max_integration.launch_verified_at is None
+    ):
         pending_launch = (max_integration.id, max_integration.updated_at)
     return RuntimeContext(
         project_id=project_id, max_user_id=max_user_id, same_origin=same_origin,

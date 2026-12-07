@@ -92,7 +92,7 @@ async def test_committed_managed_order_uses_separate_auth_and_durable_receipt(mo
             "headers": [(b"x-yleum-business-assertion", b"signed")],
         }
     )
-    context = AsyncMock(return_value=SimpleNamespace(max_user_id=42))
+    context = AsyncMock(return_value=SimpleNamespace(max_user_id=42, pending_launch=None))
     record = AsyncMock()
     monkeypatch.setattr(max_analytics, "_runtime_context", context)
     monkeypatch.setattr(max_analytics, "record_event", record)
@@ -108,7 +108,7 @@ async def test_committed_managed_order_uses_separate_auth_and_durable_receipt(mo
         request,
     )
     assert result.status_code == 204
-    assert context.call_args.kwargs == {"business_analytics": True}
+    assert context.call_args.kwargs == {"business_analytics": True, "capture_launch": False}
     record.assert_awaited_once_with(
         session, project, 42, event, "action", "order_created", pending_launch=None,
     )

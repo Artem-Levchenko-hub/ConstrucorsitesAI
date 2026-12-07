@@ -42,12 +42,14 @@ async def collect_event(
     }):
         raise ApiError("unauthorized", "Signed business receipt required", 401)
     context = await _runtime_context(
-        session, project_id, "", request, **({"business_analytics": True} if business else {}),
+        session, project_id, "", request,
+        business_analytics=bool(business),
+        capture_launch=bool(core and payload.kind == "open" and payload.event_type == "app_open"),
     )
     await record_event(
         session, project_id, context.max_user_id,
         payload.event_id, payload.kind, payload.event_type,
-        pending_launch=context.pending_launch if core else None,
+        pending_launch=context.pending_launch,
     )
     return Response(status_code=204)
 
