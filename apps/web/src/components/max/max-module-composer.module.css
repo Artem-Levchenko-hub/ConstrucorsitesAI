@@ -270,7 +270,8 @@
   color: var(--choice-ink, var(--composer-accent));
 }
 .choiceArt { margin-bottom: 2px; }
-.choiceArt svg { width: 21px; height: 21px; stroke-width: 1.65; }
+/* Compact choices override the shared SheetTile artwork regardless of CSS import order. */
+.choice .choiceArt svg { width: 21px; height: 21px; stroke-width: 1.65; }
 .choiceArt svg[viewBox="0 0 128 106"] { width: 37px; height: 31px; stroke-width: 3.7; }
 .choice > strong { font-size: .89rem; line-height: 1.22; font-weight: 690; }
 .choiceDescription { display: grid; gap: 4px; color: var(--composer-muted); }
