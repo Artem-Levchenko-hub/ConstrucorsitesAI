@@ -164,6 +164,30 @@ async def test_publish_rejects_unproven_busy_or_other_owner(
     submit.assert_not_awaited()
 
 
+async def test_module_without_workspace_never_uses_prompt_or_timestamp(
+    client, db_session, monkeypatch,
+):
+    value, _ = await seed(db_session)
+    project = value["project"]
+    project.source = "modules"
+    value["snapshot"].prompt_text = "legacy description"
+    await db_session.commit()
+    monkeypatch.setattr(
+        project_cell_runtime, "resolve_project_cell_public_selection",
+        AsyncMock(return_value=SimpleNamespace(selected=False)),
+    )
+    monkeypatch.setattr(orchestrator_client, "get_deploy", AsyncMock(return_value={
+        "phase": "done", "prod_url": "https://qa.example.test",
+        "finished_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "snapshot_id": str(uuid4()), "commit_sha": value["snapshot"].commit_sha,
+    }))
+    response = await client.get(f"/api/projects/{project.id}/max/readiness")
+    assert response.status_code == 200, response.text
+    statuses = {item["id"]: item["done"] for item in response.json()["items"]}
+    assert not statuses["build"]
+    assert not statuses["publish"]
+
+
 @pytest.mark.parametrize("exact", [False, True])
 async def test_readiness_requires_published_snapshot_not_just_later_timestamp(
     client,

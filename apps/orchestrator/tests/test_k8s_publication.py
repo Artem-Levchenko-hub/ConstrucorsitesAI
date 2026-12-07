@@ -502,7 +502,22 @@ class FakeApi:
         ]
 
 
-def test_publish_applies_everything_then_waits_data_before_app_before_probing() -> None:
+def test_storage_failure_never_starts_database_bootstrap_or_exposes_app(monkeypatch):
+    api = FakeApi()
+
+    def unavailable(kind, name, namespace, timeout):
+        assert (kind, name) == ("StatefulSet", "core-postgres")
+        raise kp.PublicationPlacementError("storage unavailable")
+
+    monkeypatch.setattr(api, "wait_ready", unavailable)
+    with pytest.raises(kp.PublicationPlacementError, match="storage unavailable"):
+        kp.KubernetesPublishedRuntime(api).publish(_spec())
+    assert ("Service", "core", f"app-{PROJECT}") in api.objects
+    assert ("Deployment", "core", f"app-{PROJECT}") not in api.objects
+    assert not any(obj["kind"] == "Ingress" for obj in api.applied)
+
+
+def test_publish_waits_data_before_app_before_probing() -> None:
     api = FakeApi()
     result = kp.KubernetesPublishedRuntime(api).publish(_spec())
 

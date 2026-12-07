@@ -897,74 +897,58 @@ async def get_max_readiness(
     record, bot_id, bot_verified_at = binding if binding is not None else (None, None, None)
     config = MaxProjectConfigPayload.model_validate(record.config) if record else None
     max_url_confirmed = bool(config and config.max_url_attached)
-    generated_count = int(
-        (
-            await session.execute(
-                select(func.count(Snapshot.id)).where(
-                    Snapshot.project_id == project.id,
-                    Snapshot.prompt_text.is_not(None),
-                    func.length(func.trim(Snapshot.prompt_text)) > 0,
-                )
-            )
-        ).scalar_one()
-    )
     try:
         deployment = await orchestrator_client.get_deploy(project.id)
     except Exception:
         deployment = {}
-    deployed_at: datetime | None = None
-    finished_at = deployment.get("finished_at")
-    if isinstance(finished_at, str):
-        try:
-            deployed_at = datetime.fromisoformat(finished_at.replace("Z", "+00:00"))
-        except ValueError:
-            deployed_at = None
     current_snapshot = (
         await session.get(Snapshot, project.current_snapshot_id)
         if project.current_snapshot_id
         else None
     )
-    published = bool(
-        deployment.get("phase") == "done"
-        and deployment.get("prod_url")
-        and deployed_at
-        and current_snapshot
-        and deployed_at >= current_snapshot.created_at
-    )
-    build_ready = generated_count > 0
     selection = await project_cell_runtime.resolve_project_cell_public_selection(
-        session,
-        project,
-        owner=current_user,
+        session, project, owner=current_user,
     )
-    if selection.selected:
+    exact_version = selection.selected or project.source == "modules"
+    build_ready = False
+    if selection.selected and selection.workspace is not None:
         from yleum_api.services.cell_publication import load_publication_evidence
 
-        build_ready = False
-        if selection.workspace is not None:
-            try:
-                await load_publication_evidence(session, project, selection.workspace)
-                build_ready = True
-            except ApiError:
-                pass
-        # Timestamps do not prove WHICH version reached the public runtime.
-        published = bool(
-            deployment.get("phase") == "done"
-            and deployment.get("prod_url")
-            and current_snapshot
-            and deployment.get("snapshot_id") == str(current_snapshot.id)
-            and deployment.get("commit_sha") == current_snapshot.commit_sha
-        )
-    if "active_publication" in deployment:
-        # The latest attempt can be queued or failed while an earlier release
-        # remains accepted. Explicit null must never fall back to a stale success.
-        active_publication = deployment.get("active_publication") or {}
-        published = bool(
-            active_publication.get("prod_url")
-            and current_snapshot
-            and active_publication.get("snapshot_id") == str(current_snapshot.id)
-            and active_publication.get("commit_sha") == current_snapshot.commit_sha
-        )
+        try:
+            await load_publication_evidence(session, project, selection.workspace)
+            build_ready = True
+        except ApiError:
+            pass
+    elif not exact_version:
+        # Only legacy generator projects infer a build from a non-empty prompt.
+        build_ready = await session.scalar(
+            select(Snapshot.id).where(
+                Snapshot.project_id == project.id,
+                func.length(func.trim(Snapshot.prompt_text)) > 0,
+            ).limit(1)
+        ) is not None
+
+    # A failed update can leave an older release active. An explicit null
+    # supersedes the last attempt, including a historical success.
+    has_active = "active_publication" in deployment
+    live = (deployment.get("active_publication") or {}) if has_active else deployment
+    published = False
+    if current_snapshot and live.get("prod_url") and (has_active or live.get("phase") == "done"):
+        if has_active or exact_version:
+            published = (
+                live.get("snapshot_id") == str(current_snapshot.id)
+                and live.get("commit_sha") == current_snapshot.commit_sha
+            )
+        else:
+            finished = live.get("finished_at")
+            if isinstance(finished, str):
+                try:
+                    published = (
+                        datetime.fromisoformat(finished.replace("Z", "+00:00"))
+                        >= current_snapshot.created_at
+                    )
+                except (TypeError, ValueError):
+                    pass
     migration = None
     if (
         deployment.get("phase") == "failed"

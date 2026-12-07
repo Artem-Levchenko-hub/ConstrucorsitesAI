@@ -280,6 +280,16 @@ class NextTypeSourceClosureTests(unittest.TestCase):
                 ):
                     self.checker._require_reviewed_portable_sources(mixed)
 
+    def test_storage_readiness_only_changes_placement(self):
+        previous = self.checker._PORTABLE_QUIESCENCE_PUBLICATION_READINESS_SOURCES
+        current = self.checker._PORTABLE_QUIESCENCE_STORAGE_READY_SOURCES
+        self.assertEqual(set(current), set(previous))
+        self.assertEqual(
+            {key for key in current if current[key] != previous[key]}, {"services.k8s_publication"},
+        )
+        self.checker._require_reviewed_portable_sources(current)
+        self.assertIn(current, self.checker._SHELL_TIMEOUT_PRODUCERS)
+
     def test_publication_readiness_preserves_existing_writer_fences(self):
         previous = self.checker._PORTABLE_QUIESCENCE_CHECKPOINT_SOURCES
         current = self.checker._PORTABLE_QUIESCENCE_PUBLICATION_READINESS_SOURCES

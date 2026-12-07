@@ -1879,16 +1879,20 @@ class KubernetesPublishedRuntime:
                 or obj["metadata"]["name"] in core_names
             )
 
+        # The core init container connects immediately to Postgres. Keep its
+        # Service and policies in place, but start the writer only after storage.
+        core = next(
+            obj for obj in objects
+            if obj["kind"] == "Deployment" and obj["metadata"]["name"] == "core"
+        )
         for obj in objects:
-            if core_phase(obj):
+            if core_phase(obj) and obj is not core:
                 self.api.apply(obj)
         ns = spec.namespace
-        for kind, name in (
-            ("StatefulSet", "core-postgres"),
-            ("Deployment", "redis"),
-            ("Deployment", "core"),
-        ):
-            self.api.wait_ready(kind, name, ns, self.ready_timeout)
+        self.api.wait_ready("StatefulSet", "core-postgres", ns, self.ready_timeout)
+        self.api.wait_ready("Deployment", "redis", ns, self.ready_timeout)
+        self.api.apply(core)
+        self.api.wait_ready("Deployment", "core", ns, self.ready_timeout)
         # A failed admin bootstrap/role check leaves the previous app/boundary/
         # ingress untouched. RollingUpdate keeps its healthy old core available.
         project_names = {
