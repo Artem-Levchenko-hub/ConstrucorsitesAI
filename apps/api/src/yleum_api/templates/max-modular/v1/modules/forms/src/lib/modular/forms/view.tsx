@@ -125,6 +125,11 @@ export function SubmissionList({ submissions, screen }: { submissions: FormSubmi
         {result.status && <FormRequestBadge status={result.status} />}
       </div>
       {result.quoteMinor !== null && <strong>{rubles.format(result.quoteMinor / 100)}</strong>}
+      {result.paymentState && result.status !== "cancelled" && <p>
+        <a className={styles.scheduleLink} href={sectionHref("payments", { kind: "estimate", subject: result.id }, "payments-title")}>
+          {result.paymentState === "succeeded" ? "Оплачено · статус чека" : result.paymentState === "pending" ? "Проверить оплату" : "Оплатить смету"}
+        </a>
+      </p>}
     </li>)}
   </ul>;
 }

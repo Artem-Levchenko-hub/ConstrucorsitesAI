@@ -14,6 +14,11 @@ export type { FormRequestStatus } from "./model";
 
 export const formsCalculatorInstalled = composition.install_order.includes("calculator");
 export const formsRequestsInstalled = composition.install_order.includes("requests");
+export const formPaymentsInstalled = formsCalculatorInstalled && formsRequestsInstalled
+  && composition.composition.integrations.includes("yookassa");
+export const maxEstimatePaymentMinor = 100_000_000;
+
+type EstimatePaymentState = "approved" | "pending" | "succeeded";
 
 export type FormRecord = FormDefinition & { id: string; revision: number };
 export type FormSubmissionView = {
@@ -23,6 +28,7 @@ export type FormSubmissionView = {
   quoteMinor: number | null;
   createdAt: Date;
   status: FormRequestStatus | null;
+  paymentState?: EstimatePaymentState | null;
 };
 export type FormsScreen = "forms" | "calculator";
 
@@ -125,10 +131,14 @@ export async function createCleaningForm(actor: ModuleActor): Promise<string | n
 const submissionColumns = `s.id, s.title, s.answers, s.quote_minor as "quoteMinor",
   s.created_at as "createdAt", r.status`;
 const submissionRequests = `from module_form_submissions s left join module_form_requests r on r.submission_id = s.id`;
+const paymentColumn = ', payment.state as "paymentState"';
+const paymentJoin = "left join module_form_payments payment on payment.submission_id = r.submission_id";
 
 async function ownedSubmissions(actor: ModuleActor, kind: "responses" | "requests" | "quotes"): Promise<FormSubmissionView[]> {
+  const includePayment = formPaymentsInstalled && kind === "requests";
   return (await pool.query<FormSubmissionView>(`
-    select ${submissionColumns} ${submissionRequests}
+    select ${submissionColumns}${includePayment ? paymentColumn : ""} ${submissionRequests}
+    ${includePayment ? paymentJoin : ""}
     where s.owner_id = $1 and ($2 <> 'requests' or r.status is not null) and ($2 <> 'quotes' or s.quote_minor is not null)
     order by s.created_at desc, s.id limit 100
   `, [actor.id, kind])).rows;
@@ -229,11 +239,34 @@ export async function listTeamFormRequests(actor: ModuleActor, status: FormReque
   offset: number): Promise<TeamFormRequest[]> {
   if (actor.role === "customer" || !formsRequestsInstalled) return [];
   return (await pool.query<TeamFormRequest>(`
-    select ${submissionColumns}, r.created_at as "requestedAt"
+    select ${submissionColumns}, r.created_at as "requestedAt"${formPaymentsInstalled ? paymentColumn : ""}
     from module_form_requests r join module_form_submissions s on s.id = r.submission_id
+    ${formPaymentsInstalled ? paymentJoin : ""}
     where ($1::text is null or r.status = $1)
     order by r.created_at desc, s.id limit $2 offset $3
   `, [status, teamRequestsPageSize + 1, offset])).rows;
+}
+
+export async function approveFormEstimate(actor: ModuleActor, id: unknown): Promise<boolean> {
+  if (actor.role === "customer" || !formPaymentsInstalled) return false;
+  const submission = uuid.safeParse(id);
+  if (!submission.success) return false;
+  return inProjectTransaction(async client => {
+    const payable = await client.query<{ amount: number }>(`
+      select s.quote_minor as amount
+      from module_form_requests r join module_form_submissions s on s.id = r.submission_id
+      where r.submission_id = $1 and r.status in ('new', 'in_progress')
+        and s.quote_minor between 1 and $2
+      for update of r
+    `, [submission.data, maxEstimatePaymentMinor]);
+    const estimate = payable.rows[0];
+    if (!estimate) return false;
+    await client.query(`
+      insert into module_form_payments (submission_id, amount_minor, approved_by)
+      values ($1, $2, $3) on conflict (submission_id) do nothing
+    `, [submission.data, estimate.amount, actor.id]);
+    return true;
+  });
 }
 
 export async function changeFormRequestStatus(actor: ModuleActor, id: unknown, from: unknown, to: unknown) {
@@ -242,8 +275,14 @@ export async function changeFormRequestStatus(actor: ModuleActor, id: unknown, f
   const current = z.enum(formRequestStatuses).safeParse(from);
   const next = z.enum(formRequestStatuses).safeParse(to);
   if (!submissionId.success || !current.success || !next.success || !requestTransitions[current.data].some(status => status === next.data)) return false;
-  const result = await pool.query(`
+  const update = `
     update module_form_requests set status = $3, updated_at = now() where submission_id = $1 and status = $2
-  `, [submissionId.data, current.data, next.data]);
-  return result.rowCount === 1;
+  `;
+  const values = [submissionId.data, current.data, next.data];
+  if (!formPaymentsInstalled || next.data !== "cancelled") return (await pool.query(update, values)).rowCount === 1;
+  return inProjectTransaction(async client => {
+    await client.query("select 1 from module_form_requests where submission_id = $1 for update", [submissionId.data]);
+    const payment = await client.query("select 1 from module_form_payments where submission_id = $1 and state <> 'approved'", [submissionId.data]);
+    return !payment.rowCount && (await client.query(update, values)).rowCount === 1;
+  });
 }

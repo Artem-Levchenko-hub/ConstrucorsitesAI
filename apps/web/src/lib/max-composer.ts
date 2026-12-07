@@ -75,7 +75,7 @@ type IntegrationDefinition = {
 
 export const integrations: readonly IntegrationDefinition[] = [
   { id: "max-notifications", name: "Уведомления MAX", summary: "Сообщения по заказам и записям", requires: [] },
-  { id: "yookassa", name: "ЮKassa", summary: "Онлайн-оплата заказов и записей", requires: ["payments"] },
+  { id: "yookassa", name: "ЮKassa", summary: "Онлайн-оплата заказов, записей и подтверждённых смет", requires: ["payments"] },
   { id: "moysklad", name: "МойСклад", summary: "Импорт товаров в каталог", requires: ["catalog"] },
   { id: "iiko", name: "iiko", summary: "Импорт меню в каталог", requires: ["catalog"] },
 ];
@@ -121,8 +121,9 @@ export function compileComposition(selection: ComposerSelection) {
 
   const selectedModules = modules.filter(entry => enabled.has(entry.id));
   const warnings = [];
-  if (enabled.has("payments") && !enabled.has("cart") && !enabled.has("booking")) {
-    warnings.push("Для оплаты добавьте корзину или бронирование.");
+  const hasEstimates = selection.integrations.includes("yookassa") && enabled.has("calculator") && enabled.has("requests");
+  if (enabled.has("payments") && !enabled.has("cart") && !enabled.has("booking") && !hasEstimates) {
+    warnings.push("Для оплаты добавьте корзину, бронирование или расчёт цены с заявками и ЮKassa.");
   }
   const hasReservations = enabled.has("booking") || enabled.has("resources");
   if (selection.integrations.includes("max-notifications") && !enabled.has("cart") && !hasReservations) {

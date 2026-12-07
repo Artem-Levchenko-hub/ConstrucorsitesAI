@@ -10,7 +10,7 @@ const catalogAdmin = z.object({ op: z.literal("module-catalog-admin"), actor: ma
 const identity = z.object({
   actor: maxActor,
   subject: z.string().uuid(),
-  kind: z.enum(["order", "booking"]),
+  kind: z.enum(["order", "booking", "estimate"]),
 });
 const settle = identity.extend({
   op: z.literal("module-payment-settle"),
@@ -23,6 +23,58 @@ const request = identity.extend({
 }).strict();
 type Claim = { id: string; state: "pending" | "succeeded" | "canceled"; amount: string };
 type ReceiptLine = { name: string; quantity: number; unit_minor: string };
+
+async function estimatePayment(command: z.infer<typeof request> | z.infer<typeof settle>) {
+  const { actor, subject, op } = command;
+  return inProjectTransaction(async client => {
+    // Serialize payment with approval, cancellation and other attempts on the same request.
+    const request = await client.query<{ title: string; amount: string; customer_id: string }>(`
+      select s.title, s.quote_minor::text as amount, s.owner_id as customer_id
+      from module_form_requests r join module_form_submissions s on s.id = r.submission_id
+      where r.submission_id = $1 and r.status <> 'cancelled'
+        and (s.owner_id = $2 or ($3 and exists (
+          select 1 from module_team where max_user_id = $2 and role in ('staff', 'admin')
+        )))
+      for update of r
+    `, [subject, actor, op !== "module-payment-reserve"]);
+    const estimate = request.rows[0];
+    if (!estimate) throw new ManagementError("not_found", 404);
+    const state = await client.query<{
+      id: string | null; amount: string; state: "approved" | "pending" | "succeeded";
+    }>(`
+      select intent_id as id, amount_minor::text as amount, state
+      from module_form_payments where submission_id = $1
+    `, [subject]);
+    const payment = state.rows[0];
+    if (!payment || payment.amount !== estimate.amount) throw new ManagementError("quote_changed", 409);
+    if (command.op === "module-payment-settle") {
+      const { intent, amount, state } = command;
+      if (payment.id !== intent || payment.amount !== amount || (payment.state === "succeeded" && state !== "succeeded")) {
+        throw new ManagementError("quote_changed", 409);
+      }
+      if (payment.state === "pending") {
+        if (state === "succeeded") await client.query(`
+          update module_form_payments set state = 'succeeded', confirmed_at = now() where submission_id = $1
+        `, [subject]);
+        else await client.query(`
+          update module_form_payments set state = 'approved', intent_id = null where submission_id = $1
+        `, [subject]);
+      }
+      return { id: intent, amount, state };
+    }
+    if (op === "module-payment-current") {
+      if (!payment.id) throw new ManagementError("not_found", 404);
+      return { ...payment, customer_id: estimate.customer_id };
+    }
+    if (payment.state === "succeeded") return { ...payment, customer_id: estimate.customer_id };
+    const claim = payment.id ? payment : (await client.query<Claim>(`
+      update module_form_payments set state = 'pending', intent_id = gen_random_uuid()
+      where submission_id = $1 returning intent_id as id, amount_minor::text as amount, state
+    `, [subject])).rows[0];
+    return { ...claim, customer_id: estimate.customer_id,
+      lines: [{ name: estimate.title, quantity: 1, unit_minor: claim.amount }] };
+  });
+}
 
 async function receiptLines(client: PoolClient, kind: "order" | "booking", subject: string, amount: string) {
   const { rows } = kind === "order" ? await client.query<ReceiptLine>(`
@@ -55,9 +107,15 @@ export async function handleModuleIntegration(raw: unknown) {
   if (!parsed.success) throw new ManagementError("invalid_request");
   const { kind, subject, actor, op } = parsed.data;
   const required = op === "module-notice" ? "max-notifications" : "yookassa";
-  if (!composition.composition.integrations.includes(required) ||
-      !composition.install_order.includes(kind === "order" ? "cart" : "booking")) {
+  const supportsPaymentSubject = kind === "estimate"
+    ? op !== "module-notice" && composition.install_order.includes("calculator") && composition.install_order.includes("requests")
+    : composition.install_order.includes(kind === "order" ? "cart" : "booking");
+  if (!composition.composition.integrations.includes(required) || !supportsPaymentSubject) {
     throw new ManagementError("unsupported", 409);
+  }
+  if (kind === "estimate") {
+    const result = await estimatePayment(parsed.data);
+    return Response.json(result, { headers: { "Cache-Control": "no-store" } });
   }
   const result = await inProjectTransaction(async client => {
     const records = kind === "order" ? await client.query<{ status: string; amount: string }>(`

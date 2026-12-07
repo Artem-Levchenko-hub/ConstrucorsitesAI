@@ -63,4 +63,8 @@ MODULE_PACKAGES = {
         "d77597019ae388bf748e408402b8c7bbb1baf77e68a38129915ef61d10303179",
         ("module_reminder_settings", "module_reminder_preferences", "module_reminder_dispatches"),
     ),
+    "drizzle/0169_module_form_payments.sql": (
+        "ea9de0e75d079d46ee44850ad283a96594d626a918434dd516b7352745d200b3",
+        ("module_form_payments",),
+    ),
 }

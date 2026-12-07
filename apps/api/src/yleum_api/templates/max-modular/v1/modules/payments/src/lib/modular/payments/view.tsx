@@ -27,20 +27,23 @@ const feedback: Record<string, string> = {
   "online-pending": "У клиента открыта онлайн-оплата. Дождитесь её статуса.",
 };
 
-export async function PaymentsSection({ actor, query, hasOrders, hasBookings, OnlineControl }:
+export async function PaymentsSection({ actor, query, hasOrders, hasBookings, hasEstimates, OnlineControl }:
   ModuleViewProps & PaymentSources & { OnlineControl?: ModuleTransactionControl }) {
-  const sources = { hasOrders, hasBookings };
+  const sources = { hasOrders, hasBookings, hasEstimates };
   const filter: PaymentFilter = filters.find(([value]) => value === query.filter)?.[0] ?? (actor.role === "admin" ? "all" : "unpaid");
-  const target: PaymentTarget | undefined = typeof query.subject === "string" && (query.kind === "order" || query.kind === "booking")
+  const target: PaymentTarget | undefined = typeof query.subject === "string"
+    && (query.kind === "order" || query.kind === "booking" || query.kind === "estimate")
     ? { kind: query.kind, subject: query.subject } : undefined;
   const rows = await listPayments(actor, sources, target ? "all" : filter, Boolean(OnlineControl), target);
   const orders = installed.install_order.includes("orders") ? "orders" : "cart";
   const status = typeof query.payment === "string" && Object.hasOwn(feedback, query.payment) ? feedback[query.payment] : undefined;
+  const backLink = target?.kind === "order" ? { href: sectionHref(orders, { order: target.subject }), label: "К заказу" }
+    : target?.kind === "estimate" ? { href: sectionHref("requests"), label: "К заявкам" }
+      : { href: sectionHref("booking", { filter: actor.role === "customer" ? "mine" : "schedule" }), label: "К записям" };
   return <section className={styles.section} aria-labelledby="payments-title">
     <h2 id="payments-title">{labels[actor.role]}</h2>
-    {target ? <Link className={styles.secondary} prefetch={false} href={target.kind === "order"
-      ? sectionHref(orders, { order: target.subject }) : sectionHref("booking", { filter: actor.role === "customer" ? "mine" : "schedule" })}>
-      {target.kind === "order" ? "К заказу" : "К записям"}
+    {target ? <Link className={styles.secondary} prefetch={false} href={backLink.href}>
+      {backLink.label}
     </Link> : <WorkflowFilters section="payments" parameter="filter" current={filter} options={filters} label="Статус оплаты" />}
     {status && <p role="status">{status}</p>}
     {!rows.length && <p className={styles.empty}>{target ? "Этот счёт недоступен. Проверьте статус в приложении." : filter === "unpaid" ? "Сейчас нет счетов к оплате."
@@ -58,7 +61,11 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
         : actor.role === "customer" ? (OnlineControl
           ? <OnlineControl actor={actor.id} kind={row.kind} subject={row.subject} />
           : <p>Оплата при получении или визите</p>)
-          : row.online_pending ? <p>Дождитесь подтверждения онлайн-платежа.</p> : <form className={styles.form} action={submitPayment.bind(null, sources)}>
+          : row.online_pending ? (row.kind === "estimate" && OnlineControl
+            ? <OnlineControl actor={actor.id} kind={row.kind} subject={row.subject} statusOnly />
+            : <p>Дождитесь подтверждения онлайн-платежа.</p>)
+          : row.kind === "estimate" ? <p>Клиент может оплатить подтверждённую смету через ЮKassa.</p>
+          : <form className={styles.form} action={submitPayment.bind(null, sources)}>
             {target && <input name="focused" type="hidden" value="1" />}
             <input name="subject" value={row.subject} type="hidden" /><input name="kind" value={row.kind} type="hidden" />
             <Choices label="Как приняли оплату?" name="method" required options={[["cash","Наличными"],["terminal","Терминал"]]} />

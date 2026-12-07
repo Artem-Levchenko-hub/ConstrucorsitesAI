@@ -10,7 +10,7 @@ import re
 import time
 from asyncio import timeout
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Annotated, Any, Literal, cast
 from urllib.parse import parse_qsl, urlsplit
@@ -957,7 +957,7 @@ class ModuleTransactionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["payment-start", "payment-status", "notify"]
-    kind: Literal["order", "booking"]
+    kind: Literal["order", "booking", "estimate"]
     subject: UUID
     receipt_email: Annotated[EmailStr, Field(max_length=254)] | None = Field(
         default=None, repr=False,
@@ -967,6 +967,8 @@ class ModuleTransactionRequest(BaseModel):
     def receipt_only_at_start(self) -> ModuleTransactionRequest:
         if self.receipt_email is not None and self.action != "payment-start":
             raise ValueError("email is only accepted when starting payment")
+        if self.action == "notify" and self.kind == "estimate":
+            raise ValueError("estimate does not support status notifications")
         return self
 
 
@@ -977,6 +979,7 @@ class ModulePaymentClaim(BaseModel):
     amount: str = Field(pattern=r"^[1-9][0-9]{0,13}$")
     state: Literal["pending", "succeeded", "canceled"]
     lines: list[ModuleReceiptLine] | None = Field(default=None, max_length=81)
+    customer_id: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,18}$")
 
 
 class ModulePaymentResult(RuntimePaymentPublic):
@@ -994,6 +997,12 @@ _MODULE_NOTICES = {
         "booked": "Ваша запись подтверждена.",
         "completed": "Ваш визит завершён.",
     },
+}
+
+_MODULE_PAYMENT_DESCRIPTIONS = {
+    "order": "Заказ в MAX",
+    "booking": "Запись в MAX",
+    "estimate": "Оплата сметы в MAX",
 }
 
 
@@ -1111,7 +1120,7 @@ async def module_transaction(
         if type(receipt_vat) is not int or not 1 <= receipt_vat <= 12:
             raise ApiError(
                 "integration_configuration_required",
-                "Кафе ещё настраивает чеки для онлайн-оплаты.",
+                "Владелец ещё настраивает чеки для онлайн-оплаты.",
                 409,
             )
     raw_claim = await rpc("module-payment-reserve" if payment_start else "module-payment-current")
@@ -1119,6 +1128,13 @@ async def module_transaction(
         claim = ModulePaymentClaim.model_validate(raw_claim)
     except ValidationError as exc:
         raise invalid_response() from exc
+    payment_context = context
+    if payload.kind == "estimate":
+        if claim.customer_id is None or (
+            payment_start and claim.customer_id != str(context.max_user_id)
+        ):
+            raise invalid_response()
+        payment_context = replace(context, max_user_id=int(claim.customer_id))
     if claim.state == "succeeded" and payment_start:
         return {"status": "succeeded"}
     if claim.state not in {"pending", "succeeded"}:
@@ -1134,12 +1150,15 @@ async def module_transaction(
             receipt = prepayment_receipt(
                 email=payload.receipt_email, lines=claim.lines or [],
                 amount_minor=claim.amount, vat_code=receipt_vat,
-                is_booking=payload.kind == "booking",
+                is_service=payload.kind != "order",
             )
+        return_url = f"https://{destination.netloc}/?section=payments"
+        if payload.kind == "estimate":
+            return_url += f"&kind=estimate&subject={payload.subject}"
         payment_request = RuntimePaymentRequest.model_validate({
             "amount": Decimal(claim.amount) / 100,
-            "description": "Заказ в MAX" if payload.kind == "order" else "Запись в MAX",
-            "return_url": f"https://{destination.netloc}/?section=payments#payments-title",
+            "description": _MODULE_PAYMENT_DESCRIPTIONS[payload.kind],
+            "return_url": f"{return_url}#payments-title",
             "idempotency_key": str(claim.id),
             "metadata": {"module_intent": str(claim.id)},
             "receipt": receipt,
@@ -1176,13 +1195,14 @@ async def module_transaction(
     else:
         recorded = (await session.scalars(select(IntegrationOperation).filter_by(
             project_id=project_id, integration_id=connection.id, provider=provider,
-            max_user_id=str(context.max_user_id), kind="module-payment", client_key=str(claim.id),
+            max_user_id=str(payment_context.max_user_id), kind="module-payment",
+            client_key=str(claim.id),
             status="succeeded",
         ))).one_or_none()
         if recorded is None:
             raise ApiError("not_found", "Ссылка на оплату пока не подтверждена", 404)
         result = await _read_yookassa_payment(
-            session, connection, context,
+            session, connection, payment_context,
             RuntimePaymentStatusRequest(payment_id=recorded.result["id"]),
         )
         # Some status responses omit confirmation. Reuse the original redirect for
@@ -1194,19 +1214,22 @@ async def module_transaction(
             result = result | {
                 "confirmation": {"confirmation_url": recorded.result.get("confirmation_url")},
             }
-        payment = _validate_module_payment(result, context, claim)
+        payment = _validate_module_payment(result, payment_context, claim)
     if test_only and payment.test is not True:
         raise invalid_response()
     if claim.state == "succeeded" and payment.status != "succeeded":
         raise invalid_response()
     if claim.state == "pending" and payment.status in {"succeeded", "canceled"}:
         await settle(payment.status)
+    is_payer = payment_context.max_user_id == context.max_user_id
     return {
         "status": payment.status,
         # A fresh status lookup is bound to the same buyer, quote and provider ID.
         # Returning its pending redirect lets the buyer resume without starting again.
-        "confirmation_url": payment.confirmation_url if payment.status == "pending" else None,
-        "receipt_registration": payment.receipt_registration,
+        "confirmation_url": (
+            payment.confirmation_url if is_payer and payment.status == "pending" else None
+        ),
+        "receipt_registration": payment.receipt_registration if is_payer else None,
     }
 
 
