@@ -234,11 +234,12 @@ def test_wildcard_tls_mode_publishes_the_ingress_without_a_certificate_of_its_ow
     assert default["spec"]["tls"][0]["secretName"] == "public-tls"
 
 
-def test_boundary_gets_the_same_config_contract_as_docker() -> None:
+def test_boundary_gets_docker_config_and_publication_marker() -> None:
     objects = kp.build_objects(_spec())
     config = json.loads(_by(objects, "Secret", "boundary-config")["stringData"]["config.json"])
 
     assert config == {
+        "publication_marker": hashlib.sha256(_spec().release_id.encode()).hexdigest(),
         "secret": "s3cret",
         "project_id": str(PROJECT),
         "epoch": 3,
@@ -521,7 +522,56 @@ def test_publish_applies_everything_then_waits_data_before_app_before_probing() 
 def test_publish_fails_closed_when_the_boundary_does_not_answer() -> None:
     api = FakeApi(health_status=503)
     with pytest.raises(kp.PublicationPlacementError, match="HTTP 503"):
+        kp.KubernetesPublishedRuntime(api, ready_timeout_seconds=0.5).publish(_spec())
+    assert not any(obj["kind"] == "Ingress" for obj in api.applied)
+
+
+def test_boundary_wait_only_retries_the_read_before_exposing_ingress(monkeypatch):
+    from kubernetes.client.exceptions import ApiException
+
+    api = FakeApi()
+    waits = []
+    replies = iter([ApiException(status=502), TimeoutError(), 503, 200])
+
+    def probe(*args, **kwargs):
+        assert not any(obj["kind"] == "Ingress" for obj in api.applied)
+        value = next(replies)
+        if isinstance(value, Exception):
+            raise value
+        return value, b""
+
+    monkeypatch.setattr(api, "proxy_get", probe)
+    monkeypatch.setattr(kp.time, "sleep", waits.append)
+    kp.KubernetesPublishedRuntime(api).publish(_spec())
+    assert waits == [1, 2, 4]
+    assert api.applied[-1]["kind"] == "Ingress"
+    assert len(api.applied) == len(api.objects)
+
+
+def test_boundary_denial_is_terminal_and_preserves_safe_evidence(monkeypatch):
+    from kubernetes.client.exceptions import ApiException
+
+    from yleum_orchestrator.services.publication_http_diagnostics import (
+        capture_boundary_http_failure,
+        http_failure_from_exception,
+    )
+    from yleum_orchestrator.services.publication_trace import reason_code
+
+    api = FakeApi()
+
+    def denied(*args, **kwargs):
+        error = ApiException(status=403, reason="private")
+        capture_boundary_http_failure(error)
+        raise error
+
+    monkeypatch.setattr(api, "proxy_get", denied)
+    monkeypatch.setattr(kp.time, "sleep", lambda _: pytest.fail("unexpected retry"))
+    with pytest.raises(kp.BoundaryReadinessError) as caught:
         kp.KubernetesPublishedRuntime(api).publish(_spec())
+    assert "private" not in str(caught.value)
+    assert reason_code(caught.value) == "boundary_unavailable"
+    assert http_failure_from_exception(caught.value)["status"] == 403
+    assert not any(obj["kind"] == "Ingress" for obj in api.applied)
 
 
 def test_wildcard_publish_requires_the_edge_certificate_in_the_cluster() -> None:

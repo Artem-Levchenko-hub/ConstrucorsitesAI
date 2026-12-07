@@ -320,7 +320,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
               <h2 id="module-publish-heading">Публикация в MAX</h2>
               <Button asChild variant="outline"><Link href={`${projectPath}/integrations`}>Настроить бота <ArrowUpRight aria-hidden="true" /></Link></Button>
             </div>
-            <MaxLaunchPanel project={{ id, name: record.name, template: "max_miniapp" }} standalone />
+            <MaxLaunchPanel project={{ id, name: record.name, template: "max_miniapp" }} moduleHref={projectPanel(base, "modules")} standalone />
           </section>}
         </div>
       </div>}

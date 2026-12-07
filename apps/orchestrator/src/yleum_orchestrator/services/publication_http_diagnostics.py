@@ -34,6 +34,11 @@ _CODES = frozenset(
         "invalid_session",
         "auth_required",
         "service_unavailable",
+        "core_dns",
+        "core_timeout",
+        "core_refused",
+        "core_transport",
+        "core_oversize",
     }
 )
 _REASONS = frozenset(
@@ -103,6 +108,12 @@ def http_failure_from_exception(error: BaseException) -> dict[str, Any] | None:
         return validate_http_failure(getattr(error, _ATTRIBUTE, None))
     except Exception:
         return None
+
+
+def copy_http_failure(source: BaseException, target: BaseException) -> None:
+    safe = http_failure_from_exception(source)
+    if safe is not None:
+        setattr(target, _ATTRIBUTE, safe)
 
 
 def capture_boundary_http_failure(error: BaseException) -> None:

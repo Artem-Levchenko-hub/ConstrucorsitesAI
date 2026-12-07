@@ -9,7 +9,7 @@ import { isMaxDeployActive, shouldStartMaxDeploy } from "@/lib/max-launch-state"
 import { runMaxLaunchSingleFlight } from "@/lib/max-launch-single-flight";
 import { toast } from "sonner";
 import { getMaxPublicationGuard } from "@/lib/max-publication-guard";
-import { PUBLICATION_REASON_LABELS } from "@/lib/max-publication-progress";
+import { PUBLICATION_REASON_LABELS, publicationFailureText } from "@/lib/max-publication-progress";
 import { MAX_CUSTOMER_VERSIONING } from "@/lib/max-product-policy";
 import { getPublicationMigration } from "@/lib/api/max-studio";
 
@@ -160,6 +160,9 @@ export async function finishMaxLaunch(projectId: string, onStatus: (status: Depl
       onStatus(deployment);
       if (deployment.phase === "failed" || deployment.phase === "cancelled") {
         discardCheckpoint = true;
+        if (deployment.reason_code === "boundary_unavailable") {
+          throw new Error(publicationFailureText(deployment).title);
+        }
         throw new Error(deployment.error || "Публикация не завершилась");
       }
       if (deployment.phase === "done") break;
@@ -186,9 +189,19 @@ export async function finishMaxLaunch(projectId: string, onStatus: (status: Depl
 export function launchMaxProject(
   projectId: string,
   onStatus: (status: DeployStatus) => void,
+  activateRunId?: string,
 ) {
   return runMaxLaunchSingleFlight(projectId, async () => {
     try {
+      if (activateRunId) {
+        // Rejoin the exact published run, including after a tab was closed. The
+        // activating phase cannot POST a deployment, even if the run has changed.
+        const saved = readMaxLaunch(projectId);
+        if (saved && (saved.runId !== activateRunId || saved.phase === "requesting")) {
+          throw new MaxLaunchCheckpointError("Сначала проверьте статус сохранённой публикации.");
+        }
+        save(projectId, { ...fresh(), phase: "activating", runId: activateRunId });
+      }
       const result = await finishMaxLaunch(projectId, onStatus);
       toast.success("Приложение опубликовано", {
         id: `max-launch-result:${projectId}`,

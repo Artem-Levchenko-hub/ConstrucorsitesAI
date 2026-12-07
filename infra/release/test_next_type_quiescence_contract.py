@@ -280,6 +280,18 @@ class NextTypeSourceClosureTests(unittest.TestCase):
                 ):
                     self.checker._require_reviewed_portable_sources(mixed)
 
+    def test_publication_readiness_preserves_existing_writer_fences(self):
+        previous = self.checker._PORTABLE_QUIESCENCE_CHECKPOINT_SOURCES
+        current = self.checker._PORTABLE_QUIESCENCE_PUBLICATION_READINESS_SOURCES
+        self.assertEqual(set(current), set(previous))
+        self.assertEqual(
+            {key for key in current if current[key] != previous[key]},
+            {"services.cell_publication", "services.k8s_publication"},
+        )
+        for bundle in (previous, current):
+            self.checker._require_reviewed_portable_sources(bundle)
+            self.assertIn(bundle, self.checker._SHELL_TIMEOUT_PRODUCERS)
+
     def test_checkpoint_writer_preserves_predecessor_and_dispatch_fences(self):
         previous = self.checker._PORTABLE_QUIESCENCE_OPTIONAL_MODULES_SOURCES
         current = self.checker._PORTABLE_QUIESCENCE_CHECKPOINT_SOURCES

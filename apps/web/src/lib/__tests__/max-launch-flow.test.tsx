@@ -316,3 +316,18 @@ it("publishes through the ordinary runner after a confirmed current migration", 
   expect(posts()).toHaveLength(1);
   expect(calls.some(call => call.path.endsWith("/activate"))).toBe(true);
 });
+
+it("finishes bot activation for the published run without another deployment", async () => {
+  const { launchMaxProject } = await import("@/lib/max-launch-runner");
+  status = deploy("done", "published");
+  await launchMaxProject(projectId, vi.fn(), "published");
+  expect(posts()).toHaveLength(0);
+  expect(calls.filter(call => call.path.endsWith("/activate"))).toHaveLength(1);
+});
+
+it("never activates a different release from a stale module page", async () => {
+  const { launchMaxProject } = await import("@/lib/max-launch-runner");
+  status = deploy("done", "replacement");
+  await expect(launchMaxProject(projectId, vi.fn(), "previous")).rejects.toThrow(/другой публикации/);
+  expect(calls.filter(call => call.method === "POST")).toHaveLength(0);
+});

@@ -166,3 +166,25 @@ it("does not transfer historical migration failure onto a newer current snapshot
   expect(container.textContent).toContain("Всё готово к публикации");
   expect(container.textContent).toContain("historical migration failure");
 });
+
+it("directs an unconfirmed module build to the project modules", async () => {
+  const data = readiness();
+  data.items = data.items.map(item => item.id === "build" ? { ...item, done: false } : item);
+  api.readiness.mockResolvedValue(data);
+  api.deploy.mockResolvedValue({ ...base, phase: "idle", run_id: null });
+  await mount(<MaxLaunchPanel project={project} standalone moduleHref="/max/modules/project?view=modules" />);
+  await settle(() => expect(container.textContent).toContain("Открыть модули"));
+  expect(container.querySelector('a[href="/max/modules/project?view=modules"]')).not.toBeNull();
+  expect(container.textContent).not.toContain("Продолжить сборку");
+});
+
+it("offers activation separately when a module release is online but the bot is only verified", async () => {
+  const data = readiness();
+  data.items = data.items.map(item => item.id === "publish" ? { ...item, done: true } : item);
+  api.readiness.mockResolvedValue(data);
+  api.deploy.mockResolvedValue({ ...base, phase: "done", prod_url: "https://app.example.com" });
+  await mount(<MaxLaunchPanel project={project} standalone moduleHref="/modules" />);
+  await settle(() => expect(container.textContent).toContain("Завершить подключение MAX"));
+  expect(container.textContent).not.toContain("Всё готово к публикации");
+  expect(container.querySelector('[data-testid="max-one-click-launch"]')).toBeNull();
+});

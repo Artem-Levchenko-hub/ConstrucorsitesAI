@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import time
 from collections.abc import Iterable
 from html import escape
@@ -461,6 +462,9 @@ class BoundaryHandler(http.server.BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def _health_failure(self, code: str) -> None:
+        self._reply(502, json.dumps({"code": code}).encode(), content_type="application/json")
+
     def _bootstrap(self) -> None:
         nonce = secrets.token_urlsafe(24)
         body = (
@@ -717,19 +721,24 @@ class BoundaryHandler(http.server.BaseHTTPRequestHandler):
                 user=user,
                 origin=config.get("public_origin" if public else "preview_origin"),
             )
-        connection = http.client.HTTPConnection(target, port, timeout=120)
+        health = managed and path == "/api/omnia/health" and self.command == "GET"
+        connection = http.client.HTTPConnection(target, port, timeout=8 if health else 120)
         try:
             body = self.rfile.read(length) if length else None
             connection.request(self.command, upstream_path, body=body, headers=headers)
             response = connection.getresponse()
             data = response.read(16 * 1024**2 + 1)
             if len(data) > 16 * 1024**2:
+                if health:
+                    return self._health_failure("core_oversize")
                 return self._reply(502)
             if legal_page and "text/html" in (response.getheader("Content-Type") or ""):
                 # The core and project have independent Next builds. Keep legal
                 # assets in the managed namespace rather than loading project JS.
                 data = data.replace(b"/_next/", core_assets.encode())
             self.send_response(response.status)
+            if health and config.get("publication_marker"):
+                self.send_header("X-Yleum-Publication", config["publication_marker"])
             for key, value in response_headers(
                 response.getheaders(), managed=managed, personal=personal_response,
             ):
@@ -745,7 +754,15 @@ class BoundaryHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(data)
-        except (OSError, http.client.HTTPException):
+        except (OSError, http.client.HTTPException) as exc:
+            if health:
+                if isinstance(exc, socket.gaierror):
+                    return self._health_failure("core_dns")
+                if isinstance(exc, TimeoutError):
+                    return self._health_failure("core_timeout")
+                if isinstance(exc, ConnectionRefusedError):
+                    return self._health_failure("core_refused")
+                return self._health_failure("core_transport")
             self._reply(502)
         finally:
             connection.close()

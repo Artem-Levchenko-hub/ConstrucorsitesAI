@@ -512,11 +512,12 @@ class CellPublicationService:
                     for frame in traceback.extract_tb(exc.__traceback__)[-12:]
                 ],
             )
-            error = (
-                "publication_migration_required"
-                if str(exc) == "publication_migration_required"
-                else f"publication failed ({type(exc).__name__}); retained data were not restored"
-            )
+            if str(exc) == "publication_migration_required":
+                error = "publication_migration_required"
+            elif reason_code(exc) == "boundary_unavailable":
+                error = str(exc)
+            else:
+                error = f"publication failed ({type(exc).__name__})"
             trace.end_stage()
             trace.metrics["total_ms"] = round((time.monotonic() - started) * 1000)
             self._phase(
@@ -2106,27 +2107,41 @@ class CellPublicationService:
                 raise CellResourceError("existing project runtime credential mismatch")
         return project_credentials
 
-    async def _probe_public(self, url: str, *, timeout_seconds: float) -> None:
-        """The cluster issues the certificate after the ingress appears; keep
-        asking until the public address answers 200 or the budget is gone."""
+    async def _probe_public(self, url: str, *, release_id: str, timeout_seconds: float) -> None:
+        """Wait for both the MAX entry page and this exact release through public TLS."""
         import httpx
 
+        from yleum_orchestrator.services.k8s_publication import publication_marker
+
+        marker = publication_marker(release_id)
         deadline = time.monotonic() + timeout_seconds
         last = "no response"
-        while True:
-            try:
-                async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
-                    probe = await client.get(url, headers={"Accept": "text/html"})
-                if probe.status_code == 200:
-                    return
-                last = f"HTTP {probe.status_code}"
-            except httpx.HTTPError as error:
-                last = type(error).__name__
-            if time.monotonic() >= deadline:
-                raise CellResourceError(
-                    "public HTTPS bootstrap readiness failed"
-                ) from RuntimeError(last)
-            await asyncio.sleep(5)
+        async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
+            while True:
+                try:
+                    page = await client.get(url, headers={"Accept": "text/html"})
+                    last = f"entry HTTP {page.status_code}"
+                    content_type = page.headers.get("content-type", "")
+                    if page.status_code == 200 and "text/html" in content_type:
+                        health = await client.get(url.rstrip("/") + "/api/omnia/health")
+                        last = f"health HTTP {health.status_code}"
+                        if health.status_code == 200:
+                            last = "publication identity or health mismatch"
+                            data = health.json()
+                            if (
+                                health.headers.get("X-Yleum-Publication") == marker
+                                and isinstance(data, dict)
+                                and data.get("status") == "ok"
+                                and data.get("platform") == "max-miniapp"
+                            ):
+                                return
+                except (httpx.HTTPError, ValueError) as error:
+                    last = type(error).__name__
+                if time.monotonic() >= deadline:
+                    raise CellResourceError(
+                        "public HTTPS bootstrap readiness failed"
+                    ) from RuntimeError(last)
+                await asyncio.sleep(5)
 
     async def _activate_kubernetes(
         self, request: CellDeployRequest, release: dict[str, Any], trace: PublicationTrace
@@ -2154,7 +2169,8 @@ class CellPublicationService:
                 raise CellResourceError("publication startup changed database schema")
             trace.stage("observe")
             await self._probe_public(
-                release["prod_url"], timeout_seconds=machine_remaining_seconds(300)
+                release["prod_url"], release_id=release["release_id"],
+                timeout_seconds=machine_remaining_seconds(300),
             )
             saved = self._read(project_id)
             release["project_database_role_protocol"] = 1

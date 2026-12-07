@@ -625,7 +625,8 @@ async def test_activation_places_the_release_verifies_schema_and_probes_public_u
     release = await _prepared(service, request, tmp_path, run_id, monkeypatch=monkeypatch)
     probed: list[str] = []
 
-    async def probe(url: str, *, timeout_seconds: float) -> None:
+    async def probe(url: str, *, release_id: str, timeout_seconds: float) -> None:
+        assert release_id == run_id
         probed.append(url)
 
     monkeypatch.setattr(service, "_probe_public", probe)
@@ -681,7 +682,7 @@ async def test_failed_update_rolls_the_cluster_back_to_the_live_release(
     old_id = str(uuid4())
     old = await _prepared(service, request, tmp_path, old_id, monkeypatch=monkeypatch)
 
-    async def probe(url: str, *, timeout_seconds: float) -> None:
+    async def probe(url: str, *, release_id: str, timeout_seconds: float) -> None:
         return None
 
     monkeypatch.setattr(service, "_probe_public", probe)
@@ -695,7 +696,7 @@ async def test_failed_update_rolls_the_cluster_back_to_the_live_release(
         monkeypatch=monkeypatch,
     )
 
-    async def failing_probe(url: str, *, timeout_seconds: float) -> None:
+    async def failing_probe(url: str, *, release_id: str, timeout_seconds: float) -> None:
         raise CellResourceError("public HTTPS bootstrap readiness failed")
 
     monkeypatch.setattr(service, "_probe_public", failing_probe)
@@ -734,7 +735,7 @@ async def test_moving_a_docker_release_into_the_cluster_retires_the_host_bundle(
         retired.append(old)
         raise RuntimeError("profile changed")  # host-side trouble must not undo the move
 
-    async def probe(url: str, *, timeout_seconds: float) -> None:
+    async def probe(url: str, *, release_id: str, timeout_seconds: float) -> None:
         return None
 
     from yleum_orchestrator.services import nginx_writer
@@ -760,7 +761,7 @@ async def test_second_release_prunes_the_previous_code_claims(
     request = _request()
     _journal(service, request)
 
-    async def probe(url: str, *, timeout_seconds: float) -> None:
+    async def probe(url: str, *, release_id: str, timeout_seconds: float) -> None:
         return None
 
     monkeypatch.setattr(service, "_probe_public", probe)
@@ -877,7 +878,7 @@ async def test_reconcile_restores_vanished_objects_and_settles_interrupted_activ
     run_id = str(uuid4())
     release = await _prepared(service, request, tmp_path, run_id, monkeypatch=monkeypatch)
 
-    async def probe(url: str, *, timeout_seconds: float) -> None:
+    async def probe(url: str, *, release_id: str, timeout_seconds: float) -> None:
         return None
 
     monkeypatch.setattr(service, "_probe_public", probe)
@@ -915,7 +916,7 @@ async def test_refresh_reapplies_the_live_release_with_current_configuration(
     run_id = str(uuid4())
     release = await _prepared(service, request, tmp_path, run_id, monkeypatch=monkeypatch)
 
-    async def probe(url: str, *, timeout_seconds: float) -> None:
+    async def probe(url: str, *, release_id: str, timeout_seconds: float) -> None:
         return None
 
     monkeypatch.setattr(service, "_probe_public", probe)
@@ -985,3 +986,33 @@ async def test_existing_core_secret_drift_fails_before_auth_or_cluster_apply(
     with pytest.raises(CellResourceError, match="credential"):
         await service._kubernetes_spec(request, release, present=True)
     assert runtime.published == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["old", "wrong_body", "login_only", "current"])
+async def test_public_probe_requires_entry_and_matching_max_release(monkeypatch, case):
+    import httpx
+
+    async def respond(self, url, **kwargs):
+        if url.endswith("/api/omnia/health"):
+            return httpx.Response(
+                503 if case == "login_only" else 200,
+                headers={"X-Yleum-Publication": kp.publication_marker(
+                    "previous" if case == "old" else "current"
+                )},
+                json={
+                    "status": "ok",
+                    "platform": "other" if case == "wrong_body" else "max-miniapp",
+                },
+            )
+        return httpx.Response(200, text="<html>", headers={"content-type": "text/html"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", respond)
+    probe = CellPublicationService._probe_public(
+        SimpleNamespace(), "https://example.test", release_id="current", timeout_seconds=0
+    )
+    if case == "current":
+        await probe
+    else:
+        with pytest.raises(CellResourceError, match="bootstrap readiness"):
+            await probe

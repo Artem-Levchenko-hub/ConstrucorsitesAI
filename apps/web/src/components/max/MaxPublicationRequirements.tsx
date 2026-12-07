@@ -43,27 +43,34 @@ function stepsLeft(count: number): string {
   return `осталось ${count} шагов`;
 }
 
-export function MaxPublicationRequirements({ projectId, items, status, promotedId = null }: {
+export function MaxPublicationRequirements({ projectId, items, status, promotedId = null, moduleHref, published = false }: {
   projectId: string;
+  moduleHref?: string;
+  published?: boolean;
   items: MaxReadiness["items"];
   status: "ready" | "loading" | "error";
   /** Шаг, который уже вынесен кнопкой выше: в маршруте он без второй кнопки. */
   promotedId?: string | null;
 }) {
+  const requirements = moduleHref ? PUBLICATION_REQUIREMENTS.map(item => item.id === "build" ? {
+    ...item, title: "Сборка из модулей", pending: "проверить сборку модулей",
+    description: "Для публикации используется сохранённая версия модулей и оформления.",
+    action: "Проверить модули",
+  } : item) : PUBLICATION_REQUIREMENTS;
   const ready = status === "ready";
   const remaining = ready
-    ? PUBLICATION_REQUIREMENTS.filter(requirement => !items.find(item => item.id === requirement.id)?.done)
+    ? requirements.filter(requirement => !items.find(item => item.id === requirement.id)?.done)
     : [];
   const addressDone = ready && items.find(item => item.id === "max_url")?.done === true;
-  const heading = !ready
+  const heading = published ? "Подготовка завершена" : !ready
     ? "Что нужно до публикации"
     : remaining.length === 0
-      ? "Всё готово к публикации"
-      : `До публикации ${stepsLeft(remaining.length)} из ${PUBLICATION_REQUIREMENTS.length}`;
-  const lead = !ready
+      ? moduleHref ? "Сборка, документы и бот" : "Всё готово к публикации"
+      : `До публикации ${stepsLeft(remaining.length)} из ${requirements.length}`;
+  const lead = published ? "Текущая сборка размещена по постоянному адресу." : !ready
     ? status === "loading" ? "Проверяем, что уже сделано." : "Статус шагов появится, когда сервер ответит."
     : remaining.length === 0
-      ? "Можно публиковать: дальше дадим постоянный адрес приложения."
+      ? moduleHref ? "Подготовка пройдена. Статус размещения показан выше." : "Можно публиковать: дальше дадим постоянный адрес приложения."
       // Названия шагов написаны в прошедшем времени («Документы подтверждены»),
       // поэтому в строке «осталось» берём отдельную форму дела, а не заголовок.
       : `Осталось: ${remaining.map(requirement => requirement.pending).join(", ")}.`;
@@ -76,13 +83,13 @@ export function MaxPublicationRequirements({ projectId, items, status, promotedI
           <p>{lead}</p>
         </div>
         {ready && <span className="max-requirement-progress" role="img"
-          aria-label={`Готово ${PUBLICATION_REQUIREMENTS.length - remaining.length} из ${PUBLICATION_REQUIREMENTS.length}`}>
-          {PUBLICATION_REQUIREMENTS.map((requirement, index) => (
-            <span key={requirement.id} data-done={index < PUBLICATION_REQUIREMENTS.length - remaining.length} />
+          aria-label={`Готово ${requirements.length - remaining.length} из ${requirements.length}`}>
+          {requirements.map((requirement, index) => (
+            <span key={requirement.id} data-done={index < requirements.length - remaining.length} />
           ))}
         </span>}
       </header>
-      <ul>{PUBLICATION_REQUIREMENTS.map(requirement => {
+      <ul>{requirements.map(requirement => {
         const item = ready ? items.find(entry => entry.id === requirement.id) : undefined;
         const state = !item ? "unknown" : item.done ? "done" : "missing";
         const Icon = requirement.icon;
@@ -93,7 +100,7 @@ export function MaxPublicationRequirements({ projectId, items, status, promotedI
           {state === "done" ? <span className="max-requirement-status">Готово</span>
             : state === "unknown" ? <span className="max-requirement-status">{status === "loading" ? "Проверяем…" : "Не проверено"}</span>
             : promoted ? <span className="max-requirement-status max-requirement-now">Делаем сейчас</span>
-            : <Link className="max-requirement-action" href={getMaxJourneyItemHref(projectId, requirement.id)}>{requirement.action}<ArrowRight aria-hidden="true" /></Link>}
+            : <Link className="max-requirement-action" href={moduleHref && requirement.id === "build" ? moduleHref : getMaxJourneyItemHref(projectId, requirement.id)}>{requirement.action}<ArrowRight aria-hidden="true" /></Link>}
         </li>;
       })}
         {/* Шаг после публикации живёт в том же маршруте: владелец должен

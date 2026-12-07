@@ -34,6 +34,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 import structlog
+from urllib3.exceptions import ProtocolError, ReadTimeoutError
 
 from yleum_orchestrator.core.errors import OrchestratorError
 from yleum_orchestrator.core.project_machine import MachineManifest
@@ -51,7 +52,10 @@ from yleum_orchestrator.services.project_database_roles import (
     bootstrap_project_roles_sql,
     project_role_hba,
 )
-from yleum_orchestrator.services.publication_http_diagnostics import capture_boundary_http_failure
+from yleum_orchestrator.services.publication_http_diagnostics import (
+    capture_boundary_http_failure,
+    copy_http_failure,
+)
 from yleum_orchestrator.services.restoration_database import TRUSTED_ADMIN_PGOPTIONS
 
 log = structlog.get_logger(__name__)
@@ -409,6 +413,7 @@ def build_objects(spec: PublicationSpec) -> list[dict[str, Any]]:
     app_port = routes[0]["port"]
 
     boundary_config = {
+        "publication_marker": publication_marker(spec.release_id),
         "secret": spec.boundary_secret,
         "project_id": str(spec.project_id),
         "epoch": spec.epoch,
@@ -1843,6 +1848,14 @@ class PlacementResult:
     epoch: int
 
 
+class BoundaryReadinessError(PublicationPlacementError):
+    """Only safe, fixed descriptions may escape the placement layer."""
+
+
+def publication_marker(release_id: str) -> str:
+    return hashlib.sha256(release_id.encode()).hexdigest()
+
+
 class KubernetesPublishedRuntime:
     """Applies a `PublicationSpec` to the cluster and observes it.
 
@@ -1892,7 +1905,11 @@ class KubernetesPublishedRuntime:
         if not activate_guest:
             return PlacementResult(ns, spec.public_host, spec.epoch)
         for obj in objects:
-            if not core_phase(obj) and obj["metadata"]["name"] not in project_names:
+            if (
+                obj["kind"] != "Ingress"
+                and not core_phase(obj)
+                and obj["metadata"]["name"] not in project_names
+            ):
                 self.api.apply(obj)
         for kind, name in (
             ("Deployment", "app"),
@@ -1900,11 +1917,54 @@ class KubernetesPublishedRuntime:
             ("Deployment", "boundary"),
         ):
             self.api.wait_ready(kind, name, ns, self.ready_timeout)
-        status, _body = self.api.proxy_get(ns, "boundary", BOUNDARY_PORT, "/api/omnia/health")
-        if status != 200:
-            raise PublicationPlacementError(f"public bootstrap readiness failed (HTTP {status})")
+        self._wait_boundary(ns)
+        for obj in objects:
+            if obj["kind"] == "Ingress":
+                self.api.apply(obj)
         log.info("k8s_publication.published", namespace=ns, host=spec.public_host, epoch=spec.epoch)
         return PlacementResult(ns, spec.public_host, spec.epoch)
+
+    def _wait_boundary(self, namespace: str) -> None:
+        """Endpoint propagation can lag a ready Deployment. Only replay the GET."""
+        from kubernetes.client.exceptions import ApiException
+
+        deadline = time.monotonic() + min(120.0, self.ready_timeout)
+        attempts = 0
+        delay = 1.0
+        while True:
+            attempts += 1
+            cause: Exception | None = None
+            status: int | None
+            try:
+                status, _ = self.api.proxy_get(
+                    namespace, "boundary", BOUNDARY_PORT, "/api/omnia/health",
+                    timeout_seconds=max(0.1, min(12.0, deadline - time.monotonic())),
+                )
+            except ApiException as exc:
+                status = exc.status
+                cause = exc
+            except (TimeoutError, ConnectionError, ProtocolError, ReadTimeoutError) as exc:
+                status = None
+                cause = exc
+            if status == 200 and cause is None:
+                log.info("boundary_ready", namespace=namespace, attempts=attempts)
+                return
+            remaining = deadline - time.monotonic()
+            retry = status in {None, 0, 408, 429, 502, 503, 504} and remaining > delay
+            log.warning(
+                "boundary_not_ready", namespace=namespace, attempt=attempts,
+                status=status, retry=retry, error_type=type(cause).__name__ if cause else None,
+            )
+            if not retry:
+                detail = f"HTTP {status}" if status else "transport unavailable"
+                failure = BoundaryReadinessError(
+                    f"public bootstrap readiness failed ({detail}) after {attempts} probes"
+                )
+                if cause is not None:
+                    copy_http_failure(cause, failure)
+                raise failure from None
+            time.sleep(delay)
+            delay = min(5.0, delay * 2)
 
     def observe_config(
         self,

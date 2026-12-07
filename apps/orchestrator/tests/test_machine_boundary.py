@@ -172,7 +172,7 @@ def public_boundary():
     product = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Product)
     gateway = boundary.BoundaryServer(("127.0.0.1", 0), boundary.BoundaryHandler)
     gateway.config = {
-        "secret": "public-test-secret", "public_mode": True,
+        "secret": "public-test-secret", "public_mode": True, "publication_marker": "known",
         "project_id": "project-A", "epoch": 7,
         "machine_host": "127.0.0.1", "core_host": "127.0.0.1",
         "routes": [{"path": "/", "port": product.server_port}],
@@ -196,6 +196,52 @@ def public_boundary():
         server.server_close()
     for thread in threads:
         thread.join(timeout=3)
+
+
+def test_public_health_marks_only_the_trusted_health_response(public_boundary, monkeypatch):
+    import http.client
+
+    request, _ = public_boundary
+    original = http.client.HTTPConnection.request
+
+    def serve(connection, method, url, *args, **kwargs):
+        if connection.port == 3000:
+            connection.getresponse = lambda: Response()
+            return None
+        return original(connection, method, url, *args, **kwargs)
+
+    class Response:
+        status = 200
+
+        def read(self, limit):
+            return b'{"status":"ok","platform":"max-miniapp"}'
+
+        def getheaders(self):
+            return [("Content-Type", "application/json")]
+
+    monkeypatch.setattr(http.client.HTTPConnection, "request", serve)
+    status, body, headers = request("/api/omnia/health")
+    assert status == 200 and json.loads(body)["status"] == "ok"
+    assert headers["X-Yleum-Publication"] == "known"
+    assert "X-Yleum-Publication" not in request("/")[2]
+
+
+def test_public_health_classifies_upstream_without_disclosing_errors(public_boundary, monkeypatch):
+    import http.client
+
+    request, received = public_boundary
+    connect = http.client.HTTPConnection.connect
+
+    def unavailable(connection):
+        if connection.port == 3000:
+            raise ConnectionRefusedError("private upstream")
+        return connect(connection)
+
+    monkeypatch.setattr(http.client.HTTPConnection, "connect", unavailable)
+    status, body, headers = request("/api/omnia/health")
+    assert status == 502 and json.loads(body) == {"code": "core_refused"}
+    assert "X-Yleum-Publication" not in headers
+    assert not received
 
 
 def test_public_first_navigation_bootstraps_without_exposing_product(public_boundary):

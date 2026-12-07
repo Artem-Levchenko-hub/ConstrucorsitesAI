@@ -63,6 +63,7 @@ _REASON_BY_MESSAGE = {
     "another publication is active": "publication_active",
 }
 _REASON_BY_TYPE = {
+    "BoundaryReadinessError": "boundary_unavailable",
     "CellIdentityConflict": "identity_conflict",
     "CellResourceError": "resource_error",
     "EnvironmentIntegrityError": "artifact_integrity",
