@@ -3,6 +3,7 @@
 import { ArrowRight, Bot, Check, FileCheck2, Hammer, Rocket } from "lucide-react";
 import Link from "next/link";
 import type { MaxReadiness } from "@/lib/api/types";
+import { moduleLink } from "@/lib/max-module-navigation";
 import { getMaxJourneyItemHref } from "@/lib/max-journey";
 
 export const PUBLICATION_REQUIREMENTS = [
@@ -18,7 +19,7 @@ export const PUBLICATION_REQUIREMENTS = [
     id: "legal",
     title: "Документы подтверждены",
     pending: "подтвердить документы",
-    description: "Политика и условия приложения приняты во вкладке «Политики».",
+    description: "Проверьте условия и подтвердите документы для пользователей.",
     action: "Подтвердить",
     icon: FileCheck2,
   },
@@ -57,6 +58,11 @@ export function MaxPublicationRequirements({ projectId, items, status, promotedI
     description: "Для публикации используется сохранённая версия модулей и оформления.",
     action: "Проверить модули",
   } : item) : PUBLICATION_REQUIREMENTS;
+  function destination(id: string) {
+    if (!moduleHref) return getMaxJourneyItemHref(projectId, id);
+    if (id === "build") return moduleHref;
+    return moduleLink(projectId, id === "legal" ? "documents" : "bot");
+  }
   const ready = status === "ready";
   const remaining = ready
     ? requirements.filter(requirement => !items.find(item => item.id === requirement.id)?.done)
@@ -100,7 +106,7 @@ export function MaxPublicationRequirements({ projectId, items, status, promotedI
           {state === "done" ? <span className="max-requirement-status">Готово</span>
             : state === "unknown" ? <span className="max-requirement-status">{status === "loading" ? "Проверяем…" : "Не проверено"}</span>
             : promoted ? <span className="max-requirement-status max-requirement-now">Делаем сейчас</span>
-            : <Link className="max-requirement-action" href={moduleHref && requirement.id === "build" ? moduleHref : getMaxJourneyItemHref(projectId, requirement.id)}>{requirement.action}<ArrowRight aria-hidden="true" /></Link>}
+            : <Link className="max-requirement-action" href={destination(requirement.id)}>{requirement.action}<ArrowRight aria-hidden="true" /></Link>}
         </li>;
       })}
         {/* Шаг после публикации живёт в том же маршруте: владелец должен
@@ -112,7 +118,7 @@ export function MaxPublicationRequirements({ projectId, items, status, promotedI
             <p>Один раз сохраните адрес у бота и откройте приложение в MAX.</p>
           </div>
           {addressDone ? <span className="max-requirement-status">Вход подтверждён</span>
-            : <Link className="max-requirement-action" href={published ? "#max-address-setup" : getMaxJourneyItemHref(projectId, "max_url")}>Как это сделать<ArrowRight aria-hidden="true" /></Link>}
+            : <Link className="max-requirement-action" href={published ? "#max-address-setup" : destination("max_url")}>Как это сделать<ArrowRight aria-hidden="true" /></Link>}
         </li>
       </ul>
     </section>

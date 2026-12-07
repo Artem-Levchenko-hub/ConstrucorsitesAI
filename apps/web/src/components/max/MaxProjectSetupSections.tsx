@@ -34,10 +34,11 @@ function Intro({ title, children, publication = false }: { title: string; childr
   return <div className="max-setup-intro"><span className="max-setup-purpose" data-publication={publication}>{publication ? "Есть обязательные пункты для публикации" : "Можно заполнить позже"}</span><h3>{title}</h3><p>{children}</p></div>;
 }
 
-export function MaxProjectSetupSections({ section, projectId, current, showCatalogLink, privacyEditor, onChange }: {
+export function MaxProjectSetupSections({ section, projectId, current, modular = false, showCatalogLink, privacyEditor, onChange }: {
   section: SetupSection;
   projectId: string;
   current: MaxProjectConfigPayload;
+  modular?: boolean;
   showCatalogLink?: boolean;
   privacyEditor?: ReactNode;
   onChange: (value: MaxProjectConfigPayload) => void;
@@ -78,6 +79,20 @@ export function MaxProjectSetupSections({ section, projectId, current, showCatal
     onChange({ ...current, content: [item, ...current.content] });
   }
 
+  if (modular && section === "details") return <section className="max-setup-section">
+    <Group title="Данные для документов">
+      <div className="max-setup-field">
+        <Label htmlFor="module-document-name">Название приложения</Label>
+        <Input id="module-document-name" value={current.app_name} maxLength={100}
+          onChange={event => onChange({ ...current, app_name: event.target.value })} />
+      </div>
+      <div className="max-setup-field max-setup-wide">
+        <Label htmlFor="module-document-description">Описание для пользователей</Label>
+        <textarea id="module-document-description" rows={4} value={current.summary}
+          onChange={event => onChange({ ...current, summary: event.target.value })} />
+      </div>
+    </Group>
+  </section>;
   if (section === "details") return <section className="max-setup-section">
     <Intro title="Описание и оформление">Здесь сохранена идея приложения. Название и описание обновятся после сохранения там, где экраны уже используют данные Yleum. Чтобы поменять дизайн, кнопки или сценарии, выберите «Изменить экраны с ИИ».</Intro>
     <Group title="О приложении">
@@ -202,7 +217,7 @@ export function MaxProjectSetupSections({ section, projectId, current, showCatal
 
   if (section === "owner") return <section className="max-setup-section">
     <Intro title="Документы приложения">Yleum не запрашивает реквизиты: бизнес за ботом проверяет сам MAX. Здесь только то, что увидят пользователи в документах и поддержке приложения — всё необязательно.</Intro>
-    <p className="max-setup-notice">Сохранение этих полей не запускает ИИ и не расходует баланс.</p>
+    {!modular && <p className="max-setup-notice">Сохранение этих полей не запускает ИИ и не расходует баланс.</p>}
     <Group title="Владелец в документах" description="Как назвать владельца в политике и условиях приложения. Если оставить пустым, документы назовут само приложение.">
       <div className="max-setup-field max-setup-wide">
         <Label htmlFor="max-legal-name">Название владельца для документов</Label>
@@ -258,7 +273,7 @@ export function MaxProjectSetupSections({ section, projectId, current, showCatal
       </label>
       <label className="max-setup-consent max-setup-wide">
         <input type="checkbox" checked={current.legal.personal_data_consent} onChange={event => onChange({ ...current, legal: { ...current.legal, personal_data_consent: event.target.checked } })} />
-        <span><span>Требуется согласие на обработку персональных данных</span><small>Если приложение получает имя, телефон, email, адрес или другие данные пользователя. Чтобы добавить запрос согласия на экраны, откройте «Основное» и выберите «Изменить экраны с ИИ».</small></span>
+        <span><span>Требуется согласие на обработку персональных данных</span><small>Если приложение получает имя, телефон, email, адрес или другие данные пользователя. {modular ? "Проверьте текст согласия и его показ в приложении." : "Чтобы добавить запрос согласия на экраны, откройте «Основное» и выберите «Изменить экраны с ИИ»."}</small></span>
       </label>
     </Group>
     <p className="max-setup-footnote">Автоматический комплект документов — основа. Проверьте его перед публикацией.</p>

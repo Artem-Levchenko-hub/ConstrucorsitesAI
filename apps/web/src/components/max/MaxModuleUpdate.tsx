@@ -10,6 +10,8 @@ import {
 } from "@/lib/api/max-module-projects";
 import type { RestoreOperation } from "@/lib/api/restorations";
 import { availableIntegrations, compileComposition, modules } from "@/lib/max-composer";
+import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
+import { moduleLink } from "@/lib/max-module-navigation";
 import styles from "./max-module-composer.module.css";
 
 const waiting = {
@@ -69,7 +71,7 @@ export function ModuleUpdateProgress({ update, busy, error, applyLabel = "При
     {state === "completed" && <>
       <p role="status">Обновление применено.</p>
       <p>Изменения готовы в черновике. Чтобы их увидели клиенты, опубликуйте новую версию.</p>
-      <Button asChild variant="outline"><Link href={`/max/modules/${encodeURIComponent(projectId)}?view=publish`}>К публикации</Link></Button>
+      <Button asChild variant="outline"><Link href={moduleLink(projectId, "publish")}>К публикации</Link></Button>
     </>}
     {state === "cancelled" && <p role="status">Обновление отменено.</p>}
     {state === "failed" && <p role="status">Подготовку можно запустить снова.</p>}
@@ -107,6 +109,7 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
     },
   });
   const busy = prepare.isPending || finish.isPending;
+  const [category, setCategory] = useState("");
   const compiled = compileComposition(selection);
   const availableModules = modules.filter(item => !project.composition.modules.includes(item.id));
   const newIntegrations = availableIntegrations.filter(item => !project.composition.integrations.includes(item.id));
@@ -118,17 +121,26 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
   ] as const;
   const changed = compiled.selectedModules.length !== project.composition.modules.length
     || compiled.selectedIntegrations.length !== project.composition.integrations.length;
+  const groups = options.filter(group => group.values.length);
+  const active = groups.find(group => group.label === category) ?? groups[0];
+  const installed = [...modules.filter(item => project.composition.modules.includes(item.id)),
+    ...availableIntegrations.filter(item => project.composition.integrations.includes(item.id))];
+  useMaxWorkspaceDraftGuard(selection !== project.composition && changed && !blocked, busy);
   return <section className={styles.workPanel} aria-labelledby="module-update-title">
-    <h2 id="module-update-title">Обновление модулей</h2>
-    <p>Обновите установленные модули или добавьте новые. Сначала проверим сборку на копии данных.</p>
+    <h2 id="module-update-title">Состав приложения</h2>
+    <p>Установлено · {installed.map(item => item.name).join(", ")}</p>
     <ModuleUpdateProgress update={update} busy={busy} error={prepare.error} />
     {!blocked && !current.isPending && !current.isError && <form className={styles.projectForm}
       onSubmit={event => {
         event.preventDefault();
         if (project.snapshot_id && !busy && !compiled.warnings.length) prepare.mutate(project.snapshot_id);
       }}>
-      {options.map(group => group.values.length > 0 && <fieldset className={styles.updateOptions} key={group.label} disabled={busy}>
-        <legend>{group.label}</legend>
+      {groups.length > 1 && <div className={styles.categoryBar} role="group" aria-label="Что добавить">
+        {groups.map(group => <Button type="button" key={group.label} aria-pressed={group === active}
+          variant={group === active ? "primary" : "outline"} onClick={() => setCategory(group.label)}>{group.label}</Button>)}
+      </div>}
+      {groups.map(group => <fieldset hidden={group !== active} className={styles.updateOptions} key={group.label} disabled={busy}>
+        <legend className="sr-only">{group.label}</legend>
         {group.group === "modules" ? group.values.map(item => <label className={styles.inlineCheck} key={item.id}>
           <input type="checkbox" checked={compiled.selectedModules.some(module => module.id === item.id)}
             disabled={Boolean(compiled.requiredBy.get(item.id)?.size)}
@@ -143,6 +155,7 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
         </label>)}
       </fieldset>)}
       {compiled.warnings.map(warning => <p role="status" key={warning}>{warning}</p>)}
+      <p>Сначала проверим новую сборку на копии данных. Вы решите, применять ли изменения.</p>
       <Button type="submit" disabled={!project.snapshot_id || busy || compiled.warnings.length > 0}>
         {prepare.isPending ? "Начинаем проверку…" : changed ? "Подготовить новый состав" : "Проверить обновление модулей"}
       </Button>

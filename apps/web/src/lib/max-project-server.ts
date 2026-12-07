@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { mockApi, USE_MOCKS } from "@/lib/api/mocks";
 import { serverApiFetchResult, type ServerFetchResult } from "@/lib/api/server";
+import { moduleDestination } from "./max-module-navigation";
 import type { Project } from "@/lib/api/types";
 
 async function fetchProject(id: string): Promise<ServerFetchResult<Project>> {
@@ -25,5 +26,6 @@ export async function loadMaxProject(id: string, nextPath: string): Promise<Proj
     notFound();
   }
   if (result.data.template !== "max_miniapp") redirect("/max");
+  if (result.data.source === "modules") redirect(moduleDestination(result.data.id, nextPath));
   return result.data;
 }

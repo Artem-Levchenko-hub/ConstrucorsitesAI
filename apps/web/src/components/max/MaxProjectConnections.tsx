@@ -1,5 +1,6 @@
 "use client";
 
+import { moduleLink } from "@/lib/max-module-navigation";
 import { Bot, Plug } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,7 +10,8 @@ import { MaxConnectionWizard } from "./MaxConnectionWizard";
 import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import "./max-connection-wizard.css";
 
-export function MaxProjectConnections({ projectId, projectName, tab }: {
+export function MaxProjectConnections({ projectId, projectName, tab, modular = false }: {
+  modular?: boolean;
   projectId: string;
   projectName: string;
   tab: "bot" | "services";
@@ -23,15 +25,15 @@ export function MaxProjectConnections({ projectId, projectName, tab }: {
 
   return (
     <div className={`max-project-connections${isBotTab ? " max-project-connections--bot" : ""}`}>
-      <nav className="max-connections-nav" aria-label="Тип подключения">
+      {!modular && <nav className="max-connections-nav" aria-label="Тип подключения">
         <Link href={connectionsHref} aria-current={isBotTab ? "page" : undefined}><Bot aria-hidden="true" />Бот MAX</Link>
         <Link href={`${connectionsHref}?tab=services`} aria-current={!isBotTab ? "page" : undefined}><Plug aria-hidden="true" />Сервисы</Link>
-      </nav>
+      </nav>}
       {isBotTab
-        ? <MaxConnectionWizard key={projectId} projectId={projectId} onBusyChange={setBusy}
-            onNavigate={() => router.push(`${projectHref}/publish`)} />
+        ? <MaxConnectionWizard modular={modular} key={projectId} projectId={projectId} onBusyChange={setBusy}
+            onNavigate={() => router.push(modular ? moduleLink(projectId, "publish") : `${projectHref}/publish`)} />
         : <FigmaIntegrationHub key={projectId} projectId={projectId} projectName={projectName}
-            embedded onBusyChange={setBusy} onExit={() => router.push(projectHref)} />}
+            modular={modular} embedded onBusyChange={setBusy} onExit={() => router.push(projectHref)} />}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { getMaxIntegration } from "@/lib/api/max-integration";
 import { getMaxReadiness } from "@/lib/api/max-studio";
 import { getLastDeploy } from "@/lib/api/runtime";
 import type { DeployPhase, Project } from "@/lib/api/types";
+import { moduleDestination } from "@/lib/max-module-navigation";
 import { getMaxJourney, getMaxJourneyItemHref } from "@/lib/max-journey";
 import { isMaxDeployActive } from "@/lib/max-launch-state";
 import { getMaxMiniAppUrl, httpsAddress, publishedMaxAddress } from "@/lib/max-integration-flow";
@@ -79,6 +80,14 @@ export function MaxLaunchPanel({ project, onClose, standalone = false, moduleHre
     ...stage, href: moduleHref, label: "Проверяем сборку модулей",
     description: "Проверьте установку модулей и сохранённую версию приложения.",
     actionLabel: "Открыть модули",
+  } : moduleHref && stage ? {
+    ...stage,
+    href: moduleDestination(project.id, stage.href),
+    description: stage.id === "app"
+      ? "Проверьте данные владельца, условия и политику приложения. Подтвердите документы перед публикацией."
+      : stage.id === "publish"
+        ? "Опубликуем сохранённую сборку из модулей. Затем привяжите её адрес в MAX."
+        : stage.description,
   } : stage;
   const stateError = readiness.isError || deploy.isError;
   const publication = getMaxPublicationState(available ? effectiveReadiness : undefined, deploy.data?.phase);
@@ -113,7 +122,7 @@ export function MaxLaunchPanel({ project, onClose, standalone = false, moduleHre
       <div className="max-launch-panel-scroll max-studio-launch-body">
         <section aria-live="polite" role={stateError ? "alert" : undefined} data-testid="max-launch-current-step" className="max-launch-focus">
           <h2>{stateError && <CircleAlert className="size-5 shrink-0 text-danger-fg" />}{busyDeploy && <Loader2 className="size-5 animate-spin" />}{title}</h2>
-          <p>{stateError ? MAX_STATUS_COPY.readiness.hint : busyDeploy ? "Дождитесь завершения. Повторно запускать публикацию не нужно." : migrationPending ? "Перед публикацией нужны проверка изменения структуры данных и резервная копия." : !available ? "Статусы появятся после ответа сервера." : deploy.isPending ? "Уточняем статус публикации и постоянный адрес приложения." : activationRun ? "Подтвердите связь с MAX. Сборка уже на сервере, повторно публиковать её не нужно." : published ? "Приложение доступно по постоянному адресу." : failed ? "Проверьте причину ниже." : moduleHref && currentStage?.id === "publish" ? "Опубликуем сохранённую сборку из модулей. Затем привяжите её адрес в MAX." : currentStage?.description ?? "Проверьте данные приложения перед запуском."}</p>
+          <p>{stateError ? MAX_STATUS_COPY.readiness.hint : busyDeploy ? "Дождитесь завершения. Повторно запускать публикацию не нужно." : migrationPending ? "Перед публикацией нужны проверка изменения структуры данных и резервная копия." : !available ? "Статусы появятся после ответа сервера." : deploy.isPending ? "Уточняем статус публикации и постоянный адрес приложения." : activationRun ? "Подтвердите связь с MAX. Сборка уже на сервере, повторно публиковать её не нужно." : published ? "Приложение доступно по постоянному адресу." : failed ? "Проверьте причину ниже." : currentStage?.description ?? "Проверьте данные приложения перед запуском."}</p>
           {busyDeploy && <div data-testid="max-launch-publication-progress" className="max-launch-publication-progress" aria-live="polite">
             <strong>{stageLabel || "Публикуем"}</strong>
             {elapsedMs !== null && <span>идёт {formatElapsed(elapsedMs)}</span>}
@@ -145,7 +154,7 @@ export function MaxLaunchPanel({ project, onClose, standalone = false, moduleHre
           {productionUrl && <MaxAddressSetup key={productionUrl + maxIntegration?.bot_id} url={productionUrl}
             bot={maxIntegration} state={maxLaunchReady ? "verified" : botActive ? "waiting" : "address"} />}
         </section>
-        <MaxPublicationRequirements moduleHref={moduleHref} published={published} projectId={project.id} items={items} status={readiness.isError ? "error" : available ? "ready" : "loading"} promotedId={published || busyDeploy ? null : currentStage?.id ?? null} />
+        {!(moduleHref && published) && <MaxPublicationRequirements moduleHref={moduleHref} published={published} projectId={project.id} items={items} status={readiness.isError ? "error" : available ? "ready" : "loading"} promotedId={published || busyDeploy ? null : currentStage?.id ?? null} />}
         {!standalone && <section aria-label="Другие разделы проекта" data-testid="max-launch-actions" className="max-launch-options">
           <header><h3>Необязательное</h3><p>Для запуска не требуется</p></header>
           <div className="max-launch-option"><Plug className="size-4" /><div><h4>Подключить сервисы</h4><p>Платежи, CRM и аналитика</p></div><Button asChild variant="outline" size="sm"><Link href={`/max/${project.id}/integrations?tab=services`}>Выбрать сервисы</Link></Button></div>

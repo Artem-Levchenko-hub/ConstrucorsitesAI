@@ -8,7 +8,7 @@ export function useMaxWorkspaceDraftGuard(dirty: boolean, saving = false, scope:
     // Project navigation is portaled outside the editor header.
     const linkScope = chat
       ? ".max-editor-header, .max-editor-modal-navigation, .max-project-menu, .max-mobile-nav"
-      : ".max-project-workspace, .max-project-menu";
+      : ".max-project-workspace, .max-project-menu, [data-module-flow]";
 
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();

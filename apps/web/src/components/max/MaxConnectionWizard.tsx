@@ -17,7 +17,8 @@ import { ApiError } from "@/lib/api/client";
 
 const steps = ["Бот", "Подключение", "Публикация", "Адрес в MAX"];
 
-export function MaxConnectionWizard({ projectId, onNavigate, onBusyChange }: {
+export function MaxConnectionWizard({ projectId, onNavigate, onBusyChange, modular = false }: {
+  modular?: boolean;
   projectId: string;
   onNavigate: (panel: "publish") => void;
   onBusyChange?: (busy: boolean) => void;
@@ -42,7 +43,7 @@ export function MaxConnectionWizard({ projectId, onNavigate, onBusyChange }: {
   const data = integration.data;
   const connected = dataReady && data?.eligible && data.connected && (data.status === "verified" || data.status === "active");
   const productionUrl = dataReady ? publishedMaxAddress(deploy.data, data?.app_url) : null;
-  const step = connected ? productionUrl ? 4 : 3 : botPrepared || data?.connected ? 2 : 1;
+  const step = connected ? productionUrl ? 4 : 3 : modular || botPrepared || data?.connected ? 2 : 1;
   const active = step === 4 && data?.status === "active" && httpsAddress(data.app_url) === productionUrl;
   const configured = active && Boolean(data?.launch_verified_at);
   useEffect(() => {
@@ -155,7 +156,7 @@ export function MaxConnectionWizard({ projectId, onNavigate, onBusyChange }: {
   return (
     <div className="max-connect-wizard" data-configured={configured || undefined}>
       {botSettings}
-      {!configured && <ol className="max-connect-progress" aria-label="Шаги подключения MAX">
+      {!modular && !configured && <ol className="max-connect-progress" aria-label="Шаги подключения MAX">
         {steps.map((label, index) => <li key={label} aria-current={step === index + 1 ? "step" : undefined} data-complete={step > index + 1}>
           <span>{step > index + 1 ? <Check aria-hidden="true" /> : index + 1}</span><small>{label}</small>
         </li>)}
@@ -180,19 +181,23 @@ export function MaxConnectionWizard({ projectId, onNavigate, onBusyChange }: {
         </>}
         {step === 2 && <>
           <h2 id="max-connect-step-title">Подключите бота</h2>
-          <p className="max-connect-lead">Скопируйте токен вашего бота в кабинете MAX и вставьте сюда. Так Yleum сможет безопасно узнавать пользователей приложения.</p>
+          <p className="max-connect-lead">{modular ? "Вставьте токен из кабинета MAX. Если бота ещё нет, создайте его там и дождитесь модерации." : "Скопируйте токен вашего бота в кабинете MAX и вставьте сюда. Так Yleum сможет безопасно узнавать пользователей приложения."}</p>
           {data.status === "error" && <p role="alert" className="max-connect-error">{data.last_error || "Подключение требует проверки. Обновите токен или проверьте бота."}</p>}
           {tokenField}
           {cabinetLink}
           <div className="max-connect-primary" role="group" aria-label="Действия шага">
-            {!data.connected && <Button variant="outline" className="max-connect-back" aria-label="Назад к созданию бота" disabled={busy} onClick={() => { setBotPrepared(false); setToken(""); connect.reset(); }}><ArrowLeft aria-hidden="true" />Назад</Button>}
+            {!modular && !data.connected && <Button variant="outline" className="max-connect-back" aria-label="Назад к созданию бота" disabled={busy} onClick={() => { setBotPrepared(false); setToken(""); connect.reset(); }}><ArrowLeft aria-hidden="true" />Назад</Button>}
             <Button disabled={busy || token.trim().length < 10} onClick={() => connect.mutate()}>{connect.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <KeyRound aria-hidden="true" />}Подключить бота</Button>
           </div>
         </>}
-        {step === 3 && <>
+        {step === 3 && modular && <>
+          <h2 id="max-connect-step-title">Бот подключён</h2>
+          <p className="max-connect-lead">Перейдите к публикации. Там появится адрес приложения для MAX.</p>
+        </>}
+        {step === 3 && !modular && <>
           <h2 id="max-connect-step-title">Опубликуйте приложение</h2>
           <p className="max-connect-lead">Бот подключён. Теперь получите постоянный HTTPS-адрес приложения.</p>
-          <p className="max-connect-instructions">На шаге публикации Yleum покажет, что ещё нужно заполнить, и подготовит приложение к запуску. После публикации вернитесь сюда, чтобы добавить адрес в MAX.</p>
+          <p className="max-connect-instructions">На шаге публикации Yleum покажет, что ещё нужно заполнить, и подготовит приложение к запуску. Там же появится кнопка «Подключить в MAX».</p>
           <div className="max-connect-primary"><Button disabled={busy} onClick={() => onNavigate("publish")}><Rocket aria-hidden="true" />Перейти к публикации</Button></div>
         </>}
         {step === 4 && productionUrl && <>

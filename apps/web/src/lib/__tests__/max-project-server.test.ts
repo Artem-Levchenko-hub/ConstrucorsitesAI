@@ -14,6 +14,19 @@ vi.mock("@/lib/api/server", () => ({ serverApiFetchResult }));
 afterEach(() => vi.clearAllMocks());
 
 describe("loadMaxProject", () => {
+  it.each([
+    ["settings?tab=app&section=policies", "documents&section=policies"],
+    ["integrations", "bot"],
+    ["integrations?tab=services&integration=moysklad&secret=drop", "modules&section=services&integration=moysklad"],
+    ["publish", "publish"], ["catalog", "operations&section=catalog"],
+    ["manage?section=team", "operations&section=team"], ["dashboard", "operations&section=today"],
+    ["preview", "app"],
+  ])("keeps module bookmarks inside the builder for %s", async (old, target) => {
+    serverApiFetchResult.mockResolvedValue({ ok: true, data: { id: "p1", template: "max_miniapp", source: "modules" } });
+    const { loadMaxProject } = await import("@/lib/max-project-server");
+    await expect(loadMaxProject("p1", "/max/p1/" + old)).rejects.toThrow("redirect:/max/modules/p1?view=" + target);
+  });
+
   it("returns a MAX Mini App", async () => {
     serverApiFetchResult.mockResolvedValue({ ok: true, data: { id: "p1", template: "max_miniapp" } });
     const { loadMaxProject } = await import("@/lib/max-project-server");

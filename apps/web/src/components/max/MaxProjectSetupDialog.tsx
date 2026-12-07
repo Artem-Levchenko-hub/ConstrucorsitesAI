@@ -102,7 +102,7 @@ function screenConfig(config: MaxProjectConfigPayload) {
 
 type SetupDialogProps = {
   projectId: string;
-  display?: "panel" | "toolbar" | "header" | "page";
+  display?: "panel" | "toolbar" | "header" | "page" | "module";
   emphasized?: boolean;
   label?: string;
   open?: boolean;
@@ -125,8 +125,13 @@ function ProjectSetupEditor({
 }: SetupDialogProps) {
   const qc = useQueryClient();
   const tabsId = useId();
-  const isPage = display === "page";
-  const sections = isPage ? PAGE_SETUP_SECTIONS : SETUP_SECTIONS;
+  const modular = display === "module";
+  const isPage = display === "page" || modular;
+  const sections: typeof SETUP_SECTIONS = modular ? [
+    { id: "policies", label: "Условия и согласия" },
+    { id: "owner", label: "Владелец и политика" },
+    { id: "details", label: "Основное" },
+  ] : isPage ? PAGE_SETUP_SECTIONS : SETUP_SECTIONS;
   const entrySection = isPage && initialSection === "content" ? "details" : initialSection;
   const scrollRegion = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -365,7 +370,7 @@ function ProjectSetupEditor({
           >
             <fieldset className="max-setup-form-fields" disabled={save.isPending}>
               <MaxProjectSetupSections key={section} section={section} projectId={projectId} current={current}
-                showCatalogLink={isPage} onChange={editConfig}
+                modular={modular} showCatalogLink={isPage && !modular} onChange={editConfig}
                 privacyEditor={<MaxPrivacyPolicyEditor projectId={projectId} version={version}
                   text={current.legal.policy_text ?? ""} dirty={Boolean(changedSections)}
                   edited={policyEdited} reviewNote={draft?.baseline.config_version === version ? draft?.policyReviewNote : undefined}
@@ -377,7 +382,7 @@ function ProjectSetupEditor({
             className="max-setup-footer"
             data-testid="max-settings-footer"
           >
-            {isPage && version !== undefined && version > 0 && <div className="max-setup-delivery" role="status" aria-label="Доставка данных">
+            {isPage && (!modular || reapply) && version !== undefined && version > 0 && <div className="max-setup-delivery" role="status" aria-label="Доставка данных">
               <p><Check aria-hidden="true" /> Данные сохранены в Yleum. Версия {version}.</p>
               <dl>{deliveryStates.map(({ id, label, state }) => <div key={id} data-state={state}>
                 <dt>{label}</dt><dd>{delivery.isPending ? "Проверяем доставку…" : deliveryCopy[state]}</dd>
@@ -423,7 +428,7 @@ function ProjectSetupEditor({
               if (conflict && !latest) void config.refetch();
               document.getElementById(`${tabsId}-${section}`)?.focus();
             }}>Отменить правки</Button>}
-            {(section === "details" || section === "content") && <Button ref={isPage ? pageApplyTrigger : undefined} variant="outline" className="max-setup-save" disabled={save.isPending || conflict || policyEdited || Boolean(saveIssue)} onClick={requestScreenChanges}>Изменить экраны с ИИ</Button>}
+            {!modular && (section === "details" || section === "content") && <Button ref={isPage ? pageApplyTrigger : undefined} variant="outline" className="max-setup-save" disabled={save.isPending || conflict || policyEdited || Boolean(saveIssue)} onClick={requestScreenChanges}>Изменить экраны с ИИ</Button>}
           </div>
         </>
       )}
@@ -442,7 +447,7 @@ function ProjectSetupEditor({
     return (
       <>
         <section className="max-project-setup max-project-setup-page" aria-label="Редактирование данных приложения">
-          <p className="max-setup-page-context">{description}</p>
+          {!modular && <p className="max-setup-page-context">{description}</p>}
           {body}
         </section>
         {applyDialog}

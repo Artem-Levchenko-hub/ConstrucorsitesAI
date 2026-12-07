@@ -83,7 +83,6 @@
 .interfaceEditorHeading { display: flex; align-items: center; gap: 8px; }
 .interfaceEditorHeading svg { width: 18px; height: 18px; flex: none; color: var(--composer-accent); }
 .interfaceEditorHeading { scroll-margin-block-start: 20px; }
-.previewActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .briefFields {
   display: grid;
   grid-template-rows: auto 1fr;
@@ -784,40 +783,10 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 @media (prefers-reduced-motion: reduce) { .presetList button { transition: none; } }
 .createRow { display: flex; flex-wrap: wrap; gap: .5rem; }
 .createRow input { flex: 1 1 10rem; max-width: 100%; min-width: 0; border: 1px solid var(--composer-line); border-radius: .5rem; padding: .5rem .75rem; background: var(--composer-paper); }
-.back, .inlineLink { color: var(--composer-accent); }
-.back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: .88rem; font-weight: 650; }
-.back:hover, .inlineLink { text-decoration: underline; }
-.back svg { width: 17px; height: 17px; }
-.projectHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 18px;
-  row-gap: 6px;
-  margin-bottom: 22px;
-  padding: 2px 0 17px;
-  border-bottom: 1px solid var(--composer-line);
-}
-.projectHeader h1 { font-size: 1.9rem; font-weight: 730; line-height: 1.16; letter-spacing: -.03em; overflow-wrap: anywhere; }
-.buildStatus { display: inline-flex; align-items: center; gap: 7px; font-size: .83rem; color: var(--composer-muted); }
-.buildStatus::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--composer-accent); }
-.projectLayout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
-.projectNav {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--composer-line);
-  border-radius: 12px;
-  background: var(--composer-paper);
-}
-.projectNav a { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 7px 10px; border-radius: 8px; color: var(--composer-ink); font-size: .88rem; font-weight: 640; }
-.projectNav a:is(:hover, [aria-current="page"]) { background: var(--composer-selected); color: var(--composer-accent); }
-.projectNav svg, .workspaceLinks svg { width: 17px; height: 17px; flex: none; }
-.projectContent { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+.inlineLink { color: var(--composer-accent); }
+.inlineLink { text-decoration: underline; }
 .workPanel { display: grid; gap: 12px; justify-items: start; min-width: 0; padding: clamp(14px, 3vw, 22px); border: 1px solid var(--composer-line); border-radius: 12px; background: var(--composer-paper); }
 .workPanel > * { min-width: 0; }
-.workPanel > :global(.max-launch-panel) { width: 100%; }
 .workPanel p { color: var(--composer-muted); }
 .installationPanel { width: min(100%, 47rem); gap: 18px; }
 .installationStatus { display: grid; gap: 5px; }
@@ -842,32 +811,11 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 @keyframes module-installation-spin { to { transform: rotate(360deg); } }
 .workPanelTitle { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; width: 100%; gap: 8px 18px; }
 .workPanelTitle p { margin-top: 4px; }
-.projectSummary { position: relative; isolation: isolate; overflow: clip; display: flex; align-items: end; min-height: 190px; padding: 26px; border-radius: 12px; background: var(--composer-selected); }
-.workspace .projectSummary h2 { font-size: 1.85rem; line-height: 1.15; letter-spacing: -.03em; overflow-wrap: anywhere; }
-.projectSummary p { margin-top: 6px; color: var(--composer-muted); }
-.projectSummary a { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; margin-top: 8px; color: var(--composer-accent); font-weight: 650; }
-.projectSummary a:hover { text-decoration: underline; }
-.projectSummary a svg { width: 16px; height: 16px; }
-.projectSummary > svg { position: absolute; z-index: -1; right: -10px; bottom: -42px; width: min(34%, 260px); height: auto; color: var(--composer-accent); opacity: .15; stroke-width: .75; }
-.workspaceLinks a { display: grid; grid-template-columns: 22px minmax(0, 1fr) 18px; align-items: center; gap: 12px; min-height: 73px; padding: 8px 12px; border-bottom: 1px solid var(--composer-line); }
-.workspaceLinks a:hover { background: var(--composer-selected); }
-.workspaceLinks svg { color: var(--composer-accent); }
-.workspaceLinks span, .configurationRows li > div { display: grid; gap: 2px; }
-.workspaceLinks small, .configurationRows small { color: var(--composer-muted); font-size: .81rem; }
-.configurationRows { width: 100%; margin: 0; padding: 0; list-style: none; }
-.configurationRows li { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; min-height: 53px; padding: 7px 0; border-bottom: 1px solid var(--composer-line); }
-.configurationRows li > span { color: var(--composer-accent); font-size: .8rem; }
 .integrationFacts { width: 100%; margin: 0; border-top: 1px solid var(--composer-line); }
 .integrationFacts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--composer-line); }
 .integrationFacts dt { color: var(--composer-muted); }
 .integrationFacts dd { margin: 0; font-weight: 600; }
 .frameStage { display: grid; justify-items: center; width: 100%; min-width: 0; padding: 12px; border-radius: 12px; background: var(--composer-selected); }
-.roleDisclosure { width: 100%; min-width: 0; border-top: 1px solid var(--composer-line); }
-.roleDisclosure summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 7px 0; font-size: .9rem; font-weight: 640; cursor: pointer; list-style: none; }
-.roleDisclosure summary::-webkit-details-marker { display: none; }
-.roleDisclosure summary svg { width: 17px; height: 17px; flex: none; color: var(--composer-accent); }
-.roleDisclosure summary svg:last-child { margin-inline-start: auto; }
-.roleDisclosure[open] summary svg:last-child { transform: rotate(180deg); }
 .previewWait { display: grid; align-content: center; justify-items: center; gap: 12px; min-height: 220px; text-align: center; }
 .previewWait svg { width: 20px; height: 20px; color: var(--composer-accent); }
 .installedPreview { display: block; width: 100%; min-height: 660px; border: 1px solid var(--composer-line); border-radius: 14px; background: var(--composer-paper); }
@@ -878,8 +826,10 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .projectForm textarea { min-height: 5rem; }
 .projectForm .inlineCheck { display: flex; align-items: center; gap: .5rem; }
 .updateOptions { min-width: 0; padding: 0; border: 0; }
-.updateOptions legend { margin-bottom: 4px; font-weight: 650; }
-.updateOptions label { min-height: 44px; width: fit-content; }
+.categoryBar { display: flex; flex-wrap: wrap; gap: 6px; }
+.updateOptions:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 8px; }
+.updateOptions label.inlineCheck { min-height: 46px; padding: 10px 12px; border: 1px solid var(--composer-line); border-radius: 9px; cursor: pointer; }
+.updateOptions label:has(:checked) { background: var(--composer-selected); border-color: var(--composer-accent); }
 .updateOptions label small { display: block; color: var(--composer-muted); font-weight: 400; }
 .updateBlockers { margin: 0; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
 .projectActions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -910,14 +860,7 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .interfaceScreens dt { font-weight: 650; }
 .interfaceScreens small { display: block; color: var(--composer-muted); }
 
-@media (max-width: 1050px) {
-  .projectNav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 480px) {
-  .projectNav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .projectHeader { margin-bottom: 12px; }
-  .projectHeader h1 { font-size: 1.55rem; }
-  .projectSummary { padding: 16px; min-height: 162px; }
   .frameStage { padding: 4px; }
 }
 
@@ -1161,4 +1104,104 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 }
 .preview[data-preview-typography] .miniApp[data-sheet] .appBody > header h4 {
   font-size: calc(26px * var(--preview-heading-scale));
+}
+
+/* The project keeps the builder's navigation and actions in view. Only the
+   working area scrolls. Phone screens and the live cabinet own their scroll. */
+main.flowGround { overflow: hidden; background: #faf9f7; }
+.workspace.flow {
+  --composer-ink: var(--color-fg-primary, #14141a);
+  --composer-muted: var(--color-fg-secondary, #55555f);
+  --composer-line: var(--color-border-default, #e3e0dc);
+  --composer-accent: var(--color-accent, #0062ee);
+  --composer-selected: #eaf2fe;
+  display: flex; flex-direction: column; gap: 10px;
+  width: 100%; max-width: 1536px; height: 100%; min-height: 0;
+  padding: 0 clamp(12px, 2.5vw, 36px);
+}
+.flowHead, .flowHead nav, .flowHead a, .sections, .sections a, .flowFooter {
+  display: flex; align-items: center; gap: 6px;
+}
+.flowHead { flex: none; min-width: 0; padding: 4px 0; border-bottom: 1px solid var(--composer-line); }
+.flowHead > a { justify-content: center; width: 38px; min-height: 42px; flex: none; }
+.flowHead svg { width: 18px; }
+.flowHead h1 { min-width: 0; flex: 1; font-size: 1rem; font-weight: 660; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.flowHead nav, .sections { min-width: 0; overflow-x: auto; scrollbar-width: thin; padding: 3px; }
+.flowHead nav a, .sections a {
+  flex: none; min-height: 40px; padding: 5px 10px; border-radius: 9px;
+  color: var(--composer-muted); font-size: .84rem; font-weight: 580;
+}
+.flowHead nav span { padding: 4px 6px; background: #eeece9; border-radius: 7px; font-size: .72rem; }
+.flowHead a:hover, .sections a:hover { background: #f0efed; }
+.flowHead a[aria-current], .sections a[aria-current] { color: var(--composer-accent); background: var(--composer-selected); }
+.flowHead a[aria-current] span { background: var(--composer-accent); color: white; }
+.flowStage, .flowBody, .cabinet { flex: 1; min-width: 0; min-height: 0; }
+.flowStage { display: flex; flex-direction: column; gap: 8px; }
+.flowStage > .sections { flex: none; align-self: center; max-width: 100%; }
+.flowBody { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 3px; }
+.flowBody > .workPanel, .flowBody > :global(.max-project-connections) { max-width: 1000px; margin: 0 auto 12px; }
+.flowFooter { flex: none; justify-content: space-between; border-top: 1px solid var(--composer-line); padding: 9px 68px max(10px, env(safe-area-inset-bottom)) 0; }
+.flowFooter a { min-height: 44px; }
+.flow .installationPanel { overflow: auto; width: min(100%, 720px); margin: auto; }
+.flow .frameStage, .flow .installedPreview { height: 100%; min-height: 0; padding: 0; background: white; }
+.flow .frameStage { grid-template-rows: minmax(0, 1fr); }
+.flow .previewWait { min-height: 0; }
+.flowStage > :global(.max-project-setup-page) {
+  display: flex; flex-direction: column; min-height: 0; width: 100%; margin-inline: auto; overflow: auto;
+}
+.flowStage :global(.max-project-setup-page .max-setup-body) { overflow: auto; min-height: 9rem; padding-block: 14px; }
+.flowStage :global(.max-setup-footer) { padding-block: 10px; }
+.flowStage :global(.max-setup-tabs) { flex-shrink: 0; }
+.flowStage :global(.max-setup-field textarea) { width: 100%; border: 1px solid var(--composer-line); border-radius: 8px; padding: 10px; }
+.flowStage :global(.max-launch-page) { max-width: 1000px; }
+.flowStage :global(.max-launch-page .max-studio-launch-body) { padding: 12px 16px; overflow: visible; }
+.flowStage :global(.max-connect-wizard) { margin-inline: auto; }
+.flow .previewHeader { padding: 6px 14px; align-items: center; }
+.flow .previewHeader h2 { font-size: 1rem; }
+.flow .previewHeader p { font-size: .78rem; }
+.flow .sceneOptions button { min-height: 36px; }
+.flow .preview[data-preview-layout="project"] { display: flex; flex-direction: column; height: 100%; min-height: 350px; }
+.flow .preview[data-preview-layout="project"] .canvas {
+  flex: 1; min-height: 0; padding: 8px 12px 12px; gap: 12px; justify-items: center;
+  grid-template-rows: minmax(0, 1fr); background: #edf1f6;
+}
+.flow .preview[data-preview-layout="project"] .rolePreview {
+  grid-template-rows: auto minmax(0, 1fr); gap: 6px; height: 100%;
+  inline-size: min(100%, clamp(248px, 34dvh, 340px));
+}
+.flow .roleHeading p { display: none; }
+.flow .preview[data-preview-layout="project"] .previewPhone {
+  align-self: start; height: min(100%, 700px); min-height: 0; aspect-ratio: auto;
+  grid-template-rows: minmax(0, 1fr); background: #191a1d;
+}
+.flow .preview[data-appearance-preview="true"] .previewPhone {
+  height: clamp(360px, calc(100dvh - 310px), 650px); aspect-ratio: auto; grid-template-rows: minmax(0, 1fr);
+}
+.flow .preview[data-appearance-preview="true"] .canvas { padding: 9px; }
+.flow .preview[data-appearance-preview="true"] .rolePreview { inline-size: min(100%, 18rem); }
+.flow .createRow { position: sticky; bottom: 0; background: #faf9f7; padding-block: 8px; z-index: 1; }
+.flow .projectForm > button[type="submit"] { position: sticky; bottom: 4px; }
+@media (max-width: 1140px) {
+  .flowHead { flex-wrap: wrap; gap: 0 5px; }
+  .flowHead nav { flex-basis: 100%; justify-content: safe center; }
+  .flowHead > a { min-height: 30px; }
+  .flowHead nav span { display: none; }
+}
+@media (max-width: 700px) {
+  .workspace.flow, .flowStage { gap: 4px; }
+  .flow .previewHeader { padding: 6px 10px; }
+  .flow .previewHeader h2 { display: none; }
+  .flow .sceneOptions { flex-wrap: nowrap; overflow: auto; }
+  .flow .sceneOptions button { flex: none; }
+  .flow .preview[data-preview-layout="project"] .roleHeading { display: none; }
+  .flow .preview[data-preview-layout="project"] .rolePreview { grid-template-rows: minmax(0, 1fr); inline-size: min(100%, 21rem); }
+  .flow .preview .roleTabs { margin: 2px 0; gap: 0; }
+  .flow .roleTabs button { padding-inline: 6px; font-size: .74rem; }
+  .flowFooter a { padding-inline: 8px; }
+}
+@media (max-height: 540px) {
+  main.flowGround { overflow: auto; }
+  .workspace.flow { height: auto; min-height: 100%; }
+  .flowStage { min-height: 430px; }
+  .flow .frameStage { height: 410px; }
 }

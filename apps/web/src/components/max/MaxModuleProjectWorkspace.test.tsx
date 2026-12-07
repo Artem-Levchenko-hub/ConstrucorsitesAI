@@ -10,10 +10,12 @@ import {
 import { testAppearanceCatalog } from "@/lib/__tests__/fixtures/module-appearance-catalog";
 import { MaxModuleProjectWorkspace } from "./MaxModuleProjectWorkspace";
 
-const navigation = vi.hoisted(() => ({ view: "" }));
+const navigation = vi.hoisted(() => ({ view: "", section: "" }));
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams({ view: navigation.view }) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(navigation) }));
 vi.mock("./MaxStudioHeader", () => ({ MaxStudioHeader: () => null }));
+vi.mock("./MaxProjectConnections", () => ({ MaxProjectConnections: () => null }));
+vi.mock("./MaxProjectSetupDialog", () => ({ MaxProjectSetupDialog: () => null }));
 vi.mock("./MaxLaunchPanel", () => ({ MaxLaunchPanel: () => null }));
 vi.mock("./MaxModuleInterfaceEditor", () => ({ MaxModuleInterfaceEditor: () => null }));
 vi.mock("./MaxModuleUpdate", () => ({ MaxModuleUpdate: () => null }));
@@ -56,10 +58,12 @@ it("waits through an active install and only offers continuation when it was int
     });
     expect(install).toHaveBeenCalledExactlyOnceWith(project.id);
 
+    navigation.view = "modules";
     await act(async () => { client.setQueryData(key, { ...project, state: "ready" }); });
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect(host.querySelector("nav")?.textContent ?? "").toContain("Модули и интеграции");
+      expect(host.querySelectorAll('nav[aria-label="Этапы настройки приложения"] a')).toHaveLength(7);
+      expect(host.querySelector("footer a:last-child")?.getAttribute("href")).toBe("/max/modules/cafe?view=operations");
     });
   } finally {
     await act(async () => root.unmount());
@@ -115,7 +119,7 @@ it("keeps installed appearance drafts separate until save and applies the saved 
 
   try {
     await render("appearance");
-    expect(host.querySelector('a[href$="view=modules#module-update-title"]')?.textContent).toBe("К обновлению модулей");
+    expect(host.querySelector('[data-step="appearance"] a[href$="view=modules"]')?.textContent).toBe("К обновлению модулей");
     expect(host.querySelector("input[type=color]")).not.toBeNull();
     expect(preview()?.style.getPropertyValue("--preview-accent")).toBe("#345642");
     const unavailable = { ...initial, catalog_status: "unavailable", theme: { ...initial.theme, palette_id: "graphite", legacy: "none" } };
@@ -265,6 +269,7 @@ it("shows all three configured roles on the installed project and opens the live
     expect(screens[0].querySelector("h4")?.textContent).toBe("Блюда");
 
     navigation.view = "operations";
+    navigation.section = "team";
     await act(async () => render());
     await vi.waitFor(async () => {
       await act(async () => {});
@@ -289,17 +294,9 @@ it("shows all three configured roles on the installed project and opens the live
     expect(frame.src).toBe("https://example.test/?section=team#module-team");
     expect(request).toHaveBeenCalledTimes(2);
 
-    const details = host.querySelector<HTMLDetailsElement>("details")!;
-    expect(details.open).toBe(false);
-    expect(host.querySelector('[data-preview-layout="team"]')).toBeNull();
-    await act(async () => {
-      details.open = true;
-      details.dispatchEvent(new Event("toggle"));
-    });
-    const roleButtons = host.querySelectorAll('[aria-label="Чей экран показать"] button');
-    expect([...roleButtons].map(button => button.textContent)).toEqual(["Сотрудник", "Администратор"]);
-    await act(async () => (roleButtons[1] as HTMLButtonElement).click());
-    expect(roleButtons[1].getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector('a[href$="section=catalog"]')).not.toBeNull();
+    expect(host.querySelector('a[href$="section=today"]')).not.toBeNull();
+    navigation.section = "";
 
     catalog.mockClear();
     catalog.mockResolvedValue({ items: [], next_cursor: null });

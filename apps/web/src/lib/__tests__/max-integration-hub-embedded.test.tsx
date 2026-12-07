@@ -6,12 +6,12 @@ import { FigmaIntegrationHub } from "@/components/max/FigmaIntegrationHub";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { AppIntegration, IntegrationCatalog, IntegrationProvider } from "@/lib/api/types";
 
-const boundary = vi.hoisted(() => ({ push: vi.fn(), connect: vi.fn(), catalog: vi.fn(), send: vi.fn(), profile: vi.fn() }));
+const boundary = vi.hoisted(() => ({ sync: vi.fn(async () => undefined), push: vi.fn(), connect: vi.fn(), catalog: vi.fn(), send: vi.fn(), profile: vi.fn() }));
 vi.mock("@/lib/api/owner-profile", () => ({ getOwnerProfile: boundary.profile }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(window.location.search), useRouter: () => ({ push: boundary.push }) }));
 vi.mock("@/lib/api/messages", () => ({ sendPrompt: boundary.send }));
 vi.mock("@/lib/api/max-studio", () => ({
-  syncMaxManagedKit: async () => undefined,
+  syncMaxManagedKit: boundary.sync,
   getMaxReadiness: async () => ({ items: [] }),
 }));
 vi.mock("@/lib/api/app-integrations", () => ({
@@ -80,7 +80,7 @@ describe("Integration Hub inside the editor modal", () => {
   });
   async function render(
     connections: AppIntegration[], onExit?: () => void,
-    onBusyChange?: (busy: boolean) => void, nutritionAiEnabled?: boolean,
+    onBusyChange?: (busy: boolean) => void, nutritionAiEnabled?: boolean, modular = false,
   ) {
     const data = { ...catalog(connections), nutrition_ai_enabled: nutritionAiEnabled };
     client.setQueryData(["app-integrations", "project-1"], data);
@@ -91,13 +91,22 @@ describe("Integration Hub inside the editor modal", () => {
           createElement(DialogContent, null,
             createElement(DialogTitle, null, "Интеграции проекта"),
             createElement(DialogDescription, null, "Сервисы приложения"),
-            createElement(FigmaIntegrationHub, { projectId: "project-1", projectName: "Project", embedded: true, onExit, onBusyChange }),
+            createElement(FigmaIntegrationHub, { projectId: "project-1", projectName: "Project", embedded: true, modular, onExit, onBusyChange }),
           ),
         ),
       ),
     ));
     return document.querySelector('[role="dialog"]')!;
   }
+
+  it("keeps module credentials available without syncing generator files or offering a paid edit", async () => {
+    boundary.sync.mockClear();
+    const dialog = await render([connection], undefined, undefined, false, true);
+    expect(dialog.textContent).toContain("ЮKassa");
+    expect(dialog.textContent).not.toContain("Сценарий оплаты");
+    expect(dialog.textContent).not.toContain("Добавить в приложение");
+    expect(boundary.sync).not.toHaveBeenCalled();
+  });
 
   it("uses the editor's modal without adding a page header or project navigation", async () => {
     const dialog = await render([]);

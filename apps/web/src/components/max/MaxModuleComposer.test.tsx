@@ -90,7 +90,7 @@ it.each([false, true])("opens the installation workspace with interface brief=%s
       name: project.name, composition: project.composition, request_id: requestId,
     });
     expect(installModuleProject).toHaveBeenCalledExactlyOnceWith(project.id);
-    const anchor = withBrief ? "#module-interface-title" : "";
+    const anchor = withBrief ? "&section=interface#module-interface-title" : "";
     expect(push).toHaveBeenCalledExactlyOnceWith(`/max/modules/cafe-preview?view=app${anchor}`);
     expect(readModuleInterfaceBrief(project.id)).toBe(brief);
     expect(parseModuleDraft(readModuleStorage(key))).toBeNull();

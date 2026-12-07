@@ -14,6 +14,8 @@ import {
 import { addonModuleIds, composerRoles, moduleInterfaceBriefLimit, modules, readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { ModuleUpdateProgress, useModuleUpdate } from "./MaxModuleUpdate";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
+import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
+import { moduleLink } from "@/lib/max-module-navigation";
 import styles from "./max-module-composer.module.css";
 
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Администратор" };
@@ -133,13 +135,14 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
     onError: () => void update.current.refetch(),
   });
   const busy = suggestion.isPending || preparation.isPending || update.finish.isPending;
+  useMaxWorkspaceDraftGuard(showSuggestion && !update.blocked, busy);
   const canEdit = current.editable && !update.blocked && !update.current.isPending && !update.current.isError;
   const draft = (showSuggestion ? suggestion.data : undefined) ??
     (update.blocked ? current.prepared_design : undefined);
 
   return <>
     {current.requires_module_update ? <p>
-      Сначала <Link className={styles.inlineLink} href={`/max/modules/${encodeURIComponent(project.id)}?view=modules`}>
+      Сначала <Link className={styles.inlineLink} href={moduleLink(project.id, "modules")}>
         обновите установленные модули
       </Link>, чтобы открыть редактор для этого черновика.
     </p> : !current.editable && <p>Откройте черновик, чтобы подготовить новую компоновку.</p>}

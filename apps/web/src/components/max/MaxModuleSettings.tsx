@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import { getIntegrationCatalog, saveModuleReceiptSettings } from "@/lib/api/app-integrations";
@@ -11,6 +12,7 @@ import {
   type AssistantProfile, type AssistantSettings, type ModuleAppearanceCatalog, type ModuleTheme, type ModuleThemeState,
 } from "@/lib/api/max-module-projects";
 import { MaxModuleAppearanceLayout, MaxModuleAppearancePicker, useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
+import { moduleLink } from "@/lib/max-module-navigation";
 import styles from "./max-module-composer.module.css";
 
 function SettingOptions<T extends string | number>({ label, value, choices, onChange }: {
@@ -45,6 +47,7 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
   const [intent, setIntent] = useState<{ brief: string; id: string }>();
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState("");
+  useMaxWorkspaceDraftGuard(Boolean(draft), pending);
   const theme = draft?.theme ?? initial.theme;
   const catalogStatus = initial.catalog_status ?? (initial.supports_catalog ? "supported" : "legacy");
   const supported = catalogStatus === "supported";
@@ -225,7 +228,7 @@ function ReceiptSettings({ id }: { id: string }) {
       <div><dt>НДС для чека предоплаты</dt><dd>{receipt || "Ставка не выбрана"}</dd></div>
     </dl>
     {!ready ? <Button variant="outline" asChild>
-      <Link href={`/max/${encodeURIComponent(id)}/integrations?tab=services`}>
+      <Link href={moduleLink(id, "modules", "services")}>
         {connection ? "Проверить подключение" : "Подключить магазин"}
       </Link>
     </Button> : <form className={styles.projectForm} onSubmit={save}>

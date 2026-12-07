@@ -116,10 +116,11 @@ const message = (error: unknown) => describeApiError(error, "Не удалось
 
 type ImplementationAttempt = { provider: string; prompt: string; key: string; terminal: boolean };
 
-export function FigmaIntegrationHub({ projectId, projectName, embedded = false, onExit, onBusyChange }: {
+export function FigmaIntegrationHub({ projectId, projectName, embedded = false, modular = false, onExit, onBusyChange }: {
   projectId: string;
   projectName: string;
   embedded?: boolean;
+  modular?: boolean;
   onExit?: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -133,7 +134,7 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
     ["connected", "Авторизация завершена. Проверьте подключённый аккаунт и настройте сервис для этого приложения."],
   ]);
   const oauthReturnMessage = oauthOutcomes.length === 1 ? oauthMessages.get(oauthOutcomes[0]) : undefined;
-  const quota = useOwnerChatQuota();
+  const quota = useOwnerChatQuota(!modular);
   const [implementationProvider, setImplementationProvider] = useState<string | null>(null);
   const [implementationPrompt, setImplementationPrompt] = useState("");
   const implementationSubmitting = useRef(false);
@@ -176,15 +177,15 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
     [catalog.data?.connections, catalog.data?.providers],
   );
   const recommendedPack = catalog.data?.recommended_pack;
-  const canOfferPack = Boolean(recommendedPack?.provider_keys.length
+  const canOfferPack = !modular && Boolean(recommendedPack?.provider_keys.length
     && recommendedPack.provider_keys.every(key => offeredProviderKeys.has(key)));
   const selected = selectedChoice ?? (moyskladReturnProject === projectId
     ? catalog.data?.providers.find((provider) => provider.key === "moysklad") ?? null : null);
   const closeProvider = () => { setSelected(null); setMoyskladReturnProject(null); setValues({}); };
 
   useEffect(() => {
-    void syncMaxManagedKit(projectId).catch(() => undefined);
-  }, [projectId]);
+    if (!modular) void syncMaxManagedKit(projectId).catch(() => undefined);
+  }, [projectId, modular]);
 
   const connections = useMemo(
     () => new Map((catalog.data?.connections ?? []).map((item) => [item.provider, item])),
@@ -228,6 +229,7 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
   }, [offeredProviders, category, search]);
 
   const sync = async () => {
+    if (modular) return;
     try {
       await syncMaxManagedKit(projectId);
     } catch (error) {
@@ -452,6 +454,7 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
     connections.get(providerKey),
   );
   const openImplementation = (providerKey: string) => {
+    if (modular) return;
     const request = getBuiltinIntegrationRequest(providerKey);
     if (!request || !canUseProvider(providerKey)) return;
     const saved = embedded ? readAttempt(providerKey) : null;
@@ -664,10 +667,10 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
             <p>Ключи сервисов хранятся зашифрованно.</p>
           </div>
         </div>
-        <details className="max-integration-explainer">
+        {!modular && <details className="max-integration-explainer">
           <summary>Что даёт подключение</summary>
           <p>Подключение даёт приложению доступ к сервису. Если нужны новые экраны или действия, выберите «Сценарий оплаты» или «Добавить в приложение». После доработки опубликуйте изменения.</p>
-        </details>
+        </details>}
       </div>
       {canOfferPack && <section className="max-integration-pack rounded-[12px] border border-border-default bg-surface p-5">
           <div className="flex items-start gap-4">
@@ -766,7 +769,7 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
                       {platform ? (
                         provider.key === "llmgw" && provider.available ? (
                           <>
-                            {connected && getBuiltinIntegrationRequest(provider.key) && <Button size="sm" variant="outline" className="max-integration-provider-action" onClick={() => openImplementation(provider.key)}>Добавить в приложение</Button>}
+                            {!modular && connected && getBuiltinIntegrationRequest(provider.key) && <Button size="sm" variant="outline" className="max-integration-provider-action" onClick={() => openImplementation(provider.key)}>Добавить в приложение</Button>}
                             <Button size="sm" variant="outline" className="max-integration-provider-action" disabled={platformAi.isPending} onClick={() => platformAi.mutate(!connected)}>{connected ? "Выключить ИИ" : "Включить ИИ"}</Button>
                           </>
                         ) : null
@@ -778,7 +781,7 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
                               {checking ? "Проверяем…" : "Проверить магазин"}
                             </Button>
                           ) : <button type="button" disabled={verify.isPending} onClick={() => verify.mutate(provider.key)} className="max-integration-provider-icon-action" aria-label={`Проверить ${provider.name}`}><RefreshCw className="size-3.5" aria-hidden="true" /></button>}
-                          {getBuiltinIntegrationRequest(provider.key) && <Button size="sm" variant="outline" className="max-integration-provider-action" onClick={() => openImplementation(provider.key)}>{yookassa ? "Сценарий оплаты" : "Добавить в приложение"}</Button>}
+                          {!modular && getBuiltinIntegrationRequest(provider.key) && <Button size="sm" variant="outline" className="max-integration-provider-action" onClick={() => openImplementation(provider.key)}>{yookassa ? "Сценарий оплаты" : "Добавить в приложение"}</Button>}
                           <button onClick={() => disconnect.mutate(provider.key)} className="max-integration-provider-icon-action max-integration-provider-disconnect" aria-label={`Отключить ${provider.name}`}><Trash2 className="size-3.5" /></button>
                           <Button size="sm" variant="outline" className={providerChoiceClassName} onClick={() => openProvider(provider)}>Настроить</Button>
                         </>

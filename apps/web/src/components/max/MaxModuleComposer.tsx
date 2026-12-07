@@ -22,6 +22,7 @@ import { MaxModuleAppearanceLayout, MaxModuleAppearancePicker, useModuleAppearan
 import { MaxModulePreview } from "./MaxModulePreview";
 import { MaxStudioHeader } from "./MaxStudioHeader";
 import { ModulePresetIcon } from "./MaxStudioIdeas";
+import { moduleLink } from "@/lib/max-module-navigation";
 import styles from "./max-module-composer.module.css";
 
 const stages = [
@@ -233,8 +234,8 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
       const installed = await installModuleProject(project.id).catch(() => undefined);
       if (installed) queryClient.setQueryData(moduleProjectQueryKey(project.id), installed);
       completeModuleDraft(draftKey, draftReceipt);
-      const editorAnchor = brief ? "#module-interface-title" : "";
-      router.replace(`/max/modules/${encodeURIComponent(project.id)}?view=app${editorAnchor}`);
+      const destination = moduleLink(project.id, "app", brief ? "interface" : undefined);
+      router.replace(brief ? destination + "#module-interface-title" : destination);
     } catch (error) {
       setMessage(describeApiError(error, "Не удалось создать проект. Попробуйте ещё раз."));
       setCreating(false);
