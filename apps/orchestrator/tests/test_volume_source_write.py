@@ -156,3 +156,26 @@ os.rename = raced
     assert sentinel.read_bytes() == b"outside"
     written = root / ("pinned" if kind == "ancestor" else "src") / "file.txt"
     assert not written.is_symlink() and written.read_bytes() == b"changed"
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux dirfd/no-follow boundary")
+def test_large_artifact_requires_exact_authorized_path(tmp_path):
+    from yleum_orchestrator.services.volume_source_write import writer_program
+
+    root = tmp_path / "root"
+    root.mkdir()
+    archive = tmp_path / "input.tar"
+    target = "stage/workspace.tar"
+    large = b"a" * (2 * 1024 * 1024 + 1)
+    payload(archive, {target: large})
+    assert run(root, archive).returncode != 0
+    for allowed in ("other/workspace.tar", target):
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", "-c", writer_program((allowed,)), str(root), str(archive)],
+            capture_output=True, check=False,
+        )
+        if allowed != target:
+            assert result.returncode != 0
+            assert not (root / target).exists()
+        else:
+            assert result.returncode == 0
+            assert (root / target).read_bytes() == large

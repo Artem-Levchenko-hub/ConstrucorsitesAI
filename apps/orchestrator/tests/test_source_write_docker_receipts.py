@@ -187,12 +187,12 @@ async def test_owned_real_source_receipts(tmp_path, monkeypatch, _internal_setti
         def _client_obj(self):
             return backend_client
 
-        def _guarded_source_write(self, container, archive):
+        def _guarded_source_write(self, container, archive, checkpoint_files):
             if self.cancel_transfer:
                 entered.set()
                 assert release.wait(10), "fixture transfer did not drain"
                 raise CellResourceError("cancelled fixture transfer")
-            return super()._guarded_source_write(container, archive)
+            return super()._guarded_source_write(container, archive, checkpoint_files)
 
         async def _remove_container_object(self, container):
             try:

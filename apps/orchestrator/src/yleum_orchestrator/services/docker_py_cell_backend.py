@@ -20,7 +20,12 @@ from uuid import UUID, uuid4
 import docker  # type: ignore[import-untyped]
 import requests
 
-from yleum_orchestrator.core.cell_resources import CellIdentityConflict, CellResourceError
+from yleum_orchestrator.core.cell_resources import (
+    CellIdentityConflict,
+    CellResourceError,
+    CellResourceNames,
+    validate_checkpoint_ref,
+)
 from yleum_orchestrator.core.labels import with_both
 from yleum_orchestrator.core.workspace_provider import WorkspaceProviderUnavailable
 from yleum_orchestrator.services.docker_cell_resources import (
@@ -41,6 +46,11 @@ from yleum_orchestrator.services.project_machine import machine_budget, machine_
 from yleum_orchestrator.services.source_write_journal import (
     expected_source_volume_identity,
     plan_source_helper,
+)
+from yleum_orchestrator.services.volume_source_write import (
+    SOURCE_FILE_LIMIT,
+    TOTAL_LIMIT,
+    writer_program,
 )
 
 _VOLUME_ROOT = "/volume"
@@ -236,6 +246,39 @@ def _archive_to_files(raw: bytes, *, root_prefix: str) -> dict[str, bytes]:
                 continue
             result["/".join(parts)] = payload.read()
     return result
+
+
+def _private_checkpoint_volume(name: str, labels: dict[str, str]) -> bool:
+    if (labels.get("omnia.resource_kind") != "checkpoints"
+            or labels.get("omnia.managed") != "true"
+            or labels.get("omnia.project_cell") != "true"):
+        return False
+    try:
+        workspace = UUID(labels["omnia.workspace_id"])
+    except (KeyError, ValueError):
+        return False
+    return name in (
+        CellResourceNames.for_workspace(workspace).checkpoint_volume,
+        CellResourceNames.for_workspace(workspace, namespace="test").checkpoint_volume,
+    )
+
+
+def _checkpoint_files(files: dict[str, bytes]) -> tuple[str, ...]:
+    """Identify large artifacts only in a complete batch. The manifest stays source-sized."""
+    stage = next(iter(files), "").partition("/")[0]
+    ref, _, operation = stage.rpartition(".tmp-")
+    try:
+        validate_checkpoint_ref(ref)
+        if str(UUID(operation)) != operation:
+            return ()
+    except ValueError:
+        return ()
+    artifacts = {f"{stage}/{leaf}" for leaf in ("workspace.tar", "agent-home.tar", "postgres.dump")}
+    if f"{stage}/machine.json" in files:
+        artifacts.add(f"{stage}/machine.json")
+    if set(files) != artifacts | {f"{stage}/manifest.json"}:
+        return ()
+    return tuple(sorted(artifacts))
 
 
 def _files_to_archive(files: dict[str, bytes]) -> bytes:
@@ -611,16 +654,24 @@ printf '%s\n' 'empty'
         if not files:
             return
         if self.write_helper_image is not None and (
-            len(files) > 5000 or any(len(data) > 2 * 1024 * 1024 for data in files.values())
-            or sum(map(len, files.values())) > 64 * 1024 * 1024
+            len(files) > 5000 or sum(map(len, files.values())) > TOTAL_LIMIT
             or any(len(path) > 1024 for path in files)
         ):
             raise CellResourceError("source write payload exceeds budget")
-        archive = _files_to_archive(files)
+        checkpoint_files: tuple[str, ...] = ()
+        if self.write_helper_image is not None:
+            oversized = {path for path, data in files.items() if len(data) > SOURCE_FILE_LIMIT}
+            if oversized:
+                checkpoint_files = _checkpoint_files(files)
+                if oversized.difference(checkpoint_files):
+                    raise CellResourceError("source write payload exceeds budget")
         volume = await self._get_volume_obj(name)
         if volume is None:
             raise CellResourceError(f"missing volume: {name}")
         labels = self._labels(volume)
+        if checkpoint_files and not _private_checkpoint_volume(name, labels):
+            raise CellResourceError("source write payload exceeds budget")
+        archive = _files_to_archive(files)
         expected_identity = self._source_identity(name)
         await self._require_source_incarnation(name, expected_identity)
         exact_name, helper_labels = plan_source_helper(
@@ -643,7 +694,7 @@ printf '%s\n' 'empty'
             )
             if self.write_helper_image is not None:
                 await self._run_source_helper(
-                    container, self._guarded_source_write, container, archive,
+                    container, self._guarded_source_write, container, archive, checkpoint_files,
                 )
                 return
 
@@ -676,16 +727,16 @@ printf '%s\n' 'empty'
                     pending.exception()
             raise
 
-    def _guarded_source_write(self, container: Any, archive: bytes) -> None:
-        from yleum_orchestrator.services.volume_source_write import SOURCE_WRITE_SCRIPT
-
+    def _guarded_source_write(
+        self, container: Any, archive: bytes, checkpoint_files: tuple[str, ...],
+    ) -> None:
         if len(archive) > min(self.archive_limit_bytes, 128 * 1024 * 1024):
             raise CellResourceError("source write archive exceeds budget")
         api = self._client_obj().api
         try:
             execution = reader_dispatch(api.exec_create,
                 container.id,
-                ["python3", "-I", "-S", "-c", SOURCE_WRITE_SCRIPT, _VOLUME_ROOT,
+                ["python3", "-I", "-S", "-c", writer_program(checkpoint_files), _VOLUME_ROOT,
                  "/tmp/source-" + uuid4().hex + ".tar", str(len(archive))],
                 stdin=True, stdout=True, stderr=True, user="0:0",
             )

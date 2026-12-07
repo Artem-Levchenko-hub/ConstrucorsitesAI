@@ -170,7 +170,7 @@ async def test_cancel_during_guarded_transfer_retires_helper_without_replay():
     attempts = []
 
     class BlockingBackend(DockerPyCellBackend):
-        def _guarded_source_write(self, container, archive):
+        def _guarded_source_write(self, container, archive, checkpoint_files):
             attempts.append(container.id)
             started.set()
             assert retired.wait(5), "cancel did not retire the owning helper"
@@ -2230,3 +2230,39 @@ async def test_maintenance_postgres_allows_only_namespace_loopback_bootstrap():
     assert created["kwargs"]["network"] == "none"
     assert created["kwargs"]["ports"] == {}
     assert created["kwargs"]["cap_drop"] == ["ALL"]
+
+@pytest.mark.parametrize("case", ["seal", "workspace", "foreign", "manifest", "partial", "extra"])
+async def test_large_files_only_for_private_checkpoint_seal(case):
+    client = _FakeClient()
+    labels = _labels("checkpoints")
+    name = "omnia-cell-00000000000000000000000000000001-checkpoints"
+    stage = f"final.tmp-{uuid4()}"
+    files = {f"{stage}/{leaf}": b"small" for leaf in (
+        "manifest.json", "workspace.tar", "agent-home.tar", "postgres.dump", "machine.json",
+    )}
+    large = "manifest.json" if case == "manifest" else "workspace.tar"
+    files[f"{stage}/{large}"] = b"x" * (2 * 1024 * 1024 + 1)
+    if case == "workspace":
+        labels = _labels("workspace")
+    if case == "foreign":
+        labels["omnia.workspace_id"] = str(uuid4())
+    if case == "partial":
+        files.pop(f"{stage}/manifest.json")
+    if case == "extra":
+        files[f"{stage}/extra"] = b"other"
+    client.volumes.items[name] = _FakeVolume(name, labels, files={})
+    backend = _backend(client)
+    backend.write_helper_image = "guard@sha256:" + "1" * 64
+    if case != "seal":
+        with pytest.raises(CellResourceError, match="payload exceeds budget"):
+            await backend.write_volume_files(name, files)
+        assert not client.containers.items
+        return
+    seen = []
+    def capture(self, container, archive, checkpoint_files):
+        seen.append(set(checkpoint_files))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(DockerPyCellBackend, "_guarded_source_write", capture)
+        await backend.write_volume_files(name, files)
+    assert seen == [set(files) - {f"{stage}/manifest.json"}]
+    assert not client.containers.items

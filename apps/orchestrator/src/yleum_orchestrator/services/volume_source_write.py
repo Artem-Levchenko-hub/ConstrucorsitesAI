@@ -4,7 +4,10 @@ Guest paths are traversed with pinned no-follow directory descriptors. Renaming
 a new inode never writes through an existing hardlink or a raced leaf symlink.
 """
 
-SOURCE_WRITE_SCRIPT = r'''
+SOURCE_FILE_LIMIT = 2 * 1024 * 1024
+TOTAL_LIMIT = 64 * 1024 * 1024
+
+_WRITER = r'''
 import os
 import stat
 import sys
@@ -82,7 +85,8 @@ def apply(root_path, archive_path):
             if not member.isfile() or member.name in names:
                 raise ValueError('invalid source write payload')
             total += member.size
-            if len(names) >= 5000 or member.size > 2 * 1024 * 1024 or total > 64 * 1024 * 1024:
+            limit = TOTAL_LIMIT if member.name in CHECKPOINT_FILES else SOURCE_FILE_LIMIT
+            if len(names) >= 5000 or member.size > limit or total > TOTAL_LIMIT:
                 raise ValueError('source write payload exceeds budget')
             names.add(member.name)
             stream = archive.extractfile(member)
@@ -133,3 +137,13 @@ except Exception:
     print('guarded source write rejected', file=sys.stderr)
     sys.exit(1)
 '''
+
+
+def writer_program(checkpoint_files: tuple[str, ...] = ()) -> str:
+    return (
+        f"SOURCE_FILE_LIMIT = {SOURCE_FILE_LIMIT}\nTOTAL_LIMIT = {TOTAL_LIMIT}\n"
+        f"CHECKPOINT_FILES = {checkpoint_files!r}\n" + _WRITER
+    )
+
+
+SOURCE_WRITE_SCRIPT = writer_program()
