@@ -1212,6 +1212,12 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   .flow .previewHeader h2 { display: none; }
   .flow .sceneOptions { flex-wrap: nowrap; overflow: auto; }
   .flow .sceneOptions button { flex: none; }
+  .flow .preview[data-preview-layout="project"] .previewHeader {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px;
+  }
+  .flow .previewHeader .expandPhones { grid-area: 1 / 2; }
+  .flow .previewHeader .sceneOptions { grid-column: 1 / -1; }
+  .flow .previewHeader .sceneOptions button { flex: 1 0 auto; padding-inline: 4px; font-size: .74rem; }
   .flow .preview[data-preview-layout="project"] .roleHeading { display: none; }
   .flow .preview[data-preview-layout="project"] .rolePreview { grid-template-rows: minmax(0, 1fr); inline-size: 100%; }
   .flow .preview .roleTabs { margin: 2px 0; gap: 0; }
@@ -1249,7 +1255,7 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   .deviceSlot .phoneCamera { inset-block-start: 8px; block-size: 29px; }
   .deviceSlot .phoneStatus { font-size: .78rem; }
 }
-@media (min-width: 1000px) and (min-height: 630px) {
+@media (min-width: 880px) and (min-height: 541px) {
   .workspace.flow:has(.preview[data-preview-layout="project"]) {
     display: grid;
     grid-template-columns: 190px minmax(0, 1fr);
@@ -1288,7 +1294,7 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
     grid-area: 5 / 1; z-index: 1; flex-direction: column; align-items: stretch; padding: 10px 0;
   }
 }
-@media (max-width: 740px) {
+@media (max-width: 700px) {
   .flow .preview[data-preview-layout="project"] .previewPhone {
     width: 100%; height: 100%; aspect-ratio: auto; border-radius: 12px;
     box-shadow: none; background: transparent;
