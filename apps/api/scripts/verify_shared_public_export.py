@@ -224,7 +224,12 @@ def main() -> None:
         module_overrides = json.loads(
             args.module_integration_overrides.read_text(encoding="utf-8")
         )
-        assert set(module_overrides) == {_BOOKING_ROUTE}, "unexpected MAX module override paths"
+        assert set(module_overrides) == {_BOOKING_ROUTE, "src/app/layout.tsx"}, (
+            "unexpected MAX module override paths"
+        )
+        assert golden["max-miniapp-nextjs"]["src/app/layout.tsx"]["sha256"] == (
+            "a138893ed4a6400ec073a565496b41ea964acfad37d5c25a22005d83a4c3f142"
+        ), "unexpected MAX layout predecessor"
         assert booking_overrides[_BOOKING_ROUTE]["sha256"] == _MODULE_INTEGRATION_PREDECESSOR, (
             "unexpected MAX module integration predecessor"
         )

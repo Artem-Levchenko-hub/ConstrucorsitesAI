@@ -154,7 +154,7 @@ MODULE_INTEGRATION_OVERRIDES = json.loads(
         encoding="utf-8"
     )
 )
-assert MODULE_INTEGRATION_OVERRIDES.keys() == BOOKING_OVERRIDES.keys()
+assert MODULE_INTEGRATION_OVERRIDES.keys() == BOOKING_OVERRIDES.keys() | {"src/app/layout.tsx"}
 
 # The frozen Git tree remains the baseline; deliberate MAX integration changes
 # are pinned as explicit overrides instead of rewriting historical hashes.

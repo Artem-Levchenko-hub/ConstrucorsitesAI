@@ -156,5 +156,7 @@ def test_service_kind_is_additive_and_cart_rechecks_it_at_checkout():
     cart = files[root + "cart/store.ts"]
     assert cart.count("not (${serviceSql})") == 3
     assert 'cartSql + " for update of item"' in cart
-    assert "OMNIA_MODULAR_APP" in files["src/app/layout.tsx"]
-    assert 'existsSync("src/lib/modular/composition.json")' in files["next.config.ts"]
+    layout = files["src/app/layout.tsx"]
+    assert 'existsSync(join(process.cwd(), "src/lib/modular/composition.json"))' in layout
+    for script in ("inspector", "brief-narration"):
+        assert f'!modular && <Script src="/omnia-{script}.js"' in layout

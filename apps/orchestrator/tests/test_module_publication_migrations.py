@@ -108,6 +108,7 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
         "drizzle/0166_module_ai_tasks.sql",
         "drizzle/0167_module_resources.sql",
         "drizzle/0168_module_reminders.sql",
+        "drizzle/0169_module_catalog_kind.sql",
     }
     initial = {path: sql for path, sql in files.items() if path not in upgrade_paths}
     async with (
@@ -144,8 +145,8 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
             assert plan.new_tables == (
                 "module_ai_task_runs", "module_ai_task_settings",
                 "module_booking_capacity", "module_booking_parties", "module_cafe_profile",
-                "module_catalog_details", "module_form_requests", "module_form_submissions",
-                "module_forms",
+                "module_catalog_details", "module_catalog_kind", "module_form_requests",
+                "module_form_submissions", "module_forms",
                 "module_online_payments", "module_payments", "module_pickup_notes",
                 "module_reminder_dispatches", "module_reminder_preferences",
                 "module_reminder_settings",
