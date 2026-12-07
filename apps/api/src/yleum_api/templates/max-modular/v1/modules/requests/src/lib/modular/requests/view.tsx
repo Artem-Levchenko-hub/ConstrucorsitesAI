@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { formRequestStatuses, requestStatusLabels, requestTransitions, type FormRequestStatus } from "@/lib/modular/forms/model";
-import { changeFormRequestStatus, listOwnFormRequests, listTeamFormRequests, teamRequestsPageSize } from "@/lib/modular/forms/store";
+import {
+  approveFormEstimate, changeFormRequestStatus, formPaymentsInstalled, listOwnFormRequests,
+  listTeamFormRequests, maxEstimatePaymentMinor, teamRequestsPageSize,
+} from "@/lib/modular/forms/store";
 import { FormAnswers, FormRequestBadge, SubmissionDate, SubmissionList } from "@/lib/modular/forms/view";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
@@ -26,6 +29,19 @@ async function moveRequest(id: string, from: FormRequestStatus, to: FormRequestS
   redirect(queueUrl(filter, page, updated ? "updated" : "changed"));
 }
 
+async function approveEstimate(id: string, filter: RequestFilter, page: number) {
+  "use server";
+  const actor = await resolveModuleActor();
+  const approved = actor && await approveFormEstimate(actor, id);
+  redirect(queueUrl(filter, page, approved ? "confirmed" : "changed"));
+}
+
+const paymentLabels = {
+  approved: "Смета подтверждена, ждём оплату",
+  pending: "Ждём подтверждения оплаты",
+  succeeded: "Оплачено через ЮKassa",
+};
+
 export async function RequestsSection({ actor, query }: ModuleViewProps) {
   if (actor.role === "customer") {
     const requests = await listOwnFormRequests(actor);
@@ -45,6 +61,7 @@ export async function RequestsSection({ actor, query }: ModuleViewProps) {
     <h2>Очередь заявок</h2>
     <WorkflowFilters section="requests" parameter="filter" options={statuses} current={filter} label="Статус заявок" />
     {query.done === "updated" && <p role="status">Статус обновлён.</p>}
+    {query.done === "confirmed" && <p role="status">Смета подтверждена. Клиент может оплатить полную сумму.</p>}
     {query.done === "changed" && <p role="status">Проверьте текущий статус заявки и повторите действие.</p>}
     {rows.length ? <ul className={styles.list}>
       {rows.slice(0, teamRequestsPageSize).map(request => <li key={request.id} className={styles.item}>
@@ -54,8 +71,15 @@ export async function RequestsSection({ actor, query }: ModuleViewProps) {
         </div>
         <FormAnswers answers={request.answers} />
         {request.quoteMinor !== null && <p className={styles.summaryLine}>Сумма расчёта <strong>{rubles.format(request.quoteMinor / 100)}</strong></p>}
+        {request.paymentState && request.status !== "cancelled" && <p>{paymentLabels[request.paymentState]}</p>}
+        {formPaymentsInstalled && !request.paymentState && (request.status === "new" || request.status === "in_progress")
+          && request.quoteMinor !== null && request.quoteMinor > 0 && request.quoteMinor <= maxEstimatePaymentMinor
+          && <form action={approveEstimate.bind(null, request.id, filter, page)}>
+            <button type="submit" className={styles.primary}>Подтвердить смету</button>
+          </form>}
         {!!requestTransitions[request.status].length && <div className={styles.heroActions}>
-          {requestTransitions[request.status].map(to => <form key={to} action={moveRequest.bind(null, request.id, request.status, to, filter, page)}>
+          {requestTransitions[request.status].filter(to => to !== "cancelled" || request.paymentState !== "pending" && request.paymentState !== "succeeded")
+            .map(to => <form key={to} action={moveRequest.bind(null, request.id, request.status, to, filter, page)}>
             <button type="submit" className={to === "cancelled" ? styles.secondary : styles.primary}>{actions[to]}</button>
           </form>)}
         </div>}

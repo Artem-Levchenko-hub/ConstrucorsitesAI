@@ -69,8 +69,13 @@ def _install_order(selected: frozenset[ModuleId]) -> tuple[ModuleId, ...]:
 def compile_module_project(selection: ModuleComposition) -> ModuleInstallPlan:
     integrations = [name for name in INTEGRATIONS if name in selection.integrations]
     selected = _selected_modules(selection, integrations)
-    if "payments" in selected and not selected.intersection(("cart", "booking")):
-        raise ApiError("validation_failed", "Для оплаты добавьте корзину или бронирование", 422)
+    has_estimates = "yookassa" in integrations and {"calculator", "requests"} <= selected
+    if "payments" in selected and not (has_estimates or selected.intersection(("cart", "booking"))):
+        raise ApiError(
+            "validation_failed",
+            "Для оплаты добавьте корзину, бронирование или расчёт цены с заявками и ЮKassa",
+            422,
+        )
     has_reservations = bool(selected.intersection(("booking", "resources")))
     if "max-notifications" in integrations and "cart" not in selected and not has_reservations:
         raise ApiError(

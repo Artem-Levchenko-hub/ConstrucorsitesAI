@@ -196,6 +196,8 @@ def assemble_module_sources(
         sources.append((_PACKAGE_ROOT / "integrations" / "transactions", (_INTEGRATION_CONTROLS,)))
     if "yookassa" in installed_integrations:
         sources.append((integration_source, ("drizzle/0151_module_online_payments.sql",)))
+        if {"calculator", "requests"} <= set(plan.install_order):
+            sources.append((integration_source, ("drizzle/0169_module_form_payments.sql",)))
     for package, paths in sources:
         for path in paths:
             if path in files:
@@ -300,6 +302,8 @@ def _render_views(plan: ModuleInstallPlan) -> str:
             if "yookassa" in plan.composition.integrations:
                 imports.append('import { OnlinePayment } from "./integration-controls";')
                 extra += " OnlineControl={OnlinePayment}"
+                if "calculator" in modules and "requests" in modules:
+                    extra += " hasEstimates"
         if (
             (module in {"orders", "booking"} or (module == "cart" and "orders" not in modules))
             and "max-notifications" in plan.composition.integrations

@@ -1,4 +1,4 @@
-"""Receipt lines derived from the module's saved order or booking quote."""
+"""Receipt lines derived from the module's saved order, booking or estimate."""
 
 from decimal import Decimal
 from typing import Any
@@ -22,14 +22,14 @@ def prepayment_receipt(
     lines: list[ModuleReceiptLine],
     amount_minor: str,
     vat_code: int,
-    is_booking: bool,
+    is_service: bool,
 ) -> dict[str, Any]:
     paid_lines = [line for line in lines if line.unit_minor != "0"]
     total = sum(line.quantity * int(line.unit_minor) for line in paid_lines)
     if not paid_lines or len(paid_lines) > 80 or total != int(amount_minor):
         raise ApiError(
             "quote_changed",
-            "Не удалось сверить позиции для чека. Обратитесь в кафе.",
+            "Не удалось сверить позиции для чека. Обратитесь к владельцу приложения.",
             409,
         )
     return {
@@ -41,7 +41,7 @@ def prepayment_receipt(
                 "amount": {"value": f"{Decimal(line.unit_minor) / 100:.2f}", "currency": "RUB"},
                 "vat_code": vat_code,
                 "payment_mode": "full_prepayment",
-                "payment_subject": "service" if is_booking else "commodity",
+                "payment_subject": "service" if is_service else "commodity",
             }
             for line in paid_lines
         ],

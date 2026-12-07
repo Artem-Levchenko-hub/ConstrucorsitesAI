@@ -30,6 +30,15 @@ describe("MAX module composition", () => {
     }
   });
 
+  it("allows YooKassa for saved estimates submitted as requests", () => {
+    const modules = ["forms", "calculator", "requests", "documents"] as const;
+    const estimate = compileComposition({ preset: "beauty", modules: [...modules], integrations: ["yookassa"] });
+    expect(estimate.warnings).toEqual([]);
+    expect(estimate.selectedModules.map(module => module.id)).toEqual(["payments", ...modules]);
+    const unsentEstimate = compileComposition({ preset: "beauty", modules: ["calculator"], integrations: ["yookassa"] });
+    expect(unsentEstimate.warnings).toHaveLength(1);
+  });
+
   it("sanitizes a saved configuration and discards malformed storage", () => {
     expect(restoreComposition('{"preset":"beauty","modules":["booking","booking","unknown"],"integrations":["bad"]}'))
       .toEqual({ preset: "beauty", modules: ["booking"], integrations: [] });

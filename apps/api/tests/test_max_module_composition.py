@@ -25,6 +25,15 @@ from yleum_api.services.max_module_package import assemble_module_sources
 CORE_MODULES = ("catalog", "cart", "orders", "booking", "payments", "analytics", "assistant")
 
 
+def test_estimate_project_can_install_yookassa_without_cart_or_booking():
+    plan = compile_module_project(ModuleComposition(
+        preset="beauty",
+        modules=["forms", "calculator", "requests", "documents"],
+        integrations=["yookassa"],
+    ))
+    assert set(plan.install_order) == {"forms", "calculator", "requests", "documents", "payments"}
+
+
 def subsets(values, minimum=0):
     return [
         subset
@@ -233,10 +242,17 @@ def test_source_package_matrix_has_no_imports_to_disabled_module_code():
         ),
         ModuleComposition(preset="beauty", modules=["booking"]),
         ModuleComposition(
+            preset="beauty", modules=["calculator", "requests", "documents"],
+            integrations=["yookassa"],
+        ),
+        ModuleComposition(
             preset="retail", modules=list(get_args(ModuleId)), integrations=["max-notifications"],
         ),
     ],
-    ids=["offline", "online-payment", "without-booking", "booking-only", "all-addons"],
+    ids=[
+        "offline", "online-payment", "without-booking", "booking-only",
+        "estimate-payment", "all-addons",
+    ],
 )
 def test_complete_module_package_typechecks_for_optional_integrations(
     tmp_path, selection,

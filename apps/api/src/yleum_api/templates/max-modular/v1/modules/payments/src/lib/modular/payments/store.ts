@@ -4,10 +4,10 @@ import type { ModuleActor } from "@/lib/modular/actor";
 import composition from "@/lib/modular/composition.json";
 import { inProjectTransaction, orderWasCancelled } from "@/lib/modular/transaction";
 
-export type PaymentSources = { hasOrders?: boolean; hasBookings?: boolean };
+export type PaymentSources = { hasOrders?: boolean; hasBookings?: boolean; hasEstimates?: boolean };
 export type PaymentFilter = "unpaid" | "paid" | "all";
 type Payment = {
-  kind: "order" | "booking";
+  kind: "order" | "booking" | "estimate";
   subject: string;
   title: string;
   amount: string;
@@ -28,15 +28,25 @@ const bookings = `select 'booking'::text as kind, b.id as subject, s.service as 
   left join module_payments p on p.kind = 'booking' and p.subject_id = b.id
   where b.status <> 'cancelled' and ($2 <> 'customer' or b.customer_id = $1)
     and ($2 <> 'staff' or s.staff_id = $1) and s.price_minor > 0`;
+const estimates = `select 'estimate'::text as kind, r.submission_id as subject, s.title,
+    p.amount_minor::text as amount, case when p.state = 'succeeded' then 'online' end as method,
+    p.confirmed_at, p.approved_at as created
+  from module_form_payments p join module_form_requests r on r.submission_id = p.submission_id
+  join module_form_submissions s on s.id = r.submission_id
+  where r.status <> 'cancelled' and ($2 <> 'customer' or s.owner_id = $1)`;
 
 export type PaymentTarget = Pick<Payment, "kind" | "subject">;
 
 export async function listPayments(actor: ModuleActor, sources: PaymentSources, filter: PaymentFilter, online: boolean, target?: PaymentTarget): Promise<Payment[]> {
   if (target && !z.string().uuid().safeParse(target.subject).success) return [];
-  const queries = [sources.hasOrders ? orders : "", sources.hasBookings ? bookings : ""].filter(Boolean);
+  const queries = [sources.hasOrders ? orders : "", sources.hasBookings ? bookings : "",
+    sources.hasEstimates ? estimates : ""].filter(Boolean);
   if (!queries.length) return [];
-  const pending = online ? `exists (select 1 from module_online_payments as online
+  const onlinePending = online ? `exists (select 1 from module_online_payments as online
     where online.kind = payable.kind and online.subject_id = payable.subject and online.state <> 'canceled')` : "false";
+  const pending = sources.hasEstimates ? `case when payable.kind = 'estimate' then exists (
+    select 1 from module_form_payments where submission_id = payable.subject and state = 'pending'
+  ) else ${onlinePending} end` : onlinePending;
   return (await pool.query<Payment>(`
     select payable.*, ${pending} as online_pending from (${queries.join(" union all ")}) as payable
     where ($3 = 'all' or ($3 = 'paid' and method is not null) or ($3 = 'unpaid' and method is null))

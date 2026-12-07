@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { ModuleTransactionProps } from "@/lib/modular/actor";
 import styles from "@/app/module-app.module.css";
 
@@ -47,6 +48,7 @@ function paymentLink(value: TransactionResult["confirmation_url"]) {
 }
 
 export function OnlinePayment(props: ModuleTransactionProps) {
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const active = useRef(false);
   const [message, setMessage] = useState("");
@@ -54,7 +56,7 @@ export function OnlinePayment(props: ModuleTransactionProps) {
   const [email, setEmail] = useState("");
 
   async function check(action: "payment-start" | "payment-status") {
-    if (active.current || (props.paidOnline && action === "payment-start")) return;
+    if (active.current || ((props.paidOnline || props.statusOnly) && action === "payment-start")) return;
     active.current = true;
     setBusy(true);
     setMessage("");
@@ -65,8 +67,10 @@ export function OnlinePayment(props: ModuleTransactionProps) {
       setPayment(current);
       if (current.status === "succeeded") {
         setMessage("Оплата подтверждена.");
+        if (props.statusOnly) router.refresh();
       } else if (current.status === "canceled") {
-        setMessage("Платёж отменён. Можно получить новую ссылку.");
+        setMessage(props.statusOnly ? "Платёж отменён." : "Платёж отменён. Можно получить новую ссылку.");
+        if (props.statusOnly) router.refresh();
       } else {
         setMessage(current.status === "pending" && paymentLink(current.confirmation_url)
           ? "Ссылка на текущий платёж готова." : "Ожидаем подтверждения оплаты.");
@@ -79,8 +83,8 @@ export function OnlinePayment(props: ModuleTransactionProps) {
     }
   }
 
-  const canStart = !props.paidOnline && (!payment || payment.status === "canceled");
-  const link = payment?.status === "pending" ? paymentLink(payment.confirmation_url) : null;
+  const canStart = !props.statusOnly && !props.paidOnline && (!payment || payment.status === "canceled");
+  const link = !props.statusOnly && payment?.status === "pending" ? paymentLink(payment.confirmation_url) : null;
   const receiptStatus = payment?.status === "succeeded" ? payment.receipt_registration : null;
   return <form className={styles.form} onSubmit={event => {
     event.preventDefault();
