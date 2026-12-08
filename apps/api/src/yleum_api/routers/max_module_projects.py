@@ -535,7 +535,7 @@ async def refund_payments(
     project_id: UUID, session: SessionDep, owner: UUID = Depends(_refund_owner),
     page: int = Query(0, ge=0, le=100000), number: str = Query("", max_length=128),
 ) -> Row:
-    return await module_refunds.listing(session, project_id, page, number.strip())
+    return await module_refunds.listing(session, project_id, owner, page, number.strip())
 
 
 @router.get("/{project_id}/refunds/{operation}")

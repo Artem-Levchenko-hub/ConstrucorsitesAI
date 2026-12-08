@@ -32,3 +32,14 @@
 .panel .line { grid-template-columns: 1fr 5rem; align-items: center; }
 .panel .check { grid-template-columns: 22px 1fr; gap: 10px; align-items: start; cursor: pointer; }
 .check input { width: 20px; height: 20px; margin-top: 2px; accent-color: #07695d; }
+
+.searchLabel { flex-basis: 100%; }
+.setup { padding: clamp(14px, 3vw, 22px); border-radius: 12px; background: #eff6f4; }
+.setup p { margin: 8px 0 16px; }
+.setup a { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 10px 14px; border-radius: 10px; background: #096352; color: white; font-weight: 600; }
+.setup a:hover { background: #064e41; }
+.setup a:focus-visible { outline: 3px solid #135bcc; outline-offset: 3px; }
+.confirm[role="dialog"] { background: white; color: #172f30; border-color: #dfe5e3; overflow-wrap: anywhere; max-height: 90dvh; overflow-y: auto; }
+.confirm[role="dialog"] p { color: #374e50; }
+.confirm[role="dialog"] button { min-height: 44px; color: #172f30; background: white; border: 1px solid #b1c3be; }
+.confirm[role="dialog"] button.submit { background: #096352; color: white; border-color: #096352; }

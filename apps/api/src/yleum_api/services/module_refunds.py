@@ -63,7 +63,34 @@ def purchase_info(row: Op) -> Row | None:
     )
 
 
-async def listing(db: AsyncSession, project: UUID, page: int, number: str) -> Row:
+async def active_shop(
+    db: AsyncSession,
+    project: UUID,
+    owner: UUID,
+) -> tuple[AccountIntegration, ProjectIntegrationBinding] | None:
+    pair = (
+        await db.execute(
+            select(AccountIntegration, ProjectIntegrationBinding)
+            .join(
+                ProjectIntegrationBinding,
+                ProjectIntegrationBinding.integration_id == AccountIntegration.id,
+            )
+            .where(
+                AccountIntegration.user_id == owner,
+                AccountIntegration.provider == "yookassa",
+                AccountIntegration.status == "active",
+                ProjectIntegrationBinding.project_id == project,
+                ProjectIntegrationBinding.provider == "yookassa",
+                ProjectIntegrationBinding.enabled.is_(True),
+                ProjectIntegrationBinding.status == "ready",
+            )
+        )
+    ).one_or_none()
+    return pair._t if pair else None
+
+
+async def listing(db: AsyncSession, project: UUID, owner: UUID, page: int, number: str) -> Row:
+    shop = await active_shop(db, project, owner)
     query = payments(project)
     if number:
         query = query.where(
@@ -75,6 +102,7 @@ async def listing(db: AsyncSession, project: UUID, page: int, number: str) -> Ro
         )
     ).all()
     return {
+        "connected": shop is not None,
         "more": len(rows) > 12,
         "items": [
             dict(
@@ -250,7 +278,12 @@ async def inspect_payment(
     if len({x["id"] for x in refunds}) != len(refunds):
         raise invalid()
     blocked = ""
-    if payment["status"] != "succeeded" or payment.get("paid") is not True:
+    if payment["status"] in ("pending", "waiting_for_capture"):
+        blocked = (
+            "Оплата пока не подтверждена. Сверьте статус позже. "
+            "Если деньги уже списаны, проверьте платёж в ЮKassa по его номеру."
+        )
+    elif payment["status"] != "succeeded" or payment.get("paid") is not True:
         blocked = "Возврат доступен только после успешной оплаты."
     elif any(x["status"] == "pending" for x in refunds):
         blocked = "ЮKassa обрабатывает возврат. Обновите статус позже."
@@ -310,26 +343,8 @@ async def process(
     op = await db.scalar(payments(project).where(Op.id == operation))
     if op is None:
         raise ApiError("not_found", "Платёж не найден", 404)
-    pair = (
-        await db.execute(
-            select(AccountIntegration, ProjectIntegrationBinding)
-            .join(
-                ProjectIntegrationBinding,
-                ProjectIntegrationBinding.integration_id == AccountIntegration.id,
-            )
-            .where(
-                AccountIntegration.id == op.integration_id,
-                AccountIntegration.user_id == owner,
-                AccountIntegration.provider == "yookassa",
-                AccountIntegration.status == "active",
-                ProjectIntegrationBinding.project_id == project,
-                ProjectIntegrationBinding.provider == "yookassa",
-                ProjectIntegrationBinding.enabled.is_(True),
-                ProjectIntegrationBinding.status == "ready",
-            )
-        )
-    ).one_or_none()
-    if not pair:
+    pair = await active_shop(db, project, owner)
+    if not pair or pair[0].id != op.integration_id:
         raise ApiError("conflict", "Подключите исходный магазин ЮKassa в настройках проекта.", 409)
     connection, binding = pair
     credentials = await load_credentials(db, connection)

@@ -277,3 +277,16 @@ async def test_purchase_lookup_never_leaks_redirect(client, sale, db_session):
     assert (await client.get(path)).json()["blocked"]
     payment["amount"] = money(1)
     assert (await client.get(path)).status_code == 409
+
+
+async def test_disconnected_shop_offers_setup_but_preserves_history(client, sale, db_session):
+    root, path, state, _ = sale
+    assert (await client.get(root)).json()["connected"] is True
+    op = await db_session.get(IntegrationOperation, UUID(path.split("/")[-1]))
+    shop = await db_session.get(AccountIntegration, op.integration_id)
+    shop.status = "error"
+    await db_session.commit()
+    data = (await client.get(root)).json()
+    assert data["connected"] is False and len(data["items"]) == 1
+    assert (await client.get(path)).status_code == 409
+    assert not state["calls"]

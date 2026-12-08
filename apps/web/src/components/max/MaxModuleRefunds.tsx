@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { moduleLink } from "@/lib/max-module-navigation";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, RefreshCw, Search } from "lucide-react";
@@ -9,7 +11,7 @@ import { apiFetch } from "@/lib/api/client";
 import { describeApiError } from "@/lib/api/errors";
 import s from "./module-refunds.module.css";
 
-type List = { more: boolean; items: { id: string; created: string; number: string; purchase?: { kind: string; amount: number; subject: string } | null }[] };
+type List = { connected: boolean; more: boolean; items: { id: string; created: string; number: string; purchase?: { kind: string; amount: number; subject: string } | null }[] };
 type Refund = { id: string; amount: number; status: string; receipt: string | null };
 type Line = { name: string; price: number; count: number };
 type Payment = {
@@ -80,13 +82,13 @@ function Form({ pay, url, reload }: { pay: Payment; url: string; reload: () => v
       <Button type="submit" disabled={!sum || sum > available || send.isPending}>Проверить возврат{sum > 0 && sum <= available ? " · " + amount(sum) : ""}</Button>
     </>}
     <Dialog open={confirm} onOpenChange={open => { if (!send.isPending) setConfirm(open); }}>
-      <DialogContent>
+      <DialogContent className={s.confirm}>
         <DialogTitle>{pay.test ? "Тестовый возврат" : "Вернуть покупателю"} · {amount(sum)}</DialogTitle>
         <DialogDescription className="break-all">Магазин {pay.shop} · платёж {pay.number}</DialogDescription>
         <p>{pay.test ? "Тестовый платёж. Деньги не переводятся." : "Деньги уйдут на исходный способ оплаты. Отменить отправку нельзя."}</p>
         <p>{automatic ? "Автоматический чек ЮKassa" : byItem ? "Чек на " + email : "Без передачи чека"}. Заказ или запись останутся в прежнем статусе.</p>
         <Button variant="outline" disabled={send.isPending} onClick={() => setConfirm(false)}>Назад</Button>
-        <Button disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Отправляем…" : "Подтвердить возврат"}</Button>
+        <Button className={s.submit} disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Отправляем…" : "Подтвердить возврат"}</Button>
       </DialogContent>
     </Dialog>
   </form>;
@@ -123,20 +125,29 @@ export function MaxModuleRefunds({ project }: { project: string }) {
   const root = "/api/max/module-projects/" + encodeURIComponent(project) + "/refunds";
   const list = useQuery({ queryKey: ["owner-payments", project, number, page], enabled: !selected, gcTime: 0, retry: false,
     queryFn: ({ signal }) => apiFetch<List>(root + "?page=" + page + "&number=" + encodeURIComponent(number), { signal, cache: "no-store" }) });
+  const canSearch = Boolean(list.data?.connected || list.data?.items.length || number || page > 0);
   return <section className={s.panel} aria-label="Возвраты ЮKassa">
     {selected ? <Details url={root + "/" + selected} back={() => setSelected("")}/> : <>
       <h2>Возвраты</h2>
-      <p>Только владелец проекта может вернуть деньги. Выберите платёж, чтобы проверить сумму и статус в ЮKassa.</p>
+      <p>Вернуть деньги может только владелец проекта.</p>
+      {list.data?.connected === false && <div className={s.setup}>
+        <h3>Подключите магазин ЮKassa</h3>
+        <p>Откройте подключения, выберите ЮKassa и укажите магазин. Для возврата по старому платежу нужен тот же магазин, который принял оплату.</p>
+        <Link href={moduleLink(project, "modules", "services")}>Перейти к подключениям <ChevronRight size={18}/></Link>
+      </div>}
+      {canSearch && <>
       <form className={s.search} onSubmit={e => { e.preventDefault(); setNumber(search.trim()); setPage(0); }}>
-        <input name="number" aria-label="ID платежа, заказа или записи" placeholder="ID платежа, заказа или записи" value={search} onChange={e => setSearch(e.target.value)} maxLength={128}/>
+        <label className={s.searchLabel} htmlFor="refund-search">ID платежа, заказа или записи</label>
+        <input id="refund-search" name="number" aria-label="ID платежа, заказа или записи" placeholder="Введите номер" value={search} onChange={e => setSearch(e.target.value)} maxLength={128}/>
         <Button variant="outline" type="submit"><Search size={16}/>Найти</Button>
       </form>
       {number && <Button variant="outline" onClick={() => { setSearch(""); setNumber(""); setPage(0); }}>Все платежи</Button>}
+      </>}
       {list.error ? <p role="alert">{describeApiError(list.error)}</p> : !list.data ? <p role="status">Загружаем платежи…</p> :
         list.data.items.length ? <div>{list.data.items.map(item => <button key={item.id} className={s.payment} onClick={() => setSelected(item.id)}>
           <span>{item.purchase && <><strong>{item.purchase.kind === "booking" ? "Запись" : "Заказ"} · {amount(item.purchase.amount)}</strong><small>{item.purchase.subject}</small></>}
             {date.format(new Date(item.created))}<small>ЮKassa · {item.number}</small></span><ChevronRight size={18}/></button>)}</div>
-        : <p className={s.empty}>{number ? "Платёж не найден. Проверьте номер и проект." : "Платежей пока нет. Здесь появятся платежи по заказам и записям этого приложения."}</p>}
+        : !canSearch ? null : <p className={s.empty}>{number ? "Платёж не найден. Проверьте номер и проект." : "Платежей пока нет. Здесь появятся платежи по заказам и записям этого приложения."}</p>}
       <div className={s.bar}>
         {page > 0 && <Button variant="outline" onClick={() => setPage(page - 1)}>Предыдущие</Button>}
         {list.data?.more && <Button variant="outline" onClick={() => setPage(page + 1)}>Следующие</Button>}

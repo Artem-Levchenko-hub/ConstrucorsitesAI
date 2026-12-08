@@ -52,3 +52,20 @@ it.each([true, false])("checks settlement before offering confirmation, blocked=
     host.remove();
   }
 });
+
+it("links an unconnected owner directly to project integrations without an empty search", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.mocked(apiFetch).mockReset().mockResolvedValueOnce({ connected: false, items: [], more: false });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const client = new QueryClient();
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><MaxModuleRefunds project="shop"/></QueryClientProvider>));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("/max/modules/shop?view=modules&section=services");
+    expect(host.querySelector("input")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
