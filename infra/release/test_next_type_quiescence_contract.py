@@ -280,6 +280,17 @@ class NextTypeSourceClosureTests(unittest.TestCase):
                 ):
                     self.checker._require_reviewed_portable_sources(mixed)
 
+    def test_team_schedule_registry_keeps_both_complete_reader_versions(self):
+        previous = self.checker._PORTABLE_QUIESCENCE_RESOURCE_INDEX_SOURCES
+        current = self.checker._PORTABLE_QUIESCENCE_TEAM_SCHEDULE_SOURCES
+        self.assertEqual(set(current), set(previous))
+        self.assertEqual({key for key in current if current[key] != previous[key]}, {"services.module_packages"})
+        for bundle in (previous, current):
+            self.checker._require_reviewed_portable_sources(bundle)
+            self.assertIn(bundle, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        with self.assertRaisesRegex(self.checker.PhysicalDrainError, "quiescence_unsupported_source"):
+            self.checker._require_reviewed_portable_sources({**current, "services.module_packages": "0" * 64})
+
     def test_resource_index_reader_preserves_the_writer_fences(self):
         previous = self.checker._PORTABLE_QUIESCENCE_CATALOG_KIND_SOURCES
         current = self.checker._PORTABLE_QUIESCENCE_RESOURCE_INDEX_SOURCES

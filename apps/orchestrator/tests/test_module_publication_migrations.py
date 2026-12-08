@@ -110,6 +110,8 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
         "drizzle/0167_module_resources.sql",
         "drizzle/0168_module_reminders.sql",
         "drizzle/0169_module_catalog_kind.sql",
+        "drizzle/0170_module_team_profiles.sql",
+        "drizzle/0171_module_booking_closures.sql",
     }
     initial = {path: sql for path, sql in files.items() if path not in upgrade_paths}
     async with (
@@ -160,14 +162,15 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
             assert set(pending) == upgrade_paths
             assert plan.new_tables == (
                 "module_ai_task_runs", "module_ai_task_settings",
-                "module_booking_capacity", "module_booking_parties", "module_cafe_profile",
+                "module_booking_capacity", "module_booking_closures", "module_booking_parties",
+                "module_cafe_profile",
                 "module_catalog_details", "module_catalog_kind", "module_form_requests",
                 "module_form_submissions", "module_forms",
                 "module_online_payments", "module_payments", "module_pickup_notes",
                 "module_reminder_dispatches", "module_reminder_preferences",
                 "module_reminder_settings",
                 "module_resource_reservations", "module_resources",
-                "module_stock_access",
+                "module_stock_access", "module_team_profiles",
             )
             assert digest["module_orders"]["count"] == digest["module_bookings"]["count"] == 1
             edited_files = {path: sql + "\n" for path, sql in pending.items()}
