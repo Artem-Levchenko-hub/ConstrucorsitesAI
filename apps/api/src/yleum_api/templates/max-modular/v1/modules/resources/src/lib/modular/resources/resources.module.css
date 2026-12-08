@@ -6,27 +6,6 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
 }
 
-.resource {
-  display: grid;
-  gap: 5px;
-  height: 100%;
-  color: var(--ink);
-}
-
-.resource:is(:hover, :focus-visible) {
-  border-color: var(--module-accent);
-  background: var(--selection);
-  color: var(--module-on-selection, var(--ink));
-}
-
-.resource strong {
-  color: var(--module-accent);
-}
-
-.resource:is(:hover, :focus-visible) strong {
-  color: var(--module-on-selection, var(--module-accent));
-}
-
 .picker,
 .management {
   display: grid;

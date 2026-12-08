@@ -35,7 +35,7 @@ export type BookingView = {
   seats: number | null;
   guests: number | null;
 };
-export type BookingFilter = "available" | "mine" | "schedule" | "completed";
+export type BookingFilter = "available" | "mine" | "schedule" | "confirmed" | "free" | "completed";
 
 const paymentRequired = composition.install_order.includes("payments");
 const onlinePayment = composition.composition.integrations.some(id => id === "yookassa");
@@ -66,12 +66,24 @@ function sameTerms(first: number) {
   ))`;
 }
 
-export async function availableDays(move?: Move) {
-  return (await pool.query<{ service: string; day: string; seats: number | null }>(`
-    select slot.service, ${localDay} as day, max(capacity.seats) as seats
-    ${fromSlots} where ${available} and ${sameTerms(1)}
-    group by slot.service, day order by min(slot.starts_at), slot.service
-  `, moveValues(move))).rows;
+type Opening = Pick<BookingView, "service" | "starts_at" | "ends_at" | "time_zone" | "price_minor" | "seats"> & {
+  day: string; has_capacity: boolean;
+};
+
+export async function availableDays(move?: Move, guests = 0) {
+  // Keep the entire first matching slot together. A later table's capacity
+  // or price must never be shown against an earlier start.
+  return (await pool.query<Opening>(`
+    select * from (
+      select distinct on (slot.service, ${localDay})
+        slot.service, ${localDay} as day, slot.starts_at, slot.ends_at,
+        slot.time_zone, slot.price_minor, capacity.seats,
+        bool_or(capacity.seats is not null) over () as has_capacity
+      ${fromSlots} where ${available} and ${sameTerms(1)}
+        and ($6::integer = 0 or capacity.seats >= $6)
+      order by slot.service, ${localDay}, slot.starts_at, slot.id
+    ) openings order by starts_at, service
+  `, [...moveValues(move), guests])).rows;
 }
 
 export async function hasAvailableTime() {
@@ -96,6 +108,8 @@ export async function listBookingSlots(actor: ModuleActor, filter: BookingFilter
       and (not $6::boolean or (booking.status = 'booked' and ($2 <> 'customer' or slot.ends_at > now())))
       and case $3
         when 'available' then ${available}
+        when 'free' then $2 <> 'customer' and ${available}
+        when 'confirmed' then $2 <> 'customer' and booking.status = 'booked' and slot.starts_at >= now() - interval '30 days'
         when 'mine' then booking.customer_id = $1 and slot.starts_at >= now() - interval '30 days'
         when 'completed' then booking.status = 'completed' and slot.starts_at >= now() - interval '30 days'
         else (slot.starts_at > now() and booking.id is null)

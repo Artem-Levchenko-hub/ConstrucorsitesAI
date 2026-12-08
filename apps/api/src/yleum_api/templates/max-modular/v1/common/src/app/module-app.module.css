@@ -120,6 +120,28 @@
 .content[data-screen-layout="cards"] .list > * { min-width: 0; }
 .content[data-screen-layout="list"] .list { gap: 6px; }
 .item { padding: 16px; border: 1px solid var(--line); border-radius: var(--module-radius); background: var(--paper); overflow-wrap: anywhere; }
+.main a.actionRow {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+.main a.actionRow:is(:hover, :focus-visible) { border-color: var(--module-accent); }
+.actionRow > small { color: var(--muted); }
+.rowAction {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+  font-size: .94rem;
+  font-weight: 650;
+  color: var(--module-accent);
+}
+.rowAction svg { flex: none; }
 .item h3, .item h4, .item p { margin: 0; }
 .item :is(h3, h4) { font-size: calc(1.02rem * var(--heading-scale)); font-weight: 680; }
 .item p, .values small { color: var(--muted); }

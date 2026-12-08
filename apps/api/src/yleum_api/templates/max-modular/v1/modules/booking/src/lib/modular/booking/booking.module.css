@@ -27,7 +27,31 @@
 }
 .home > header h2 { margin: 0; }
 .home > header a { min-height: 44px; align-content: center; color: var(--module-accent); text-decoration: underline; }
-.choice > a { border-bottom: 1px solid var(--line); }
+.closedSchedule {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 18px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--module-radius);
+}
+.closedSchedule p { margin: 0; max-width: 46ch; color: var(--muted); }
+.choice h3 { font-weight: 680; }
+.choice > .opening + .opening { margin-top: 10px; }
+.nextLabel { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
+.choice > .opening {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--module-radius);
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+.opening > span { display: grid; min-width: 0; gap: 5px; }
+.opening strong { color: var(--ink); font-size: 1.08rem; }
+.opening time { color: var(--module-accent); font-weight: 600; }
+.opening small { color: var(--muted); font-size: .9rem; font-weight: 450; }
+.choice > .opening:is(:hover, :focus-visible) { border-color: currentColor; }
 .choice h3, .picker h3 { margin: 4px 0 10px; font-size: 1.12rem; }
 .add, .choice, .picker, .review { max-width: 40rem; }
 .add input, .add select, .review input, .party input { font-size: 1rem; }

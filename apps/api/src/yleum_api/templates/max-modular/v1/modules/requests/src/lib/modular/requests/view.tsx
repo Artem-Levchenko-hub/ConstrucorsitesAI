@@ -31,7 +31,7 @@ export async function RequestsSection({ actor, query }: ModuleViewProps) {
   if (actor.role === "customer") {
     const archive = await submissionHistory(actor, "requests", query.page);
     return <section className={styles.section}>
-      {archive.entries.length ? <SubmissionList submissions={archive.entries} screen="forms" /> : <div className={styles.empty}>
+      {archive.entries.length ? <SubmissionList submissions={archive.entries} screen="forms" page={archive.page} requests /> : <div className={styles.empty}>
         <p>Откройте форму и отправьте заявку из сохранённого ответа.</p>
         <a className={styles.scheduleLink} href={sectionHref("forms")}>Открыть формы</a>
       </div>}

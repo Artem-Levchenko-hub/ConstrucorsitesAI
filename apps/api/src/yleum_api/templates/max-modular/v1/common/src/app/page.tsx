@@ -46,8 +46,8 @@ function AppNavigation({ entries, active }: { entries: Destination[]; active: Se
     <nav className={styles.dock} aria-label="Разделы приложения">
       {entries.slice(0, visible).map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
       {overflow.length > 0 && <div key={active} className={styles.more} data-current={overflow.some(entry => entry.id === active)}>
-        <MoreSections icon={<Ellipsis aria-hidden="true" />} items={overflow.map(entry => ({
-          ...entry, link: <NavigationLink entry={entry} active={active} />,
+        <MoreSections icon={<Ellipsis aria-hidden="true" />} items={entries.map((entry, index) => ({
+          ...entry, pinned: index < visible, link: <NavigationLink entry={entry} active={active} />,
         }))} />
       </div>}
     </nav>

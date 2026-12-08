@@ -19,7 +19,9 @@ const cafe = composition.composition.preset === "cafe";
 const payments = composition.install_order.includes("payments");
 const mine = cafe ? "Мои брони" : "Мои записи";
 const customerFilters = [["available", "Выбрать время"], ["mine", mine]] as const;
-const teamFilters = [["schedule", "Ближайшие"], ["completed", "Завершённые"]] as const;
+const teamFilters = [
+  ["schedule", "Ближайшие"], ["confirmed", "С записью"], ["free", "Свободное время"], ["completed", "Завершённые"],
+] as const;
 const bookingFeedback: Record<string, string> = {
   added: "Время добавлено в расписание.",
   invalid: "Проверьте заполнение полей.",
@@ -81,7 +83,8 @@ async function changeBooking(form: FormData) {
   const result = await updateBooking(actor, form.get("booking"), action);
   const customer = actor.role === "customer";
   const booking = result === "updated" ? action === "cancel" ? "cancelled" : "updated" : "unchanged";
-  return href({ booking, filter: customer ? "mine" : "schedule", page: value(form.get("page")) || "1" });
+  const filter = customer ? "mine" : form.get("filter") === "confirmed" ? "confirmed" : "schedule";
+  return href({ booking, filter, page: value(form.get("page")) || "1" });
 }
 
 function formatBookingTime(startsAt: Date, timeZone: string, includeYear = false) {
@@ -101,11 +104,11 @@ function zoneName(slot: BookingView) {
     .formatToParts(slot.starts_at).find(part => part.type === "timeZoneName")?.value ?? slot.time_zone;
 }
 
-function duration(slot: BookingView) {
+function duration(slot: Pick<BookingView, "starts_at" | "ends_at">) {
   return Math.round((slot.ends_at.getTime() - slot.starts_at.getTime()) / 60000) + " мин";
 }
 
-function cost(slot: BookingView) {
+function cost(slot: Pick<BookingView, "price_minor">) {
   return slot.price_minor ? rubles.format(slot.price_minor / 100) : "Без оплаты";
 }
 
@@ -199,15 +202,21 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
   const move = moveId ? await movableBooking(actor, moveId) : undefined;
   const keep = <a className={styles.scheduleLink} href={href({ filter: "mine" })}>{mine}</a>;
   if (moveId && !move) return <><p>Перенос уже недоступен. Проверьте статус визита и оплату.</p>{keep}</>;
-  const allDays = await availableDays(move);
   const guests = !move && cafe && /^[1-9]\d{0,2}$/.test(value(query.guests)) ? Number(query.guests) : 0;
   const party = { guests: guests ? String(guests) : "", move: moveId };
-  const calendar = allDays.filter(entry => !guests || (entry.seats ?? 0) >= guests);
-  const names = [...new Set(calendar.map(entry => entry.service))];
+  const calendar = await availableDays(move, guests);
+  const first = new Map<string, typeof calendar[number]>();
+  for (const opening of calendar) {
+    if (!first.has(opening.service)) first.set(opening.service, opening);
+  }
+  const names = [...first.keys()];
   const service = move?.service ?? (value(query.service) || (names.length === 1 ? names[0] : ""));
-  if (move && !allDays.length) return <><p>Другого времени на тех же условиях пока нет. Ваше время сохранено.</p>{keep}</>;
-  if (!allDays.length) return <p className={styles.empty}>Свободного времени пока нет. Загляните позже.</p>;
-  const partyPicker = !move && cafe && (guests > 0 || allDays.some(entry => entry.seats)) && <form className={`${styles.form} ${ui.party}`} action="/">
+  if (move && !calendar.length) return <><p>Другого времени на тех же условиях пока нет. Ваше время сохранено.</p>{keep}</>;
+  if (!calendar.length && !guests) return <div className={styles.empty}>
+    <p>Свободного времени пока нет. Загляните позже.</p>
+    {keep}
+  </div>;
+  const partyPicker = !move && cafe && (guests > 0 || calendar[0]?.has_capacity) && <form className={`${styles.form} ${ui.party}`} action="/">
     <input type="hidden" name="section" value="booking" />
     <CountField key={guests} name="guests" label="Гостей" max={999} initial={guests} optional />
     <button type="submit" className={styles.secondaryAction}>Подобрать</button>
@@ -217,8 +226,15 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
   if (!service) return <div className={ui.choice}>
     {partyPicker}
     <h3>{cafe ? "Выберите столик" : "Выберите услугу"}</h3>
-    {names.map(name => <a key={name} href={href({ service: name, ...party })}>
-      {name}<ChevronRight aria-hidden="true" size={18} />
+    <p className={ui.nextLabel}>Ближайшее свободное время</p>
+    {[...first.values()].map(slot => <a key={slot.service} className={ui.opening}
+      href={href({ service: slot.service, day: slot.day, ...party })}>
+      <span>
+        <strong>{slot.service}</strong>
+        <time dateTime={slot.starts_at.toISOString()}>{formatBookingTime(slot.starts_at, slot.time_zone)}</time>
+        <small>{duration(slot)} · {cost(slot)}{slot.seats ? ` · до ${slot.seats} чел.` : ""}</small>
+      </span>
+      <ChevronRight aria-hidden="true" size={20} />
     </a>)}
   </div>;
 
@@ -275,10 +291,10 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
 }
 
 type VisitProps = Pick<ModuleViewProps, "actor"> & {
-  slot: BookingView; page: number; Notification?: ModuleTransactionControl;
+  slot: BookingView; page: number; filter?: BookingFilter; Notification?: ModuleTransactionControl;
 };
 
-function Visit({ actor, slot, page, Notification, compact = false }: VisitProps & { compact?: boolean }) {
+function Visit({ actor, slot, page, filter = "schedule", Notification, compact = false }: VisitProps & { compact?: boolean }) {
   const customer = actor.role === "customer";
   const future = slot.starts_at > new Date();
   const booked = slot.status === "booked";
@@ -309,6 +325,8 @@ function Visit({ actor, slot, page, Notification, compact = false }: VisitProps 
       <ScheduleForm saveAction={changeBooking}>
         <input type="hidden" name="booking" value={slot.booking_id ?? ""} />
         <input type="hidden" name="action" value="cancel" />
+        <input type="hidden" name="filter" value={filter} />
+        <input type="hidden" name="page" value={page} />
         <button className={styles.secondaryAction} type="submit">Да, отменить</button>
       </ScheduleForm>
     </Editor>}
@@ -316,6 +334,7 @@ function Visit({ actor, slot, page, Notification, compact = false }: VisitProps 
     {canComplete && <ScheduleForm saveAction={changeBooking}>
       <input type="hidden" name="booking" value={slot.booking_id ?? ""} />
       <input type="hidden" name="action" value="complete" />
+      <input type="hidden" name="filter" value={filter} />
       <input type="hidden" name="page" value={page} />
       <button type="submit">Завершить визит</button>
     </ScheduleForm>}
@@ -352,8 +371,12 @@ async function BookingHome({ actor }: Pick<ModuleViewProps, "actor">) {
   }
   return <section className={`${styles.section} ${ui.home}`}>
     <header><h2>{cafe ? "Брони" : "Записи"}</h2><a href={href()}>Расписание</a></header>
-    {admin && !free && <a href={href({ add: cafe ? "manual" : "catalog" })}>Открыть время для записи<ChevronRight aria-hidden="true" size={18} /></a>}
-    {!visits.length && <p>{cafe ? "Новых броней пока нет." : "Ближайших записей пока нет."}</p>}
+    {admin && !free && <div className={ui.closedSchedule}>
+      <strong>Нет свободного времени для записи</strong>
+      <p>Добавьте свободное время в расписание. Оно появится у клиентов сразу после сохранения.</p>
+      <a className={styles.primary} href={href({ add: cafe ? "manual" : "catalog" })}>Открыть время для записи</a>
+    </div>}
+    {!visits.length && (!admin || free) && <p>{cafe ? "Новых броней пока нет." : "Ближайших записей пока нет."}</p>}
     {visits.map(slot => <Visit key={slot.slot_id} actor={actor} slot={slot} page={1} compact />)}
   </section>;
 }
@@ -401,6 +424,8 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
       <p role="status">{status}</p>}
     {adding ? <AddTime actor={actor} query={query} hasCatalog={hasCatalog} /> : filter === "available" ? <TimePicker actor={actor} query={query} page={page} /> : <>
       {!slots.length && <p className={styles.empty}>{filter === "mine" ? cafe ? "Здесь появятся ваши брони." : "Здесь появятся ваши записи."
+        : filter === "confirmed" ? "На этой странице нет подтверждённых записей."
+        : filter === "free" ? "На этой странице нет свободного времени для записи."
         : filter === "completed" ? "Здесь появятся завершённые визиты за последние 30 дней."
         : page > 1 || query.focus ? "Пока нет записей на это время."
         : actor.role === "admin" ? "Расписание пусто. Нажмите «Добавить время», чтобы открыть запись для клиентов."
@@ -408,7 +433,7 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
       {filter === "mine" && !slots.length && <a className={styles.primary} href={href()}>Выбрать время</a>}
       {[...groupBookingDays(slots.slice(0, 90))].map(([date, entries]) => <div key={date} className={styles.dayGroup}>
         <h3>{date}</h3>
-        {entries.map(slot => <Visit key={slot.slot_id} actor={actor} slot={slot} page={page} Notification={Notification} />)}
+        {entries.map(slot => <Visit key={slot.slot_id} actor={actor} slot={slot} page={page} filter={filter} Notification={Notification} />)}
       </div>)}
       <Pagination page={page} more={slots.length > 90} params={{ filter, focus: value(query.focus) }} />
     </>}

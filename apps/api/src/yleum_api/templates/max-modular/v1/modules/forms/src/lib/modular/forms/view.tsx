@@ -4,7 +4,7 @@ import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { Editor, LocalTime } from "@/lib/modular/controls";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
-import { WorkStatus } from "@/lib/modular/workflow";
+import { ActionRow, WorkStatus } from "@/lib/modular/workflow";
 import {
   formsCalculatorInstalled, formsRequestsInstalled, listFormDefinitions,
   documentsInstalled, tasksInstalled, submissionHistory, loadFormDefinition, loadOwnFormSubmissionDetail, saveFormDefinition, saveFormSubmission,
@@ -44,22 +44,29 @@ async function submitResponseFallback(screen: FormsScreen, id: string, version: 
   redirect("href" in result ? result.href : sectionHref(screen, { form: id, done: "invalid" }));
 }
 
-async function sendRequest(screen: FormsScreen, submissionId: string) {
+function archiveOrigin(requests: boolean, page: unknown) {
+  const origin: Record<string, string> = {};
+  if (requests) origin.from = "requests";
+  if (typeof page === "string" && /^[1-9]\d{0,7}$/.test(page) && page !== "1") origin.page = page;
+  return origin;
+}
+
+async function sendRequest(screen: FormsScreen, submissionId: string, origin: Record<string, string>) {
   "use server";
   const actor = await resolveModuleActor();
   const sent = actor && await sendFormRequest(actor, submissionId);
-  redirect(sectionHref(screen, { response: submissionId, done: sent ? "sent" : "unavailable" }));
+  redirect(sectionHref(screen, { ...archiveOrigin(false, origin.page), response: submissionId, done: sent ? "sent" : "unavailable" }));
 }
 
 const preset = plan.composition.preset;
 const exampleName = preset === "cafe" ? "Заявка на мероприятие"
   : preset === "beauty" ? "Консультация перед записью" : "Уборка квартиры";
 
-async function withdraw(screen: FormsScreen, submissionId: string) {
+async function withdraw(screen: FormsScreen, submissionId: string, origin: Record<string, string>) {
   "use server";
   const actor = await resolveModuleActor();
   const changed = actor && await withdrawFormRequest(actor, submissionId);
-  redirect(sectionHref(screen, { response: submissionId, done: changed ? "withdrawn" : "check-status" }));
+  redirect(sectionHref(screen, { ...archiveOrigin(origin.from === "requests", origin.page), response: submissionId, done: changed ? "withdrawn" : "check-status" }));
 }
 
 function newDefinition(example: boolean): FormRecord {
@@ -150,28 +157,35 @@ export function SubmissionDate({ date }: { date: Date }) {
   return <LocalTime iso={date.toISOString()} />;
 }
 
-export function SubmissionList({ submissions, screen }: { submissions: FormSubmissionView[]; screen: FormsScreen }) {
+export function SubmissionList({ submissions, screen, page, requests = false }: {
+  submissions: FormSubmissionView[]; screen: FormsScreen; page: number; requests?: boolean;
+}) {
+  const origin = archiveOrigin(requests, String(page));
   return <ul className={styles.list}>
-    {submissions.map(result => <li className={styles.item} key={result.id}>
-      <div className={styles.itemHeader}>
-        <div>
-          <h3><a className={styles.productLink} href={sectionHref(screen, { response: result.id })}>{result.title}</a></h3>
-          {result.status && <RequestNumber id={result.id} />}<SubmissionDate date={result.createdAt} />
+    {submissions.map(result => <li key={result.id}>
+      <ActionRow href={sectionHref(screen, { response: result.id, ...origin })} title={result.title}
+        action={requests ? "Открыть заявку" : screen === "calculator" ? "Посмотреть расчёт" : "Посмотреть ответы"}>
+        <div className={styles.itemHeader}>
+          <div>{result.status && <RequestNumber id={result.id} />}<SubmissionDate date={result.createdAt} /></div>
+          {result.status && <FormRequestBadge status={result.status} />}
         </div>
-        {result.status && <FormRequestBadge status={result.status} />}
-      </div>
-      {result.quoteMinor !== null && <strong>{rubles.format(result.quoteMinor / 100)}</strong>}
+        {result.quoteMinor !== null && <strong>{rubles.format(result.quoteMinor / 100)}</strong>}
+      </ActionRow>
     </li>)}
   </ul>;
 }
 
-async function ResponseDetail({ actor, screen, response, done }: Pick<ModuleViewProps, "actor"> & {
-  screen: FormsScreen; response: string; done: ModuleViewProps["query"][string];
+async function ResponseDetail({ actor, screen, response, query }: Pick<ModuleViewProps, "actor" | "query"> & {
+  screen: FormsScreen; response: string;
 }) {
+  const { done } = query;
+  const requests = formsRequestsInstalled && query.from === "requests";
+  const origin = archiveOrigin(requests, query.page);
+  const history = { view: "history", page: origin.page ?? "1" };
   const result = await loadOwnFormSubmissionDetail(actor, response);
   return <section className={`${styles.section} ${ui.work}`}>
-    <a className={styles.scheduleLink} href={sectionHref(screen, { view: "history" })}>
-      {screen === "calculator" ? "Мои расчёты" : "Мои ответы"}
+    <a className={styles.scheduleLink} href={sectionHref(requests ? "requests" : screen, history)}>
+      {requests ? "К моим заявкам" : screen === "calculator" ? "Мои расчёты" : "Мои ответы"}
     </a>
     <h2>{result?.title ?? "Сохранённый ответ"}</h2>
     {!result && <div className={styles.empty}>Ответ не найден.</div>}
@@ -191,7 +205,7 @@ async function ResponseDetail({ actor, screen, response, done }: Pick<ModuleView
           {result.quoteLines.map((line, index) => <li key={index}>{line.label} · {line.quantity.toLocaleString("ru-RU")} × {rubles.format(line.unitMinor / 100)} = {rubles.format(line.totalMinor / 100)}</li>)}
         </ul>}
         {result.quoteMinor !== null && <p className={styles.summaryLine}>Сумма расчёта <strong>{rubles.format(result.quoteMinor / 100)}</strong></p>}
-        {formsRequestsInstalled && result.acceptsRequests && !result.status && <form className={styles.form} action={sendRequest.bind(null, screen, result.id)}>
+        {formsRequestsInstalled && result.acceptsRequests && !result.status && <form className={styles.form} action={sendRequest.bind(null, screen, result.id, origin)}>
           <button type="submit">Отправить заявку</button>
         </form>}
         <div className={styles.heroActions}>
@@ -201,11 +215,11 @@ async function ResponseDetail({ actor, screen, response, done }: Pick<ModuleView
         {actor.role === "customer" && result.status === "new" &&
           <Editor label="Отозвать заявку" title="Отозвать заявку?">
             <p>Команда увидит отмену. Ответы и расчёт останутся у вас.</p>
-            <form action={withdraw.bind(null, screen, result.id)}>
+            <form action={withdraw.bind(null, screen, result.id, origin)}>
               <button type="submit" className={styles.secondaryAction}>Да, отозвать</button>
             </form>
           </Editor>}
-        {result.status && <a className={styles.scheduleLink} href={sectionHref("requests")}>Мои заявки</a>}
+        {result.status && !requests && <a className={styles.scheduleLink} href={sectionHref("requests")}>Мои заявки</a>}
         </div>
       </article>
     </>}
@@ -216,7 +230,7 @@ export async function CustomerForms({ actor, query, screen }: ModuleViewProps & 
   const calculator = screen === "calculator";
   const historyTitle = calculator ? "Мои расчёты" : "Мои ответы";
   if (typeof query.response === "string") {
-    return <ResponseDetail actor={actor} screen={screen} response={query.response} done={query.done} />;
+    return <ResponseDetail actor={actor} screen={screen} response={query.response} query={query} />;
   }
   if (typeof query.form === "string") {
     const form = await loadFormDefinition(actor, query.form);
@@ -241,13 +255,15 @@ export async function CustomerForms({ actor, query, screen }: ModuleViewProps & 
   return <section className={`${styles.section} ${ui.work}`}>
     {history && <h2>{historyTitle}</h2>}
     <a className={styles.scheduleLink} href={sectionHref(screen, history ? {} : { view: "history" })}>{history ? title : historyTitle}</a>
-    {archive && (archive.entries.length ? <SubmissionList submissions={archive.entries} screen={screen} /> :
+    {archive && (archive.entries.length ? <SubmissionList submissions={archive.entries} screen={screen} page={archive.page} /> :
       <div className={styles.empty}>{calculator ? "Сохранённых расчётов пока нет." : "Сохранённых ответов пока нет."}</div>)}
     {archive && <HistoryPages screen={screen} {...archive} />}
     {!history && (forms.length ? <ul className={styles.list}>
-      {forms.map(form => <li className={styles.item} key={form.id}>
-        <h3><a className={styles.productLink} href={sectionHref(screen, { form: form.id })}>{form.title}</a></h3>
-        {form.description && <p>{form.description}</p>}
+      {forms.map(form => <li key={form.id}>
+        <ActionRow href={sectionHref(screen, { form: form.id })} title={form.title}
+          action={calculator ? "Рассчитать стоимость" : "Заполнить анкету"}>
+          {form.description && <p>{form.description}</p>}
+        </ActionRow>
       </li>)}
     </ul> : <div className={styles.empty}>{calculator ? "Пока нет доступных расчётов." : "Пока нет доступных форм."}</div>)}
   </section>;
@@ -264,9 +280,11 @@ export async function TeamForms({ actor, query, screen }: ModuleViewProps & { sc
       {selected.description && <p>{selected.description}</p>}
       <Consultation key={selected.id} definition={selected} priced={formsCalculatorInstalled && hasFormPricing(selected)} />
     </> : forms.length ? <ul className={styles.list}>
-      {forms.map(form => <li className={styles.item} key={form.id}>
-        <a className={styles.productLink} href={sectionHref(screen, { form: form.id })}>{form.title}</a>
-        {!form.published && <small>Черновик</small>}
+      {forms.map(form => <li key={form.id}>
+        <ActionRow href={sectionHref(screen, { form: form.id })} title={form.title}
+          action={calculator ? "Рассчитать стоимость" : "Открыть анкету"}>
+          {!form.published && <small>Черновик</small>}
+        </ActionRow>
       </li>)}
     </ul> : <p>{calculator ? "Пока нет анкет с ценами." : "Пока нет опубликованных анкет."}</p>}
     {actor.role === "admin" && <a className={styles.scheduleLink} href={sectionHref("forms")}>Настроить анкеты и цены</a>}

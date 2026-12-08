@@ -27,7 +27,9 @@ export async function AiTasksSection({ actor, query }: ModuleViewProps) {
     readTaskSettings(), ownTaskRuns(actor, entries.map(item => item.id)),
   ]);
   return <section className={styles.section} aria-labelledby="ai-tasks-title">
-    <h2 id="ai-tasks-title">{config?.title ?? "ИИ по анкете"}</h2>
+    <h2 id="ai-tasks-title" className={actor.role === "customer" && (!config?.title || config.title === "ИИ по анкете") ? styles.srOnly : undefined}>
+      {config?.title || "ИИ по анкете"}
+    </h2>
     {actor.role === "admin" && <p>Подключите провайдера в Yleum и откройте анкету клиентам. Каждый получит результат только по своим ответам.</p>}
     {actor.role === "admin" && <form action={updateTask} className={styles.form}>
       <label>Название задачи<input name="title" defaultValue={config?.title} maxLength={100} required /></label>

@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { sectionHref, type ModuleSection } from "./navigation";
@@ -14,6 +15,16 @@ export function WorkflowFilters<T extends string>({ section, parameter, current,
     <Link key={value} href={sectionHref(section, { [parameter]: value })} prefetch={false}
       aria-current={current === value ? "true" : undefined}>{name}</Link>
   )}</nav>;
+}
+
+export function ActionRow({ href, title, action, children }: {
+  href: string; title: string; action: string; children?: ReactNode;
+}) {
+  return <a className={`${styles.item} ${styles.actionRow}`} href={href}>
+    <h3>{title}</h3>
+    {children}
+    <span className={styles.rowAction}>{action}<ChevronRight aria-hidden="true" size={18} /></span>
+  </a>;
 }
 
 export function WorkStatus({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "active" | "done" }) {

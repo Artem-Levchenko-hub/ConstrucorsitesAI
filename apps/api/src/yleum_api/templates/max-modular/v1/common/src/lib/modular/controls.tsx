@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { Check, Minus, Plus, X } from "lucide-react";
+import { matchesSection } from "./section-search";
 import ui from "./controls.module.css";
 
 type Option = readonly [string, string];
@@ -78,14 +79,15 @@ export function Editor({ label, title, children, primary = false, initial = fals
 }
 
 export function MoreSections({ items, icon }: {
-  items: { id: string; label: string; link: ReactNode }[]; icon: ReactNode;
+  items: { id: string; label: string; pinned: boolean; link: ReactNode }[]; icon: ReactNode;
 }) {
   const [query, setQuery] = useState("");
-  const normalize = (value: string) => value.trim().toLowerCase().replaceAll("ё", "е");
-  const matches = items.filter(item => normalize(item.label).includes(normalize(query)));
+  const matches = items.filter(item => query.trim()
+    ? matchesSection(item.id, item.label, query)
+    : !item.pinned);
   return <Editor label="Ещё" title="Разделы приложения" icon={icon} onClose={() => setQuery("")}>
-    {items.length > 5 && <input className={ui.sectionSearch} type="search" aria-label="Найти раздел"
-      placeholder="Найти раздел" value={query} onChange={event => setQuery(event.target.value)} />}
+    <input className={ui.sectionSearch} type="search" aria-label="Найти раздел"
+      placeholder="Поиск по всем разделам" value={query} onChange={event => setQuery(event.target.value)} />
     <div>{matches.map(item => <div key={item.id}>{item.link}</div>)}</div>
     {!matches.length && <p role="status">Такого раздела нет. Попробуйте другое название.</p>}
   </Editor>;

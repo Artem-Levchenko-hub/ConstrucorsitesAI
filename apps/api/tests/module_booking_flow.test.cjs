@@ -76,6 +76,12 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     assert.equal(await add("Личная встреча", table.staff_id, ""), "overlap");
     assert.equal(await add("Балкон", table.staff_id, "0"), "invalid");
     assert.equal((await api.listBookingSlots(buyer, "available", "", { guests: 3 })).length, 1);
+    const openings = await api.availableDays(undefined, 3);
+    assert.equal(openings.length, 1);
+    assert.equal(openings[0].starts_at.toISOString(), start);
+    assert.equal(openings[0].seats, 4);
+    assert.equal(openings[0].has_capacity, true);
+    assert.deepEqual(await api.availableDays(undefined, 5), []);
     const id = table.slot_id;
     assert.equal(await api.reserveSlot(buyer, id), "unavailable");
     assert.equal(await api.reserveSlot(buyer, id, "5"), "unavailable");
@@ -85,6 +91,12 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     const guests = winner === buyer ? 3 : 2;
     assert.equal(await api.reserveSlot(winner, id, String(guests)), "booked");
     const staff = { role: "staff", id: table.staff_id };
+    assert.deepEqual((await api.listBookingSlots(admin, "confirmed", "")).map(row => row.slot_id), [id]);
+    const free = await api.listBookingSlots(staff, "free", "");
+    assert.ok(free.some(row => row.service === "У двери"));
+    assert.ok(free.every(row => !row.booking_id && row.slot_id !== id && row.starts_at > new Date()));
+    assert.deepEqual(await api.listBookingSlots({ role: "staff", id: "99" }, "confirmed", ""), []);
+    assert.deepEqual(await api.listBookingSlots(winner, "confirmed", ""), []);
     const [visit] = await api.listBookingSlots(staff, "schedule", "", { compact: true });
     assert.equal(visit.guests, guests);
     assert.equal((await api.listBookingSlots(admin, "schedule", "", { compact: true }))[0].guests, guests);

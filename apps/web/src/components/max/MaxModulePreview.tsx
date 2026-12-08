@@ -1,5 +1,6 @@
 "use client";
 
+import { matchesSection } from "./section-search";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   Maximize2, Minimize2, ArrowLeft, ArrowRight, BarChart3, BatteryFull, Bell, Calculator, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard, FileText,
@@ -330,8 +331,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const dock = start ? nav.filter(module => module.id !== start) : guided ? [...new Set([...priority, ...visible])].filter(module => module.id !== landing) : nav;
   const directCount = dock.length <= 4 ? dock.length : 3;
   const extraNav = dock.slice(directCount);
-  const normalizeSection = (value: string) => value.trim().toLowerCase().replaceAll("ё", "е");
-  const matches = extraNav.filter(module => normalizeSection(viewLabel(module)).includes(normalizeSection(sectionQuery)));
+  const matches = sectionQuery.trim()
+    ? visible.filter(module => matchesSection(module.id, viewLabel(module), sectionQuery))
+    : extraNav;
   const showMore = moreOpen && extraNav.length > 0;
   const homeActive = !active && !showMore;
   const cafeHome = homeActive && isCustomer && preset === "cafe" && (has("catalog") || has("booking"));
@@ -514,8 +516,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       data-home-layout={homeActive || fromHome ? roleDesign?.home_layout : undefined}>
       {showMore ? <>
         <header className={styles.screenHeadline}><h4>{guided ? "Ещё" : "Все разделы"}</h4></header>
-        {extraNav.length > 5 && <input type="search" aria-label="Найти раздел" placeholder="Найти раздел"
-          value={sectionQuery} onChange={event => setSectionQuery(event.target.value)} />}
+        <input type="search" aria-label="Найти раздел" placeholder="Поиск по всем разделам"
+          value={sectionQuery} onChange={event => setSectionQuery(event.target.value)} />
         {!matches.length && <p role="status">Такого раздела нет. Попробуйте другое название.</p>}
         <ul className={styles.moreSections}>{matches.map(module => {
           const Icon = sectionIcons[module.id];

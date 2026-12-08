@@ -5,7 +5,7 @@ import { requireModuleAdmin, resolveModuleActor, type ModuleViewProps } from "@/
 import { CountField, Editor } from "@/lib/modular/controls";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
-import { WorkStatus, WorkflowFilters } from "@/lib/modular/workflow";
+import { ActionRow, WorkStatus, WorkflowFilters } from "@/lib/modular/workflow";
 import styles from "@/app/module-app.module.css";
 import { ResourceForm, ResourceTimeZone } from "./resource-form";
 import {
@@ -100,11 +100,10 @@ async function ResourcePicker({ actor, query }: ModuleViewProps) {
   if (!resources.length) return <p>Пока нет ресурсов для брони.</p>;
   if (!resource) return <ul className={`${styles.list} ${ui.catalog}`}>
     {resources.map(item => <li key={item.id}>
-      <a className={`${styles.item} ${ui.resource}`} href={href({ resource: item.id })}>
-        <h3>{item.name}</h3>
+      <ActionRow href={href({ resource: item.id })} title={item.name} action="Выбрать даты">
         <p>Всего {item.quantity} шт.</p>
         <strong>{price(item.unit_price_minor)} за сутки</strong>
-      </a>
+      </ActionRow>
     </li>)}
   </ul>;
 

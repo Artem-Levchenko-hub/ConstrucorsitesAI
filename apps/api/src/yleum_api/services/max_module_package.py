@@ -44,6 +44,7 @@ _BASE_FILES = (
     "drizzle/0100_module_team.sql",
     *APP_VIEW_FILES,
     "src/lib/modular/navigation.ts",
+    "src/lib/modular/section-search.ts",
     "src/lib/modular/interface.ts",
     "src/lib/modular/actor.ts",
     "src/lib/modular/controls.tsx",
