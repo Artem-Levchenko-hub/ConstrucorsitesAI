@@ -22,6 +22,7 @@ import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
 import { MaxModulePreview } from "./MaxModulePreview";
 import { MaxStudioHeader } from "./MaxStudioHeader";
 import { MaxModuleAppearance, MaxModuleIntegrationSettings } from "./MaxModuleSettings";
+import { MaxModuleRefunds } from "./MaxModuleRefunds";
 import { MaxModuleUpdate } from "./MaxModuleUpdate";
 import styles from "./max-module-composer.module.css";
 
@@ -267,7 +268,10 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
   const cabinetChoices: [string, string][] = [["today", "Кабинет"]];
   if (record?.composition.modules.includes("catalog")) cabinetChoices.push(["catalog", "Каталог"]);
   cabinetChoices.push(["team", "Команда"]);
-  const cabinetSection = section === "catalog" && record?.composition.modules.includes("catalog")
+  const refunds = record?.composition.integrations.includes("yookassa");
+  if (refunds) cabinetChoices.push(["refunds", "Возвраты"]);
+  const cabinetSection = refunds && section === "refunds" ? "refunds"
+    : section === "catalog" && record?.composition.modules.includes("catalog")
     ? "catalog" : section === "team" ? "team" : "today";
   const state = record?.state;
   const navigation = useActiveNavigation(step, state === "ready");
@@ -316,7 +320,8 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
           {step === "modules" && <ModuleSettings record={record} section={section} />}
           {step === "operations" && <>
             <Sections id={id} step={step} choices={cabinetChoices} selected={cabinetSection} />
-            <ModuleAdminCabinet key={record.snapshot_id} record={record} section={cabinetSection} />
+            {cabinetSection === "refunds" ? <div className={styles.flowBody}><MaxModuleRefunds key={record.id} project={record.id} /></div>
+              : <ModuleAdminCabinet key={record.snapshot_id} record={record} section={cabinetSection} />}
           </>}
           {step === "documents" && <MaxProjectSetupDialog projectId={id} display="module"
             initialSection={section === "details" || section === "owner" ? section : "policies"} />}

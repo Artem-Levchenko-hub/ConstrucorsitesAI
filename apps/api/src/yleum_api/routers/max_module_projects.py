@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import FileResponse
 from minio.error import S3Error
 from sqlalchemy import select, text
@@ -58,7 +58,13 @@ from yleum_api.schemas.max_module_apps import (
 from yleum_api.schemas.max_studio import MaxPreviewSessionPublic, MaxProjectConfigPayload
 from yleum_api.schemas.project import ProjectCreate
 from yleum_api.schemas.restoration import RestoreOperation
-from yleum_api.services import max_module_update, project_cell_runtime, repo, restorations
+from yleum_api.services import (
+    max_module_update,
+    module_refunds,
+    project_cell_runtime,
+    repo,
+    restorations,
+)
 from yleum_api.services import orchestrator_client as orch
 from yleum_api.services.generation_deployment_drain import require_generation_admission
 from yleum_api.services.max_module_appearance import (
@@ -86,6 +92,7 @@ from yleum_api.services.max_module_package import (
     INITIAL_APPEARANCE_PATH,
     assemble_module_sources,
 )
+from yleum_api.services.module_refund_lines import RefundRequest, Row
 from yleum_api.services.phone_verification import (
     phone_verification_required,
     require_verified_phone,
@@ -511,6 +518,39 @@ async def _owned(
     if row is None:
         raise ApiError("not_found", "Модульный проект не найден", 404)
     return row._t
+
+
+async def _refund_owner(
+    project_id: UUID, session: SessionDep, current_user: CurrentUserDep, response: Response,
+) -> UUID:
+    response.headers["Cache-Control"] = "private, no-store"
+    _, record, _ = await _owned(session, project_id, current_user.id)
+    if "yookassa" not in ModuleComposition.model_validate(record.composition).integrations:
+        raise ApiError("not_found", "В проекте нет оплаты через ЮKassa", 404)
+    return current_user.id
+
+
+@router.get("/{project_id}/refunds")
+async def refund_payments(
+    project_id: UUID, session: SessionDep, owner: UUID = Depends(_refund_owner),
+    page: int = Query(0, ge=0, le=100000), number: str = Query("", max_length=128),
+) -> Row:
+    return await module_refunds.listing(session, project_id, page, number.strip())
+
+
+@router.get("/{project_id}/refunds/{operation}")
+async def refund_status(
+    project_id: UUID, operation: UUID, session: SessionDep, owner: UUID = Depends(_refund_owner),
+) -> Row:
+    return await module_refunds.process(session, project_id, owner, operation, None)
+
+
+@router.post("/{project_id}/refunds/{operation}")
+async def refund_to_buyer(
+    project_id: UUID, operation: UUID, payload: RefundRequest, session: SessionDep,
+    owner: UUID = Depends(_refund_owner),
+) -> Row:
+    return await module_refunds.process(session, project_id, owner, operation, payload)
 
 
 async def _initial_appearance(

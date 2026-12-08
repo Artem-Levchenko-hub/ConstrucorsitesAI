@@ -1160,7 +1160,13 @@ async def module_transaction(
             result = await _create_yookassa_payment(
                 session, connection, context, payment_request, test_only=test_only,
             )
-            return _validate_module_payment(result, context, claim).model_dump()
+            payment_data = _validate_module_payment(result, context, claim).model_dump()
+            # Owner lookup must not rely on the initial (usually pending) payment status.
+            payment_data["purchase"] = {
+                "kind": payload.kind, "subject": str(payload.subject),
+                "amount": int(claim.amount), "fiscal": receipt is not None,
+            }
+            return payment_data
 
         dispatch = identity | {"amount": claim.amount}
         if receipt is not None:
@@ -1173,7 +1179,7 @@ async def module_transaction(
                 hashlib.sha256,
             ).hexdigest()
         try:
-            receipt = await integration_operations.execute_once(
+            dispatched = await integration_operations.execute_once(
                 session, project_id=project_id, integration_id=connection.id, provider=provider,
                 max_user_id=context.max_user_id, kind="module-payment", client_key=str(claim.id),
                 payload=dispatch,
@@ -1183,7 +1189,9 @@ async def module_transaction(
             if exc.code == "integration_request_rejected":
                 await settle("canceled")
             raise
-        payment = ModulePaymentResult.model_validate(receipt)
+        payment = ModulePaymentResult.model_validate(
+            {k: v for k, v in dispatched.items() if k != "purchase"}
+        )
     else:
         recorded = (await session.scalars(select(IntegrationOperation).filter_by(
             project_id=project_id, integration_id=connection.id, provider=provider,
