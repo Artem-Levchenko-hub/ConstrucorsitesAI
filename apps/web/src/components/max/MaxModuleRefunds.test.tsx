@@ -37,7 +37,8 @@ it.each([true, false])("checks settlement before offering confirmation, blocked=
       return;
     }
     await act(async () => button("Проверить возврат")!.click());
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("120");
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toContain("120");
+    expect(button("Подтвердить возврат")?.textContent).toContain("120");
     expect(api).toHaveBeenCalledTimes(2);
     await act(async () => button("Подтвердить возврат")!.click());
     await settle();

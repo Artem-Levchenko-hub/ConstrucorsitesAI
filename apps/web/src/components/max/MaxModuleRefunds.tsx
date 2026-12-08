@@ -88,7 +88,7 @@ function Form({ pay, url, reload }: { pay: Payment; url: string; reload: () => v
         <p>{pay.test ? "Тестовый платёж. Деньги не переводятся." : "Деньги уйдут на исходный способ оплаты. Отменить отправку нельзя."}</p>
         <p>{automatic ? "Автоматический чек ЮKassa" : byItem ? "Чек на " + email : "Без передачи чека"}. Заказ или запись останутся в прежнем статусе.</p>
         <Button variant="outline" disabled={send.isPending} onClick={() => setConfirm(false)}>Назад</Button>
-        <Button className={s.submit} disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Отправляем…" : "Подтвердить возврат"}</Button>
+        <Button className={s.submit} disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Отправляем…" : "Подтвердить возврат · " + amount(sum)}</Button>
       </DialogContent>
     </Dialog>
   </form>;

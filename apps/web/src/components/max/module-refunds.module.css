@@ -43,3 +43,4 @@
 .confirm[role="dialog"] p { color: #374e50; }
 .confirm[role="dialog"] button { min-height: 44px; color: #172f30; background: white; border: 1px solid #b1c3be; }
 .confirm[role="dialog"] button.submit { background: #096352; color: white; border-color: #096352; }
+.confirm[role="dialog"] h2 { color: #172f30; padding-right: 36px; line-height: 1.3; }
