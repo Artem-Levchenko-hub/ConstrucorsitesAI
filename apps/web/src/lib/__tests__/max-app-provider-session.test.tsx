@@ -40,7 +40,7 @@ function ownerFrame(fetch: ReturnType<typeof vi.fn>, origin = "https://private.e
     addEventListener: (type: string, fn: EventListener) => type === "message" ? listeners.add(fn as (e: MessageEvent) => void) : events.addEventListener(type, fn),
     removeEventListener: (type: string, fn: EventListener) => type === "message" ? listeners.delete(fn as (e: MessageEvent) => void) : events.removeEventListener(type, fn),
   } as unknown as Window;
-  return { boundary, parent, listeners };
+  return { boundary, parent, listeners, events };
 }
 
 describe("canonical MAX provider session recovery", () => {
@@ -80,6 +80,26 @@ describe("canonical MAX provider session recovery", () => {
     expect(container.querySelector("[data-product]")?.textContent).toBe("max:123");
     expect(fetch).toHaveBeenCalledWith("/api/max/session", { method: "GET", credentials: "include", cache: "no-store", signal: expect.any(AbortSignal) });
   });
+  it("keeps the pressed owner control visible during iframe focus but blocks on identity changes", async () => {
+    const session = () => Response.json({ mode: "preview", user: { id: "preview" } });
+    let finish!: (response: Response) => void;
+    const fetch = vi.fn().mockResolvedValueOnce(session())
+      .mockImplementation(() => new Promise<Response>(resolve => { finish = resolve; }));
+    const { boundary, events } = ownerFrame(fetch);
+    await act(async () => root.render(loadProvider(fetch, "", undefined, boundary)));
+    const button = container.querySelector("[data-save]")!;
+    expect(button).not.toBeNull();
+    await act(async () => { events.dispatchEvent(new Event("focus")); });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(button.closest("[hidden]")).toBeNull();
+    expect(container.querySelector("[data-save]")).toBe(button);
+    await act(async () => finish(session()));
+    await act(async () => { events.dispatchEvent(new Event("omnia:authchange")); });
+    expect(button.closest("[hidden]")).not.toBeNull();
+    await act(async () => finish(new Response(null, { status: 503 })));
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
   it("requires a fresh MAX launch when no valid cookie session exists", async () => {
     const fetch = vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({}) });
     await render(fetch);

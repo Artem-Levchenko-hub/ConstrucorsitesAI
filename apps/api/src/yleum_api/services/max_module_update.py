@@ -66,8 +66,9 @@ def extend_composition(
         raise ValueError("Можно добавить модули и сервисы к текущему составу.")
 
 
-# Only the unmodified pre-module-aware MAX shell can be replaced automatically.
-# A custom layout may own providers, metadata or scripts that must survive updates.
+# Upgrade only known platform shells. Preserve custom providers, metadata and scripts.
+_PROVIDER = "src/components/MaxAppProvider.tsx"
+_PRE_FOCUS_FIX_SHA256 = "08fc50604fe967e8fad6b13c45979daffc5320fbbabbbc50154ffaecb06c64a5"
 _LAYOUT = "src/app/layout.tsx"
 _LEGACY_LAYOUT_SHA256 = "a138893ed4a6400ec073a565496b41ea964acfad37d5c25a22005d83a4c3f142"
 
@@ -76,9 +77,10 @@ def _updated_sources(
     installed: dict[str, str], packaged: dict[str, str], *, composition: bool,
 ) -> dict[str, str]:
     paths = set(APP_VIEW_FILES)
-    layout = installed.get(_LAYOUT, "").replace("\r\n", "\n")
-    if hashlib.sha256(layout.encode()).hexdigest() == _LEGACY_LAYOUT_SHA256:
-        paths.add(_LAYOUT)
+    for path, digest in ((_LAYOUT, _LEGACY_LAYOUT_SHA256), (_PROVIDER, _PRE_FOCUS_FIX_SHA256)):
+        source = installed.get(path, "").replace("\r\n", "\n")
+        if hashlib.sha256(source.encode()).hexdigest() == digest:
+            paths.add(path)
     if composition:
         paths.update(_INTEGRATION_FILES)
         paths.add(MODULE_DOCUMENT_ROUTE)

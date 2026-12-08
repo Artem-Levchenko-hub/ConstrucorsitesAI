@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { flushSync } from "react-dom";
 import {
   createContext,
   useCallback,
@@ -182,6 +183,7 @@ export function MaxAppProvider({ children }: { children: React.ReactNode }) {
   const transport = useRef<ReturnType<typeof installAuthenticatedFetch> | null>(null);
   const previewCleanup = useRef<(() => void) | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [focusGeneration, setFocusGeneration] = useState<number | null>(null);
   const [previewOrigins, setPreviewOrigins] = useState<string[] | undefined>();
   const [appearance, setAppearance] = useState<{
     platform: "ios" | "android";
@@ -249,6 +251,8 @@ export function MaxAppProvider({ children }: { children: React.ReactNode }) {
       if (owner.fail(attempt, denied)) setError(
         failure instanceof Error ? failure.message : "Проверьте соединение и попробуйте ещё раз.",
       );
+    } finally {
+      if (owner.isCurrent(attempt)) setFocusGeneration(null);
     }
   }, []);
 
@@ -257,8 +261,18 @@ export function MaxAppProvider({ children }: { children: React.ReactNode }) {
     const authenticated = installAuthenticatedFetch();
     controller.current = owner;
     transport.current = authenticated;
-    const revalidate = () => {
-      if (document.visibilityState !== "hidden") void authenticate();
+    const revalidate = (event: Event) => {
+      if (document.visibilityState === "hidden") return;
+      const current = getIdentitySnapshot();
+      // Clicking into the editor iframe focuses it between pointerdown and
+      // pointerup. Keep that verified preview mounted and visible. The session
+      // check and identity write guards still run, including on this focus.
+      const keepPreview = event.type === "focus" && window.parent !== window &&
+        current.principal?.mode === "preview" && !current.checking;
+      // begin() publishes synchronously. Set the display policy before that
+      // notification so the pressed control never disappears for one render.
+      flushSync(() => setFocusGeneration(keepPreview ? current.generation : null));
+      void authenticate();
     };
     window.addEventListener("focus", revalidate);
     window.addEventListener("omnia:authchange", revalidate);
@@ -296,7 +310,8 @@ export function MaxAppProvider({ children }: { children: React.ReactNode }) {
     mode: snapshot.principal?.mode || (error ? "error" : "loading"), user, error,
     checking: snapshot.checking, ...(previewOrigins ? { previewOrigins } : {}),
   }), [snapshot.principal, snapshot.checking, user, error, previewOrigins]);
-  const blocked = snapshot.checking || !!error || !snapshot.principal;
+  const keepPreview = snapshot.principal?.mode === "preview" && focusGeneration === snapshot.generation;
+  const blocked = !!error || !snapshot.principal || (snapshot.checking && !keepPreview);
   return (
     <MaxUI platform={appearance.platform} colorScheme={appearance.colorScheme}
       className="yleum-max-ui-font">

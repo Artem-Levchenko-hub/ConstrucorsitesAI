@@ -258,3 +258,23 @@ async def test_published_module_interface_prepares_a_separate_exact_draft(monkey
     assert set(prepared) == {"src/lib/modular/interface.json"}
     assert create.await_args.kwargs == {"module_update": True}
     assert create.await_args.args[3].expected_draft_snapshot_id == snapshot
+
+
+def test_provider_upgrade_requires_known_source_and_preserves_custom_code(monkeypatch):
+    import hashlib
+
+    path = "src/components/MaxAppProvider.tsx"
+    original = "previous provider\n"
+    monkeypatch.setattr(
+        max_module_update, "_PRE_FOCUS_FIX_SHA256", hashlib.sha256(original.encode()).hexdigest(),
+    )
+    packaged = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Салон"),
+        ModuleComposition(preset="beauty", modules=["catalog", "booking"], integrations=[]),
+    ).files
+    assert "focusGeneration" in packaged[path]
+    for overlay in (max_module_update.interface_overlay, max_module_update.composition_overlay):
+        installed = {**packaged, path: original.replace("\n", "\r\n")}
+        assert overlay(installed, packaged) == {path: packaged[path]}
+        assert overlay({**installed, path: "custom"}, packaged) == {}
+        assert overlay(packaged, packaged) == {}
