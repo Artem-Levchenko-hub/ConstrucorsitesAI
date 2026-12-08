@@ -363,7 +363,9 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
     {adding ? <AddTime actor={actor} query={query} hasCatalog={hasCatalog} /> : filter === "available" ? <TimePicker actor={actor} query={query} page={page} /> : <>
       {!slots.length && <p className={styles.empty}>{filter === "mine" ? cafe ? "Здесь появятся ваши брони." : "Здесь появятся ваши записи."
         : filter === "completed" ? "Здесь появятся завершённые визиты за последние 30 дней."
-        : "Пока нет записей на это время."}</p>}
+        : page > 1 || query.focus ? "Пока нет записей на это время."
+        : actor.role === "admin" ? "Расписание пусто. Нажмите «Добавить время», чтобы открыть запись для клиентов."
+        : "Ближайших записей нет. Здесь появятся время визита и детали записи."}</p>}
       {filter === "mine" && !slots.length && <a className={styles.primary} href={href()}>Выбрать время</a>}
       {[...groupBookingDays(slots.slice(0, 90))].map(([date, entries]) => <div key={date} className={styles.dayGroup}>
         <h3>{date}</h3>

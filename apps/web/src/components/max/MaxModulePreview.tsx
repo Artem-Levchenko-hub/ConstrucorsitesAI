@@ -286,13 +286,18 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         </button>}
   </>;
   const visible = composition.selectedModules.filter(module => isCustomer || module.id !== "cart" || !has("orders"));
-  const landing = guided && !isAdmin
+  const salon = preset === "beauty";
+  const direct = salon && !roleDesign?.primary && !roleDesign?.primary_label && !roleDesign?.home_title &&
+    !roleDesign?.home_description && roleDesign?.home_layout !== "sections-first";
+  const salonOverview = direct && isAdmin && has("booking");
+  const start = direct && !isAdmin ? visible.find(module => module.id === (isCustomer ? "catalog" : "booking"))?.id : undefined;
+  const landing = start ?? (guided && !isAdmin
     ? isCustomer && has("catalog") ? "catalog"
       : isCustomer && has("booking") ? "booking"
       : !has("cart") && !has("booking") && has("catalog") ? "catalog"
       : !has("cart") && !has("booking") && has("assistant") ? "assistant"
       : !has("cart") && !has("booking") && has("analytics") ? "analytics" : undefined
-    : undefined;
+    : undefined);
   const fromHome = selected === "home" && !!landing;
   const active = visible.find(module => module.id === (fromHome ? landing : selected));
   const detail = isCustomer && active?.id === "catalog" ? menu.find(item => item.id === detailId) : undefined;
@@ -301,13 +306,14 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   function viewLabel(module: typeof visible[number]) {
     if (module.id === "catalog") {
       if (preset === "cafe" && role !== "staff") return "Меню";
-      if (preset === "beauty" && isCustomer) return "Услуги";
+      if (salon && !isAdmin) return "Услуги";
     }
+    if (salon && isAdmin && module.id === "booking") return "Расписание";
     if (cafe && module.id === "booking") return isCustomer ? "Бронь столика" : isAdmin ? "Расписание" : "Брони";
     if (module.id === "booking" && role === "staff") return "Записи";
     return module.views[role];
   }
-  const preferred: ModuleId[] = isCustomer ? ["catalog", "booking", "assistant"] : isAdmin
+  const preferred: ModuleId[] = salonOverview ? ["booking", "catalog", "analytics"] : isCustomer ? ["catalog", "booking", "assistant"] : isAdmin
     ? ["analytics", "orders", "booking"] : ["orders", "cart", "booking"];
   const configuredNav = roleDesign?.navigation?.flatMap(id => visible.filter(module => module.id === id));
   const primary = [roleDesign?.primary, ...preferred].map(id => visible.find(module => module.id === id)).find(Boolean)
@@ -320,8 +326,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const nav = [...new Set([...(configuredNav?.length ? configuredNav : [primary]), ...visible])]
     .filter(module => module !== undefined);
   const priority = cafePriority(role, roleDesign).flatMap(id => visible.filter(module => module.id === id));
-  const dock = guided ? [...new Set([...priority, ...visible])].filter(module => module.id !== landing) : nav;
-  const directCount = guided && (!isAdmin || dock.length === 3) ? 3 : 2;
+  const dock = start ? nav.filter(module => module.id !== start) : guided ? [...new Set([...priority, ...visible])].filter(module => module.id !== landing) : nav;
+  const directCount = dock.length <= 4 ? dock.length : 3;
   const extraNav = dock.slice(directCount);
   const showMore = moreOpen && extraNav.length > 0;
   const homeActive = !active && !showMore;
@@ -343,13 +349,13 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     .sort((a, b) => a.time.localeCompare(b.time));
   const historyPage = has("orders") ? "orders" : "cart";
   const payOrder = cafe && has("payments") ? (order: DemoOrder) => markPaid("order", order.id) : undefined;
-  const searchEnabled = menu.length > 0 || !!catalog?.more || !!search;
+  const searchEnabled = menu.length > (isCustomer ? 5 : 0) || !!catalog?.more || !!search;
   const categories = [...new Set(menu.flatMap(item => item.category ? [item.category] : []))];
   const selectedCategory = categories.includes(category) ? category : "";
   const results = menu.filter(item => (!selectedCategory || selectedCategory === item.category) && (!searchEnabled ||
     (item.name + " " + item.detail).toLocaleLowerCase("ru").includes(search.trim().toLocaleLowerCase("ru"))));
   const showBasket = cafe && isCustomer && has("cart") && count > 0 && active?.id !== "cart" && scene === "app";
-  const description = (fromHome && (roleDesign?.home_description || intro?.description)) || screen?.description;
+  const description = (fromHome && !start && (roleDesign?.home_description || intro?.description)) || screen?.description;
 
   useLayoutEffect(() => {
     if (!detailId && menuScroll.current !== null && scrollport.current) {
@@ -463,9 +469,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const sheet = isCustomer && !detail ? active?.id : undefined;
   const headline = active && <header className={styles.screenHeadline}>
     {detail && <button className={styles.detailBack} type="button" onClick={() => showItem(null)}>
-      <ArrowLeft aria-hidden="true" />{cafe ? "Назад в меню" : "Назад в каталог"}
+      <ArrowLeft aria-hidden="true" />{cafe ? "Назад в меню" : salon ? "К услугам" : "Назад в каталог"}
     </button>}
-    <h4>{detail?.name ?? (fromHome ? roleDesign?.home_title || intro?.title : null) ?? screen?.title ?? viewLabel(active)}</h4>
+    <h4>{detail?.name ?? (fromHome && !start ? roleDesign?.home_title || intro?.title : null) ?? screen?.title ?? viewLabel(active)}</h4>
     {!detail && description && <p>{description}</p>}
   </header>;
   const filteredOrders = orders.filter(order => {
@@ -484,12 +490,12 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     <OrderList orders={focusedOrder === null ? filteredOrders : orders.filter(order => order.id === focusedOrder)}
       advance={isCustomer ? undefined : advanceOrder} pay={payOrder} cancel={cafe ? cancelOrder : undefined} />
   </>;
-  return <PreviewPhone device={phoneDevice}><div className={styles.miniApp} data-role={role} data-sheet={sheet}>
+  return <PreviewPhone device={phoneDevice}><div className={styles.miniApp} data-role={role} data-sheet={sheet} data-salon={salon}>
     <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>
       {logo ? <span className={styles.previewLogo} aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }} />
         : cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
       <span className={styles.appName}>{projectName || demo.title}</span></button>
-      {layout !== "draft" && !(cafe && isCustomer) && <span className={styles.appRole}>{isCustomer ? "MAX" : isAdmin ? "Админ" : "Сотрудник"}</span>}
+      {layout !== "draft" && !isCustomer && <span className={styles.appRole}>{isCustomer ? "MAX" : isAdmin ? "Админ" : "Сотрудник"}</span>}
       {!cafe && isCustomer && has("cart") && (
       <button type="button" aria-label={`Корзина, товаров ${count}`} onClick={() => navigate("cart")}>
         <ShoppingBag aria-hidden="true" />{count > 0 && <span>{count}</span>}
@@ -510,8 +516,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             <Icon aria-hidden="true" /><span>{viewLabel(module)}</span><ChevronRight aria-hidden="true" />
           </button></li>;
         })}</ul>
-      </> : active ? (sheet ? <ModuleSheet preview id={sheet} project={projectName || demo.title}
-        title={(fromHome ? roleDesign?.home_title || intro?.title : null) ?? screen?.title}
+      </> : active ? (sheet && !(salon && (sheet === "catalog" || sheet === "booking")) ? <ModuleSheet preview id={sheet} project={projectName || demo.title}
+        title={(fromHome && !start ? roleDesign?.home_title || intro?.title : null) ?? screen?.title}
         description={description} label={viewLabel(active)} /> : headline) : guided && !isCustomer ? <>
         <header className={cover.desk} data-office={isAdmin ? "house" : "shift"}>
           <h4>{roleDesign?.home_title ?? (isAdmin ? "Обзор кафе" : "Моя смена")}</h4>
@@ -567,6 +573,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             <dd>{isAdmin ? bookings.length : bookings.filter(booking => !booking.done).length}</dd></div>}
           {isAdmin && has("payments") && <div><dt>Оплачено</dt><dd>{formatDemoPrice(revenue)}</dd></div>}
         </dl>}
+        {salonOverview && (openBookings.length ? <BookingList bookings={openBookings} pay={payBooking}
+          finish={id => updateBooking(id, "done")} /> : <p>Ближайших записей пока нет.</p>)}
         {role === "staff" && has("cart") && (openOrders.length > 0
           ? <OrderList orders={openOrders.slice(0, 1)} advance={advanceOrder} pay={payOrder} cancel={cafe ? cancelOrder : undefined} />
           : <p>Новые заказы появятся здесь.</p>)}
@@ -584,7 +592,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         </div>}
         {roleDesign?.home_layout !== "sections-first" && nav.length > 0 && <div className={styles.homeSections}>
           <h5>{isCustomer ? "Разделы приложения" : "Рабочие разделы"}</h5>
-          <ul className={styles.moreSections}>{nav.map(module => {
+          <ul className={styles.moreSections}>{nav.filter(module => !salonOverview || module !== primary).map(module => {
             const Icon = sectionIcons[module.id];
             return <li key={module.id}><button type="button" onClick={() => navigate(module.id)}>
               <Icon aria-hidden="true" /><span>{viewLabel(module)}</span><ChevronRight aria-hidden="true" />
@@ -593,7 +601,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         </div>}
       </>}
       {detail ? <div className={styles.productDetail}>
-        {cafe ? <ProductPhoto key={detail.photo} url={detail.photo} /> :
+        {cafe || salon ? <ProductPhoto key={detail.photo} url={detail.photo} /> :
           <div className={styles.detailArt} aria-hidden="true"><Package /></div>}
         {detail.detail && <p>{detail.detail}</p>}
         <div className={styles.detailFacts}><strong>{formatDemoPrice(detail.price)}</strong>
@@ -608,6 +616,10 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           Выбрать время<ArrowRight aria-hidden="true" />
         </button>}
       </div> : active?.id === "catalog" && <>
+        {salon && isCustomer && openBookings.length > 0 && <button className={styles.resume} type="button"
+          onClick={() => { setShowMyBookings(true); navigate("booking"); }}>
+          Моя запись · {openBookings[0].time}<ChevronRight aria-hidden="true" />
+        </button>}
         {guided && isCustomer && <>
           {has("cart") && openOrders.length > 0 && <button className={styles.resume} type="button" onClick={() => { navigate(historyPage); setFocusedOrder(openOrders[0].id); }}>
             Заказ №{openOrders[0].id} · {demoOrderStatus[openOrders[0].status]}<ChevronRight aria-hidden="true" />
@@ -617,7 +629,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             {openBookings.length ? "Столик · " + openBookings[0].time : "Забронировать столик"}<CalendarDays aria-hidden="true" />
           </button>}
         </>}
-        {searchEnabled && <label className={styles.demoSetting}>Поиск по загруженным позициям
+        {searchEnabled && <label className={styles.demoSetting}>Поиск в каталоге
           <input type="search" value={search} placeholder="Название или описание" onChange={e => setSearch(e.target.value)} />
         </label>}
         {cafe && categories.length > 0 && <div className={styles.timeOptions} role="group" aria-label="Категории меню">
@@ -627,12 +639,14 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         {menu.length > 0 && !results.length && <p>Среди загруженных позиций совпадений нет.</p>}
         {results.length > 0 ? <ul className={`${styles.demoList} ${styles.catalogDemoList}`} data-layout={screen?.layout}>
           {results.map(item => <li key={item.id}>
-          {(isCustomer || cafe) && <ProductPhoto key={item.photo} url={item.photo} fallback={isCustomer ? <ProductArt preset={preset} /> : null} />}
+          {(isCustomer || cafe) && <ProductPhoto key={item.photo} url={item.photo} fallback={isCustomer && !salon ? <ProductArt preset={preset} /> : null} />}
           <span>{isCustomer ? <button type="button" className={styles.productLink} onClick={() => showItem(item.id)}>{item.name}</button>
             : <strong>{item.name}</strong>}{(isHidden(item) || item.stock === 0 || item.detail) &&
             <small>{isHidden(item) ? "Скрыто в предпросмотре" : item.stock === 0 && !bookable(item) ? "Нет в наличии" : item.detail}</small>}
-            {isCustomer && bookable(item) && <button type="button" onClick={() => chooseTime(item)}>Выбрать время</button>}</span>
+            {isCustomer && !salon && bookable(item) && <button type="button" onClick={() => chooseTime(item)}>Выбрать время</button>}</span>
           <span className={styles.demoActions}><strong>{formatDemoPrice(item.price)}</strong>
+            {salon && isCustomer && bookable(item) && <button type="button" className={styles.previewPrimary}
+              aria-label={`Выбрать время · ${item.name}`} onClick={() => chooseTime(item)}>Выбрать время</button>}
             {!isCustomer && bookable(item) && <small>По записи</small>}
             {!isCustomer && !bookable(item) && item.stock !== undefined && <small>Остаток · {item.stock} шт.</small>}
             {isAdmin && <button type="button" onClick={() => setUnavailable(current => current.includes(item.id)
@@ -687,7 +701,14 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         </PreviewReservation>}
         {!isCustomer && bookings.length > 0 && <BookingList bookings={bookings} pay={payBooking}
           finish={id => updateBooking(id, "done")} />}
-        {!isCustomer && !bookings.length && <p>Записи появятся здесь после подтверждения клиентом.</p>}
+        {!isCustomer && !bookings.length && <div className={styles.freeSchedule}>
+          <CalendarDays aria-hidden="true" />
+          <strong>Ближайших записей нет</strong>
+          <p>Подтвердите запись на экране клиента. Здесь появятся время визита и услуга.</p>
+          {has("catalog") && <button type="button" className={styles.previewSecondary} onClick={() => navigate("catalog")}>
+            {salon ? "Посмотреть услуги" : "Перейти в каталог"}<ChevronRight aria-hidden="true" />
+          </button>}
+        </div>}
       </>}
       {active?.id === "payments" && <>
         {isAdmin && <p>{composition.selectedIntegrations.some(integration => integration.id === "yookassa")
@@ -725,12 +746,12 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     </button></div>}
     {visible.length > 0 && <nav aria-label={roleModuleLabel[role]} className={styles.previewModules}>
       <DockButton icon={landing ? sectionIcons[landing] : House}
-        label={landing === "catalog" ? isCustomer ? "Меню" : "Наличие" : landing === "booking" ? "Столики" :
+        label={start ? start === "catalog" ? "Услуги" : "Записи" : landing === "catalog" ? isCustomer ? "Меню" : "Наличие" : landing === "booking" ? "Столики" :
           landing === "assistant" ? "Чат" : landing === "analytics" ? "Статистика" :
           role === "staff" ? "Смена" : guided && isAdmin ? "Обзор" : roleTitle[role]}
-        active={homeActive || active?.id === landing && !!landing} open={() => navigate("home")} />
+        active={!showMore && (homeActive || active?.id === landing && !!landing)} open={() => navigate("home")} />
       {dock.slice(0, directCount).map(module => {
-        const label = module.id === "catalog" ? viewLabel(module)
+        const label = module.id === "catalog" ? salon && isAdmin ? "Каталог" : viewLabel(module)
           : module.id === "booking" && guided ? isCustomer ? "Столики" : isAdmin ? "Расписание" : "Брони"
           : module.id === "cart" && guided && !isCustomer ? "Заказы"
           : module.id === "orders" && role === "staff" ? "Выдача" : dockLabels[module.id] ?? viewLabel(module);

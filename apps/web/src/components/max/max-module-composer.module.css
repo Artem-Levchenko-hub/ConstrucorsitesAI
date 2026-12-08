@@ -1308,3 +1308,27 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   }
   .flow .preview[data-preview-layout="project"] .deviceSlot :is(.phoneStatus, .phoneGesture) { display: none; }
 }
+
+.preview .miniApp[data-salon="true"] .catalogDemoList .demoActions > button.previewPrimary {
+  width: auto; min-height: 44px; padding: 9px 14px; margin: 0;
+  background: var(--preview-accent, var(--preview-brand)); color: var(--preview-on-accent, white);
+}
+.preview .miniApp[data-salon="true"] .catalogDemoList .productLink {
+  display: block; min-height: 44px; width: 100%; text-align: left; font-size: 1.0625rem; line-height: 1.3;
+}
+.preview .miniApp[data-salon="true"] .catalogDemoList .demoActions strong { font-variant-numeric: tabular-nums; }
+.preview .miniApp .previewModules button { min-height: 48px; align-content: center; }
+.preview .miniApp .previewModules svg { width: 19px; height: 19px; }
+.preview .miniApp :is(button,a,input,select,textarea):focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+
+.freeSchedule { display: grid; justify-items: start; gap: 10px; padding-block: 18px; }
+.freeSchedule > svg { width: 30px; height: 30px; color: var(--preview-accent, var(--preview-brand)); stroke-width: 1.6; }
+.freeSchedule p { margin: 0 0 6px; line-height: 1.5; }
+.preview .miniApp[data-salon="true"] .catalogDemoList { display: grid; gap: 12px; }
+.preview .miniApp[data-salon="true"][data-sheet="catalog"] .catalogDemoList > li {
+  gap: 4px; padding: 8px 14px 12px; border-radius: var(--preview-radius, 14px);
+}
+.preview .miniApp[data-salon="true"] .catalogDemoList .demoActions {
+  padding-top: 0; border-top: 0; align-items: center;
+}
+.preview .miniApp[data-salon="true"] .catalogDemoList .demoActions > button.previewPrimary { font-size: .875rem; }

@@ -125,25 +125,29 @@ type Props = {
 };
 
 function CustomerAvailability({ service, quantity, time }: { service: string; quantity: number; time?: BookingTime | null }) {
-  if (time) return <small>
-    <Link className={styles.scheduleLink} href={sectionHref("booking", { service }, "booking-title")} prefetch={false}>
-      Свободно <time dateTime={time.dateTime}>{time.label}</time>
-    </Link>
-  </small>;
-  if (time === null) return <small>Свободного времени пока нет. <Link className={styles.scheduleLink} href={sectionHref("booking", { service }, "booking-title")} prefetch={false}>Расписание</Link></small>;
+  if (time !== undefined) {
+    const schedule = sectionHref("booking", { service }, "booking-title");
+    return <div className={styles.serviceTime}>
+      <small>{time ? <>Свободно <time dateTime={time.dateTime}>{time.label}</time></> : "Свободного времени пока нет."}</small>
+      <Link className={time ? styles.primary : styles.secondary} href={schedule} prefetch={false}
+        aria-label={`${time ? "Выбрать время" : "Расписание"} · ${service}`}>
+        {time ? "Выбрать время" : "Расписание"}
+      </Link>
+    </div>;
+  }
   return quantity === 0 ? <small>Нет в наличии</small> : null;
 }
 
 function CatalogView({ members, accessOpen, stockEditable, items, quantities, add, categories, category, role, status, search, visibility, customerTitle, page, CartButton, bookingTimes, detailQuery }: Props) {
   const edit = role === "admin";
-  const defaultTitle = edit ? "Товары и услуги" : role === "staff" ? "Остатки каталога" : customerTitle;
+  const defaultTitle = edit ? "Товары и услуги" : role === "staff" ? "Каталог" : customerTitle;
   const filtered = Boolean(search || category || visibility !== "all");
   const base = { ...(search ? { q: search } : {}), ...(visibility !== "all" ? { visibility } : {}) };
   const Heading = page ? "h1" : "h2";
   return <section aria-labelledby="catalog-title" className={styles.section}>
     <Heading id="catalog-title">{page?.title ?? defaultTitle}</Heading>
     {page?.description && <p>{page.description}</p>}
-    {role === "staff" && !stockEditable && <p>Здесь можно проверить остатки. Чтобы изменить количество или скрыть позицию, обратитесь к администратору.</p>}
+    {role === "staff" && !stockEditable && items.some(item => !item.service) && <p>Здесь можно проверить остатки. Чтобы изменить количество или скрыть позицию, обратитесь к администратору.</p>}
     {role !== "customer" && status && Object.hasOwn(feedback, status) && <p role="status">{feedback[status]}</p>}
     {edit && <div className={styles.tools}>
       <Editor primary id="new-item" initial={add} label={customerTitle === "Меню" ? "Добавить в меню" : hasSchedule ? "Добавить позицию" : "Добавить товар"}>
@@ -157,7 +161,7 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
           <Link key={key} aria-current={visibility === key ? "page" : undefined}
             href={sectionHref("catalog", { ...base, category, visibility: key })}>{label}</Link>)}
       </nav>}
-    {(filtered || items.length > 0 || detailQuery.after) && <form className={`${styles.form} ${styles.filterForm} ${commerce.search}`} action="/" method="get" role="search" aria-label="Поиск по каталогу">
+    {(filtered || items.length > (role === "customer" ? 5 : 0) || detailQuery.after) && <form className={`${styles.form} ${styles.filterForm} ${commerce.search}`} action="/" method="get" role="search" aria-label="Поиск по каталогу">
       <input type="hidden" name="section" value="catalog" />
       {category && <input type="hidden" name="category" value={category} />}
       <label>Найти в каталоге<input name="q" type="search" maxLength={100} defaultValue={search}
@@ -178,7 +182,7 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
       <strong>{filtered ? "Ничего не найдено" : "Каталог пока пуст"}</strong>
       {filtered && <p>Измените поиск или сбросьте фильтр.</p>}
     </div>}
-    <ul className={`${styles.list} ${styles.catalogList} ${role === "customer" ? commerce.menu : ""}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id}>
+    <ul className={`${styles.list} ${styles.catalogList} ${role === "customer" ? commerce.menu : ""}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id} data-service={item.service}>
       {edit ? <><div className={styles.itemHeader}>
         <span>{item.name}<small>{rubles.format(item.price_minor / 100)} · {item.service ? "По записи" : `остаток ${item.in_stock}`}</small></span>
         <WorkStatus tone={item.visible ? "active" : "neutral"}>{item.visible ? "В каталоге" : "Скрыт"}</WorkStatus>

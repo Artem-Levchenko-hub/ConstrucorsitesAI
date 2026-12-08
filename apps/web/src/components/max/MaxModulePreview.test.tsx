@@ -183,7 +183,9 @@ it("keeps salon services out of pickup and shares the selected real service with
   ];
   await preview(<MaxModulePreview preset="beauty" composition={plan} layout="project"
     catalog={{ items, pending: false, failed: false, retry() {} }} />, async ({ customer, staff }) => {
-    await press(customer, "Услуги");
+    expect(customer.querySelector("h4")?.textContent).toBe("Услуги");
+    expect(customer.querySelector('nav [aria-pressed="true"]')?.textContent).toBe("Услуги");
+    expect(staff.querySelector('nav [aria-pressed="true"]')?.textContent).toBe("Записи");
     expect(customer.querySelector('[aria-label="Добавить «Спортивная»"]')).toBeNull();
     expect(customer.querySelector('[aria-label="Добавить «Гель»"]')).not.toBeNull();
     await press(customer, "Спортивная");
@@ -202,7 +204,7 @@ it("never substitutes a sample service for an empty saved salon", async () => {
   const plan = compileComposition({ preset: "beauty", modules: ["catalog", "booking"], integrations: [] });
   await preview(<MaxModulePreview preset="beauty" composition={plan} layout="project"
     catalog={{ items: [], pending: false, failed: false, retry() {} }} />, async ({ customer }) => {
-    await press(customer, "Записаться");
+    await press(customer, "Записи");
     expect(customer.textContent).toContain("Пока нет доступных услуг");
     expect(customer.textContent).not.toContain("10:30");
     expect(customer.textContent).not.toContain("Стрижка и укладка");
@@ -239,4 +241,24 @@ it("keeps the selected state across fullscreen changes and browser exit", async 
     if (current) Object.defineProperty(document, "fullscreenElement", current);
     else Reflect.deleteProperty(document, "fullscreenElement");
   }
+});
+
+it("opens a service directly, keeps the team on schedule and preserves a custom home", async () => {
+  const plan = compileComposition({ preset: "beauty", modules: ["catalog", "booking"], integrations: [] });
+  const catalog = { items: [{ id: "cut", name: "Стрижка", detail: "", price: 1100, stock: 0, kind: "service" as const }],
+    pending: false, failed: false, retry() {} };
+  await preview(<MaxModulePreview preset="beauty" composition={plan} layout="project" catalog={catalog} />,
+    async ({ customer, admin, staff }) => {
+      expect(admin.textContent).toContain("Расписание");
+      await press(customer, "Выбрать время · Стрижка");
+      await press(customer, "10:30");
+      await press(customer, "Подтвердить запись");
+      expect(staff.textContent).toContain("10:30");
+      expect(admin.textContent).toContain("Стрижка");
+    });
+  await preview(<MaxModulePreview preset="beauty" composition={plan} layout="project" catalog={catalog}
+    design={{ roles: { customer: { home_title: "Добро пожаловать", primary: "booking" } } }} />,
+    async ({ customer }) => {
+      expect(customer.querySelector("h4")?.textContent).toBe("Добро пожаловать");
+    });
 });

@@ -37,7 +37,7 @@ function NavigationLink({ entry, active }: { entry: Destination; active: Section
 }
 
 function AppNavigation({ entries, active }: { entries: Destination[]; active: Section }) {
-  const visible = entries.length > 5 && entries.some(entry => entry.id === "team") ? 3 : 4;
+  const visible = entries.length <= 5 ? entries.length : 4;
   const overflow = entries.slice(visible);
   return <>
     <nav className={styles.sideNav} aria-label="Разделы приложения">
@@ -188,8 +188,16 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const entries = arrangeNavigation(appNavigation(installed.install_order, actor.role, cafe),
     taskHome ? [...design.navigation, ...preferred] : design.navigation);
   const landing = taskHome && actor.role === "customer" ? cafeLanding(entries) : undefined;
-  const tabs = taskHome ? cafeNavigation(entries, actor.role, landing) : entries;
-  const section = activeSection(query, entries);
+  const salon = installed.composition.preset === "beauty";
+  const direct = salon && !design.primary && !design.primary_label && !design.home_title &&
+    !design.home_description && design.home_layout !== "sections-first";
+  const start = direct && actor.role !== "admin" ? entries.find(item => item.id === (actor.role === "customer" ? "catalog" : "booking")) : undefined;
+  const tabs = start ? [start, ...entries.filter(item => item !== start && item.id !== "home")]
+    .map(item => item.id === "catalog" ? { ...item, label: "Услуги" } : item)
+    : taskHome ? cafeNavigation(entries, actor.role, landing) : entries;
+  const salonOverview = direct && actor.role === "admin" && entries.some(item => item.id === "booking");
+  const requested = activeSection(query, entries);
+  const section = requested === "home" && start ? start.id : requested;
   const entry = entries.find(({ id }) => id === section);
   const screen = design.screens[landing && section === "home" ? landing : section];
 
@@ -197,7 +205,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
     ? section === "home" ? landing : section === "team" ? undefined : section
     : undefined;
   const appearance = resolveAppearance(config.brand_colors, Boolean(sheet));
-  return <div className={styles.main} data-sheet={sheet}
+  return <div className={styles.main} data-sheet={sheet} data-salon={salon}
     data-custom-colors={appearance.customColors} data-custom-font={appearance.customFont}
     data-module-palette={appearance.paletteId} data-module-typography={appearance.typographyId}
     style={appearance.style} data-role={actor.role} data-cafe={cafe}>
@@ -205,15 +213,22 @@ export default async function ModuleAppPage({ searchParams }: Props) {
     <div className={styles.shell}>
       <header className={styles.brand}>
         <Link href="/" prefetch={false}>{cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{config.app_name}</Link>
-        {(!cafe || actor.role !== "customer") && <span>{roleLabel[actor.role]}</span>}
+        {actor.role !== "customer" && <span>{roleLabel[actor.role]}</span>}
       </header>
       <AppNavigation entries={tabs} active={section === landing ? "home" : section} />
       <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>
-        {sheet && <ModuleSheet id={sheet} project={config.app_name}
+        {salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading}>
+          <h1>{screen?.title || (sheet === "catalog" ? "Услуги" : "Запись")}</h1>
+          {screen?.description && <p>{screen.description}</p>}
+        </div> : sheet && <ModuleSheet id={sheet} project={config.app_name}
           title={screen?.title} description={screen?.description} label={entry?.label} />}
         {cafe && actor.role === "customer" && <CafePlace edit={false} />}
         {cafe && actor.role === "admin" && !taskHome && section === "home" && <CafePlace edit status={query.place} />}
-        {section === "home" && taskHome ? <CafeHome actor={actor} query={query} entries={entries} design={design} />
+        {section === "home" && salonOverview ? <div className={styles.homeLayout}>
+          <div className={styles.serviceHeading}><h1>Сегодня</h1></div>
+          <ModuleViews actor={actor} section="booking" query={{ compact: "home" }} />
+          {entries.some(item => item.id === "analytics") && <ModuleViews actor={actor} section="analytics" query={query} />}
+        </div> : section === "home" && taskHome ? <CafeHome actor={actor} query={query} entries={entries} design={design} />
           : section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} preset={installed.composition.preset} design={design} />
           : section === "catalog" ? <ModuleViews actor={actor} query={query} section={section} catalogPage={sheet ? {} : screen ?? {}} />
           : <>
