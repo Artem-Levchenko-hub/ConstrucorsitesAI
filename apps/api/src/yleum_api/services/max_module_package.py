@@ -42,6 +42,7 @@ APP_VIEW_FILES = (
 _BASE_FILES = (
     ".omnia/cell.json",
     "drizzle/0100_module_team.sql",
+    "drizzle/0170_module_team_profiles.sql",
     *APP_VIEW_FILES,
     "src/lib/modular/navigation.ts",
     "src/lib/modular/section-search.ts",
@@ -62,6 +63,8 @@ _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
         "drizzle/0164_module_stock_access.sql",
         "drizzle/0169_module_catalog_kind.sql",
         "src/lib/modular/catalog/kind.ts",
+        "src/lib/modular/catalog/sheet-editor.tsx",
+        "src/lib/modular/catalog/sheet.ts",
         "src/lib/modular/catalog/sale-fields.tsx",
         "src/lib/modular/catalog/photo.tsx",
         "src/lib/modular/catalog/store.ts",
@@ -80,6 +83,7 @@ _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
     "booking": (
         "drizzle/0140_module_booking.sql",
         "drizzle/0161_module_booking_guests.sql",
+        "drizzle/0171_module_booking_closures.sql",
         "src/lib/modular/booking/store.ts",
         "src/lib/modular/booking/time-input.tsx",
         "src/lib/modular/booking/view.tsx",
@@ -96,6 +100,7 @@ _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
     ),
     "payments": (
         "drizzle/0150_module_payments.sql",
+        "src/lib/modular/payments/export.tsx",
         "src/lib/modular/payments/store.ts",
         "src/lib/modular/payments/view.tsx",
     ),

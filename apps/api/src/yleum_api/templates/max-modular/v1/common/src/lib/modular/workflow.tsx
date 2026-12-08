@@ -4,15 +4,16 @@ import type { ReactNode } from "react";
 import { sectionHref, type ModuleSection } from "./navigation";
 import styles from "@/app/module-app.module.css";
 
-export function WorkflowFilters<T extends string>({ section, parameter, current, options, label }: {
+export function WorkflowFilters<T extends string>({ section, parameter, current, options, label, params }: {
   section: ModuleSection;
+  params?: Record<string,string>;
   parameter: string;
   current: T;
   options: ReadonlyArray<readonly [T, string]>;
   label: string;
 }) {
   return <nav className={styles.filters} aria-label={label}>{options.map(([value, name]) =>
-    <Link key={value} href={sectionHref(section, { [parameter]: value })} prefetch={false}
+    <Link key={value} href={sectionHref(section, { ...params, [parameter]: value })} prefetch={false}
       aria-current={current === value ? "true" : undefined}>{name}</Link>
   )}</nav>;
 }

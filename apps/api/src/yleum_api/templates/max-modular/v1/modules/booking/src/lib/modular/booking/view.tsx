@@ -7,7 +7,7 @@ import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
 import { WorkStatus, WorkflowFilters } from "@/lib/modular/workflow";
 import {
-  addBookingSlot, availableDays, hasAvailableTime, listBookableServices, listBookingSlots, listBookingTeam, listCatalogBookingAvailability,
+  setScheduleAccess, addBookingSlot, availableDays, hasAvailableTime, listBookableServices, listBookingSlots, listBookingTeam, listCatalogBookingAvailability,
   movableBooking, moveBooking, releasedBookings, reserveSlot, updateBooking, type BookingFilter, type BookingView,
 } from "./store";
 import { BookingForm } from "./booking-form";
@@ -20,14 +20,18 @@ const payments = composition.install_order.includes("payments");
 const mine = cafe ? "Мои брони" : "Мои записи";
 const customerFilters = [["available", "Выбрать время"], ["mine", mine]] as const;
 const teamFilters = [
-  ["schedule", "Ближайшие"], ["confirmed", "С записью"], ["free", "Свободное время"], ["completed", "Завершённые"],
+  ["schedule", "Ближайшие"], ["confirmed", "С записью"], ["free", "Свободное время"], ["closed", "Закрыто"], ["completed", "Завершённые"],
 ] as const;
 const bookingFeedback: Record<string, string> = {
   added: "Время добавлено в расписание.",
+  closed: "Время закрыто для новых записей.",
+  closedVisits: "Новые записи закрыты. Существующие визиты сохранены. Согласуйте перенос с клиентами.",
+  reopened: "Ограничение снято. Занятое время остаётся за клиентом.",
+  noTime: "В этом периоде нет будущих интервалов. Проверьте даты и сотрудника.",
   invalid: "Проверьте заполнение полей.",
   overlap: "Время не добавлено. Проверьте расписание сотрудника и дату в ближайшие 180 дней. Если один из интервалов занят, вся серия остаётся без изменений.",
   booked: cafe ? "Бронь подтверждена." : "Запись подтверждена.",
-  moved: "Время изменено. Прежнее время освобождено.",
+  moved: "Время изменено. Новая запись сохранена.",
   cancelled: cafe ? "Бронь отменена." : "Запись отменена.",
   updated: "Визит завершён.",
   unavailable: "Это время уже недоступно. Выберите другое.",
@@ -62,6 +66,37 @@ async function createSlot(fromCatalog: boolean, form: FormData) {
   return href({ booking: result, ...(result !== "added" ? { add: fromCatalog ? "catalog" : "manual" } : {}) });
 }
 
+async function changeAccess(form: FormData) {
+  "use server";
+  const result = await setScheduleAccess(await requireModuleAdmin(), form);
+  return href({ booking: result, filter: result === "reopened" ? "schedule" : "closed" });
+}
+
+type Member = Awaited<ReturnType<typeof listBookingTeam>>[number];
+
+function memberLabel(member: Member) {
+  return (member.display_name || (member.role === "admin" ? "Администратор" : "Сотрудник")) + " · " + member.max_user_id;
+}
+
+async function TimeOff({ actor }: Pick<ModuleViewProps, "actor">) {
+  const members = await listBookingTeam(actor);
+  if (!members.length) return null;
+  return <Editor label="Закрыть даты" title="Выходной или отпуск">
+    <ScheduleForm saveAction={changeAccess}>
+      <Choices label="Сотрудник" name="staff" required initial={members.length === 1 ? members[0].max_user_id : undefined}
+        options={members.map(member => [member.max_user_id, memberLabel(member)])} />
+      <div className={ui.pair}>
+        <label>Первый день<input type="date" name="first" required /></label>
+        <label>Последний день включительно<input type="date" name="last" required /></label>
+      </div>
+      <p>Закроются уже добавленные часы этого сотрудника по местному времени расписания. Для новых смен эти даты пропустите при составлении графика.</p>
+      <p>Записанные клиенты сохранят свои визиты. Список появится в разделе «Закрыто». Перенос согласуйте с каждым клиентом.</p>
+      <input type="hidden" name="access" value="close" />
+      <button type="submit" className={styles.primary}>Закрыть для новых записей</button>
+    </ScheduleForm>
+  </Editor>;
+}
+
 async function changeBooking(form: FormData) {
   "use server";
   const actor = await resolveModuleActor();
@@ -72,7 +107,7 @@ async function changeBooking(form: FormData) {
       const focus = value(form.get("slot"));
       const booking = await moveBooking(actor, move, focus);
       return href(booking === "unavailable" ? { booking, move, day: value(form.get("day")) }
-        : { booking, filter: "mine", focus });
+        : { booking, filter: actor.role === "admin" ? "schedule" : "mine", focus });
     }
     const result = await reserveSlot(actor, form.get("slot"), form.get("guests"));
     if (result === "booked") return href({ booking: result, filter: "mine", focus: value(form.get("slot")) });
@@ -161,7 +196,7 @@ async function AddTime({ actor, query, hasCatalog }: ModuleViewProps & { hasCata
         <section><Choices label={cafe ? "Кто встретит гостей" : "Кто принимает запись"} name="staff" required
           initial={team.length === 1 ? team[0].max_user_id : undefined}
           options={team.map(member => [member.max_user_id,
-            (member.role === "admin" ? "Администратор" : "Сотрудник") + " · " + member.max_user_id])} /></section>
+            memberLabel(member)])} /></section>
         <button type="submit">Открыть время для записи</button>
       </ScheduleForm>}
   </section>;
@@ -182,7 +217,7 @@ const dayFormat = new Intl.DateTimeFormat("ru-RU", {
 function AvailableTimes({ slots, params }: { slots: BookingView[]; params: Record<string, string> }) {
   if (!slots.length) return null;
   const terms = (slot: BookingView) => [
-    slot.seats && `До ${slot.seats} гостей`, duration(slot), cost(slot), zoneName(slot),
+    slot.specialist, slot.seats && `До ${slot.seats} гостей`, duration(slot), cost(slot), zoneName(slot),
   ].filter(Boolean).join(" · ");
   const first = terms(slots[0]);
   const shared = slots.every(slot => terms(slot) === first);
@@ -200,7 +235,8 @@ function AvailableTimes({ slots, params }: { slots: BookingView[]; params: Recor
 async function TimePicker({ actor, query, page }: ModuleViewProps & { page: number }) {
   const moveId = value(query.move);
   const move = moveId ? await movableBooking(actor, moveId) : undefined;
-  const keep = <a className={styles.scheduleLink} href={href({ filter: "mine" })}>{mine}</a>;
+  const managing = actor.role === "admin";
+  const keep = <a className={styles.scheduleLink} href={href({ filter: managing ? "schedule" : "mine" })}>{managing ? "К расписанию" : mine}</a>;
   if (moveId && !move) return <><p>Перенос уже недоступен. Проверьте статус визита и оплату.</p>{keep}</>;
   const guests = !move && cafe && /^[1-9]\d{0,2}$/.test(value(query.guests)) ? Number(query.guests) : 0;
   const party = { guests: guests ? String(guests) : "", move: moveId };
@@ -211,7 +247,7 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
   }
   const names = [...first.keys()];
   const service = move?.service ?? (value(query.service) || (names.length === 1 ? names[0] : ""));
-  if (move && !calendar.length) return <><p>Другого времени на тех же условиях пока нет. Ваше время сохранено.</p>{keep}</>;
+  if (move && !calendar.length) return <><p>Другого времени на тех же условиях пока нет. Прежнее время сохранено.</p>{keep}</>;
   if (!calendar.length && !guests) return <div className={styles.empty}>
     <p>Свободного времени пока нет. Загляните позже.</p>
     {keep}
@@ -251,8 +287,10 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
   if (selected) return <div className={`${styles.item} ${ui.review}`}>
     <h3>{move ? "Перенести визит?" : cafe ? "Проверьте бронь" : "Проверьте запись"}</h3>
     <p>{service}</p>
+    {move && managing && <p>Согласуйте время с клиентом. Запись останется на его имя.</p>}
     {move && <p>Сейчас · {formatBookingTime(move.starts_at, move.time_zone)}</p>}
     <time dateTime={selected.starts_at.toISOString()}>{formatBookingTime(selected.starts_at, selected.time_zone)}</time>
+    {selected.specialist && <p>{selected.specialist}</p>}
     <p>{duration(selected)} · {cost(selected)}</p>
     <ScheduleForm saveAction={changeBooking}>
       <input type="hidden" name="slot" value={selected.slot_id} />
@@ -271,7 +309,7 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
   return <div className={ui.picker}>
     {partyPicker}
     <header><h3>{service}</h3>{back}</header>
-    {move && <p>Выберите новое время. До подтверждения за вами останется прежнее. {keep}</p>}
+    {move && <p>Выберите новое время. До подтверждения прежняя запись сохранится. {keep}</p>}
     {query.slot && <p role="status">Время уже недоступно. Выберите другое.</p>}
     {days.length === 1 ? <p className={ui.onlyDay}>{new Date(day).toLocaleDateString("ru-RU", {
       weekday: "long", day: "numeric", month: "long", timeZone: "UTC",
@@ -305,22 +343,35 @@ function Visit({ actor, slot, page, filter = "schedule", Notification, compact =
   return <article className={ui.visit}>
     <header><time dateTime={slot.starts_at.toISOString()}>{compact ? formatBookingTime(slot.starts_at, slot.time_zone) : clock(slot)}</time>
       <WorkStatus tone={completed ? "done" : booked ? "active" : "neutral"}>
-        {completed ? "Завершена" : booked ? "Подтверждена" : "Свободно"}
+        {completed ? "Завершена" : booked ? "Подтверждена" : slot.closed ? "Закрыто" : "Свободно"}
       </WorkStatus>
     </header>
     <h4>{slot.service}</h4>
     <p>{duration(slot)} · {cost(slot)}{!compact && ` · ${zoneName(slot)}`}</p>
     {slot.guests ? <p>Гостей · {slot.guests}</p> : slot.seats && <p>Мест · {slot.seats}</p>}
-    {slot.staff_id && <p>Сотрудник · MAX ID {slot.staff_id}</p>}
+    {slot.specialist && <p>{slot.specialist}</p>}
+    {slot.staff_id && !slot.specialist && <p>Сотрудник · MAX ID {slot.staff_id}</p>}
+    {slot.closed && booked && future && !customer && <p className={ui.exception}>Время закрыто, но визит сохранён. Если принять клиента нельзя, согласуйте перенос.</p>}
+    {!compact && actor.role === "admin" && future && <Editor
+      label={slot.closed ? "Снять ограничение" : "Закрыть время"}
+      title={slot.closed ? "Снова принимать записи?" : "Закрыть это время?"}>
+      <p>{slot.service} · {formatBookingTime(slot.starts_at, slot.time_zone)}</p>
+      {booked && <p>Текущая запись клиента сохранится.</p>}
+      <ScheduleForm saveAction={changeAccess}>
+        <input type="hidden" name="target" value={slot.slot_id} />
+        <input type="hidden" name="access" value={slot.closed ? "reopen" : "close"} />
+        <button type="submit">{slot.closed ? "Да, снять ограничение" : "Закрыть для новых записей"}</button>
+      </ScheduleForm>
+    </Editor>}
     {slot.booking_id && <p>{cafe ? "Бронь" : "Запись"} № {slot.booking_id.slice(0, 8)}</p>}
     {payable && <a className={styles.scheduleLink} href={sectionHref("payments", { kind: "booking", subject: payable })}>
       {slot.paid ? "Оплачено" : slot.pending ? "Проверить оплату" : customer ? "К оплате" : "Принять оплату"}
     </a>}
 
-    {customer && canCancel && slot.booking_id && <a className={styles.scheduleLink} href={href({ move: slot.booking_id })}>Перенести</a>}
+    {canCancel && slot.booking_id && <a className={styles.scheduleLink} href={href({ move: slot.booking_id })}>Перенести</a>}
     {canCancel && <Editor label={cafe ? "Отменить бронь" : "Отменить запись"}>
       <p><strong>{slot.service}</strong> · {formatBookingTime(slot.starts_at, slot.time_zone)}</p>
-      <p>Время снова станет доступно. Эта запись останется в истории отмен и переносов.</p>
+      <p>Эта запись останется в истории отмен и переносов.</p>
       {!customer && <p>Предупредите клиента об отмене.</p>}
       <ScheduleForm saveAction={changeBooking}>
         <input type="hidden" name="booking" value={slot.booking_id ?? ""} />
@@ -391,6 +442,11 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
   const status = typeof query.booking === "string" && Object.hasOwn(bookingFeedback, query.booking)
     ? bookingFeedback[query.booking] : undefined;
   const heading = customer ? cafe ? "Бронь столика" : "Онлайн-запись" : actor.role === "admin" ? "Расписание" : cafe ? "Брони" : "Записи";
+  if (actor.role === "admin" && value(query.move)) return <section className={styles.section}>
+    <h2 id="booking-title">Перенос записи</h2>
+    {status && <p role="status">{status}</p>}
+    <TimePicker actor={actor} query={query} page={page} />
+  </section>;
   const adding = actor.role === "admin" && !!query.add;
   const history = actor.role !== "staff" && (customer ? filter === "mine" : filter === "completed");
   if (!adding && history && query.history === "released") {
@@ -418,12 +474,14 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
         ? <a className={styles.secondary} href={href()}>Назад</a>
         : <a className={styles.primary} href={href({ add: cafe ? "manual" : "catalog" })}>+ Добавить время</a>)}
     </header>
+    {!adding && actor.role === "admin" && <TimeOff actor={actor} />}
     {!adding && <WorkflowFilters section="booking" parameter="filter" current={filter} options={options} label="Вид расписания" />}
     {!adding && history && <a className={styles.scheduleLink} href={href({ filter, history: "released" })}>Отмены и переносы</a>}
     {status && (!["booked", "moved"].includes(value(query.booking)) || slots.some(slot => slot.slot_id === query.focus && slot.status === "booked")) &&
       <p role="status">{status}</p>}
     {adding ? <AddTime actor={actor} query={query} hasCatalog={hasCatalog} /> : filter === "available" ? <TimePicker actor={actor} query={query} page={page} /> : <>
       {!slots.length && <p className={styles.empty}>{filter === "mine" ? cafe ? "Здесь появятся ваши брони." : "Здесь появятся ваши записи."
+        : filter === "closed" ? "Закрытых интервалов на этой странице нет."
         : filter === "confirmed" ? "На этой странице нет подтверждённых записей."
         : filter === "free" ? "На этой странице нет свободного времени для записи."
         : filter === "completed" ? "Здесь появятся завершённые визиты за последние 30 дней."

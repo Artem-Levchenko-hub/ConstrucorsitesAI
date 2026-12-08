@@ -1,8 +1,9 @@
-import { Choices, LocalTime } from "@/lib/modular/controls";
+import { ExportPayments } from "./export";
+import { Choices, Editor, LocalTime } from "@/lib/modular/controls";
 import Link from "next/link";
 import installed from "@/lib/modular/composition.json";
 import { redirect } from "next/navigation";
-import { resolveModuleActor, type ModuleTransactionControl, type ModuleViewProps } from "@/lib/modular/actor";
+import { requireModuleAdmin, resolveModuleActor, type ModuleTransactionControl, type ModuleViewProps } from "@/lib/modular/actor";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
 import { WorkStatus, WorkflowFilters } from "@/lib/modular/workflow";
@@ -33,19 +34,68 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
   const target: PaymentTarget | undefined = typeof query.subject === "string" && (query.kind === "order" || query.kind === "booking")
     ? { kind: query.kind, subject: query.subject } : undefined;
   const page = !target && typeof query.page === "string" && /^[1-9]\d{0,6}$/.test(query.page) ? Number(query.page) : 1;
+  const field = (key:string) => typeof query[key] === "string" ? query[key].trim() : "";
+  const number = field("number").replace(/^№\s*/, "");
+  const method = field("method");
+  const day = field("day");
+  const journal: Record<string,string> = target ? {} : {number, method, day};
+  const refined = Boolean(number || method || day);
+  const online = Boolean(OnlineControl);
+  async function exportReceipts() {
+    "use server";
+    const admin = await requireModuleAdmin();
+    const receipts = await listPayments(admin, sources, "paid", online, undefined, 0, 10001, journal);
+    if (!receipts.length) return { error:"По выборке нет поступлений." };
+    if (receipts.length > 10000) return { error:"Больше 10 000 поступлений. Выберите день или способ оплаты." };
+    const time = new Intl.DateTimeFormat("ru-RU", { timeZone:"Europe/Moscow", dateStyle:"short", timeStyle:"medium" });
+    // Only fixed labels, generated UUIDs, dates and amounts enter the spreadsheet.
+    const lines = receipts.map(row => [
+      time.format(row.confirmed_at!), row.kind === "order" ? "Заказ" : "Запись", row.subject,
+      methods[row.method!], (Number(row.amount)/100).toFixed(2).replace(".",","),
+    ].join(";"));
+    return { csv:"\ufeffДата оплаты (Москва);Тип;Номер;Способ;Получено (руб.)\r\n"+lines.join("\r\n") };
+  }
   const size = 25;
-  const result = await listPayments(actor, sources, target ? "all" : filter, Boolean(OnlineControl), target, (page - 1) * size, size + 1);
+  const result = await listPayments(actor, sources, target ? "all" : filter, online, target, (page - 1) * size, size + 1, journal);
   const rows = result.slice(0, size);
-  const pageLink = (n: number) => sectionHref("payments", { filter, page: String(n) });
+  const pageLink = (n: number) => sectionHref("payments", { ...journal, filter, page: String(n) });
   const orders = installed.install_order.includes("orders") ? "orders" : "cart";
   const status = typeof query.payment === "string" && Object.hasOwn(feedback, query.payment) ? feedback[query.payment] : undefined;
   return <section className={styles.section} aria-labelledby="payments-title">
     <h2 id="payments-title">{labels[actor.role]}</h2>
     {target ? <Link className={styles.secondary} prefetch={false} href={sectionHref("payments", { filter: "all" })}>
       Все платежи
-    </Link> : <WorkflowFilters section="payments" parameter="filter" current={filter} options={filters} label="Статус оплаты" />}
+    </Link> : <WorkflowFilters section="payments" parameter="filter" current={filter} options={filters} label="Статус оплаты" params={journal} />}
+    {!target && <div className={styles.tools}>
+      <Editor label={refined ? "Изменить поиск" : actor.role === "customer" ? "Найти счёт" : "Поиск и сверка"} title="Найти платёж">
+      <form action="/" method="get" className={styles.form} role="search" aria-label="Найти платёж">
+      <input type="hidden" name="section" value="payments" />
+      <input type="hidden" name="filter" value="all" />
+      <div className={styles.row}>
+        <label>Номер<input name="number" placeholder="Начало номера" maxLength={36} defaultValue={number} /></label>
+        <label>День по Москве<input name="day" type="date" defaultValue={day} /></label>
+      </div>
+      <small>Для оплаченных счетов учитываем день оплаты, для остальных — день создания заказа или записи.</small>
+      <Choices name="method" label="Способ оплаты" initial={method} options={[
+        ["","Любой"], ["cash","Наличные"], ["terminal","Терминал"],
+        ...(OnlineControl ? [["online","ЮKassa"],["pending","Ждём подтверждения"]] as const : []),
+      ]} />
+      <small>Для поиска по способу оплаты просматриваем все статусы. Затем можно выбрать нужный статус.</small>
+      <button className={styles.secondaryAction}>Найти платёж</button>
+      </form></Editor>
+      {refined && <span>{[number && "№ "+number,day,method === "pending" ? "Ждём подтверждения" : Object.hasOwn(methods,method) ? methods[method as keyof typeof methods] : ""].filter(Boolean).join(" · ")}</span>}
+      {refined && <Link prefetch={false} href={sectionHref("payments",{filter:"all"})}>Сбросить фильтры</Link>}
+    </div>}
+    {!target && rows.length > 0 && filter !== "unpaid" && actor.role !== "customer" && <section className={styles.item} aria-label="Сверка">
+      <h3>Получено по выборке</h3>
+      <strong>{rubles.format((Number(rows[0].cash_total)+Number(rows[0].terminal_total)+Number(rows[0].online_total))/100)}</strong>
+      {(["cash","terminal","online"] as const).map(key => (key !== "online" || OnlineControl || Number(rows[0].online_total)>0) &&
+        <p key={key} className={styles.summaryLine}><span>{methods[key]}</span><span>{rubles.format(Number(rows[0][`${key}_total`])/100)}</span></p>)}
+      <small>Все страницы. Только подтверждённые поступления по доступным вам счетам, без вычета возвратов и комиссий.</small>
+      {actor.role === "admin" && <ExportPayments load={exportReceipts} />}
+    </section>}
     {status && <p role="status">{status}</p>}
-    {!rows.length && <p className={styles.empty}>{target ? "Этот счёт недоступен. Проверьте статус в приложении." : filter === "unpaid" ? "Сейчас нет счетов к оплате."
+    {!rows.length && <p className={styles.empty}>{target ? "Этот счёт недоступен. Проверьте статус в приложении." : refined ? "По этим условиям ничего нет. Проверьте статус или сбросьте фильтры." : filter === "unpaid" ? "Сейчас нет счетов к оплате."
       : filter === "paid" ? "Подтверждённые платежи появятся здесь." : "Платежи появятся после заказов или записей."}</p>}
     <ul className={styles.list}>{rows.map(row => <li className={styles.item} key={`${row.kind}:${row.subject}`}>
       <header className={styles.itemHeader}><h3>{row.title}</h3>
@@ -53,6 +103,7 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
           {row.method ? "Оплачено" : row.online_pending ? "Ждём подтверждения" : "К оплате"}
         </WorkStatus>
       </header>
+      {row.kind === "booking" && <small>Запись № {row.subject.slice(0,8)}</small>}
       {row.visit && <p>Визит · {row.visit} по местному времени</p>}
       {row.kind === "order" ? <Link className={styles.scheduleLink} prefetch={false}
         href={sectionHref(orders, { order: row.subject })}>Состав заказа</Link>

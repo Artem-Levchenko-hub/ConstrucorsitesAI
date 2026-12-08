@@ -21,7 +21,7 @@ function loadStore(pool, payments = false, moduleName = "booking") {
     "@/lib/db": { pool },
     "@/lib/modular/composition.json": {
       composition: { preset: "cafe", integrations: payments ? ["yookassa"] : [] },
-      install_order: moduleName === "cart" ? ["catalog", "cart"] : payments ? ["booking", "payments"] : ["booking"],
+      install_order: moduleName === "catalog" ? ["catalog"] : moduleName === "cart" ? ["catalog", "cart"] : payments ? ["booking", "payments"] : ["booking"],
     },
   };
   function load(file) {
@@ -36,6 +36,7 @@ function loadStore(pool, payments = false, moduleName = "booking") {
     dependencies["@/lib/modular/" + name] = load("common/src/lib/modular/" + name + ".ts");
   }
   if (moduleName === "cart" || moduleName === "catalog") {
+    dependencies["./sheet"] = load("modules/catalog/src/lib/modular/catalog/sheet.ts");
     const kind = load("modules/catalog/src/lib/modular/catalog/kind.ts");
     dependencies["../catalog/kind"] = dependencies["./kind"] = kind;
   }
@@ -56,6 +57,8 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     await pool.query(`insert into module_booking_slots(service,staff_id,starts_at,ends_at,time_zone,price_minor)
       values ('Старая запись','11',now()+interval '2 days',now()+interval '2 days 1 hour','Asia/Tomsk',0)`);
     await pool.query(read("modules/booking/drizzle/0161_module_booking_guests.sql"));
+    await pool.query(read("common/drizzle/0170_module_team_profiles.sql"));
+    await pool.query(read("modules/booking/drizzle/0171_module_booking_closures.sql"));
     const api = loadStore(pool);
     const start = new Date(Date.now() + 86400000).toISOString();
     const add = (service, staff, seats, offset = 0, price = "0", count = "1") => {
@@ -139,6 +142,11 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     assert.deepEqual(await invoices({ role: "staff", id: "12" }), []);
     assert.equal((await invoices(admin)).length, 2);
     assert.equal((await ledger.listPayments(admin, { hasBookings: true }, "all", false, undefined, 1, 1)).length, 1);
+    const find = (actor, journal) => ledger.listPayments(actor, { hasBookings:true }, "all", false, undefined, 0, 1, journal);
+    assert.equal((await find(buyer,{number:source.slice(0,8).toUpperCase()}))[0].subject,source);
+    assert.deepEqual(await find(other,{number:source}),[]);
+    assert.deepEqual(await find(admin,{day:"2026-02-31"}),[]);
+    assert.deepEqual(await find(admin,{number:"%"}),[]);
     const move = await paidApi.movableBooking(buyer, source);
     const offered = await paidApi.listBookingSlots(buyer, "available", "Сад", { move });
     assert.deepEqual(offered.map(slot => slot.slot_id), [a.slot_id, b.slot_id]);
@@ -179,6 +187,48 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     assert.ok(day.every(row => Number(row.seats) === 4 && Number(row.price_minor) === 75000));
     assert.deepEqual(day.map(row => +row.starts_at), [120,121,122].map(hour => Date.parse(start) + hour * 3600000));
     assert.ok(day.every(row => row.ends_at - row.starts_at === 3600000));
+
+    const shift = new FormData();
+    const instant = hours => new Date(Date.parse(start) + hours*3600000).toISOString();
+    for (const [key,value] of Object.entries({service:"Неделя",staff:"11",start:instant(240),timeZone:"Asia/Tomsk",
+      minutes:"60",count:"3",price:"250",pauseAfter:"1",pauseMinutes:"30",repeatStart:instant(408)})) shift.set(key,value);
+    assert.equal(await api.addBookingSlot(shift),"added");
+    shift.set("start",instant(192));
+    assert.equal(await api.addBookingSlot(shift),"overlap");
+    const slots = (await pool.query("select id,starts_at from module_booking_slots where service='Неделя' order by starts_at")).rows;
+    assert.deepEqual(slots.map(row=>row.starts_at.toISOString()),[240,241.5,242.5,408,409.5,410.5].map(instant));
+    assert.equal(await paidApi.reserveSlot(buyer,slots[0].id),"booked");
+    const access = new FormData();
+    access.set("access","close");
+    access.set("staff","11");
+    access.set("first",instant(216).slice(0,10));
+    access.set("last",instant(264).slice(0,10));
+    assert.equal(await api.setScheduleAccess(buyer,access),"unchanged");
+    assert.equal(await api.setScheduleAccess({id:"11",role:"staff"},access),"unchanged");
+    assert.equal(await api.setScheduleAccess(admin,access),"closedVisits");
+    assert.equal((await paidApi.listBookingSlots(buyer,"mine","Неделя")).length,1);
+    assert.equal((await paidApi.listBookingSlots(other,"available","Неделя")).length,3);
+    assert.notEqual(await paidApi.reserveSlot(other,slots[1].id),"booked");
+    access.set("target",slots[1].id);
+    access.set("access","reopen");
+    assert.equal(await api.setScheduleAccess(admin,access),"reopened");
+    assert.equal(await paidApi.reserveSlot(other,slots[1].id),"booked");
+    const oldVisit = (await paidApi.listBookingSlots(buyer,"mine","Неделя"))[0];
+    const transfer = actor => paidApi.moveBooking(actor,oldVisit.booking_id,slots[3].id);
+    assert.equal(await transfer(other),"unchanged");
+    assert.equal(await transfer({id:"11",role:"staff"}),"unchanged");
+    assert.equal(await transfer(admin),"moved");
+    assert.equal((await paidApi.listBookingSlots(buyer,"mine","Неделя"))[0].slot_id,slots[3].id);
+    const pay = new FormData();
+    pay.set("kind","booking");
+    pay.set("method","terminal");
+    for (const actor of [buyer,other]) {
+      pay.set("subject",(await paidApi.listBookingSlots(actor,"mine","Неделя"))[0].booking_id);
+      assert.equal(await ledger.recordPayment(admin,{hasBookings:true},pay),"paid");
+    }
+    assert.equal((await find(admin,{method:"terminal"}))[0].terminal_total,"50000");
+    assert.equal((await find(other,{method:"terminal"}))[0].terminal_total,"25000");
+    assert.deepEqual(await find({id:"12",role:"staff"},{method:"terminal"}),[]);
   } finally {
     try { await pool.query("drop schema " + schema + " cascade"); }
     finally { await pool.end(); }
@@ -223,6 +273,45 @@ test("repeat uses current prices, preserves a nonempty cart and never creates an
     assert.equal((await browse({ role: "staff", id: "11" }, 0, number))[0].id, order);
     assert.deepEqual(await browse({ role: "customer", id: "32" }, 0, number), []);
     assert.deepEqual(await browse(customer, 0, "____"), []);
+  } finally {
+    try { await pool.query("drop schema " + schema + " cascade"); }
+    finally { await pool.end(); }
+  }
+});
+
+test("sheet import validates the entire batch, serializes retries and protects visibility", {
+  skip: !modules || !connectionString,
+}, async () => {
+  const { Pool } = require(path.join(modules, "pg"));
+  const schema = "sheet_" + randomUUID().replaceAll("-", "");
+  const pool = new Pool({ connectionString, options: "-c search_path=" + schema });
+  await pool.query("create schema " + schema);
+  try {
+    for (const name of ["0110_module_catalog","0160_module_cafe_details","0169_module_catalog_kind"]) {
+      await pool.query(read("modules/catalog/drizzle/"+name+".sql"));
+    }
+    const api = loadStore(pool,false,"catalog");
+    const admin = {id:"13",role:"admin"}, staff = {id:"11",role:"staff"};
+    const text = "Чай;99,50;4;Бар\nКофе\t250\t5";
+    assert.equal(await api.importProducts(staff,text,true),"invalid");
+    assert.equal(await api.importProducts(admin,text+"\nСок;0;-1",true),"invalid");
+    assert.equal(await api.importProducts(admin,text+"\nчай;2;3",true),"invalid");
+    const results = await Promise.all([1,2].map(()=>api.importProducts(admin,text,false)));
+    assert.equal(results.filter(x=>x==="imported").length,1);
+    const rows = await api.listCatalog(true,"","","all");
+    assert.equal(rows.length,2);
+    const tea = rows.find(row=>row.name==="Чай");
+    assert.equal(tea.price_minor,9950);
+    assert.equal(tea.category,"Бар");
+    assert.deepEqual(await api.listCatalog(false,"","","all"),[]);
+    const form = new FormData();
+    form.set("id",tea.id);
+    form.set("revision",String(tea.revision));
+    form.set("show","yes");
+    assert.equal(await api.setVisibility(staff,form),"invalid");
+    assert.equal(await api.setVisibility(admin,form),"saved");
+    assert.equal(await api.setVisibility(admin,form),"conflict");
+    assert.equal((await api.listCatalog(false,"","","all")).length,1);
   } finally {
     try { await pool.query("drop schema " + schema + " cascade"); }
     finally { await pool.end(); }

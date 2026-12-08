@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ModuleActor } from "@/lib/modular/actor";
 import { pool } from "@/lib/db";
 import { inProjectTransaction } from "@/lib/modular/transaction";
-import { money } from "@/lib/modular/money";
+import { itemFields, stock, readSheet } from "./sheet";
 
 export async function catalogTotals() {
   const { rows } = await pool.query<{ available: string; sold_out: string; services: string; hidden: string }>(`
@@ -34,25 +34,6 @@ const catalog = `module_catalog_items item left join module_catalog_details on i
 const columns = `${kindSql} as kind, ${serviceSql} as service, id, name, description, price_minor, in_stock, visible, revision,
   coalesce(category, '') as category, coalesce(photo, '') as photo`;
 const catalogId = z.string().uuid();
-const stock = z.string().regex(/^\d{1,7}$/).transform(Number).pipe(z.number().max(1_000_000));
-
-const itemFields = z.object({
-  kind: z.enum(["auto", "product", "service"]),
-  name: z.string().trim().min(1).max(120),
-  description: z.string().trim().max(1200),
-  category: z.string().trim().max(48),
-  photo: z.string().trim().max(2048).refine(value => {
-    if (!value) return true;
-    try {
-      const url = new URL(value);
-      return value.startsWith("https://") && !url.username && !url.password;
-    } catch { return false; }
-  }),
-  price: money,
-  stock,
-  visible: z.boolean(),
-});
-
 const itemIdentity = z.object({
   id: catalogId,
   revision: z.string().regex(/^\d{1,10}$/).transform(Number).pipe(z.number().min(1).max(2_147_483_646)),
@@ -134,6 +115,43 @@ export async function saveCatalogItem(form: FormData): Promise<"saved" | "invali
   });
 }
 
+export async function importProducts(actor: ModuleActor, text: string, visible: boolean) {
+  if (actor.role !== "admin" || text.length > 25000) return "invalid";
+  const rows = readSheet(text, visible);
+  const items = rows.flatMap(row => row.item ? [row.item] : []);
+  if (!items.length || items.length !== rows.length) return "invalid";
+  return inProjectTransaction(async client => {
+    // Serialize the short check-and-insert with both independent imports and individual edits.
+    await client.query("lock table module_catalog_items in share row exclusive mode");
+    const taken = await client.query<{name:string}>(`
+      select name from module_catalog_items where lower(translate(btrim(name), $1, $2)) = any($3::text[]) limit 1
+    `, [russianUppercase, russianLowercase, items.map(item => item.name.toLowerCase())]);
+    if (taken.rows.length) return "Уже есть «" + taken.rows[0].name + "». Переименуйте или уберите строку. Ничего не добавлено.";
+    for (const item of items) {
+      await client.query(`
+        with added as (
+          insert into module_catalog_items(name,description,price_minor,in_stock,visible)
+          values ($1,'',$2,$3,$4) returning id
+        ), classified as (
+          insert into module_catalog_kind(item_id,kind) select id,'product' from added
+        )
+        insert into module_catalog_details(item_id,category,photo) select id,$5,'' from added
+      `, [item.name,item.price,item.stock,item.visible,item.category]);
+    }
+    return "imported";
+  });
+}
+
+export async function setVisibility(actor: ModuleActor, form: FormData) {
+  const identity = itemIdentity.safeParse(Object.fromEntries(form));
+  const next = form.get("show");
+  if (actor.role !== "admin" || !identity.success || (next !== "yes" && next !== "no")) return "invalid";
+  const result = await pool.query(`
+    update module_catalog_items set visible=$1, revision=revision+1 where id=$2 and revision=$3
+  `, [next === "yes",identity.data.id,identity.data.revision]);
+  return result.rowCount ? "saved" : "conflict";
+}
+
 export async function catalogCounts() {
   return (await pool.query<{ visible: number; hidden: number; available: number }>(`
     select count(*) filter (where visible)::int as visible,
@@ -143,13 +161,13 @@ export async function catalogCounts() {
   `)).rows[0];
 }
 
-type StockMember = { id: string; membership: string; allowed: boolean };
+type StockMember = { name: string | null; id: string; membership: string; allowed: boolean };
 
 export async function stockMembers(actor: ModuleActor): Promise<StockMember[]> {
   if (actor.role !== "admin") return [];
   return (await pool.query<StockMember>(`
-    select t.max_user_id as id, t.granted_at::text as membership, a.max_user_id is not null as allowed
-    from module_team t left join module_stock_access a using (max_user_id)
+    select p.display_name as name, t.max_user_id as id, t.granted_at::text as membership, a.max_user_id is not null as allowed
+    from module_team t left join module_team_profiles p using (max_user_id) left join module_stock_access a using (max_user_id)
     where t.role = 'staff' order by t.max_user_id
   `)).rows;
 }

@@ -1,3 +1,4 @@
+import { ProductImport } from "./sheet-editor";
 import { SaleFields } from "./sale-fields";
 import { defaultService, hasSchedule } from "./kind";
 import { Editor } from "@/lib/modular/controls";
@@ -13,7 +14,7 @@ import { WorkStatus } from "@/lib/modular/workflow";
 import { ProductPhoto } from "./photo";
 import commerce from "./commerce.module.css";
 import {
-  canEditStock, catalogCounts, catalogPageSize, changeStock, changeStockAccess, getVisibleCatalogItem,
+  importProducts, setVisibility, canEditStock, catalogCounts, catalogPageSize, changeStock, changeStockAccess, getVisibleCatalogItem,
   listCatalog, listCategories, saveCatalogItem, stockMembers, type CatalogItem,
 } from "./store";
 import styles from "@/app/module-app.module.css";
@@ -22,6 +23,19 @@ async function updateCatalog(form: FormData) {
   await requireModuleAdmin();
   const result = await saveCatalogItem(form);
   redirect(sectionHref("catalog", { catalog: result }, "catalog-title"));
+}
+
+async function importSheet(_previous:string, form:FormData) {
+  "use server";
+  const result = await importProducts(await requireModuleAdmin(), String(form.get("rows") ?? ""), form.get("visible") === "on");
+  if (result === "imported") redirect(sectionHref("catalog", { catalog: result }, "catalog-title"));
+  return result === "invalid" ? "Проверьте строки перед добавлением." : result;
+}
+
+async function changeVisibility(filters:Record<string,string>, form:FormData) {
+  "use server";
+  const catalog = await setVisibility(await requireModuleAdmin(), form);
+  redirect(sectionHref("catalog", { ...filters, catalog }, "catalog-title"));
 }
 
 async function updateAccess(form: FormData) {
@@ -47,7 +61,7 @@ function StockAccess({ members, open }: { members: Members; open: boolean }) {
     {members.map(member => <form key={member.id} className={`${styles.form} ${commerce.access}`} action={updateAccess}>
       <input type="hidden" name="member" value={member.id} />
       <input type="hidden" name="membership" value={member.membership} />
-      <span>MAX ID {member.id}<small>{member.allowed ? "Может менять остатки" : "Только просмотр"}</small></span>
+      <span>{member.name || "Участник"} · MAX ID {member.id}<small>{member.allowed ? "Может менять остатки" : "Только просмотр"}</small></span>
       <button type="submit" name="access" value={member.allowed ? "revoke" : "allow"} className={styles.secondaryAction}
         aria-label={`${member.allowed ? "Отозвать доступ" : "Разрешить"} · ${member.id}`}>
         {member.allowed ? "Отозвать доступ" : "Разрешить"}
@@ -67,13 +81,14 @@ function StockEditor({ item, filters }: { item: CatalogItem; filters: Record<str
   </Editor>;
 }
 
-function EditCatalogItem({ item }: { item?: CatalogItem }) {
+function EditCatalogItem({ item, copy = false }: { item?: CatalogItem; copy?: boolean }) {
   return <form className={styles.form} action={updateCatalog}>
-    {item && <>
+    {copy && <p>Укажите отличие в названии, например размер или объём. У новой позиции будут свои цена и остаток.</p>}
+    {item && !copy && <>
       <input type="hidden" name="id" value={item.id} />
       <input type="hidden" name="revision" value={item.revision} />
     </>}
-    <label>Название<input name="name" maxLength={120} required defaultValue={item?.name} /></label>
+    <label>Название<input name="name" maxLength={120} required defaultValue={copy ? "" : item?.name} placeholder={copy ? item?.name : undefined} /></label>
     <label>Категория<input name="category" maxLength={48} defaultValue={item?.category} placeholder="Например, Завтраки" /></label>
     <label>Фото по ссылке<input name="photo" type="url" pattern="https://.*" maxLength={2048} defaultValue={item?.photo} placeholder="https://…" />
       <small>Необязательно. Используйте открытую ссылку на изображение.</small></label>
@@ -83,13 +98,14 @@ function EditCatalogItem({ item }: { item?: CatalogItem }) {
         defaultValue={item ? (item.price_minor / 100).toFixed(2) : undefined} /></label>
     </div>
     <SaleFields schedule={hasSchedule} initial={item?.kind ?? "auto"} autoService={item?.kind ? defaultService : item?.service ?? defaultService}
-      stock={item?.in_stock ?? 0} />
-    <label className={styles.check}><input name="visible" type="checkbox" defaultChecked={item?.visible ?? true} /> Видно клиентам</label>
-    <button type="submit">{item ? "Сохранить" : hasSchedule ? "Добавить позицию" : "Добавить товар"}</button>
+      stock={copy ? 0 : item?.in_stock ?? 0} />
+    <label className={styles.check}><input name="visible" type="checkbox" defaultChecked={!copy && (item?.visible ?? true)} /> Видно клиентам</label>
+    <button type="submit">{copy ? "Добавить вариант" : item ? "Сохранить" : hasSchedule ? "Добавить позицию" : "Добавить товар"}</button>
   </form>;
 }
 
 const feedback: Record<string, string> = {
+  imported: "Товары добавлены. Видимость можно изменить у каждой позиции.",
   saved: "Позиция сохранена.",
   "access-denied": "Доступ изменился. Проверьте состав команды и разрешения.",
   "access-saved": "Доступ к остаткам обновлён.",
@@ -153,6 +169,7 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
       <Editor primary id="new-item" initial={add} label={customerTitle === "Меню" ? "Добавить в меню" : hasSchedule ? "Добавить позицию" : "Добавить товар"}>
         <EditCatalogItem />
       </Editor>
+      <Editor label="Из таблицы" title="Добавить товары из таблицы"><ProductImport submit={importSheet} /></Editor>
       <StockAccess members={members} open={accessOpen} />
     </div>}
     {role !== "customer" && (filtered || items.length > 0) &&
@@ -186,7 +203,18 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
       {edit ? <><div className={styles.itemHeader}>
         <span>{item.name}<small>{rubles.format(item.price_minor / 100)} · {item.service ? "По записи" : `остаток ${item.in_stock}`}</small></span>
         <WorkStatus tone={item.visible ? "active" : "neutral"}>{item.visible ? "В каталоге" : "Скрыт"}</WorkStatus>
-      </div><Editor label="Изменить" title={item.name}><EditCatalogItem item={item} /></Editor></> : <>
+      </div><div className={styles.tools}>
+        <Editor label="Изменить" title={item.name}><EditCatalogItem item={item} /></Editor>
+        <Editor label="Создать вариант" title="Новая позиция"><EditCatalogItem item={item} copy /></Editor>
+        <form className={styles.form} action={changeVisibility.bind(null,detailQuery)}>
+          <input type="hidden" name="id" value={item.id} />
+          <input type="hidden" name="revision" value={item.revision} />
+          <input type="hidden" name="show" value={item.visible ? "no" : "yes"} />
+          <button type="submit" className={styles.secondaryAction}>
+            {item.visible ? "Скрыть" : "Показать клиентам"}
+          </button>
+        </form>
+      </div></> : <>
         <div><h3>{role === "customer" ? <Link className={styles.productLink}
           href={sectionHref("catalog", { ...detailQuery, item: item.id })} prefetch={false}>
           <ProductPhoto src={item.photo} /><span>{item.name}{item.description && <small>{item.description}</small>}</span><ChevronRight aria-hidden="true" size={16} />

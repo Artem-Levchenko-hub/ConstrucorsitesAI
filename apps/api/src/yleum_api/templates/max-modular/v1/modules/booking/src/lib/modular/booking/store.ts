@@ -22,6 +22,8 @@ const bookingSlot = z.object({
 
 export type BookingView = {
   slot_id: string;
+  closed: boolean;
+  specialist: string | null;
   service: string;
   starts_at: Date;
   ends_at: Date;
@@ -35,14 +37,16 @@ export type BookingView = {
   seats: number | null;
   guests: number | null;
 };
-export type BookingFilter = "available" | "mine" | "schedule" | "confirmed" | "free" | "completed";
+export type BookingFilter = "available" | "mine" | "schedule" | "confirmed" | "free" | "closed" | "completed";
 
 const paymentRequired = composition.install_order.includes("payments");
 const onlinePayment = composition.composition.integrations.some(id => id === "yookassa");
 const paid = "exists (select 1 from module_payments p where p.kind = 'booking' and p.subject_id = booking.id)";
 const pending = "exists (select 1 from module_online_payments p where p.kind = 'booking' and p.subject_id = booking.id and p.state <> 'canceled')";
 const localDay = "to_char(slot.starts_at at time zone slot.time_zone, 'YYYY-MM-DD')";
-const available = `booking.id is null and slot.starts_at > now()
+const openSlot = "not exists (select 1 from module_booking_closures c where c.slot_id = slot.id)";
+const specialist = "(select concat_ws(' · ', display_name, nullif(position_name, '')) from module_team_profiles where max_user_id = slot.staff_id)";
+const available = `booking.id is null and slot.starts_at > now() and ${openSlot}
   and exists (select 1 from module_team where max_user_id = slot.staff_id)`;
 const fromSlots = `from module_booking_slots as slot
   left join module_booking_capacity as capacity on capacity.slot_id = slot.id
@@ -93,7 +97,7 @@ export async function hasAvailableTime() {
 export async function listBookingSlots(actor: ModuleActor, filter: BookingFilter, service: string,
   options: { day?: string; compact?: boolean; offset?: number; focus?: string; guests?: number; move?: Move } = {}): Promise<BookingView[]> {
   const result = await pool.query<BookingView>(`
-    select slot.id as slot_id, slot.service, slot.starts_at, slot.ends_at, slot.time_zone, slot.price_minor,
+    select slot.id as slot_id, not (${openSlot}) as closed, ${specialist} as specialist, slot.service, slot.starts_at, slot.ends_at, slot.time_zone, slot.price_minor,
           case when $2 = 'admin' then slot.staff_id end as staff_id,
           booking.id as booking_id, booking.status, capacity.seats, party.guests,
           ${paymentRequired ? paid : "false"} as paid, ${onlinePayment ? pending : "false"} as pending
@@ -108,11 +112,12 @@ export async function listBookingSlots(actor: ModuleActor, filter: BookingFilter
       and (not $6::boolean or (booking.status = 'booked' and ($2 <> 'customer' or slot.ends_at > now())))
       and case $3
         when 'available' then ${available}
+        when 'closed' then $2 <> 'customer' and slot.starts_at > now() and not (${openSlot})
         when 'free' then $2 <> 'customer' and ${available}
         when 'confirmed' then $2 <> 'customer' and booking.status = 'booked' and slot.starts_at >= now() - interval '30 days'
         when 'mine' then booking.customer_id = $1 and slot.starts_at >= now() - interval '30 days'
         when 'completed' then booking.status = 'completed' and slot.starts_at >= now() - interval '30 days'
-        else (slot.starts_at > now() and booking.id is null)
+        else (slot.starts_at > now() and booking.id is null and ${openSlot})
           or (booking.status = 'booked' and slot.starts_at >= now() - interval '30 days')
       end
     order by (slot.id::text = $7) desc,
@@ -128,8 +133,8 @@ export async function listBookingSlots(actor: ModuleActor, filter: BookingFilter
 
 export async function listBookingTeam(actor: ModuleActor) {
   if (actor.role !== "admin") return [];
-  return (await pool.query<{ max_user_id: string; role: "admin" | "staff" }>(`
-    select max_user_id, role from module_team where max_user_id ~ '^[0-9]{1,20}$'
+  return (await pool.query<{ max_user_id: string; role: "admin" | "staff"; display_name: string | null }>(`
+    select max_user_id, role, display_name from module_team left join module_team_profiles using (max_user_id) where max_user_id ~ '^[0-9]{1,20}$'
     order by (role = 'staff') desc, granted_at, max_user_id
   `)).rows;
 }
@@ -150,7 +155,7 @@ export async function listCatalogBookingAvailability(itemIds: string[]) {
     left join lateral (
       select slot.starts_at, slot.time_zone
       from module_booking_slots as slot
-      where slot.service = item.name and slot.starts_at > now()
+      where slot.service = item.name and slot.starts_at > now() and ${openSlot}
         and exists (select 1 from module_team where max_user_id = slot.staff_id)
         and not exists (
           select 1 from module_bookings as booking
@@ -180,8 +185,15 @@ export async function addBookingSlot(form: FormData, hasCatalog = false): Promis
   const input = bookingSlot.safeParse(Object.fromEntries(form));
   if (!input.success) return "invalid";
   const { service, staff, start, minutes, count, timeZone, seats } = input.data;
-  const span = minutes * count;
-  if (span > 1440) return "invalid";
+  const starts = z.array(z.string().datetime()).max(179).safeParse(form.getAll("repeatStart"));
+  const after = Number(form.get("pauseAfter") ?? 0);
+  const pause = Number(form.get("pauseMinutes") ?? 0);
+  if (!starts.success || !Number.isInteger(after) || !Number.isInteger(pause) ||
+      after < 0 || after >= count || pause < 0 || (!!after !== !!pause) || minutes * count + pause > 1440) return "invalid";
+  const days = [start, ...starts.data];
+  const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
+  if (days.some((day, i) => clock.format(new Date(day)) !== clock.format(new Date(start)) ||
+      (i > 0 && Date.parse(day) - Date.parse(days[i - 1]) < (minutes * count + pause) * 60000))) return "invalid";
   const cafe = composition.composition.preset === "cafe";
   const table = cafe && !!seats;
   return inProjectTransaction(async client => {
@@ -202,38 +214,40 @@ export async function addBookingSlot(form: FormData, hasCatalog = false): Promis
     // within this project before checking both the table and the staff calendar.
     if (cafe) await client.query("select pg_advisory_xact_lock(hashtext(current_database()), hashtext('cafe-schedule'))");
     await client.query("select pg_advisory_xact_lock(hashtextextended('module-booking:' || $1, 0))", [staff]);
-    if (cafe) {
-      // Compare Russian names consistently even in projects with the C database locale.
-      const overlapping = await client.query<{ service: string }>(`
-        select existing.service from module_booking_slots as existing
-        left join module_booking_capacity as capacity on capacity.slot_id = existing.id
-        where starts_at < $1::timestamptz + make_interval(mins => $2::int)
-          and ends_at > $1::timestamptz and ($3::boolean or capacity.seats is not null)
-      `, [start, span, table]);
-      const name = tableName(serviceName);
-      if (overlapping.rows.some(row => tableName(row.service) === name)) return "overlap";
-    }
-    // The intervals are contiguous. Check the whole shift under the same lock,
-    // then insert every start together. A conflict must never leave half a day open.
+    // Validate the entire proposal while holding the same locks as a single shift.
+    // Check each interval separately so lunch and days off remain usable.
+    const windows = `with proposed as (
+      select day_start + make_interval(mins => step * $2::int +
+        case when step >= $4::int then $5::int else 0 end) as begins
+      from unnest($1::timestamptz[]) as days(day_start)
+      cross join generate_series(0, $3::int - 1) as series(step)
+    )`;
+    const args = [days, minutes, count, after, pause];
+    const overlaps = await client.query<{ service: string; same_staff: boolean; has_seats: boolean }>(`
+      ${windows}
+      select distinct existing.service, existing.staff_id = $6 as same_staff, capacity.seats is not null as has_seats
+      from module_booking_slots existing
+      left join module_booking_capacity capacity on capacity.slot_id = existing.id
+      where (existing.staff_id = $6 or $7::boolean)
+        and exists (select 1 from proposed where existing.starts_at < begins + make_interval(mins => $2::int)
+          and existing.ends_at > begins)
+    `, [...args, staff, cafe]);
+    const name = tableName(serviceName);
+    if (overlaps.rows.some(row => (row.same_staff && (!table || !row.has_seats)) ||
+        (cafe && (table || row.has_seats) && tableName(row.service) === name))) return "overlap";
+    const member = await client.query("select 1 from module_team where max_user_id = $1 and role in ('staff','admin') for share", [staff]);
+    if (!member.rowCount) return "invalid";
     const result = await client.query<{ id: string }>(`
+      ${windows}
       insert into module_booking_slots (service, staff_id, starts_at, ends_at, time_zone, price_minor)
-      select $1, $2, $3::timestamptz + make_interval(mins => step * $4::int),
-             $3::timestamptz + make_interval(mins => (step + 1) * $4::int), $5, $6
-      from generate_series(0, $8::int - 1) as series(step)
-      where $3::timestamptz > now()
-        and $3::timestamptz + make_interval(mins => ($8::int - 1) * $4::int) < now() + interval '180 days'
-        and exists (select 1 from module_team where max_user_id = $2 and role in ('staff', 'admin'))
-        and not exists (
-          select 1 from module_booking_slots as existing
-          left join module_booking_capacity as capacity on capacity.slot_id = existing.id
-          where starts_at < $3::timestamptz + make_interval(mins => $8::int * $4::int)
-            and ends_at > $3::timestamptz
-            and existing.staff_id = $2 and (not $7::boolean or capacity.seats is null)
-        )
+      select $6, $7, begins, begins + make_interval(mins => $2::int), $8, $9
+      from proposed where not exists (
+        select 1 from proposed where begins <= now() or begins >= now() + interval '180 days'
+      )
       returning id
-    `, [serviceName, staff, start, minutes, timeZone, price, table, count]);
+    `, [...args, serviceName, staff, timeZone, price]);
     if (!result.rows.length) return "overlap";
-    if (result.rows.length !== count) throw new Error("Incomplete booking schedule");
+    if (result.rows.length !== count * days.length) throw new Error("Incomplete booking schedule");
     if (table) {
       await client.query(`
         insert into module_booking_capacity (slot_id, seats)
@@ -249,26 +263,26 @@ const uuid = z.string().uuid();
 const changeAllowed = [paymentRequired && `and not ${paid}`, onlinePayment && `and not ${pending}`].filter(Boolean).join(" ");
 
 export async function movableBooking(actor: ModuleActor, id: string, db: Pick<typeof pool, "query"> = pool) {
-  if (actor.role !== "customer" || !uuid.safeParse(id).success) return undefined;
-  const result = await db.query<Move>(`
-    select slot.service, slot.price_minor, slot.starts_at, slot.ends_at, slot.time_zone, slot.staff_id, party.guests
+  if (actor.role === "staff" || !uuid.safeParse(id).success) return undefined;
+  const result = await db.query<Move & {customer_id:string}>(`
+    select booking.customer_id, slot.service, slot.price_minor, slot.starts_at, slot.ends_at, slot.time_zone, slot.staff_id, party.guests
     ${fromSlots}
     left join module_booking_parties as party on party.booking_id = booking.id
-    where booking.id = $1 and booking.customer_id = $2 and booking.status = 'booked'
+    where booking.id = $1 and ($3 = 'admin' or booking.customer_id = $2) and booking.status = 'booked'
       and slot.starts_at > now() ${changeAllowed}
-  `, [id, actor.id]);
+  `, [id, actor.id, actor.role]);
   return result.rows[0];
 }
 
 export async function moveBooking(actor: ModuleActor, id: string, target: string) {
-  if (actor.role !== "customer" || !uuid.safeParse(id).success || !uuid.safeParse(target).success) return "unchanged";
+  if (actor.role === "staff" || !uuid.safeParse(id).success || !uuid.safeParse(target).success) return "unchanged";
   return inProjectTransaction(async client => {
     // Settlement takes the same row lock. Check payment state in the next
     // statement, after any concurrent settlement has become visible.
-    await client.query("select id from module_bookings where id = $1 and customer_id = $2 for update", [id, actor.id]);
+    await client.query("select id from module_bookings where id = $1 and ($3 = 'admin' or customer_id = $2) for update", [id, actor.id, actor.role]);
     const source = await movableBooking(actor, id, client);
     if (!source) return "unchanged";
-    const inserted = await insertReservation(client, actor.id, target, source.guests, source);
+    const inserted = await insertReservation(client, source.customer_id, target, source.guests, source);
     if (!inserted) return "unavailable";
     await client.query("update module_bookings set status = 'cancelled' where id = $1", [id]);
     return "moved";
@@ -277,6 +291,9 @@ export async function moveBooking(actor: ModuleActor, id: string, target: string
 
 async function insertReservation(db: Pick<typeof pool, "query">, customer: string, slotId: string,
   guests: number | null, move?: Move) {
+  // A concurrent closure takes the same lock. Read availability in a fresh
+  // statement after it commits, including when moving an existing booking.
+  await db.query("select id from module_booking_slots where id = $1 for update", [slotId]);
   // One statement commits the reservation and the party together. Old slots
   // have no capacity row and continue to accept bookings without a party.
   const result = await db.query(`
@@ -284,7 +301,7 @@ async function insertReservation(db: Pick<typeof pool, "query">, customer: strin
       insert into module_bookings (slot_id, customer_id)
       select slot.id, $2 from module_booking_slots as slot
       left join module_booking_capacity as capacity on capacity.slot_id = slot.id
-      where slot.id = $1 and starts_at > now() and ${sameTerms(4)}
+      where slot.id = $1 and starts_at > now() and ${openSlot} and ${sameTerms(4)}
         and ((capacity.seats is null and $3::integer is null) or $3::integer between 1 and capacity.seats)
         and exists (select 1 from module_team where max_user_id = slot.staff_id)
       on conflict do nothing returning id
@@ -302,7 +319,7 @@ export async function reserveSlot(actor: ModuleActor, value: FormDataEntryValue 
   const slot = uuid.safeParse(value);
   if (!slot.success) return "invalid";
   if (party !== null && (typeof party !== "string" || !/^[1-9]\d{0,2}$/.test(party))) return "invalid";
-  const inserted = await insertReservation(pool, actor.id, slot.data, party === null ? null : Number(party));
+  const inserted = await inProjectTransaction(client => insertReservation(client, actor.id, slot.data, party === null ? null : Number(party)));
   if (inserted) return "booked";
   const ownBooking = await pool.query(`
     select 1 from module_bookings as booking join module_booking_slots as slot on slot.id = booking.slot_id
@@ -341,5 +358,39 @@ export async function updateBooking(actor: ModuleActor, value: FormDataEntryValu
       where booking.id = $1 and slot.id = booking.slot_id and booking.status = 'booked' and ${allowed}
     `, [booking.data, actor.id, actor.role, cancel ? "cancelled" : "completed"]);
     return result.rowCount === 1 ? "updated" : "unavailable";
+  });
+}
+
+export async function setScheduleAccess(actor: ModuleActor, form: FormData) {
+  if (actor.role !== "admin") return "unchanged";
+  const action = form.get("access");
+  if (action !== "close" && action !== "reopen") return "invalid";
+  const slot = form.get("target");
+  const staff = form.get("staff");
+  const first = form.get("first");
+  const last = form.get("last");
+  const date = z.string().date();
+  if (slot !== null ? !uuid.safeParse(slot).success :
+    typeof staff !== "string" || !/^[1-9]\d{0,19}$/.test(staff) || !date.safeParse(first).success ||
+    !date.safeParse(last).success || String(last) < String(first)) return "invalid";
+  return inProjectTransaction(async client => {
+    const rows = await client.query<{ id: string }>(`
+      select slot.id from module_booking_slots slot
+      where slot.starts_at > now() and (${slot !== null ? "slot.id = $1" :
+        `slot.staff_id = $1 and ${localDay} between $2 and $3`})
+      order by slot.id for update
+    `, slot !== null ? [slot] : [staff, first, last]);
+    if (!rows.rowCount) return "noTime";
+    const ids = rows.rows.map(row => row.id);
+    if (action === "reopen") {
+      // Only reopen the selected interval. Never clear unrelated exceptions
+      // when a manager returns from leave.
+      if (slot === null) return "invalid";
+      const changed = await client.query("delete from module_booking_closures where slot_id = $1", [slot]);
+      return changed.rowCount ? "reopened" : "unchanged";
+    }
+    await client.query("insert into module_booking_closures(slot_id) select unnest($1::uuid[]) on conflict do nothing", [ids]);
+    const visits = await client.query("select 1 from module_bookings where slot_id = any($1::uuid[]) and status = 'booked' limit 1", [ids]);
+    return visits.rowCount ? "closedVisits" : "closed";
   });
 }

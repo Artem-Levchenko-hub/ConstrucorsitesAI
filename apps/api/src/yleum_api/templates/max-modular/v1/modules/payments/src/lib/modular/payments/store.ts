@@ -18,6 +18,9 @@ type Payment = {
   method: "cash" | "terminal" | "online" | null;
   confirmed_at: Date | null;
   online_pending: boolean;
+  cash_total: string;
+  terminal_total: string;
+  online_total: string;
 };
 
 const orders = `select 'order'::text as kind, o.id as subject, null::uuid as slot_id, null::text as visit, false as completed, true as recent,
@@ -37,18 +40,32 @@ const bookings = `select 'booking'::text as kind, b.id as subject, s.id as slot_
 
 export type PaymentTarget = Pick<Payment, "kind" | "subject">;
 
-export async function listPayments(actor: ModuleActor, sources: PaymentSources, filter: PaymentFilter, online: boolean, target?: PaymentTarget, offset = 0, limit = 60): Promise<Payment[]> {
+export type Journal = { number?:string; method?:string; day?:string };
+export async function listPayments(actor: ModuleActor, sources: PaymentSources, filter: PaymentFilter, online: boolean, target?: PaymentTarget, offset = 0, limit = 60, journal: Journal = {}): Promise<Payment[]> {
+  const {number = "", method = "", day = ""} = journal;
+  if ((day && (!z.string().date().safeParse(day).success || day.startsWith("0000"))) ||
+      !/^[0-9a-f-]{0,36}$/i.test(number) || !["","cash","terminal","online","pending"].includes(method)) return [];
   if (target && !z.string().uuid().safeParse(target.subject).success) return [];
   const queries = [sources.hasOrders ? orders : "", sources.hasBookings ? bookings : ""].filter(Boolean);
   if (!queries.length) return [];
   const pending = online ? `exists (select 1 from module_online_payments as online
     where online.kind = payable.kind and online.subject_id = payable.subject and online.state <> 'canceled')` : "false";
   return (await pool.query<Payment>(`
-    select payable.*, ${pending} as online_pending from (${queries.join(" union all ")}) as payable
+    with scoped as (
+      select payable.*, ${pending} as online_pending from (${queries.join(" union all ")}) as payable
+    )
+    select scoped.*,
+      coalesce(sum(amount::bigint) filter(where method='cash') over (),0)::text as cash_total,
+      coalesce(sum(amount::bigint) filter(where method='terminal') over (),0)::text as terminal_total,
+      coalesce(sum(amount::bigint) filter(where method='online') over (),0)::text as online_total
+    from scoped
     where ($3 = 'all' or ($3 = 'paid' and method is not null) or ($3 = 'unpaid' and method is null))
       and ($4::uuid is null or (subject = $4 and kind = $5))
+      and starts_with(subject::text,lower($8))
+      and ($9 = '' or method = $9 or ($9 = 'pending' and method is null and online_pending))
+      and ($10 = '' or (coalesce(confirmed_at,created) at time zone 'Europe/Moscow')::date = nullif($10,'')::date)
     order by coalesce(confirmed_at, created) desc, subject limit $6 offset $7
-  `, [actor.id, actor.role, filter, target?.subject ?? null, target?.kind ?? null, limit, offset])).rows;
+  `, [actor.id, actor.role, filter, target?.subject ?? null, target?.kind ?? null, limit, offset, number, method, day])).rows;
 }
 
 const receipt = z.object({ subject: z.string().uuid(), kind: z.enum(["order", "booking"]), method: z.enum(["cash", "terminal"]) });

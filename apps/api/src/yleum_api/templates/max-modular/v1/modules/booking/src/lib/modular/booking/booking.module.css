@@ -173,3 +173,25 @@ div.home > a small { color: inherit; }
 .releasedVisit { display: grid; gap: 5px; padding-block: 15px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .releasedVisit strong { font-size: 1.08rem; }
 .releasedVisit small { color: var(--muted); }
+
+button.toggle[aria-expanded] { margin-block: 10px; background: var(--paper); color: var(--module-accent); }
+output.interval { margin-block: 14px; padding: 14px; background: var(--paper); border-inline-start: 3px solid var(--module-accent); }
+.toggle, .week button {
+  min-height: 44px;
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.week { display: grid; gap: 12px; min-width: 0; padding: 0; border: 0; margin: 0; }
+.week legend { padding: 0; margin-bottom: 6px; font-weight: 650; }
+.week > div { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 3px; }
+.week button[aria-pressed] { justify-self: stretch; min-width: 0; width: 100%; padding-inline: 0; }
+.week button[aria-pressed="false"] { background: var(--paper); color: var(--ink); }
+.week button[aria-pressed="true"] { background: var(--module-accent); color: var(--module-on-accent, white); }
+.week button:disabled { cursor: default; opacity: 1; }
+.exception { padding: 10px 12px; border-left: 3px solid var(--module-accent); background: var(--paper); }

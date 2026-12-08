@@ -67,4 +67,12 @@ MODULE_PACKAGES = {
         "b1d0728ca9d63e2166a1b207dd647a0e271460971a6fabb7c89510c541ca32d3",
         ("module_catalog_kind",),
     ),
+    "drizzle/0170_module_team_profiles.sql": (
+        "1b8d18c937e16174d7bf3a017e717556e561b799bc55ce05b5b58a598aeb2cdc",
+        ("module_team_profiles",),
+    ),
+    "drizzle/0171_module_booking_closures.sql": (
+        "7f2332ef2f01ffc2bfaba4ede72cd995257cbc70f8834cf521628e025b841a92",
+        ("module_booking_closures",),
+    ),
 }
