@@ -50,9 +50,11 @@ const bundle = `(() => {
  const cache = {};
  function require(name) {
   if (name === "react") return window.React;
+  if (name === "react-dom") return window.ReactDOM;
   if (name === "next/dynamic") return () => window.maxUILibrary.MaxUI;
   if (name === "@/components/YleumCompliance") return {YleumCompliance:()=>null};
   const path = name.startsWith("@/") ? name.slice(2) : name;
+  if (!Object.hasOwn(factories, path)) throw new Error("Missing provider fixture dependency: "+name);
   if (!cache[path]) { cache[path]={exports:{}}; factories[path](cache[path],cache[path].exports,require); }
   return cache[path].exports;
  }
