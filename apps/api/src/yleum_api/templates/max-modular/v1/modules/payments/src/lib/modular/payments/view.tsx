@@ -33,14 +33,17 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
   const filter: PaymentFilter = filters.find(([value]) => value === query.filter)?.[0] ?? (actor.role === "admin" ? "all" : "unpaid");
   const target: PaymentTarget | undefined = typeof query.subject === "string" && (query.kind === "order" || query.kind === "booking")
     ? { kind: query.kind, subject: query.subject } : undefined;
-  const rows = await listPayments(actor, sources, target ? "all" : filter, Boolean(OnlineControl), target);
+  const page = !target && typeof query.page === "string" && /^[1-9]\d{0,6}$/.test(query.page) ? Number(query.page) : 1;
+  const size = 25;
+  const result = await listPayments(actor, sources, target ? "all" : filter, Boolean(OnlineControl), target, (page - 1) * size, size + 1);
+  const rows = result.slice(0, size);
+  const pageLink = (n: number) => sectionHref("payments", { filter, page: String(n) });
   const orders = installed.install_order.includes("orders") ? "orders" : "cart";
   const status = typeof query.payment === "string" && Object.hasOwn(feedback, query.payment) ? feedback[query.payment] : undefined;
   return <section className={styles.section} aria-labelledby="payments-title">
     <h2 id="payments-title">{labels[actor.role]}</h2>
-    {target ? <Link className={styles.secondary} prefetch={false} href={target.kind === "order"
-      ? sectionHref(orders, { order: target.subject }) : sectionHref("booking", { filter: actor.role === "customer" ? "mine" : "schedule" })}>
-      {target.kind === "order" ? "К заказу" : "К записям"}
+    {target ? <Link className={styles.secondary} prefetch={false} href={sectionHref("payments", { filter: "all" })}>
+      Все платежи
     </Link> : <WorkflowFilters section="payments" parameter="filter" current={filter} options={filters} label="Статус оплаты" />}
     {status && <p role="status">{status}</p>}
     {!rows.length && <p className={styles.empty}>{target ? "Этот счёт недоступен. Проверьте статус в приложении." : filter === "unpaid" ? "Сейчас нет счетов к оплате."
@@ -51,6 +54,13 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
           {row.method ? "Оплачено" : row.online_pending ? "Ждём подтверждения" : "К оплате"}
         </WorkStatus>
       </header>
+      {row.visit && <p>Визит · {row.visit} по местному времени</p>}
+      {row.kind === "order" ? <Link className={styles.scheduleLink} prefetch={false}
+        href={sectionHref(orders, { order: row.subject })}>Состав заказа</Link>
+        : row.slot_id && row.recent && <Link className={styles.scheduleLink} prefetch={false}
+          href={sectionHref("booking", {
+            filter: actor.role === "customer" ? "mine" : row.completed ? "completed" : "schedule", focus: row.slot_id,
+          })}>Открыть запись</Link>}
       <p className={styles.summaryLine}><span>{row.method ? methods[row.method] : "Сумма"}</span><strong>{rubles.format(Number(row.amount) / 100)}</strong></p>
       {row.confirmed_at && <time dateTime={row.confirmed_at.toISOString()}>{paymentDate.format(row.confirmed_at)}</time>}
       {row.method ? (row.method === "online" && actor.role === "customer" && OnlineControl
@@ -65,5 +75,9 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
             <button type="submit">Подтвердить получение {rubles.format(Number(row.amount) / 100)}</button>
           </form>}
     </li>)}</ul>
+    {(page > 1 || result.length > size) && <nav className={styles.pagination} aria-label="Страницы платежей">
+      {page > 1 && <Link href={pageLink(page - 1)} prefetch={false}>Новее</Link>}
+      {result.length > size && <Link href={pageLink(page + 1)} prefetch={false}>Раньше</Link>}
+    </nav>}
   </section>;
 }

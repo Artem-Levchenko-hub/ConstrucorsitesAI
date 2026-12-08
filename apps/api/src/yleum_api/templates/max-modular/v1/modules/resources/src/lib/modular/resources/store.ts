@@ -106,7 +106,7 @@ export async function addResource(actor: ModuleActor, form: FormData): Promise<"
   return "added";
 }
 
-async function quote(input: Selection, resource: Resource, days: number, client?: PoolClient): Promise<ResourceQuote> {
+async function peakReserved(resourceId: string, start: string, end: string, client?: PoolClient) {
   // Net starts/returns on the same day before taking the running peak.
   // Intersecting reservations can occupy different days of the requested stay.
   const { rows } = await (client ?? pool).query<{ occupied: number }>(`
@@ -121,8 +121,28 @@ async function quote(input: Selection, resource: Resource, days: number, client?
         and reservation.starts_on < $3::date and reservation.ends_on > $2::date
       group by event.day
     ) as daily_totals
-  `, [resource.id, input.start, input.end]);
-  const remaining = Math.max(0, resource.quantity - rows[0].occupied);
+  `, [resourceId, start, end]);
+  return rows[0].occupied;
+}
+
+export async function reviseResource(actor: ModuleActor, form: FormData) {
+  if (actor.role !== "admin") return "forbidden";
+  const parsed = z.object({ id, quantity, price: money, previous: z.string().max(40) }).safeParse(Object.fromEntries(form));
+  if (!parsed.success) return "invalid";
+  const input = parsed.data;
+  return inProjectTransaction(async client => {
+    const current = await findResource(input.id, client);
+    if (!current || input.previous !== `${current.quantity}:${current.unit_price_minor}`) return "stale";
+    if (input.quantity < current.quantity &&
+        await peakReserved(input.id, current.today, "infinity", client) > input.quantity) return "occupied";
+    await client.query("update module_resources set quantity=$2, unit_price_minor=$3 where id=$1",
+      [input.id, input.quantity, input.price]);
+    return "updated";
+  });
+}
+
+async function quote(input: Selection, resource: Resource, days: number, client?: PoolClient): Promise<ResourceQuote> {
+  const remaining = Math.max(0, resource.quantity - await peakReserved(resource.id, input.start, input.end, client));
   return {
     status: remaining >= input.quantity ? "available" : "unavailable",
     days, remaining, totalMinor: days * input.quantity * resource.unit_price_minor,

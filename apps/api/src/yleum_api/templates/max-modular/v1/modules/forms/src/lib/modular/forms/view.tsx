@@ -5,13 +5,14 @@ import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
 import { WorkStatus } from "@/lib/modular/workflow";
 import {
-  createCleaningForm, formsCalculatorInstalled, formsRequestsInstalled, listFormDefinitions,
-  listOwnFormQuotes, listOwnFormSubmissions, loadFormDefinition, loadOwnFormSubmissionDetail, saveFormDefinition, saveFormSubmission,
+  formsCalculatorInstalled, formsRequestsInstalled, listFormDefinitions,
+  documentsInstalled, tasksInstalled, submissionHistory, loadFormDefinition, loadOwnFormSubmissionDetail, saveFormDefinition, saveFormSubmission,
   sendFormRequest, type FormRecord, type FormSubmissionView, type FormsScreen,
 } from "./store";
-import { hasFormPricing, requestStatusLabels, type FormAnswer, type FormRequestStatus } from "./model";
+import plan from "@/lib/modular/composition.json";
+import { cleaningStarter, hasFormPricing, requestStatusLabels, type FormAnswer, type FormRequestStatus } from "./model";
 import { FormEditor } from "./editor";
-import { RespondForm, type FormResponseResult } from "./respond";
+import { Consultation, DownloadAnswer, RespondForm, type FormResponseResult } from "./respond";
 import styles from "@/app/module-app.module.css";
 import ui from "./forms.module.css";
 
@@ -25,14 +26,6 @@ async function saveConfiguration(id: string, version: number, draft: unknown) {
   if (result === "saved") return { href: sectionHref("forms", { edit: id, done: "saved" }) };
   if (result === "changed") return { message: "Форма уже изменилась. Откройте её заново перед сохранением." };
   return { message: "Проверьте название, цены и условия. В каждом списке должно быть от 1 до 12 разных вариантов." };
-}
-
-async function addCleaningStarter() {
-  "use server";
-  const actor = await resolveModuleActor();
-  if (actor?.role !== "admin") redirect(sectionHref("forms"));
-  const id = await createCleaningForm(actor);
-  redirect(sectionHref("forms", id ? { edit: id } : { done: "unavailable" }));
 }
 
 async function submitResponse(screen: FormsScreen, id: string, version: number, expectedActor: string, form: FormData): Promise<FormResponseResult> {
@@ -57,21 +50,42 @@ async function sendRequest(screen: FormsScreen, submissionId: string) {
   redirect(sectionHref(screen, { response: submissionId, done: sent ? "sent" : "unavailable" }));
 }
 
-function emptyDefinition(): FormRecord {
-  return {
+const preset = plan.composition.preset;
+const exampleName = preset === "cafe" ? "Заявка на мероприятие"
+  : preset === "beauty" ? "Консультация перед записью" : "Уборка квартиры";
+
+function newDefinition(example: boolean): FormRecord {
+  const draft: FormRecord = {
     id: randomUUID(), revision: 0, title: "", description: "", published: false, acceptsRequests: false,
     basePriceMinor: null,
     fields: [{ id: randomUUID(), label: "", kind: "text", required: true, options: [], priceMinor: null, showWhen: null }],
+  };
+  if (!example) return draft;
+  if (preset !== "beauty" && preset !== "cafe") {
+    return { ...draft, ...cleaningStarter(formsCalculatorInstalled, formsRequestsInstalled), published: false };
+  }
+  const field = (label: string, required = true): FormRecord["fields"][number] => ({
+    ...draft.fields[0], id: randomUUID(), label, required,
+  });
+  const gathering = preset === "cafe";
+  return {
+    ...draft, title: exampleName, acceptsRequests: formsRequestsInstalled,
+    description: gathering ? "Расскажите о встрече. Дату и меню согласуем отдельно." : "Расскажите, какую услугу вы хотите. Время визита выбирается отдельно.",
+    fields: gathering ? [
+      { ...field("Сколько будет гостей?"), kind: "number", priceMinor: formsCalculatorInstalled ? 150000 : null },
+      field("Желаемая дата и время"), field("Пожелания к меню", false),
+    ] : [field("Какая услуга вас интересует?"), field("Что важно учесть?", false)],
   };
 }
 
 async function AdminForms({ actor, query }: ModuleViewProps) {
   const edit = typeof query.edit === "string" ? query.edit : "";
   if (edit) {
-    const form = edit === "new" ? emptyDefinition() : await loadFormDefinition(actor, edit);
+    const form = edit === "new" ? newDefinition(query.example === "1") : await loadFormDefinition(actor, edit);
     return <section className={`${styles.section} ${ui.work}`}>
       <a className={styles.scheduleLink} href={sectionHref("forms")}>Все формы</a>
       <h2>{edit === "new" ? "Новая форма" : "Настройка формы"}</h2>
+      {edit === "new" && query.example === "1" && <p>Это пример. Проверьте вопросы и условия перед публикацией. Пока клиенты его не видят.</p>}
       {query.done === "saved" && <p role="status">Форма сохранена.</p>}
       {form ? <div className={styles.item}>
         <FormEditor key={`${form.id}:${form.revision}`} form={form} calculator={formsCalculatorInstalled} requests={formsRequestsInstalled}
@@ -84,9 +98,9 @@ async function AdminForms({ actor, query }: ModuleViewProps) {
     <h2>Управление формами</h2>
     <div className={styles.heroActions}>
       <a className={styles.primary} href={sectionHref("forms", { edit: "new" })}>Новая форма</a>
-      <form action={addCleaningStarter}><button className={styles.secondary} type="submit">Добавить готовую форму уборки</button></form>
+      <a className={styles.secondary} href={sectionHref("forms", { edit: "new", example: "1" })}>Взять за основу «{exampleName}»</a>
     </div>
-    {query.done === "unavailable" && <p role="alert" className={ui.error}>Не удалось открыть форму уборки.</p>}
+
     {forms.length ? <ul className={`${styles.list} ${ui.space}`}>
       {forms.map(form => <li className={styles.item} key={form.id}>
         <div className={styles.itemHeader}>
@@ -108,6 +122,16 @@ export function FormAnswers({ answers }: { answers: FormAnswer[] }) {
 export function FormRequestBadge({ status }: { status: FormRequestStatus }) {
   const tone = status === "completed" ? "done" : status === "cancelled" ? "neutral" : "active";
   return <WorkStatus tone={tone}>{requestStatusLabels[status]}</WorkStatus>;
+}
+
+export function HistoryPages({ screen, page, more }: {
+  screen: FormsScreen | "requests" | "documents" | "ai_tasks"; page: number; more: boolean;
+}) {
+  const link = (n: number) => sectionHref(screen, { view: "history", page: String(n) });
+  return page > 1 || more ? <nav className={styles.pagination} aria-label="Страницы истории">
+    {page > 1 && <a className={styles.secondary} href={link(page - 1)}>Новее</a>}
+    {more && <a className={styles.secondary} href={link(page + 1)}>Раньше</a>}
+  </nav> : null;
 }
 
 export function SubmissionDate({ date }: { date: Date }) {
@@ -156,7 +180,12 @@ async function ResponseDetail({ actor, screen, response, done }: Pick<ModuleView
         {formsRequestsInstalled && result.acceptsRequests && !result.status && <form className={styles.form} action={sendRequest.bind(null, screen, result.id)}>
           <button type="submit">Отправить заявку</button>
         </form>}
+        <div className={styles.heroActions}>
+        {tasksInstalled && <a className={styles.scheduleLink}
+          href={sectionHref("ai_tasks", { response: result.id })}>Результат ИИ по этой анкете</a>}
+        {documentsInstalled && <DownloadAnswer id={result.id} />}
         {result.status && <a className={styles.scheduleLink} href={sectionHref("requests")}>Мои заявки</a>}
+        </div>
       </article>
     </>}
   </section>;
@@ -177,7 +206,7 @@ export async function CustomerForms({ actor, query, screen }: ModuleViewProps & 
       {query.done === "invalid" && <p role="alert" className={ui.error}>Проверьте ответы и отправьте форму ещё раз.</p>}
       {form && (!calculator || priced) ? <article className={styles.item}>
         {form.description && <p>{form.description}</p>}
-        <RespondForm key={`${form.id}:${form.revision}`} fields={form.fields} priced={priced} submissionKey={randomUUID()}
+        <RespondForm key={`${form.id}:${form.revision}`} definition={form} priced={priced} submissionKey={randomUUID()}
           submitAction={submitResponse.bind(null, screen, form.id, form.revision, actor.id)}
           fallbackAction={submitResponseFallback.bind(null, screen, form.id, form.revision, actor.id)} />
       </article> : <div className={styles.empty}>Эта форма сейчас недоступна.</div>}
@@ -185,14 +214,15 @@ export async function CustomerForms({ actor, query, screen }: ModuleViewProps & 
   }
 
   const history = query.view === "history";
-  const submissions = history ? await (calculator ? listOwnFormQuotes(actor) : listOwnFormSubmissions(actor)) : [];
+  const archive = history ? await submissionHistory(actor, screen, query.page) : null;
   const forms = history ? [] : (await listFormDefinitions(actor)).filter(form => !calculator || hasFormPricing(form));
   const title = screenTitles[screen];
   return <section className={`${styles.section} ${ui.work}`}>
     {history && <h2>{historyTitle}</h2>}
     <a className={styles.scheduleLink} href={sectionHref(screen, history ? {} : { view: "history" })}>{history ? title : historyTitle}</a>
-    {history && (submissions.length ? <SubmissionList submissions={submissions} screen={screen} /> :
+    {archive && (archive.entries.length ? <SubmissionList submissions={archive.entries} screen={screen} /> :
       <div className={styles.empty}>{calculator ? "Сохранённых расчётов пока нет." : "Сохранённых ответов пока нет."}</div>)}
+    {archive && <HistoryPages screen={screen} {...archive} />}
     {!history && (forms.length ? <ul className={styles.list}>
       {forms.map(form => <li className={styles.item} key={form.id}>
         <h3><a className={styles.productLink} href={sectionHref(screen, { form: form.id })}>{form.title}</a></h3>
@@ -202,11 +232,28 @@ export async function CustomerForms({ actor, query, screen }: ModuleViewProps & 
   </section>;
 }
 
-export function FormsSection(props: ModuleViewProps) {
-  if (props.actor.role === "admin") return <AdminForms {...props} />;
-  if (props.actor.role === "customer") return <CustomerForms {...props} screen="forms" />;
+export async function TeamForms({ actor, query, screen }: ModuleViewProps & { screen: FormsScreen }) {
+  const calculator = screen === "calculator";
+  const forms = (await listFormDefinitions(actor)).filter(form => !calculator || hasFormPricing(form));
+  const selected = forms.find(form => form.id === query.form);
   return <section className={styles.section}>
-    <div className={styles.empty}>Формы для клиентов настраивает администратор.</div>
+    <h2>{selected?.title ?? (calculator ? "Рассчитать стоимость" : "Анкеты для консультации")}</h2>
+    {selected ? <>
+      <a className={styles.scheduleLink} href={sectionHref(screen)}>К списку</a>
+      {selected.description && <p>{selected.description}</p>}
+      <Consultation key={selected.id} definition={selected} priced={formsCalculatorInstalled && hasFormPricing(selected)} />
+    </> : forms.length ? <ul className={styles.list}>
+      {forms.map(form => <li className={styles.item} key={form.id}>
+        <a className={styles.productLink} href={sectionHref(screen, { form: form.id })}>{form.title}</a>
+        {!form.published && <small>Черновик</small>}
+      </li>)}
+    </ul> : <p>{calculator ? "Пока нет анкет с ценами." : "Пока нет опубликованных анкет."}</p>}
+    {actor.role === "admin" && <a className={styles.scheduleLink} href={sectionHref("forms")}>Настроить анкеты и цены</a>}
     {formsRequestsInstalled && <a className={styles.scheduleLink} href={sectionHref("requests")}>Открыть заявки</a>}
   </section>;
+}
+
+export function FormsSection(props: ModuleViewProps) {
+  if (props.actor.role === "admin") return <AdminForms {...props} />;
+  return props.actor.role === "customer" ? <CustomerForms {...props} screen="forms" /> : <TeamForms {...props} screen="forms" />;
 }

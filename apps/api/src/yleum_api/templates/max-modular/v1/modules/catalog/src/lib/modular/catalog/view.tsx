@@ -189,8 +189,8 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
       </div><Editor label="Изменить" title={item.name}><EditCatalogItem item={item} /></Editor></> : <>
         <div><h3>{role === "customer" ? <Link className={styles.productLink}
           href={sectionHref("catalog", { ...detailQuery, item: item.id })} prefetch={false}>
-          <ProductPhoto src={item.photo} /><span>{item.name}</span><ChevronRight aria-hidden="true" size={16} />
-        </Link> : item.name}</h3>{item.description && <p>{item.description}</p>}</div>
+          <ProductPhoto src={item.photo} /><span>{item.name}{item.description && <small>{item.description}</small>}</span><ChevronRight aria-hidden="true" size={16} />
+        </Link> : item.name}</h3>{role !== "customer" && item.description && <p>{item.description}</p>}</div>
         <div className={styles.values}>
           <strong>{rubles.format(item.price_minor / 100)}</strong>
           {role === "staff" && <WorkStatus tone={item.visible && item.in_stock > 0 ? "done" : "neutral"}>{item.visible ? item.service ? "По записи" : `${item.in_stock} шт.` : "Скрыт"}</WorkStatus>}

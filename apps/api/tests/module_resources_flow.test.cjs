@@ -93,6 +93,15 @@ test("resource reservation add-on runs against its own migrations", {
       assert.equal(owned.ends_on, terms.end);
       assert.equal(owned.time_zone, "Europe/Moscow");
       assert.equal(owned.status, "booked");
+      const revise = (actor, quantity) => api.reviseResource(actor, form({
+        id: resource.id, quantity, previous: "3:12005", price: "150",
+      }));
+      assert.equal(await revise(visitor, 3), "forbidden");
+      assert.equal(await revise(owner, 1), "occupied");
+      assert.equal(await revise(owner, 2), "updated");
+      assert.equal(await revise(owner, 3), "stale");
+      assert.equal((await api.loadOwnedReservation(visitor, saved.id)).unit_price_minor, 12005);
+      assert.equal((await api.quoteResource(selection(resource, 6, 7))).totalMinor, 15000);
       assert.equal(await api.loadOwnedReservation(other, saved.id), null);
       assert.equal(await api.loadOwnedReservation(owner, saved.id), null);
       assert.deepEqual(await api.listResourceReservations(other, "all"), []);

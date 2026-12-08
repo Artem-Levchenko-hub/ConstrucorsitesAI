@@ -1,21 +1,27 @@
-import Link from "next/link";
+import { DownloadAnswer } from "@/lib/modular/forms/respond";
 import styles from "@/app/module-app.module.css";
 import type { ModuleViewProps } from "@/lib/modular/actor";
-import { listOwnFormSubmissions } from "@/lib/modular/forms/store";
+import { rubles } from "@/lib/modular/money";
+import { submissionHistory } from "@/lib/modular/forms/store";
+import { HistoryPages, SubmissionDate } from "@/lib/modular/forms/view";
 import { sectionHref } from "@/lib/modular/navigation";
 
-export async function DocumentsSection({ actor }: ModuleViewProps) {
-  const entries = await listOwnFormSubmissions(actor);
+export async function DocumentsSection({ actor, query }: ModuleViewProps) {
+  const archive = await submissionHistory(actor, "documents", query.page);
   return <section className={styles.section} aria-labelledby="documents-title">
     <h2 id="documents-title">Документы</h2>
-    {!entries.length ? <div className={styles.empty}>
-      <p>Заполните анкету, чтобы сохранить ответы и скачать PDF.</p>
-      <Link href={sectionHref("forms")}>Открыть анкеты</Link>
-    </div> : <ul>
-      {entries.map(entry => <li key={entry.id}>
-        <p><strong>{entry.title}</strong> · {entry.createdAt.toLocaleDateString("ru-RU", { timeZone: "UTC" })}</p>
-        <a href={`/api/modules/documents?submission=${encodeURIComponent(entry.id)}`} download>Скачать PDF</a>
+    {!archive.entries.length ? <div className={styles.empty}>
+      <p>{actor.role === "customer" ? "Заполните анкету, чтобы сохранить ответы и скачать PDF."
+        : "Клиенты скачивают PDF из своих сохранённых ответов. Здесь видны только ваши личные документы."}</p>
+      <a className={styles.scheduleLink} href={sectionHref("forms")}>Открыть анкеты</a>
+    </div> : <ul className={styles.list}>
+      {archive.entries.map(entry => <li className={styles.item} key={entry.id}>
+        <h3>{entry.title}</h3>
+        <SubmissionDate date={entry.createdAt} />
+        {entry.quoteMinor !== null && <p>{rubles.format(entry.quoteMinor / 100)}</p>}
+        <DownloadAnswer id={entry.id} />
       </li>)}
     </ul>}
+    <HistoryPages screen="documents" {...archive} />
   </section>;
 }

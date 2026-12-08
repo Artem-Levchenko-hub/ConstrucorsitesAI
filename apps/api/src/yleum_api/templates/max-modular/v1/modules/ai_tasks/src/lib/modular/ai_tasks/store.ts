@@ -35,11 +35,11 @@ export async function saveTaskSettings(actor: ModuleActor, form: FormData) {
   return true;
 }
 
-export async function ownTaskRuns(actor: ModuleActor) {
+export async function ownTaskRuns(actor: ModuleActor, ids: string[]) {
   const { rows } = await pool.query<Pick<TaskRun, "submission_id" | "title" | "answer">>(`
     select submission_id, title, answer from module_ai_task_runs
-    where actor_id = $1 order by created_at desc limit 100
-  `, [actor.id]);
+    where actor_id = $1 and submission_id = any($2::uuid[])
+  `, [actor.id, ids]);
   return new Map(rows.map(row => [row.submission_id, row]));
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import styles from "@/app/module-app.module.css";
 
 type Turn = { role: "user" | "assistant"; content: string };
@@ -21,6 +21,11 @@ export function AssistantChat({ actor }: { actor: string }) {
   const [failure, setFailure] = useState<ChatFailure>();
   const [retry, setRetry] = useState<Attempt>();
   const sending = useRef(false);
+  const latest = useRef<HTMLLIElement>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  useEffect(() => {
+    latest.current?.scrollIntoView({ block: "start" });
+  }, [history]);
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -70,6 +75,7 @@ export function AssistantChat({ actor }: { actor: string }) {
 
   function reset() {
     if (sending.current) return;
+    setConfirmReset(false);
     setHistory([]);
     setMessage("");
     setRetry(undefined);
@@ -80,17 +86,24 @@ export function AssistantChat({ actor }: { actor: string }) {
   return <div className={styles.chat}>
     {history.length > 0 ? <>
       <div className={styles.chatTools}>
-        <button type="button" className={styles.secondary} disabled={pending} onClick={reset}>Новый диалог</button>
+        {confirmReset ? <div>
+          <p>Начать новый диалог? Текущая переписка исчезнет с экрана.</p>
+          <div className={styles.heroActions}>
+            <button type="button" className={styles.secondary} onClick={() => setConfirmReset(false)}>Остаться</button>
+            <button type="button" disabled={pending} onClick={reset}>Начать заново</button>
+          </div>
+        </div> : <button type="button" className={styles.secondary} disabled={pending} onClick={() => setConfirmReset(true)}>Новый диалог</button>}
       </div>
       <ol className={styles.transcript} aria-label="Диалог с помощником" aria-live="polite">
-      {history.map((turn, index) => <li key={index} className={styles.chatTurn} data-speaker={turn.role}>
+      {history.map((turn, index) => <li key={index} ref={index === history.length - 1 ? latest : undefined} className={styles.chatTurn} data-speaker={turn.role}>
         <strong>{turn.role === "assistant" ? "Помощник" : "Вы"}</strong>
         <p className={styles.chatText}>{turn.content}</p>
       </li>)}
       </ol>
     </> : <div className={styles.chatIntro}>
       <strong>Чем помочь?</strong>
-      <button className={styles.secondary} type="button" onClick={() => setMessage("Что вы умеете и с чего начать?")}>Что умеет помощник?</button>
+      <p>Переписка доступна, пока открыт этот экран. Сохраните важные ответы перед выходом.</p>
+      <button className={styles.secondary} type="button" disabled={pending || Boolean(message.trim())} onClick={() => setMessage("Что вы умеете и с чего начать?")}>Что умеет помощник?</button>
     </div>}
     <form className={styles.form} onSubmit={send}>
       <label>Сообщение<textarea value={message} onChange={event => { setMessage(event.target.value); setFailure(undefined); }}

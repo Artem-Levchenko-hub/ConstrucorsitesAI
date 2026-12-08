@@ -5,7 +5,7 @@ import composition from "@/lib/modular/composition.json";
 import { money } from "@/lib/modular/money";
 import { inProjectTransaction } from "@/lib/modular/transaction";
 import {
-  cleaningStarter, conditionChoices, evaluateForm, formFieldKinds, formRequestStatuses, hasFormPricing,
+  conditionChoices, evaluateForm, formFieldKinds, formRequestStatuses, hasFormPricing,
   maxFormFields, maxFormOptions, requestTransitions,
   type FormAnswer, type FormDefinition, type FormField, type FormRequestStatus, type QuoteLine,
 } from "./model";
@@ -13,6 +13,8 @@ import {
 export type { FormRequestStatus } from "./model";
 
 export const formsCalculatorInstalled = composition.install_order.includes("calculator");
+export const tasksInstalled = composition.install_order.includes("ai_tasks");
+export const documentsInstalled = composition.install_order.includes("documents");
 export const formsRequestsInstalled = composition.install_order.includes("requests");
 
 export type FormRecord = FormDefinition & { id: string; revision: number };
@@ -110,40 +112,24 @@ export async function saveFormDefinition(actor: ModuleActor, id: string, version
   return result.rowCount === 1 ? "saved" : "changed";
 }
 
-export async function createCleaningForm(actor: ModuleActor): Promise<string | null> {
-  if (actor.role !== "admin") return null;
-  const definition = cleaningStarter(formsCalculatorInstalled, formsRequestsInstalled);
-  const added = await pool.query<{ id: string }>(`
-    insert into module_forms (title, description, fields, base_price_minor, accepts_requests, published, starter_key)
-    values ($1, $2, $3, $4, $5, $6, 'cleaning') on conflict (starter_key) do nothing returning id
-  `, definitionValues(definition));
-  if (added.rows[0]) return added.rows[0].id;
-  const existing = await pool.query<{ id: string }>("select id from module_forms where starter_key = 'cleaning'");
-  return existing.rows[0]?.id ?? null;
-}
-
 const submissionColumns = `s.id, s.title, s.answers, s.quote_minor as "quoteMinor",
   s.created_at as "createdAt", r.status`;
 const submissionRequests = `from module_form_submissions s left join module_form_requests r on r.submission_id = s.id`;
 
-async function ownedSubmissions(actor: ModuleActor, kind: "responses" | "requests" | "quotes"): Promise<FormSubmissionView[]> {
+async function ownedSubmissions(actor: ModuleActor, kind: "responses" | "requests" | "quotes", limit: number, offset: number): Promise<FormSubmissionView[]> {
   return (await pool.query<FormSubmissionView>(`
     select ${submissionColumns} ${submissionRequests}
     where s.owner_id = $1 and ($2 <> 'requests' or r.status is not null) and ($2 <> 'quotes' or s.quote_minor is not null)
-    order by s.created_at desc, s.id limit 100
-  `, [actor.id, kind])).rows;
+    order by s.created_at desc, s.id limit $3 offset $4
+  `, [actor.id, kind, limit, offset])).rows;
 }
 
-export async function listOwnFormSubmissions(actor: ModuleActor): Promise<FormSubmissionView[]> {
-  return ownedSubmissions(actor, "responses");
-}
-
-export async function listOwnFormRequests(actor: ModuleActor): Promise<FormSubmissionView[]> {
-  return formsRequestsInstalled ? ownedSubmissions(actor, "requests") : [];
-}
-
-export async function listOwnFormQuotes(actor: ModuleActor): Promise<FormSubmissionView[]> {
-  return formsCalculatorInstalled ? ownedSubmissions(actor, "quotes") : [];
+export async function submissionHistory(actor: ModuleActor, screen: "forms" | "calculator" | "documents" | "requests" | "ai_tasks", rawPage: unknown) {
+  const page = typeof rawPage === "string" && /^[1-9]\d{0,6}$/.test(rawPage) ? Number(rawPage) : 1;
+  const size = 25;
+  const kind = screen === "calculator" ? "quotes" : screen === "requests" ? "requests" : "responses";
+  const rows = await ownedSubmissions(actor, kind, size + 1, (page - 1) * size);
+  return { page, more: rows.length > size, entries: rows.slice(0, size) };
 }
 
 type SubmissionDetail = FormSubmissionView & { quoteLines: QuoteLine[] | null; acceptsRequests: boolean };

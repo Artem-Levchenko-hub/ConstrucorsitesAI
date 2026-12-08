@@ -11,6 +11,7 @@ const bookingSlot = z.object({
   seats: z.union([z.literal(""), z.string().regex(/^[1-9]\d{0,2}$/).transform(Number)]).optional(),
   staff: z.string().regex(/^\d{1,20}$/),
   start: z.string().datetime(),
+  count: z.string().regex(/^(?:[1-9]|[1-3][0-9]|4[0-8])$/).default("1").transform(Number),
   minutes: z.enum(["15", "30", "45", "60", "90", "120"]).transform(Number),
   timeZone: z.string().max(80).refine(value => {
     if (!value) return false;
@@ -164,7 +165,9 @@ function tableName(name: string) {
 export async function addBookingSlot(form: FormData, hasCatalog = false): Promise<"added" | "invalid" | "overlap"> {
   const input = bookingSlot.safeParse(Object.fromEntries(form));
   if (!input.success) return "invalid";
-  const { service, staff, start, minutes, timeZone, seats } = input.data;
+  const { service, staff, start, minutes, count, timeZone, seats } = input.data;
+  const span = minutes * count;
+  if (span > 1440) return "invalid";
   const cafe = composition.composition.preset === "cafe";
   const table = cafe && !!seats;
   return inProjectTransaction(async client => {
@@ -192,27 +195,36 @@ export async function addBookingSlot(form: FormData, hasCatalog = false): Promis
         left join module_booking_capacity as capacity on capacity.slot_id = existing.id
         where starts_at < $1::timestamptz + make_interval(mins => $2::int)
           and ends_at > $1::timestamptz and ($3::boolean or capacity.seats is not null)
-      `, [start, minutes, table]);
+      `, [start, span, table]);
       const name = tableName(serviceName);
       if (overlapping.rows.some(row => tableName(row.service) === name)) return "overlap";
     }
+    // The intervals are contiguous. Check the whole shift under the same lock,
+    // then insert every start together. A conflict must never leave half a day open.
     const result = await client.query<{ id: string }>(`
       insert into module_booking_slots (service, staff_id, starts_at, ends_at, time_zone, price_minor)
-      select $1, $2, $3::timestamptz, $3::timestamptz + make_interval(mins => $4::int), $5, $6
-      where $3::timestamptz > now() and $3::timestamptz < now() + interval '180 days'
+      select $1, $2, $3::timestamptz + make_interval(mins => step * $4::int),
+             $3::timestamptz + make_interval(mins => (step + 1) * $4::int), $5, $6
+      from generate_series(0, $8::int - 1) as series(step)
+      where $3::timestamptz > now()
+        and $3::timestamptz + make_interval(mins => ($8::int - 1) * $4::int) < now() + interval '180 days'
         and exists (select 1 from module_team where max_user_id = $2 and role in ('staff', 'admin'))
         and not exists (
           select 1 from module_booking_slots as existing
           left join module_booking_capacity as capacity on capacity.slot_id = existing.id
-          where starts_at < $3::timestamptz + make_interval(mins => $4::int)
+          where starts_at < $3::timestamptz + make_interval(mins => $8::int * $4::int)
             and ends_at > $3::timestamptz
             and existing.staff_id = $2 and (not $7::boolean or capacity.seats is null)
         )
       returning id
-    `, [serviceName, staff, start, minutes, timeZone, price, table]);
-    if (!result.rows[0]) return "overlap";
+    `, [serviceName, staff, start, minutes, timeZone, price, table, count]);
+    if (!result.rows.length) return "overlap";
+    if (result.rows.length !== count) throw new Error("Incomplete booking schedule");
     if (table) {
-      await client.query("insert into module_booking_capacity (slot_id, seats) values ($1, $2)", [result.rows[0].id, seats]);
+      await client.query(`
+        insert into module_booking_capacity (slot_id, seats)
+        select id, $2 from unnest($1::uuid[]) as slots(id)
+      `, [result.rows.map(row => row.id), seats]);
     }
     return "added";
   });

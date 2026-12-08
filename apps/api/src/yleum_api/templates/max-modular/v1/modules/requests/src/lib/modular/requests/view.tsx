@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { formRequestStatuses, requestStatusLabels, requestTransitions, type FormRequestStatus } from "@/lib/modular/forms/model";
-import { changeFormRequestStatus, listOwnFormRequests, listTeamFormRequests, teamRequestsPageSize } from "@/lib/modular/forms/store";
-import { FormAnswers, FormRequestBadge, SubmissionDate, SubmissionList } from "@/lib/modular/forms/view";
+import { changeFormRequestStatus, submissionHistory, listTeamFormRequests, teamRequestsPageSize } from "@/lib/modular/forms/store";
+import { HistoryPages, FormAnswers, FormRequestBadge, SubmissionDate, SubmissionList } from "@/lib/modular/forms/view";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
 import { WorkflowFilters } from "@/lib/modular/workflow";
@@ -28,12 +28,13 @@ async function moveRequest(id: string, from: FormRequestStatus, to: FormRequestS
 
 export async function RequestsSection({ actor, query }: ModuleViewProps) {
   if (actor.role === "customer") {
-    const requests = await listOwnFormRequests(actor);
+    const archive = await submissionHistory(actor, "requests", query.page);
     return <section className={styles.section}>
-      {requests.length ? <SubmissionList submissions={requests} screen="forms" /> : <div className={styles.empty}>
+      {archive.entries.length ? <SubmissionList submissions={archive.entries} screen="forms" /> : <div className={styles.empty}>
         <p>Откройте форму и отправьте заявку из сохранённого ответа.</p>
         <a className={styles.scheduleLink} href={sectionHref("forms")}>Открыть формы</a>
       </div>}
+      <HistoryPages screen="requests" {...archive} />
     </section>;
   }
 

@@ -47,3 +47,15 @@
 @media (max-width: 355px) {
   .choices:has(input[name="minutes"]) .options { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
+
+.profile { display: grid; gap: 16px; padding-block: 16px 8px; text-align: start; color: var(--ink); }
+.profile p { margin: 0; }
+.profile label { display: grid; gap: 6px; font-size: .9rem; }
+.profile input {
+  width: 100%; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--paper); color: inherit; font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.profile button {
+  min-height: 46px; border-radius: 12px; font-weight: 650;
+  background: var(--module-accent); color: var(--module-on-accent, white);
+}

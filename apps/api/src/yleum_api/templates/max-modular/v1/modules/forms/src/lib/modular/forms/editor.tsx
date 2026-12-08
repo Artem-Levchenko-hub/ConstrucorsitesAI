@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { conditionChoices, maxFormFields, type FormCondition, type FormField, type FormFieldKind } from "./model";
 import type { FormRecord } from "./store";
+import { Choices } from "@/lib/modular/controls";
 import styles from "@/app/module-app.module.css";
 import ui from "./forms.module.css";
 
@@ -64,11 +65,8 @@ function QuestionEditor({ field, prior, calculator, remove, update }: {
       <label>Вопрос
         <input required maxLength={120} value={field.label} onChange={event => update({ label: event.target.value })} />
       </label>
-      <label>Тип ответа
-        <select value={field.kind} onChange={event => update({ kind: event.target.value as FormFieldKind, priceRubles: "" })}>
-          {Object.entries(fieldLabels).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
-        </select>
-      </label>
+      <Choices label="Тип ответа" name={`kind-${field.id}`} initial={field.kind}
+        options={Object.entries(fieldLabels)} onPick={kind => update({ kind: kind as FormFieldKind, priceRubles: "" })} />
     </div>
     {field.kind === "select" && <label>Варианты ответа, каждый с новой строки
       <textarea required rows={3} maxLength={1200} value={field.optionsText} onChange={event => update({ optionsText: event.target.value })} />

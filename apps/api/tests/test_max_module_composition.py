@@ -172,7 +172,7 @@ def test_module_package_combines_real_files_without_writing_unselected_modules()
     assert "loadBookingTimes={loadCatalogBookingTimes}" in views
     assert 'customerTitle="Меню" page={props.catalogPage}' in views
     assert "hasOrderHistory" in views
-    assert "hasCatalog hasOrders hasBookings" in views
+    assert "hasOrders hasBookings loadInventory={catalogTotals}" in views
     assert {name for name in package.files if name.startswith("drizzle/01")} == {
         "drizzle/0100_module_team.sql",
         "drizzle/0110_module_catalog.sql",

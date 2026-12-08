@@ -582,6 +582,9 @@
 .main[data-sheet="cart"] [id="cart-title"],
 .main[data-sheet="analytics"] [id="analytics-title"],
 .main[data-sheet="payments"] [id="payments-title"],
+.main[data-sheet="reminders"] [id="reminders-title"],
+.main[data-sheet="documents"] [id="documents-title"],
+.main[data-sheet="resources"] [id="resources-heading"],
 .main[data-sheet="assistant"] [id="assistant-title"] {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; border: 0;
@@ -614,14 +617,6 @@
 .main[data-module-palette] .workIntro p { color: inherit; }
 .main[data-module-palette] :is(.hero, .workIntro) .primary { box-shadow: inset 0 0 0 1px var(--module-on-banner); }
 .main[data-module-palette] :is(.hero, .workIntro) :focus-visible { outline-color: var(--module-on-banner); }
-.main[data-module-palette][data-sheet] .content > header:first-child {
-  background: var(--module-banner);
-  color: var(--module-on-banner);
-}
-.main[data-module-palette][data-sheet] .content > header:first-child > svg {
-  background: var(--selection);
-  color: var(--module-on-selection);
-}
 .main[data-module-palette] .section[aria-labelledby="analytics-title"] > section {
   background: var(--paper);
   color: var(--ink);
@@ -657,4 +652,14 @@
 @media (pointer: coarse) {
   .main .content :is(input:not([type="checkbox"],[type="radio"]),textarea,select) { font-size: max(16px, 1rem); }
   .main .content :is(button,select) { min-height: 44px; }
+}
+
+/* Keep actions separate when the viewport or a translated label wraps. */
+.section > .secondary + .list { margin-top: 14px; }
+.section :is(.scheduleLink, .pagination a) { min-height: 44px; display: inline-flex; align-items: center; }
+.section .scheduleLink + .scheduleLink { margin-inline-start: 12px; }
+.main :is(a, button, input, textarea, select):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  scroll-margin-block: 80px 110px;
 }

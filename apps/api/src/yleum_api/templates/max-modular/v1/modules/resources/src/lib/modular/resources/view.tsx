@@ -2,14 +2,14 @@ import { randomUUID } from "node:crypto";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { requireModuleAdmin, resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
-import { CountField } from "@/lib/modular/controls";
+import { CountField, Editor } from "@/lib/modular/controls";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
 import { WorkStatus, WorkflowFilters } from "@/lib/modular/workflow";
 import styles from "@/app/module-app.module.css";
 import { ResourceForm, ResourceTimeZone } from "./resource-form";
 import {
-  addResource, cancelResourceReservation, listResourceReservations, listResources, loadOwnedReservation,
+  addResource, reviseResource, cancelResourceReservation, listResourceReservations, listResources, loadOwnedReservation,
   MAX_RESERVATION_DAYS, MAX_RESOURCE_QUANTITY, quoteResource, RESERVATIONS_PAGE_SIZE,
   reservationTotalMinor, reserveResource, type ResourceReservation,
 } from "./store";
@@ -19,6 +19,9 @@ const visitorTabs = [["reserve", "Забронировать"], ["mine", "Мои
 const ownerTabs = [...visitorTabs, ["manage", "Управление"]] as const;
 const feedback: Readonly<Record<string, string>> = {
   added: "Ресурс добавлен.",
+  updated: "Новые условия сохранены. Уже оформленные брони не изменились.",
+  stale: "Условия уже изменились. Проверьте текущие значения.",
+  occupied: "На одну из дат уже забронировано больше. Сохраните количество с учётом действующих броней.",
   invalid: "Проверьте заполнение полей.",
   unavailable: "Наличие изменилось. Проверьте остаток на эти даты.",
   changed: "Стоимость изменилась. Проверьте новый расчёт.",
@@ -59,6 +62,12 @@ async function createResource(form: FormData) {
   "use server";
   const actor = await requireModuleAdmin();
   return href({ view: "manage", resources: await addResource(actor, form) });
+}
+
+async function revise(form: FormData) {
+  "use server";
+  const actor = await requireModuleAdmin();
+  return href({ view: "manage", resources: await reviseResource(actor, form) });
 }
 
 async function reserve(expectedActor: string, form: FormData) {
@@ -160,14 +169,13 @@ function Reservation({ reservation, ownerView = false }: { reservation: Resource
       <div><dt>Стоимость</dt><dd>{price(reservationTotalMinor(reservation))}</dd></div>
       {ownerView && <div><dt>Клиент</dt><dd>{reservation.customer_id === "preview" ? "Предпросмотр" : reservation.customer_id}</dd></div>}
     </dl>
-    {!ownerView && reservation.can_cancel && <details className={ui.cancel}>
-      <summary>Отменить бронь</summary>
+    {!ownerView && reservation.can_cancel && <Editor label="Отменить бронь" title="Отменить эту бронь?">
       <SaveForm action={cancel} recoveryHref={href({ view: "mine", reservation: reservation.id })}>
         <p>Освободить ресурсы на эти даты?</p>
         <input type="hidden" name="reservation" value={reservation.id} />
         <button className={styles.secondaryAction} type="submit">Да, отменить</button>
       </SaveForm>
-    </details>}
+    </Editor>}
   </article>;
 }
 
@@ -218,7 +226,16 @@ async function ManageResources({ actor, query }: ModuleViewProps) {
       <ul className={`${styles.list} ${ui.catalog}`}>
         {resources.map(resource => <li key={resource.id} className={styles.item}>
           <h4>{resource.name}</h4>
-          <p>{resource.quantity} шт. · {price(resource.unit_price_minor)} за сутки</p>
+          <SaveForm action={revise} recoveryHref={href({ view: "manage" })}>
+            <input type="hidden" name="id" value={resource.id} />
+            <input type="hidden" name="previous" value={`${resource.quantity}:${resource.unit_price_minor}`} />
+            <label>Всего единиц<input name="quantity" type="number" min={1} max={MAX_RESOURCE_QUANTITY}
+              inputMode="numeric" required defaultValue={resource.quantity} /></label>
+            <label>Цена за сутки, ₽<input name="price" inputMode="decimal" required
+              defaultValue={(resource.unit_price_minor / 100).toFixed(2)} /></label>
+            <small>Новая цена действует только для будущих заказов.</small>
+            <button type="submit" className={styles.secondary}>Сохранить условия</button>
+          </SaveForm>
         </li>)}
       </ul>
     </section>}
@@ -236,7 +253,7 @@ export async function ResourcesSection({ actor, query }: ModuleViewProps) {
   return <section id="resources-title" className={styles.section} aria-labelledby="resources-heading">
     <h2 id="resources-heading" className={ui.title}>Бронь ресурсов</h2>
     <WorkflowFilters section="resources" parameter="view" current={view} options={admin ? ownerTabs : visitorTabs} label="Бронь ресурсов" />
-    {Object.hasOwn(feedback, message) && <p role={message === "added" ? "status" : "alert"} className={ui.notice}>{feedback[message]}</p>}
+    {Object.hasOwn(feedback, message) && <p role={["added", "updated", "saved", "cancelled"].includes(message) ? "status" : "alert"} className={ui.notice}>{feedback[message]}</p>}
     {view === "manage" ? <ManageResources actor={actor} query={query} /> :
       view === "mine" ? <Reservations actor={actor} query={query} /> : <ResourcePicker actor={actor} query={query} />}
   </section>;

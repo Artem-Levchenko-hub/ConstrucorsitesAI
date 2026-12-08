@@ -21,7 +21,7 @@ function loadStore(pool, payments = false, moduleName = "booking") {
     "@/lib/db": { pool },
     "@/lib/modular/composition.json": {
       composition: { preset: "cafe", integrations: payments ? ["yookassa"] : [] },
-      install_order: payments ? ["booking", "payments"] : ["booking"],
+      install_order: moduleName === "cart" ? ["catalog", "cart"] : payments ? ["booking", "payments"] : ["booking"],
     },
   };
   function load(file) {
@@ -34,6 +34,10 @@ function loadStore(pool, payments = false, moduleName = "booking") {
   }
   for (const name of ["money", "transaction"]) {
     dependencies["@/lib/modular/" + name] = load("common/src/lib/modular/" + name + ".ts");
+  }
+  if (moduleName === "cart" || moduleName === "catalog") {
+    const kind = load("modules/catalog/src/lib/modular/catalog/kind.ts");
+    dependencies["../catalog/kind"] = dependencies["./kind"] = kind;
   }
   return load("modules/" + moduleName + "/src/lib/modular/" + moduleName + "/store.ts");
 }
@@ -54,10 +58,10 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     await pool.query(read("modules/booking/drizzle/0161_module_booking_guests.sql"));
     const api = loadStore(pool);
     const start = new Date(Date.now() + 86400000).toISOString();
-    const add = (service, staff, seats, offset = 0, price = "0") => {
+    const add = (service, staff, seats, offset = 0, price = "0", count = "1") => {
       const form = new FormData();
       const time = new Date(Date.parse(start) + offset * 3600000).toISOString();
-      for (const [key, value] of Object.entries({ service, staff, seats, price, start: time, minutes: "60", timeZone: "Asia/Tomsk" })) {
+      for (const [key, value] of Object.entries({ service, staff, seats, price, count, start: time, minutes: "60", timeZone: "Asia/Tomsk" })) {
         form.set(key, value);
       }
       return api.addBookingSlot(form);
@@ -103,6 +107,15 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     assert.equal(await paidApi.reserveSlot(other, busy.slot_id, "1"), "booked");
     const [current] = await paidApi.listBookingSlots(buyer, "mine", "Сад");
     const source = current.booking_id;
+    const ledger = loadStore(pool, true, "payments");
+    const invoices = actor => ledger.listPayments(actor, { hasBookings: true }, "all", false);
+    const [invoice] = await invoices(buyer);
+    assert.equal(invoice.slot_id, original.slot_id);
+    assert.equal(invoice.subject, source);
+    assert.match(invoice.visit, /\d{2}\.\d{2}\.\d{4} · \d{2}:\d{2}/);
+    assert.deepEqual(await invoices({ role: "staff", id: "12" }), []);
+    assert.equal((await invoices(admin)).length, 2);
+    assert.equal((await ledger.listPayments(admin, { hasBookings: true }, "all", false, undefined, 1, 1)).length, 1);
     const move = await paidApi.movableBooking(buyer, source);
     const offered = await paidApi.listBookingSlots(buyer, "available", "Сад", { move });
     assert.deepEqual(offered.map(slot => slot.slot_id), [a.slot_id, b.slot_id]);
@@ -124,6 +137,23 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     await pool.query(`insert into module_payments(kind,subject_id,customer_id,amount_minor,method,confirmed_by)
       values ('booking',$1,$2,2000,'cash','11')`, [updated[0].booking_id, buyer.id]);
     assert.equal(await paidApi.moveBooking(buyer, updated[0].booking_id, original.slot_id), "unchanged");
+
+    // A conflict in the middle must not open the first or the last interval.
+    assert.equal(await add("Смена", "11", "", 101), "added");
+    assert.equal(await add("Серия", "11", "", 100, "0", "3"), "overlap");
+    assert.equal((await pool.query("select count(*) from module_booking_slots where service='Серия'")).rows[0].count, "0");
+    assert.equal(await add("Серия", "11", "", 110, "0", "0"), "invalid");
+    assert.equal(await add("Серия", "11", "", 110, "0", "25"), "invalid");
+    const concurrent = await Promise.all(["11", "12"].map(staff => add("Терраса", staff, "4", 120, "750", "3")));
+    assert.deepEqual(concurrent.sort(), ["added", "overlap"]);
+    const day = (await pool.query(`
+      select starts_at, ends_at, seats, price_minor from module_booking_slots s
+      join module_booking_capacity c on c.slot_id=s.id where service='Терраса' order by starts_at
+    `)).rows;
+    assert.equal(day.length, 3);
+    assert.ok(day.every(row => Number(row.seats) === 4 && Number(row.price_minor) === 75000));
+    assert.deepEqual(day.map(row => +row.starts_at), [120,121,122].map(hour => Date.parse(start) + hour * 3600000));
+    assert.ok(day.every(row => row.ends_at - row.starts_at === 3600000));
   } finally {
     try { await pool.query("drop schema " + schema + " cascade"); }
     finally { await pool.end(); }

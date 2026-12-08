@@ -5,6 +5,17 @@ import { pool } from "@/lib/db";
 import { inProjectTransaction } from "@/lib/modular/transaction";
 import { money } from "@/lib/modular/money";
 
+export async function catalogTotals() {
+  const { rows } = await pool.query<{ available: string; sold_out: string; services: string; hidden: string }>(`
+    select count(*) filter (where visible and not service and in_stock > 0) as available,
+           count(*) filter (where visible and not service and in_stock = 0) as sold_out,
+           count(*) filter (where visible and service) as services,
+           count(*) filter (where not visible) as hidden
+    from (select visible, in_stock, ${serviceSql} as service from module_catalog_items item) classified
+  `);
+  return rows[0];
+}
+
 export type CatalogItem = {
   kind: "product" | "service" | null;
   service: boolean;

@@ -1,6 +1,6 @@
 import { ModuleSheet } from "./ModuleSheet";
 import cover from "./module-sheet.module.css";
-import { Editor } from "@/lib/modular/controls";
+import { Editor, MemberProfile } from "@/lib/modular/controls";
 import Link from "next/link";
 import {
   ArrowRight, BarChart3, Bell, Calculator, CalendarDays, ChevronRight, ClipboardList, CreditCard, FileText,
@@ -213,15 +213,17 @@ export default async function ModuleAppPage({ searchParams }: Props) {
     <div className={styles.shell}>
       <header className={styles.brand}>
         <Link href="/" prefetch={false}>{cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{config.app_name}</Link>
-        {actor.role !== "customer" && <span>{roleLabel[actor.role]}</span>}
+        {actor.id === "preview" ? <span>{roleLabel[actor.role]}</span> :
+          <MemberProfile id={actor.id} role={actor.role === "customer" ? "Клиент" : roleLabel[actor.role]} />}
       </header>
       <AppNavigation entries={tabs} active={section === landing ? "home" : section} />
       <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>
         {salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading}>
           <h1>{screen?.title || (sheet === "catalog" ? "Услуги" : "Запись")}</h1>
           {screen?.description && <p>{screen.description}</p>}
-        </div> : sheet && <ModuleSheet id={sheet} project={config.app_name}
-          title={screen?.title} description={screen?.description} label={entry?.label} />}
+        </div> : sheet && <ModuleSheet id={sheet}
+          title={screen?.title} description={screen?.description}
+          label={cafe && sheet === "catalog" ? "Меню" : cafe && sheet === "booking" ? "Бронь столика" : entry?.label} />}
         {cafe && actor.role === "customer" && <CafePlace edit={false} />}
         {cafe && actor.role === "admin" && !taskHome && section === "home" && <CafePlace edit status={query.place} />}
         {section === "home" && salonOverview ? <div className={styles.homeLayout}>
@@ -236,7 +238,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
               <h1 className={styles.workTitle}>{screen.title ?? entry?.label}</h1>
               {screen.description && <p>{screen.description}</p>}
             </header> : <h1 className={styles.srOnly}>{entry?.label}</h1>}
-            {section === "team" ? <ModuleTeam actor={actor} saved={query.team === "updated"} />
+            {section === "team" ? <ModuleTeam actor={actor} status={query.team} page={query.page} />
               : <ModuleViews actor={actor} query={query} section={section} />}
           </>}
       </main>

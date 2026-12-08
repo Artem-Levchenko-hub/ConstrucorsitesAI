@@ -1,22 +1,17 @@
 import { pool } from "@/lib/db";
 import type { ModuleActor } from "@/lib/modular/actor";
 
-export type AnalyticsSources = { hasCatalog?: boolean; hasOrders?: boolean; hasBookings?: boolean; hasPayments?: boolean };
+export type AnalyticsSources = { loadInventory?: () => Promise<{ available: string; sold_out: string; services: string; hidden: string }>; hasOrders?: boolean; hasBookings?: boolean; hasPayments?: boolean };
 
 export async function collectModuleMetrics(actor: ModuleActor, sources: AnalyticsSources, days: 7 | 30 | 90) {
-  const { hasCatalog, hasOrders, hasBookings, hasPayments } = sources;
+  const { loadInventory, hasOrders, hasBookings, hasPayments } = sources;
   const scope = [actor.id, actor.role, days];
   const bookingPaymentScope = hasBookings ? `or (p.kind = 'booking' and ($2 <> 'staff' or exists (
     select 1 from module_bookings b join module_booking_slots s on s.id = b.slot_id
     where b.id = p.subject_id and s.staff_id = $1
   )))` : "";
   const [inventory, orders, bookings, payments] = await Promise.all([
-    hasCatalog && actor.role !== "customer" ? pool.query<{ available: string; sold_out: string; hidden: string }>(`
-      select count(*) filter (where visible and in_stock > 0) as available,
-             count(*) filter (where visible and in_stock = 0) as sold_out,
-             count(*) filter (where not visible) as hidden
-      from module_catalog_items
-    `) : null,
+    loadInventory && actor.role !== "customer" ? loadInventory() : null,
     hasOrders ? pool.query<{ active: string; ready: string; collected: string; cancelled: string; collected_amount: string }>(`
       select count(*) filter (where c.order_id is null and o.status in ('submitted', 'ready')) as active,
              count(*) filter (where c.order_id is null and o.status = 'ready') as ready,
@@ -43,5 +38,5 @@ export async function collectModuleMetrics(actor: ModuleActor, sources: Analytic
         and ((${hasOrders ? "p.kind = 'order'" : "false"}) ${bookingPaymentScope})
     `, scope) : null,
   ]);
-  return { inventory: inventory?.rows[0], orders: orders?.rows[0], bookings: bookings?.rows[0], payments: payments?.rows[0] };
+  return { inventory, orders: orders?.rows[0], bookings: bookings?.rows[0], payments: payments?.rows[0] };
 }

@@ -1,3 +1,4 @@
+import { Checkout } from "./checkout";
 import { Editor } from "@/lib/modular/controls";
 import { ShoppingBag } from "lucide-react";
 import { randomUUID } from "node:crypto";
@@ -17,6 +18,15 @@ import styles from "@/app/module-app.module.css";
 const historySection = installed.install_order.includes("orders") ? "orders" : "cart";
 const payments = installed.install_order.includes("payments");
 const cafe = installed.composition.preset === "cafe";
+
+async function submitOrder(expectedActor: string, form: FormData) {
+  "use server";
+  const actor = await resolveModuleActor();
+  if (!actor || actor.id !== expectedActor) return { message: "Учётная запись изменилась. Откройте корзину заново." };
+  const result = await placeOrder(actor, form);
+  if (typeof result !== "string") return { href: sectionHref(historySection, { order: result.id }) };
+  return { message: result === "quote-changed" ? cartFeedback[result] : "Проверьте состав корзины и данные заказа." };
+}
 
 async function cartAction(form: FormData) {
   "use server";
@@ -102,7 +112,7 @@ export async function ActiveOrders({ actor }: ModuleViewProps) {
 
 function OrderPayment({ order, customer }: { order: Order; customer: boolean }) {
   const collect = !customer && !order.paid && order.status === "ready";
-  return <Link className={collect ? styles.primary : styles.scheduleLink}
+  return <Link className={collect || (customer && !order.paid) ? styles.primary : styles.scheduleLink}
     href={sectionHref("payments", { kind: "order", subject: order.id })} prefetch={false}>
     {order.paid ? "Оплачено · Детали" : collect ? "Принять оплату" : customer ? "Перейти к оплате" : "К оплате"}
     {!order.paid && ` · ${rubles.format(Number(order.total_minor) / 100)}`}
@@ -215,20 +225,8 @@ export async function CartSection({ actor, query, hasOrderHistory, hasPayments, 
           <button type="submit" name="quantity" value="remove" className={styles.secondaryAction}>Убрать</button>
         </form>
       </li>)}</ul>
-      <form className={`${styles.form} ${styles.checkout}`} action={cartAction}>
-        <input type="hidden" name="request" value={randomUUID()} />
-        <input type="hidden" name="quote" value={cart.quote} />
-        <p className={styles.summaryLine}><span>Итого</span><strong>{rubles.format(cart.amount / 100)}</strong></p>
-        {cafe && <>
-          <label>Когда удобно забрать?
-            <input name="time" maxLength={64} placeholder="Например, сегодня к 14:30" />
-            <small>Пожелание для кафе. Перед визитом дождитесь статуса «Готов к выдаче».</small>
-          </label>
-          <label>Комментарий для кафе<textarea name="note" maxLength={300} rows={2} placeholder="Необязательно" /></label>
-        </>}
-        <p>Самовывоз{hasPayments && cart.amount > 0 ? " · Оплата после оформления" : ""}</p>
-        <button type="submit" disabled={!cart.available}>Заказать за {rubles.format(cart.amount / 100)}</button>
-      </form>
+      <Checkout request={randomUUID()} quote={cart.quote} available={cart.available} amount={cart.amount}
+        cafe={cafe} hasPayments={Boolean(hasPayments)} fallbackAction={cartAction} submitAction={submitOrder.bind(null, actor.id)} />
     </> : <div className={styles.empty}>
       <ShoppingBag aria-hidden="true" /><strong>Корзина пока пуста</strong>
       <Link className={styles.primary} href={sectionHref("catalog")} prefetch={false}>

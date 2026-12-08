@@ -11,18 +11,24 @@ type Payment = {
   subject: string;
   title: string;
   amount: string;
+  slot_id: string | null;
+  visit: string | null;
+  completed: boolean;
+  recent: boolean;
   method: "cash" | "terminal" | "online" | null;
   confirmed_at: Date | null;
   online_pending: boolean;
 };
 
-const orders = `select 'order'::text as kind, o.id as subject,
+const orders = `select 'order'::text as kind, o.id as subject, null::uuid as slot_id, null::text as visit, false as completed, true as recent,
     'Заказ № ' || left(o.id::text, 8) as title, o.total_minor::text as amount,
     p.method, p.confirmed_at, o.created_at as created
   from module_orders o left join module_payments p on p.kind = 'order' and p.subject_id = o.id
   where ($2 <> 'customer' or o.customer_id = $1) and o.total_minor > 0
     and not exists (select 1 from module_order_cancellations c where c.order_id = o.id)`;
-const bookings = `select 'booking'::text as kind, b.id as subject, s.service as title,
+const bookings = `select 'booking'::text as kind, b.id as subject, s.id as slot_id,
+    to_char(s.starts_at at time zone s.time_zone, 'DD.MM.YYYY · HH24:MI') as visit,
+    b.status = 'completed' as completed, s.starts_at >= now() - interval '30 days' as recent, s.service as title,
     s.price_minor::text as amount, p.method, p.confirmed_at, b.created_at as created
   from module_bookings b join module_booking_slots s on s.id = b.slot_id
   left join module_payments p on p.kind = 'booking' and p.subject_id = b.id
@@ -31,7 +37,7 @@ const bookings = `select 'booking'::text as kind, b.id as subject, s.service as 
 
 export type PaymentTarget = Pick<Payment, "kind" | "subject">;
 
-export async function listPayments(actor: ModuleActor, sources: PaymentSources, filter: PaymentFilter, online: boolean, target?: PaymentTarget): Promise<Payment[]> {
+export async function listPayments(actor: ModuleActor, sources: PaymentSources, filter: PaymentFilter, online: boolean, target?: PaymentTarget, offset = 0, limit = 60): Promise<Payment[]> {
   if (target && !z.string().uuid().safeParse(target.subject).success) return [];
   const queries = [sources.hasOrders ? orders : "", sources.hasBookings ? bookings : ""].filter(Boolean);
   if (!queries.length) return [];
@@ -41,8 +47,8 @@ export async function listPayments(actor: ModuleActor, sources: PaymentSources, 
     select payable.*, ${pending} as online_pending from (${queries.join(" union all ")}) as payable
     where ($3 = 'all' or ($3 = 'paid' and method is not null) or ($3 = 'unpaid' and method is null))
       and ($4::uuid is null or (subject = $4 and kind = $5))
-    order by coalesce(confirmed_at, created) desc, subject limit 60
-  `, [actor.id, actor.role, filter, target?.subject ?? null, target?.kind ?? null])).rows;
+    order by coalesce(confirmed_at, created) desc, subject limit $6 offset $7
+  `, [actor.id, actor.role, filter, target?.subject ?? null, target?.kind ?? null, limit, offset])).rows;
 }
 
 const receipt = z.object({ subject: z.string().uuid(), kind: z.enum(["order", "booking"]), method: z.enum(["cash", "terminal"]) });

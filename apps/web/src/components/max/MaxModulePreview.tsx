@@ -19,7 +19,7 @@ import { MaxPhoneFrame } from "./MaxPhoneFrame";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
 import { BookingList, CafeOverview, PreviewReservation, OrderList, Quantity } from "./MaxModulePreviewFlows";
 import styles from "./max-module-composer.module.css";
-import { ModuleSheet, OrderBreakdown, ProductArt } from "./ModuleSheet";
+import { ModuleSheet, OrderBreakdown } from "./ModuleSheet";
 import cover from "./module-sheet.module.css";
 
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Администратор" } satisfies Record<ComposerRole, string>;
@@ -516,7 +516,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             <Icon aria-hidden="true" /><span>{viewLabel(module)}</span><ChevronRight aria-hidden="true" />
           </button></li>;
         })}</ul>
-      </> : active ? (sheet && !(salon && (sheet === "catalog" || sheet === "booking")) ? <ModuleSheet preview id={sheet} project={projectName || demo.title}
+      </> : active ? (sheet && !(salon && (sheet === "catalog" || sheet === "booking")) ? <ModuleSheet preview id={sheet}
         title={(fromHome && !start ? roleDesign?.home_title || intro?.title : null) ?? screen?.title}
         description={description} label={viewLabel(active)} /> : headline) : guided && !isCustomer ? <>
         <header className={cover.desk} data-office={isAdmin ? "house" : "shift"}>
@@ -639,7 +639,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         {menu.length > 0 && !results.length && <p>Среди загруженных позиций совпадений нет.</p>}
         {results.length > 0 ? <ul className={`${styles.demoList} ${styles.catalogDemoList}`} data-layout={screen?.layout}>
           {results.map(item => <li key={item.id}>
-          {(isCustomer || cafe) && <ProductPhoto key={item.photo} url={item.photo} fallback={isCustomer && !salon ? <ProductArt preset={preset} /> : null} />}
+          {(isCustomer || cafe) && <ProductPhoto key={item.photo} url={item.photo} />}
           <span>{isCustomer ? <button type="button" className={styles.productLink} onClick={() => showItem(item.id)}>{item.name}</button>
             : <strong>{item.name}</strong>}{(isHidden(item) || item.stock === 0 || item.detail) &&
             <small>{isHidden(item) ? "Скрыто в предпросмотре" : item.stock === 0 && !bookable(item) ? "Нет в наличии" : item.detail}</small>}
@@ -813,14 +813,14 @@ function MenuSample({ items }: { items: DemoItem[] }) {
   )}</ul>;
 }
 
-function ProductPhoto({ url, fallback = null }: { url?: string; fallback?: ReactNode }) {
+function ProductPhoto({ url }: { url?: string }) {
   const [failed, setFailed] = useState(false);
-  if (!url || failed) return fallback;
+  if (!url || failed) return null;
   try {
     const image = new URL(url);
-    if (image.protocol !== "https:" || image.username || image.password) return fallback;
+    if (image.protocol !== "https:" || image.username || image.password) return null;
   } catch {
-    return fallback;
+    return null;
   }
   // External merchant photos have arbitrary hosts. Fetch directly without forwarding the studio URL.
   // eslint-disable-next-line @next/next/no-img-element

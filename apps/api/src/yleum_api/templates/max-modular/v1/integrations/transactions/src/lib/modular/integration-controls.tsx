@@ -122,7 +122,7 @@ export function MaxReceipt(props: ModuleTransactionProps) {
   }
 
   return <div className={styles.form}>
-    <button type="button" disabled={busy} onClick={() => void send()}>Получить статус в чате</button>
+    <button type="button" className={styles.secondaryAction} disabled={busy} onClick={() => void send()}>Получить статус в чате</button>
     {message && <p role="status">{message}</p>}
   </div>;
 }

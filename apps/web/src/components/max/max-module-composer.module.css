@@ -1069,14 +1069,6 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
   color: var(--preview-on-banner);
 }
 .preview[data-preview-palette] .miniApp :is(.previewIntro p, .cafeFeature span) { color: inherit; }
-.preview[data-preview-palette] .miniApp[data-sheet] .appBody > header {
-  background: var(--preview-banner);
-  color: var(--preview-on-banner);
-}
-.preview[data-preview-palette] .miniApp[data-sheet] .appBody > header svg {
-  background: var(--preview-paper);
-  color: var(--preview-ink);
-}
 .preview[data-preview-palette] .miniApp :is(.demoList > li, .demoSetting, .slotList, .slotList button, .previewChat, .previewChat textarea) {
   border-color: var(--preview-line);
   background: var(--preview-paper);

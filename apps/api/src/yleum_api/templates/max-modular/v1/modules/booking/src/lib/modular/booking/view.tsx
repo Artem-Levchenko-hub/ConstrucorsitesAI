@@ -23,7 +23,7 @@ const teamFilters = [["schedule", "Ближайшие"], ["completed", "Заве
 const bookingFeedback: Record<string, string> = {
   added: "Время добавлено в расписание.",
   invalid: "Проверьте заполнение полей.",
-  overlap: "Выберите свободное время в ближайшие 180 дней и участника команды с доступом.",
+  overlap: "Время не добавлено. Проверьте расписание сотрудника и дату в ближайшие 180 дней. Если один из интервалов занят, вся серия остаётся без изменений.",
   booked: cafe ? "Бронь подтверждена." : "Запись подтверждена.",
   moved: "Время изменено. Прежнее время освобождено.",
   cancelled: cafe ? "Бронь отменена." : "Запись отменена.",
@@ -173,6 +173,24 @@ const dayFormat = new Intl.DateTimeFormat("ru-RU", {
   weekday: "short", day: "numeric", month: "short", timeZone: "UTC",
 });
 
+function AvailableTimes({ slots, params }: { slots: BookingView[]; params: Record<string, string> }) {
+  if (!slots.length) return null;
+  const terms = (slot: BookingView) => [
+    slot.seats && `До ${slot.seats} гостей`, duration(slot), cost(slot), zoneName(slot),
+  ].filter(Boolean).join(" · ");
+  const first = terms(slots[0]);
+  const shared = slots.every(slot => terms(slot) === first);
+  return <>
+    {shared && <p className={ui.terms}>{first}</p>}
+    <div className={ui.times} data-compact={shared}>
+      {slots.map(slot => <a key={slot.slot_id} href={href({ ...params, slot: slot.slot_id })}>
+        <time dateTime={slot.starts_at.toISOString()}>{clock(slot)}</time>
+        {!shared && <small>{terms(slot)}</small>}
+      </a>)}
+    </div>
+  </>;
+}
+
 async function TimePicker({ actor, query, page }: ModuleViewProps & { page: number }) {
   const moveId = value(query.move);
   const move = moveId ? await movableBooking(actor, moveId) : undefined;
@@ -248,11 +266,7 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
       {start + 5 < days.length && <a href={href({ service, day: days[start + 5], ...party })}>Позже</a>}
     </nav>}
     {!visible.length && <p>На этой странице свободного времени уже нет. <a className={styles.scheduleLink} href={href({ service, ...party })}>Ближайшее время</a></p>}
-    <div className={ui.times}>{visible.map(slot => <a key={slot.slot_id}
-      href={href({ ...params, page: String(page), slot: slot.slot_id })}>
-      <time dateTime={slot.starts_at.toISOString()}>{clock(slot)}</time>
-      <span><strong>{service}</strong><small>{[slot.seats && `Мест: ${slot.seats}`, duration(slot), cost(slot), zoneName(slot)].filter(Boolean).join(" · ")}</small></span>
-    </a>)}</div>
+    <AvailableTimes slots={visible} params={{ ...params, page: String(page) }} />
     <Pagination page={page} more={slots.length > 90} params={params} />
   </div>;
 }
@@ -292,6 +306,7 @@ function Visit({ actor, slot, page, Notification, compact = false }: VisitProps 
         <button className={styles.secondaryAction} type="submit">Да, отменить</button>
       </ScheduleForm>
     </Editor>}
+    {!customer && booked && future && <small>Завершить визит можно с начала записи.</small>}
     {canComplete && <ScheduleForm saveAction={changeBooking}>
       <input type="hidden" name="booking" value={slot.booking_id ?? ""} />
       <input type="hidden" name="page" value={page} />

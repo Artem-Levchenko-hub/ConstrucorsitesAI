@@ -36,20 +36,22 @@ it("shares example data across roles and keeps tasks, documents and notification
     await click(0, "Отправить заявку");
     await click(1, "Взять в работу");
     await click(2, "Завершить");
-    expect(host.children[0].textContent).toContain("Готово");
+    expect(host.children[0].textContent).toContain("Выполнена");
     await show("documents");
     expect(host.textContent).toContain("Итого 1000 ₽");
     await show("ai_tasks");
     await click(0, "Показать пример");
     expect(host.textContent).toContain("Задача клиента — Праздник");
     await show("resources");
-    await click(0, "10:00");
-    await click(1, "Отменить бронь");
+    await click(0, "Забронировать");
+    expect(host.children[1].textContent).not.toContain("Отменить бронь");
+    await click(0, "Отменить бронь");
     await show("reminders");
     await click(2, "30 мин");
-    await click(0, "Напомнить о визите");
+    await click(0, "Получать напоминания в MAX");
     expect(host.children[1].textContent).toContain("За 30 мин");
-    expect(host.children[1].textContent).toContain("Клиент выбрал");
+    expect(host.children[0].textContent).toContain("Отписаться");
+    expect(host.children[1].textContent).toContain("Владелец пока не включил");
   } finally {
     await act(async () => root.unmount());
   }

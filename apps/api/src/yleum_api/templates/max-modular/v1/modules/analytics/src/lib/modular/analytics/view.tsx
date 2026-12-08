@@ -22,11 +22,11 @@ function AnalyticsGroup({ title, items }: { title: string; items: [string, strin
 const quantity = (amount: string) => count.format(Number(amount));
 const amount = (minor: string) => rubles.format(Number(minor) / 100);
 
-export async function AnalyticsSection({ actor, query, hasCatalog, hasOrders, hasBookings, hasPayments }: Props) {
+export async function AnalyticsSection({ actor, query, loadInventory, hasOrders, hasBookings, hasPayments }: Props) {
   const period = periods.find(([value]) => value === query.period)?.[0] ?? "30";
   const days = period === "7" ? 7 : period === "90" ? 90 : 30;
   const { inventory, orders, bookings, payments } = await collectModuleMetrics(actor, {
-    hasCatalog, hasOrders, hasBookings, hasPayments,
+    loadInventory, hasOrders, hasBookings, hasPayments,
   }, days);
   if (actor.role === "admin" && query.compact === "home") {
     const totals: [string, string][] = [];
@@ -43,7 +43,7 @@ export async function AnalyticsSection({ actor, query, hasCatalog, hasOrders, ha
   return <section className={styles.section} aria-labelledby="analytics-title">
     <h2 id="analytics-title">{heading[actor.role]}</h2>
     {(orders || bookings || payments) && <WorkflowFilters section="analytics" parameter="period" current={period} options={periods} label="Период отчёта" />}
-    {(orders || bookings || payments) && <p className={styles.periodNote}>За последние {period} дней{inventory ? ". Остатки показаны на сегодня" : ""}.</p>}
+    {(orders || bookings || payments) && <p className={styles.periodNote}>За последние {period} дней{inventory ? ". Каталог показан на сегодня" : ""}.</p>}
     <div className={styles.reports}>
       {payments && <AnalyticsGroup title="Оплата" items={[
         [actor.role === "customer" ? "Оплачено вами" : "Принято оплат", amount(payments.received)],
@@ -58,7 +58,8 @@ export async function AnalyticsSection({ actor, query, hasCatalog, hasOrders, ha
         ["Отменено", quantity(bookings.cancelled)],
       ]} />}
       {inventory && <AnalyticsGroup title="Каталог сейчас" items={[
-        ["В наличии", quantity(inventory.available)], ["Закончились", quantity(inventory.sold_out)],
+        ["Товары в наличии", quantity(inventory.available)], ["Товары закончились", quantity(inventory.sold_out)],
+        ["Услуги на витрине", quantity(inventory.services)],
         ["Скрыты", quantity(inventory.hidden)],
       ]} />}
     </div>

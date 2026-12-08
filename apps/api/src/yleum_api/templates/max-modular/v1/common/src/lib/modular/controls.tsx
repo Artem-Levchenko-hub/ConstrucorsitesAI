@@ -76,3 +76,21 @@ export function Editor({ label, title, children, primary = false, initial = fals
     </dialog>
   </div>;
 }
+
+export function MemberProfile({ id, role }: { id: string; role: string }) {
+  const [notice, setNotice] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(id);
+      setNotice("Номер скопирован");
+    } catch {
+      setNotice("Выделите номер и скопируйте его вручную.");
+    }
+  }
+  return <Editor label="Мой профиль"><div className={ui.profile}>
+    <p>Ваша роль · {role}</p>
+    <label>Ваш MAX ID<input readOnly value={id} onFocus={event => event.currentTarget.select()} /></label>
+    <button type="button" onClick={copy}>Скопировать номер</button>
+    {notice && <p role="status">{notice}</p>}
+  </div></Editor>;
+}

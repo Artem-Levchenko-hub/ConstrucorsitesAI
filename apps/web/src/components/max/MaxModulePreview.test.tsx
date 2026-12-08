@@ -2,6 +2,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { compileComposition } from "@/lib/max-composer";
+import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
 import { MaxModulePreview } from "./MaxModulePreview";
 
 const composition = compileComposition({
@@ -36,7 +37,7 @@ it("starts at the menu, restores the dish scroll position and runs one paid pick
     const customerBody = customer.querySelector<HTMLElement>('[aria-label="Экран · Клиент"]')!;
     const staffBody = staff.querySelector<HTMLElement>('[aria-label="Экран · Сотрудник"]')!;
     expect(customerBody.tabIndex).toBe(0);
-    expect(customerBody.querySelector("header h4")?.textContent).toBe("Витрина");
+    expect(customerBody.querySelector("header h4")?.textContent).toBe("Меню");
     expect(customerBody.querySelector("header svg")).toBeTruthy();
     expect(customerBody.textContent).toContain("Гранола с ягодами");
     expect(customerBody.textContent).not.toContain("Открыть меню");
@@ -96,7 +97,7 @@ it("keeps an empty project empty, routes its owner to setup and lets guests revi
     expect(staff.querySelector('[aria-label="Быстрый доступ"]')?.textContent).toContain("Расписание");
     expect(admin.querySelector("a")?.getAttribute("href")).toBe("/manage");
     await press(customer, "Забронировать столик");
-    expect(customer.querySelector('[data-sheet="booking"] header h4')?.textContent).toBe("Выбор времени");
+    expect(customer.querySelector('[data-sheet="booking"] header h4')?.textContent).toBe("Бронь столика");
     await press(customer, "3 гостя");
     await press(customer, "10:30");
     expect(customer.textContent).toContain("Проверьте бронь");
@@ -261,4 +262,43 @@ it("opens a service directly, keeps the team on schedule and preserves a custom 
     async ({ customer }) => {
       expect(customer.querySelector("h4")?.textContent).toBe("Добро пожаловать");
     });
+});
+
+function AddonRoles() {
+  const demo = useAddonDemo();
+  return <>{(["customer", "staff", "admin"] as const).map(role =>
+    <section key={role} aria-labelledby={`preview-role-${role}`}>
+      {(["forms", "requests", "documents", "resources", "calculator"] as const).map(id =>
+        <AddonPreview key={id} id={id} role={role} demo={demo} has={() => true} navigate={() => {}} />)}
+    </section>)}</>;
+}
+
+it("keeps private drafts and calculations separate and shares only submitted requests", async () => {
+  await preview(<AddonRoles />, async ({ customer, staff, admin }) => {
+    const input = customer.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "Личная заметка");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press(staff, "Больше");
+    await press(customer, "Сохранить ответы · 500 ₽");
+    expect(customer.textContent).toContain("Личная заметка");
+    for (const team of [staff, admin]) expect(team.textContent).not.toContain("Личная заметка");
+    await press(customer, "Отправить заявку");
+    expect(staff.textContent).toContain("Личная заметка");
+    await press(staff, "Взять в работу");
+    await press(admin, "Завершить");
+    expect(customer.textContent).toContain("Выполнена");
+  });
+});
+
+it("reserves dates, retains the original total and lets only the guest cancel their example", async () => {
+  await preview(<AddonRoles />, async ({ customer, staff, admin }) => {
+    await press(customer, "Забронировать");
+    expect(admin.textContent).toContain("Подтверждена · 1500 ₽");
+    expect(customer.textContent).toContain("Зал занят");
+    for (const team of [staff, admin]) expect(team.textContent).not.toContain("Отменить бронь");
+    await press(customer, "Отменить бронь");
+    expect(admin.textContent).not.toContain("Подтверждена");
+  });
 });

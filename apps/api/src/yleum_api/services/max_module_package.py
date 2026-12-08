@@ -71,6 +71,7 @@ _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
         "drizzle/0120_module_cart.sql",
         "drizzle/0121_module_order_cancellations.sql",
         "drizzle/0162_module_pickup_notes.sql",
+        "src/lib/modular/cart/checkout.tsx",
         "src/lib/modular/cart/store.ts",
         "src/lib/modular/cart/view.tsx",
     ),
@@ -289,13 +290,15 @@ def _render_views(plan: ModuleInstallPlan) -> str:
             extra = "".join(
                 f" {prop}"
                 for dependency, prop in (
-                    ("catalog", "hasCatalog"),
                     ("cart", "hasOrders"),
                     ("booking", "hasBookings"),
                     ("payments", "hasPayments"),
                 )
                 if dependency in modules
             )
+            if "catalog" in modules:
+                imports.append('import { catalogTotals } from "./catalog/store";')
+                extra += " loadInventory={catalogTotals}"
         if module == "payments":
             extra = (" hasOrders" if "cart" in modules else "") + (
                 " hasBookings" if "booking" in modules else ""
