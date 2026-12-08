@@ -1,6 +1,7 @@
 """Stage deterministic module changes through exact code restoration."""
 
 import asyncio
+import hashlib
 import json
 from uuid import UUID, uuid5
 
@@ -65,6 +66,35 @@ def extend_composition(
         raise ValueError("Можно добавить модули и сервисы к текущему составу.")
 
 
+# Only the unmodified pre-module-aware MAX shell can be replaced automatically.
+# A custom layout may own providers, metadata or scripts that must survive updates.
+_LAYOUT = "src/app/layout.tsx"
+_LEGACY_LAYOUT_SHA256 = "a138893ed4a6400ec073a565496b41ea964acfad37d5c25a22005d83a4c3f142"
+
+
+def _updated_sources(
+    installed: dict[str, str], packaged: dict[str, str], *, composition: bool,
+) -> dict[str, str]:
+    paths = set(APP_VIEW_FILES)
+    layout = installed.get(_LAYOUT, "").replace("\r\n", "\n")
+    if hashlib.sha256(layout.encode()).hexdigest() == _LEGACY_LAYOUT_SHA256:
+        paths.add(_LAYOUT)
+    if composition:
+        paths.update(_INTEGRATION_FILES)
+        paths.add(MODULE_DOCUMENT_ROUTE)
+        if MODULE_OWNER_CONTRACT not in installed:
+            paths.add(MODULE_OWNER_CONTRACT)
+
+    return {
+        path: content for path, content in packaged.items()
+        if (path in paths or path.startswith(_MODULE_ROOT)
+            or (composition and path.startswith("drizzle/01")))
+        and (composition or path != _COMPOSITION)
+        and (path != DESIGN_PATH or path not in installed)
+        and installed.get(path) != content
+    }
+
+
 def composition_overlay(
     installed: dict[str, str], packaged: dict[str, str],
 ) -> dict[str, str]:
@@ -76,15 +106,7 @@ def composition_overlay(
         raise ValueError("Обновление изменило бы сохранённые миграции.")
     if any(path.startswith(_MODULE_ROOT) and path not in packaged for path in installed):
         raise ValueError("Предыдущий пакет содержит неизвестные файлы модулей.")
-    return {
-        path: content for path, content in packaged.items()
-        if (path in APP_VIEW_FILES or path == MODULE_DOCUMENT_ROUTE
-            or (path == MODULE_OWNER_CONTRACT and path not in installed)
-            or path in _INTEGRATION_FILES or path.startswith(_MODULE_ROOT)
-            or path.startswith("drizzle/01"))
-        and (path != DESIGN_PATH or path not in installed)
-        and installed.get(path) != content
-    }
+    return _updated_sources(installed, packaged, composition=True)
 
 
 def _observed_revision(operation: Restoration) -> str | None:
@@ -140,7 +162,7 @@ async def finish_module_update(
 def interface_overlay(
     installed: dict[str, str], packaged: dict[str, str]
 ) -> dict[str, str]:
-    """Keep the original project shell, storage definitions and dependencies."""
+    """Preserve custom shells, storage definitions and dependencies."""
     for path in (_COMPOSITION, ".omnia/cell.json"):
         if path not in installed or json.loads(installed[path]) != json.loads(packaged[path]):
             raise ValueError(f"module update changes the project contract: {path}")
@@ -155,13 +177,7 @@ def interface_overlay(
         raise ValueError("module update changes the project schema")
     if any(path.startswith(_MODULE_ROOT) and path not in packaged for path in installed):
         raise ValueError("module update would leave unknown module source files")
-    return {
-        path: content
-        for path, content in packaged.items()
-        if (path in APP_VIEW_FILES or path.startswith(_MODULE_ROOT))
-        and path != _COMPOSITION and (path != DESIGN_PATH or path not in installed)
-        and installed.get(path) != content
-    }
+    return _updated_sources(installed, packaged, composition=False)
 
 
 async def prepare_module_update(

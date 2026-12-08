@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
@@ -71,6 +72,33 @@ def test_module_package_refresh_keeps_the_existing_design_and_migrations(overlay
     assert design not in changes
     assert all(not name.startswith("drizzle/") for name in changes)
     assert overlay(installed | changes, packaged) == {}
+
+
+@pytest.mark.parametrize("overlay", [
+    max_module_update.interface_overlay,
+    max_module_update.composition_overlay,
+])
+def test_refresh_upgrades_only_the_stock_legacy_shell(overlay):
+    layout = "src/app/layout.tsx"
+    legacy = (Path(__file__).parent / "fixtures/max_legacy_module_layout.tsx.txt").read_text(
+        encoding="utf-8",
+    )
+    packaged = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Салон"),
+        ModuleComposition(preset="beauty", modules=["catalog", "booking"], integrations=[]),
+    ).files
+    current = packaged[layout]
+    for script in ("omnia-inspector.js", "omnia-brief-narration.js"):
+        assert f'{{!modular && <Script src="/{script}"' in current
+    assert "src/lib/modular/composition.json" in packaged
+    assert "max-web-app.js" in current and "MaxAppProvider" in current
+    for original in (legacy, legacy.replace("\n", "\r\n")):
+        installed = packaged | {layout: original}
+        changes = overlay(installed, packaged)
+        assert changes == {layout: current}
+        assert overlay(installed | changes, packaged) == {}
+    custom = legacy.replace("<body>", '<body className="salon">')
+    assert overlay(packaged | {layout: custom}, packaged) == {}
 
 
 def test_module_update_adds_canonical_dependencies_and_preserves_old_migrations():
