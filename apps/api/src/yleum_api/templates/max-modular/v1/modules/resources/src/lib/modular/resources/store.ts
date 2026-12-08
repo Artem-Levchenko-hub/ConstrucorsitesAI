@@ -213,22 +213,23 @@ export async function listResourceReservations(actor: ModuleActor, scope: "mine"
   return rows;
 }
 
-export async function cancelResourceReservation(actor: ModuleActor, rawId: unknown): Promise<"cancelled" | "unavailable"> {
+export async function cancelResourceReservation(actor: ModuleActor, rawId: unknown, scope: "mine" | "manage" = "mine"): Promise<"cancelled" | "unavailable"> {
   const parsed = id.safeParse(rawId);
   if (!parsed.success) return "unavailable";
-  const values = [parsed.data, actor.id];
+  if (scope === "manage" && actor.role !== "admin") return "unavailable";
+  const values = [parsed.data, actor.id, scope === "manage"];
   return inProjectTransaction(async client => {
     const locked = await client.query(`
       select resource.id from module_resources as resource
       join module_resource_reservations as reservation on reservation.resource_id = resource.id
-      where reservation.id = $1 and reservation.customer_id = $2
+      where reservation.id = $1 and ($3::boolean or reservation.customer_id = $2)
       for update of resource
     `, values);
     if (locked.rowCount !== 1) return "unavailable";
     const updated = await client.query(`
       update module_resource_reservations
       set status = 'cancelled', cancelled_at = coalesce(cancelled_at, statement_timestamp())
-      where id = $1 and customer_id = $2 and (status = 'cancelled' or starts_on >= ${localToday})
+      where id = $1 and ($3::boolean or customer_id = $2) and (status = 'cancelled' or starts_on >= ${localToday})
     `, values);
     return updated.rowCount === 1 ? "cancelled" : "unavailable";
   });

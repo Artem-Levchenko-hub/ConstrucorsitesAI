@@ -663,3 +663,16 @@
   outline-offset: 3px;
   scroll-margin-block: 80px 110px;
 }
+
+.metricLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+.metricLink:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 4px; }
+
+.orderSearch { display: flex; align-items: stretch; gap: 8px; }
+.orderSearch input { min-width: 0; flex: 1; min-height: 44px; padding: 10px 12px; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--paper); }

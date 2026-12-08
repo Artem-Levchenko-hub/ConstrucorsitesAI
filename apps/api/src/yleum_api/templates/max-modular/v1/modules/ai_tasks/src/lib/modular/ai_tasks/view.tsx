@@ -42,7 +42,12 @@ export async function AiTasksSection({ actor, query }: ModuleViewProps) {
     {focus && <Link className={styles.secondary} href={sectionHref("ai_tasks")}>Все результаты</Link>}
     {actor.id === "preview" ? <div className={styles.empty}>
       <p>Запуск доступен в опубликованном приложении MAX после подключения провайдера ИИ-агента в Yleum.</p>
-    </div> : actor.role !== "customer" && !entries.length ? <Link className={styles.scheduleLink} href={sectionHref("forms")}>Перейти к анкетам</Link> : !config && !history.size ? <div className={styles.empty}><p>Владелец ещё настраивает задачу.</p></div>
+    </div> : actor.role !== "customer" && !entries.length ? <Link className={styles.scheduleLink} href={sectionHref("forms")}>Перейти к анкетам</Link> : !config && !history.size ? <div className={styles.empty}>
+      <p>Задача пока недоступна. Можно сохранить ответы и вернуться к ним позже.</p>
+      <Link className={styles.scheduleLink} href={sectionHref("forms", focus ? { response: focus } : {})}>
+        {focus ? "Вернуться к ответам" : "Открыть анкеты"}
+      </Link>
+    </div>
       : !entries.length ? <div className={styles.empty}>
         <p>{focus ? "Этот ответ недоступен." : "Сначала заполните анкету."}</p><Link href={sectionHref("forms")}>Открыть анкеты</Link>
       </div> : <ul className={styles.list}>{entries.map(entry => {

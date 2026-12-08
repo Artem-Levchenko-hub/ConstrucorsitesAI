@@ -8,7 +8,7 @@ import { sectionHref } from "@/lib/modular/navigation";
 import { WorkStatus, WorkflowFilters } from "@/lib/modular/workflow";
 import {
   addBookingSlot, availableDays, hasAvailableTime, listBookableServices, listBookingSlots, listBookingTeam, listCatalogBookingAvailability,
-  movableBooking, moveBooking, reserveSlot, updateBooking, type BookingFilter, type BookingView,
+  movableBooking, moveBooking, releasedBookings, reserveSlot, updateBooking, type BookingFilter, type BookingView,
 } from "./store";
 import { BookingForm } from "./booking-form";
 import { BookingTimeInput } from "./time-input";
@@ -76,14 +76,17 @@ async function changeBooking(form: FormData) {
     if (result === "booked") return href({ booking: result, filter: "mine", focus: value(form.get("slot")) });
     return href({ booking: result, service: value(form.get("service")), day: value(form.get("day")), guests: value(form.get("guests")) });
   }
-  const result = await updateBooking(actor, form.get("booking"));
+  const action = form.get("action");
+  if (action !== "cancel" && action !== "complete") return href({ booking: "unchanged" });
+  const result = await updateBooking(actor, form.get("booking"), action);
   const customer = actor.role === "customer";
-  const booking = result === "updated" ? customer ? "cancelled" : "updated" : "unchanged";
+  const booking = result === "updated" ? action === "cancel" ? "cancelled" : "updated" : "unchanged";
   return href({ booking, filter: customer ? "mine" : "schedule", page: value(form.get("page")) || "1" });
 }
 
-function formatBookingTime(startsAt: Date, timeZone: string) {
+function formatBookingTime(startsAt: Date, timeZone: string, includeYear = false) {
   return new Intl.DateTimeFormat("ru-RU", {
+    year: includeYear ? "numeric" : undefined,
     day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
     timeZone, timeZoneName: "short",
   }).format(startsAt);
@@ -281,7 +284,7 @@ function Visit({ actor, slot, page, Notification, compact = false }: VisitProps 
   const booked = slot.status === "booked";
   const completed = slot.status === "completed";
   const payable = payments && slot.price_minor > 0 && slot.booking_id;
-  const canCancel = customer && booked && future && !slot.paid && !slot.pending;
+  const canCancel = (customer || actor.role === "admin") && booked && future && !slot.paid && !slot.pending;
   const canComplete = !customer && booked && !future && (!payable || slot.paid);
   return <article className={ui.visit}>
     <header><time dateTime={slot.starts_at.toISOString()}>{compact ? formatBookingTime(slot.starts_at, slot.time_zone) : clock(slot)}</time>
@@ -292,23 +295,27 @@ function Visit({ actor, slot, page, Notification, compact = false }: VisitProps 
     <h4>{slot.service}</h4>
     <p>{duration(slot)} · {cost(slot)}{!compact && ` · ${zoneName(slot)}`}</p>
     {slot.guests ? <p>Гостей · {slot.guests}</p> : slot.seats && <p>Мест · {slot.seats}</p>}
-    {slot.staff_id && <p>Принимает · {slot.staff_id}</p>}
+    {slot.staff_id && <p>Сотрудник · MAX ID {slot.staff_id}</p>}
     {slot.booking_id && <p>{cafe ? "Бронь" : "Запись"} № {slot.booking_id.slice(0, 8)}</p>}
     {payable && <a className={styles.scheduleLink} href={sectionHref("payments", { kind: "booking", subject: payable })}>
       {slot.paid ? "Оплачено" : slot.pending ? "Проверить оплату" : customer ? "К оплате" : "Принять оплату"}
     </a>}
 
-    {canCancel && slot.booking_id && <a className={styles.scheduleLink} href={href({ move: slot.booking_id })}>Перенести</a>}
+    {customer && canCancel && slot.booking_id && <a className={styles.scheduleLink} href={href({ move: slot.booking_id })}>Перенести</a>}
     {canCancel && <Editor label={cafe ? "Отменить бронь" : "Отменить запись"}>
-      <p>Освободить это время для других посетителей?</p>
+      <p><strong>{slot.service}</strong> · {formatBookingTime(slot.starts_at, slot.time_zone)}</p>
+      <p>Время снова станет доступно. Эта запись останется в истории отмен и переносов.</p>
+      {!customer && <p>Предупредите клиента об отмене.</p>}
       <ScheduleForm saveAction={changeBooking}>
         <input type="hidden" name="booking" value={slot.booking_id ?? ""} />
+        <input type="hidden" name="action" value="cancel" />
         <button className={styles.secondaryAction} type="submit">Да, отменить</button>
       </ScheduleForm>
     </Editor>}
     {!customer && booked && future && <small>Завершить визит можно с начала записи.</small>}
     {canComplete && <ScheduleForm saveAction={changeBooking}>
       <input type="hidden" name="booking" value={slot.booking_id ?? ""} />
+      <input type="hidden" name="action" value="complete" />
       <input type="hidden" name="page" value={page} />
       <button type="submit">Завершить визит</button>
     </ScheduleForm>}
@@ -362,6 +369,22 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
     ? bookingFeedback[query.booking] : undefined;
   const heading = customer ? cafe ? "Бронь столика" : "Онлайн-запись" : actor.role === "admin" ? "Расписание" : cafe ? "Брони" : "Записи";
   const adding = actor.role === "admin" && !!query.add;
+  const history = actor.role !== "staff" && (customer ? filter === "mine" : filter === "completed");
+  if (!adding && history && query.history === "released") {
+    const rows = await releasedBookings(actor, (page - 1) * 30);
+    return <section className={styles.section}>
+      <a className={styles.scheduleLink} href={href({ filter })}>Назад к записям</a>
+      <h2>Отмены и переносы</h2>
+      <p>Здесь указано прежнее время. При переносе новая запись появится в разделе «{customer ? cafe ? "Мои брони" : "Мои записи" : "Расписание"}».</p>
+      {!rows.length && <p>На этой странице нет отмен или переносов.</p>}
+      {rows.map(row => <article key={row.id} className={ui.releasedVisit}>
+        <strong>{row.service}</strong>
+        <time dateTime={row.starts_at.toISOString()}>{formatBookingTime(row.starts_at, row.time_zone, true)}</time>
+        <small>№ {row.id.slice(0, 8)} · Время освобождено</small>
+      </article>)}
+      <Pagination page={page} more={rows.length > 30} params={{ filter, history: "released" }} />
+    </section>;
+  }
   const slots = adding || filter === "available" ? [] : await listBookingSlots(actor, filter, "", {
     offset: (page - 1) * 90, focus: value(query.focus),
   });
@@ -373,6 +396,7 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
         : <a className={styles.primary} href={href({ add: cafe ? "manual" : "catalog" })}>+ Добавить время</a>)}
     </header>
     {!adding && <WorkflowFilters section="booking" parameter="filter" current={filter} options={options} label="Вид расписания" />}
+    {!adding && history && <a className={styles.scheduleLink} href={href({ filter, history: "released" })}>Отмены и переносы</a>}
     {status && (!["booked", "moved"].includes(value(query.booking)) || slots.some(slot => slot.slot_id === query.focus && slot.status === "booked")) &&
       <p role="status">{status}</p>}
     {adding ? <AddTime actor={actor} query={query} hasCatalog={hasCatalog} /> : filter === "available" ? <TimePicker actor={actor} query={query} page={page} /> : <>

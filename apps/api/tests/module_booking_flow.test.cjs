@@ -89,7 +89,18 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     assert.equal(visit.guests, guests);
     assert.equal((await api.listBookingSlots(admin, "schedule", "", { compact: true }))[0].guests, guests);
     assert.equal((await api.listBookingSlots(winner, "mine", ""))[0].guests, guests);
-    assert.equal(await api.updateBooking(winner, visit.booking_id), "updated");
+    const stranger = winner === buyer ? other : buyer;
+    assert.equal(await api.updateBooking(stranger, visit.booking_id, "cancel"), "unavailable");
+    assert.equal(await api.updateBooking(staff, visit.booking_id, "cancel"), "unavailable");
+    assert.equal(await api.updateBooking(admin, visit.booking_id, "complete"), "unavailable");
+    assert.equal(await api.updateBooking(admin, visit.booking_id, "cancel"), "updated");
+    assert.equal((await api.releasedBookings(winner, 0))[0].id, visit.booking_id);
+    assert.deepEqual(await api.releasedBookings(stranger, 0), []);
+    assert.deepEqual(await api.releasedBookings(staff, 0), []);
+    assert.equal((await api.releasedBookings(admin, 0))[0].id, visit.booking_id);
+    assert.equal(await api.reserveSlot(winner, id, "1"), "booked");
+    const again = (await api.listBookingSlots(winner, "mine", "")).find(row => row.slot_id === id);
+    assert.equal(await api.updateBooking(winner, again.booking_id, "cancel"), "updated");
     assert.equal(await api.reserveSlot(buyer, id, "1"), "booked");
     const [legacy] = await api.listBookingSlots(buyer, "available", "Старая запись");
     assert.equal(legacy.seats, null);
@@ -127,6 +138,7 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     await pool.query(`insert into module_online_payments(kind,subject_id,customer_id,amount_minor)
       values ('booking',$1,$2,2000)`, [source, buyer.id]);
     assert.equal(await paidApi.moveBooking(buyer, source, a.slot_id), "unchanged");
+    assert.equal(await paidApi.updateBooking(admin, source, "cancel"), "unavailable");
     await pool.query("update module_online_payments set state='canceled' where subject_id=$1", [source]);
     const changes = await Promise.all([a, b].map(target => paidApi.moveBooking(buyer, source, target.slot_id)));
     assert.deepEqual(changes.sort(), ["moved", "unchanged"]);
@@ -136,6 +148,7 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     assert.notEqual(updated[0].booking_id, source);
     await pool.query(`insert into module_payments(kind,subject_id,customer_id,amount_minor,method,confirmed_by)
       values ('booking',$1,$2,2000,'cash','11')`, [updated[0].booking_id, buyer.id]);
+    assert.equal(await paidApi.updateBooking(admin, updated[0].booking_id, "cancel"), "unavailable");
     assert.equal(await paidApi.moveBooking(buyer, updated[0].booking_id, original.slot_id), "unchanged");
 
     // A conflict in the middle must not open the first or the last interval.
@@ -185,6 +198,19 @@ test("repeat uses current prices, preserves a nonempty cart and never creates an
     await pool.query("update module_catalog_items set visible=false");
     assert.equal(await api.repeatOrder(customer, order), "repeat-unavailable");
     assert.equal((await api.loadCart(customer)).lines.length, 0);
+
+    await pool.query(read("modules/cart/drizzle/0121_module_order_cancellations.sql"));
+    await pool.query(read("modules/cart/drizzle/0162_module_pickup_notes.sql"));
+    await pool.query(`insert into module_orders(customer_id,checkout_id,total_minor,status,created_at)
+      select '31',gen_random_uuid(),100,'collected',now()+n*interval '1 second' from generate_series(1,55) n`);
+    const browse = (actor, offset, number = "") => api.listOrders(actor, "all", undefined, { offset, number });
+    assert.equal((await browse(customer, 0)).length, 26);
+    assert.equal((await browse(customer, 50)).at(-1).id, order);
+    const number = order.slice(0, 8);
+    assert.equal((await browse(customer, 0, number))[0].id, order);
+    assert.equal((await browse({ role: "staff", id: "11" }, 0, number))[0].id, order);
+    assert.deepEqual(await browse({ role: "customer", id: "32" }, 0, number), []);
+    assert.deepEqual(await browse(customer, 0, "____"), []);
   } finally {
     try { await pool.query("drop schema " + schema + " cascade"); }
     finally { await pool.end(); }

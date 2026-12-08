@@ -49,8 +49,8 @@ export function CountField({ name, label, max, initial, optional = false }: {
   </div>;
 }
 
-export function Editor({ label, title, children, primary = false, initial = false, id, icon }: {
-  label: string; title?: string; children: ReactNode; primary?: boolean; initial?: boolean; id?: string; icon?: ReactNode;
+export function Editor({ label, title, children, primary = false, initial = false, id, icon, onClose }: {
+  label: string; title?: string; children: ReactNode; primary?: boolean; initial?: boolean; id?: string; icon?: ReactNode; onClose?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -62,7 +62,7 @@ export function Editor({ label, title, children, primary = false, initial = fals
       onClick={() => ref.current?.showModal()}>
       {primary && <Plus size={18} aria-hidden="true" />}{icon}{label}
     </button>
-    <dialog onClick={event => {
+    <dialog onClose={onClose} onClick={event => {
       if ((event.target as Element).closest("a[href]")) ref.current?.close();
       if (event.target !== event.currentTarget) return;
       const box = event.currentTarget.getBoundingClientRect();
@@ -75,6 +75,31 @@ export function Editor({ label, title, children, primary = false, initial = fals
       {children}
     </dialog>
   </div>;
+}
+
+export function MoreSections({ items, icon }: {
+  items: { id: string; label: string; link: ReactNode }[]; icon: ReactNode;
+}) {
+  const [query, setQuery] = useState("");
+  const normalize = (value: string) => value.trim().toLowerCase().replaceAll("ё", "е");
+  const matches = items.filter(item => normalize(item.label).includes(normalize(query)));
+  return <Editor label="Ещё" title="Разделы приложения" icon={icon} onClose={() => setQuery("")}>
+    {items.length > 5 && <input className={ui.sectionSearch} type="search" aria-label="Найти раздел"
+      placeholder="Найти раздел" value={query} onChange={event => setQuery(event.target.value)} />}
+    <div>{matches.map(item => <div key={item.id}>{item.link}</div>)}</div>
+    {!matches.length && <p role="status">Такого раздела нет. Попробуйте другое название.</p>}
+  </Editor>;
+}
+
+export function LocalTime({ iso }: { iso: string }) {
+  // Render the same UTC fallback on the server and during hydration.
+  const [zone, setZone] = useState("UTC");
+  useEffect(() => setZone(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"), []);
+  const stamp = new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+    timeZone: zone, timeZoneName: "shortOffset",
+  }).format(new Date(iso));
+  return <time dateTime={iso}>{stamp}</time>;
 }
 
 export function MemberProfile({ id, role }: { id: string; role: string }) {

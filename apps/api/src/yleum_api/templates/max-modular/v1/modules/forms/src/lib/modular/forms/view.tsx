@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
+import { Editor, LocalTime } from "@/lib/modular/controls";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
 import { WorkStatus } from "@/lib/modular/workflow";
 import {
   formsCalculatorInstalled, formsRequestsInstalled, listFormDefinitions,
   documentsInstalled, tasksInstalled, submissionHistory, loadFormDefinition, loadOwnFormSubmissionDetail, saveFormDefinition, saveFormSubmission,
-  sendFormRequest, type FormRecord, type FormSubmissionView, type FormsScreen,
+  sendFormRequest, withdrawFormRequest, type FormRecord, type FormSubmissionView, type FormsScreen,
 } from "./store";
 import plan from "@/lib/modular/composition.json";
 import { cleaningStarter, hasFormPricing, requestStatusLabels, type FormAnswer, type FormRequestStatus } from "./model";
@@ -53,6 +54,13 @@ async function sendRequest(screen: FormsScreen, submissionId: string) {
 const preset = plan.composition.preset;
 const exampleName = preset === "cafe" ? "Заявка на мероприятие"
   : preset === "beauty" ? "Консультация перед записью" : "Уборка квартиры";
+
+async function withdraw(screen: FormsScreen, submissionId: string) {
+  "use server";
+  const actor = await resolveModuleActor();
+  const changed = actor && await withdrawFormRequest(actor, submissionId);
+  redirect(sectionHref(screen, { response: submissionId, done: changed ? "withdrawn" : "check-status" }));
+}
 
 function newDefinition(example: boolean): FormRecord {
   const draft: FormRecord = {
@@ -134,8 +142,12 @@ export function HistoryPages({ screen, page, more }: {
   </nav> : null;
 }
 
+export function RequestNumber({ id }: { id: string }) {
+  return <small>Заявка №{id.slice(0, 8).toUpperCase()}</small>;
+}
+
 export function SubmissionDate({ date }: { date: Date }) {
-  return <time dateTime={date.toISOString()}>{date.toLocaleDateString("ru-RU", { dateStyle: "medium" })}</time>;
+  return <LocalTime iso={date.toISOString()} />;
 }
 
 export function SubmissionList({ submissions, screen }: { submissions: FormSubmissionView[]; screen: FormsScreen }) {
@@ -144,7 +156,7 @@ export function SubmissionList({ submissions, screen }: { submissions: FormSubmi
       <div className={styles.itemHeader}>
         <div>
           <h3><a className={styles.productLink} href={sectionHref(screen, { response: result.id })}>{result.title}</a></h3>
-          <SubmissionDate date={result.createdAt} />
+          {result.status && <RequestNumber id={result.id} />}<SubmissionDate date={result.createdAt} />
         </div>
         {result.status && <FormRequestBadge status={result.status} />}
       </div>
@@ -165,11 +177,13 @@ async function ResponseDetail({ actor, screen, response, done }: Pick<ModuleView
     {!result && <div className={styles.empty}>Ответ не найден.</div>}
     {result && <>
       {done === "response" && <p role="status">{result.quoteMinor === null ? "Ответ сохранён." : "Расчёт сохранён."}</p>}
-      {done === "sent" && result.status && <p role="status">Заявка отправлена.</p>}
+      {done === "sent" && result.status === "new" && <p role="status">Заявка отправлена.</p>}
+      {done === "withdrawn" && result.status === "cancelled" && <p role="status">Заявка отозвана. Ответы сохранены.</p>}
+      {done === "check-status" && result.status === "in_progress" && <p role="status">Команда уже взяла заявку в работу. Для отмены свяжитесь с исполнителем.</p>}
       {done === "unavailable" && <p role="alert" className={ui.error}>Приём заявок по этой форме закрыт.</p>}
       <article className={styles.item}>
         <div className={styles.itemHeader}>
-          <SubmissionDate date={result.createdAt} />
+          <div>{result.status && <RequestNumber id={result.id} />}<SubmissionDate date={result.createdAt} /></div>
           {result.status && <FormRequestBadge status={result.status} />}
         </div>
         <FormAnswers answers={result.answers} />
@@ -182,8 +196,15 @@ async function ResponseDetail({ actor, screen, response, done }: Pick<ModuleView
         </form>}
         <div className={styles.heroActions}>
         {tasksInstalled && <a className={styles.scheduleLink}
-          href={sectionHref("ai_tasks", { response: result.id })}>Результат ИИ по этой анкете</a>}
+          href={sectionHref("ai_tasks", { response: result.id })}>ИИ по этой анкете</a>}
         {documentsInstalled && <DownloadAnswer id={result.id} />}
+        {actor.role === "customer" && result.status === "new" &&
+          <Editor label="Отозвать заявку" title="Отозвать заявку?">
+            <p>Команда увидит отмену. Ответы и расчёт останутся у вас.</p>
+            <form action={withdraw.bind(null, screen, result.id)}>
+              <button type="submit" className={styles.secondaryAction}>Да, отозвать</button>
+            </form>
+          </Editor>}
         {result.status && <a className={styles.scheduleLink} href={sectionHref("requests")}>Мои заявки</a>}
         </div>
       </article>

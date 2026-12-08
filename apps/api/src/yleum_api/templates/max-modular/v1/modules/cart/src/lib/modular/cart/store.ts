@@ -143,7 +143,12 @@ export function readOrderFilter(value: unknown, fallback: OrderFilter): OrderFil
   return orderFilters.safeParse(value).data ?? fallback;
 }
 
-export async function listOrders(actor: ModuleActor, filter: OrderFilter, subject?: string): Promise<Order[]> {
+export const orderPageSize = 25;
+
+export async function listOrders(actor: ModuleActor, filter: OrderFilter, subject?: string,
+  browse?: { offset: number; number: string }): Promise<Order[]> {
+  if (browse && (!Number.isSafeInteger(browse.offset) || browse.offset < 0 ||
+    (browse.number && !/^[0-9a-f]{4,8}$/.test(browse.number)))) return [];
   if (subject !== undefined && !z.string().uuid().safeParse(subject).success) return [];
   const paid = composition.install_order.includes("payments")
     ? "exists (select 1 from module_payments p where p.kind = 'order' and p.subject_id = visible.id)"
@@ -156,6 +161,7 @@ export async function listOrders(actor: ModuleActor, filter: OrderFilter, subjec
       from module_orders as o
       left join module_order_cancellations as c on c.order_id = o.id
       where ($2 <> 'customer' or o.customer_id = $1) and ($5::uuid is null or o.id = $5)
+        and ($6::text is null or left(o.id::text, 8) like $6 || '%')
     )
     select id, created_at, total_minor, status, preferred_time, note, ${paid} as paid, array(
       select concat(line.name, ' × ', line.quantity) from module_order_items as line
@@ -168,8 +174,9 @@ export async function listOrders(actor: ModuleActor, filter: OrderFilter, subjec
       or status = $3)
     order by case when $4::boolean then created_at end asc,
              case when not $4 then created_at end desc, id
-    limit 50
-  `, [actor.id, actor.role, filter, queue, subject ?? null])).rows;
+    limit $7 offset $8
+  `, [actor.id, actor.role, filter, queue, subject ?? null, browse?.number || null,
+    browse ? orderPageSize + 1 : 50, browse?.offset ?? 0])).rows;
 }
 
 export async function changeOrder(actor: ModuleActor, form: FormData) {

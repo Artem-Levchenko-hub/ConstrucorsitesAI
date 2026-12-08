@@ -301,6 +301,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const fromHome = selected === "home" && !!landing;
   const active = visible.find(module => module.id === (fromHome ? landing : selected));
   const detail = isCustomer && active?.id === "catalog" ? menu.find(item => item.id === detailId) : undefined;
+  const [sectionQuery, setSectionQuery] = useState("");
   const moreOpen = selected === "more";
   const screen = active && roleDesign?.screens?.[active.id];
   function viewLabel(module: typeof visible[number]) {
@@ -329,6 +330,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const dock = start ? nav.filter(module => module.id !== start) : guided ? [...new Set([...priority, ...visible])].filter(module => module.id !== landing) : nav;
   const directCount = dock.length <= 4 ? dock.length : 3;
   const extraNav = dock.slice(directCount);
+  const normalizeSection = (value: string) => value.trim().toLowerCase().replaceAll("ё", "е");
+  const matches = extraNav.filter(module => normalizeSection(viewLabel(module)).includes(normalizeSection(sectionQuery)));
   const showMore = moreOpen && extraNav.length > 0;
   const homeActive = !active && !showMore;
   const cafeHome = homeActive && isCustomer && preset === "cafe" && (has("catalog") || has("booking"));
@@ -379,6 +382,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   }
 
   function navigate(module: PreviewPage) {
+    setSectionQuery("");
     menuScroll.current = null;
     setFocusedOrder(null);
     setServiceId(undefined);
@@ -510,7 +514,10 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       data-home-layout={homeActive || fromHome ? roleDesign?.home_layout : undefined}>
       {showMore ? <>
         <header className={styles.screenHeadline}><h4>{guided ? "Ещё" : "Все разделы"}</h4></header>
-        <ul className={styles.moreSections}>{extraNav.map(module => {
+        {extraNav.length > 5 && <input type="search" aria-label="Найти раздел" placeholder="Найти раздел"
+          value={sectionQuery} onChange={event => setSectionQuery(event.target.value)} />}
+        {!matches.length && <p role="status">Такого раздела нет. Попробуйте другое название.</p>}
+        <ul className={styles.moreSections}>{matches.map(module => {
           const Icon = sectionIcons[module.id];
           return <li key={module.id}><button type="button" onClick={() => navigate(module.id)}>
             <Icon aria-hidden="true" /><span>{viewLabel(module)}</span><ChevronRight aria-hidden="true" />
@@ -700,6 +707,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           </>}
         </PreviewReservation>}
         {!isCustomer && bookings.length > 0 && <BookingList bookings={bookings} pay={payBooking}
+          cancel={isAdmin ? id => updateBooking(id, "cancelled") : undefined}
           finish={id => updateBooking(id, "done")} />}
         {!isCustomer && !bookings.length && <div className={styles.freeSchedule}>
           <CalendarDays aria-hidden="true" />

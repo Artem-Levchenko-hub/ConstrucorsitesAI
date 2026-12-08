@@ -1,4 +1,4 @@
-import { Choices } from "@/lib/modular/controls";
+import { Choices, LocalTime } from "@/lib/modular/controls";
 import Link from "next/link";
 import installed from "@/lib/modular/composition.json";
 import { redirect } from "next/navigation";
@@ -21,7 +21,6 @@ async function submitPayment(sources: PaymentSources, form: FormData) {
 const labels = { customer: "Оплата", staff: "Приём оплаты", admin: "Журнал оплаты" };
 const methods = { cash: "наличные", terminal: "терминал", online: "ЮKassa" };
 const filters = [["unpaid", "К оплате"], ["paid", "Оплачено"], ["all", "Все"]] as const;
-const paymentDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const feedback: Record<string, string> = {
   paid: "Оплата записана.", already: "Оплата уже записана.", unavailable: "Не удалось записать оплату. Проверьте заказ или запись.",
   "online-pending": "У клиента открыта онлайн-оплата. Дождитесь её статуса.",
@@ -62,7 +61,7 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
             filter: actor.role === "customer" ? "mine" : row.completed ? "completed" : "schedule", focus: row.slot_id,
           })}>Открыть запись</Link>}
       <p className={styles.summaryLine}><span>{row.method ? methods[row.method] : "Сумма"}</span><strong>{rubles.format(Number(row.amount) / 100)}</strong></p>
-      {row.confirmed_at && <time dateTime={row.confirmed_at.toISOString()}>{paymentDate.format(row.confirmed_at)}</time>}
+      {row.confirmed_at && <LocalTime iso={row.confirmed_at.toISOString()} />}
       {row.method ? (row.method === "online" && actor.role === "customer" && OnlineControl
         ? <OnlineControl actor={actor.id} kind={row.kind} subject={row.subject} paidOnline /> : null)
         : actor.role === "customer" ? (OnlineControl
@@ -71,6 +70,7 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
           : row.online_pending ? <p>Дождитесь подтверждения онлайн-платежа.</p> : <form className={styles.form} action={submitPayment.bind(null, sources)}>
             {target && <input name="focused" type="hidden" value="1" />}
             <input name="subject" value={row.subject} type="hidden" /><input name="kind" value={row.kind} type="hidden" />
+            <p>Отмечайте только полученные деньги. Эта кнопка не списывает средства с карты.</p>
             <Choices label="Как приняли оплату?" name="method" required options={[["cash","Наличными"],["terminal","Терминал"]]} />
             <button type="submit">Подтвердить получение {rubles.format(Number(row.amount) / 100)}</button>
           </form>}

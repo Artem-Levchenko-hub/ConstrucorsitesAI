@@ -222,6 +222,19 @@ export async function listTeamFormRequests(actor: ModuleActor, status: FormReque
   `, [status, teamRequestsPageSize + 1, offset])).rows;
 }
 
+// Only an unclaimed request belongs to the customer for withdrawal.
+// Check ownership and the current state in the same write as the team transition.
+export async function withdrawFormRequest(actor: ModuleActor, id: unknown) {
+  const submission = uuid.safeParse(id);
+  if (!formsRequestsInstalled || actor.role !== "customer" || !submission.success) return false;
+  const result = await pool.query(`
+    update module_form_requests r set status = 'cancelled', updated_at = now()
+    from module_form_submissions s
+    where r.submission_id = s.id and s.id = $1 and s.owner_id = $2 and r.status = 'new'
+  `, [submission.data, actor.id]);
+  return result.rowCount === 1;
+}
+
 export async function changeFormRequestStatus(actor: ModuleActor, id: unknown, from: unknown, to: unknown) {
   if (actor.role === "customer" || !formsRequestsInstalled) return false;
   const submissionId = uuid.safeParse(id);

@@ -1,5 +1,5 @@
 import { Checkout } from "./checkout";
-import { Editor } from "@/lib/modular/controls";
+import { Editor, LocalTime } from "@/lib/modular/controls";
 import { ShoppingBag } from "lucide-react";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
@@ -10,9 +10,9 @@ import { redirect } from "next/navigation";
 import { resolveModuleActor, type ModuleActor, type ModuleTransactionControl, type ModuleViewProps } from "@/lib/modular/actor";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
-import { WorkStatus } from "@/lib/modular/workflow";
+import { WorkStatus, WorkflowFilters } from "@/lib/modular/workflow";
 import type { CatalogItem } from "@/lib/modular/catalog/store";
-import { repeatOrder, changeCart, changeOrder, placeOrder, listOrders, loadCart, readOrderFilter, type Order, type OrderFilter } from "./store";
+import { repeatOrder, changeCart, changeOrder, placeOrder, listOrders, orderPageSize, loadCart, readOrderFilter, type Order, type OrderFilter } from "./store";
 import styles from "@/app/module-app.module.css";
 
 const historySection = installed.install_order.includes("orders") ? "orders" : "cart";
@@ -49,7 +49,7 @@ async function orderAction(form: FormData) {
   const from = form.get("from") === "orders" ? "orders" : "cart";
   const filter = readOrderFilter(form.get("filter"), actor.role === "staff" ? "active" : "all");
   const order = form.has("focused") ? String(form.get("order")) : undefined;
-  redirect(sectionHref(from, { [from]: status, ...(order ? { order } : {}), ...(from === "orders" ? { filter } : {}) }, `${from}-title`));
+  redirect(sectionHref(from, { [from]: status, ...(order ? { order } : {}), ...orderPage(form.get("page"), form.get("number")), filter }, `${from}-title`));
 }
 
 async function changeFromMenu(form: FormData) {
@@ -76,13 +76,14 @@ export function CatalogCartButton({ item, quantity, detail }: { item: CatalogIte
 }
 
 const orderStatus = { submitted: "Принят", ready: "Готов к выдаче", collected: "Выдан", cancelled: "Отменён" };
-const orderDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-function OrderAction({ order, from, cancel, filter, focused }: { focused?: boolean; order: Order; from: "orders" | "cart"; cancel?: boolean; filter?: OrderFilter }) {
+
+function OrderAction({ order, from, cancel, filter, focused, back }: { back?: OrderPage; focused?: boolean; order: Order; from: "orders" | "cart"; cancel?: boolean; filter?: OrderFilter }) {
   return <form className={styles.form} action={orderAction}>
     <input type="hidden" name="order" value={order.id} />
     <input type="hidden" name="status" value={order.status} />
     <input type="hidden" name="from" value={from} />
+    {back && <><input type="hidden" name="page" value={back.page} /><input type="hidden" name="number" value={back.number} /></>}
     {focused && <input type="hidden" name="focused" value="1" />}
     {filter && <input type="hidden" name="filter" value={filter} />}
     <button type="submit" name="intent" value={cancel ? "cancel" : "advance"}
@@ -119,7 +120,56 @@ function OrderPayment({ order, customer }: { order: Order; customer: boolean }) 
   </Link>;
 }
 
-export function OrderList({ orders, actor, from, filter, Notification, focused }: {
+function orderPage(rawPage: unknown, rawNumber: unknown) {
+  const page = typeof rawPage === "string" && /^[1-9]\d{0,6}$/.test(rawPage) ? rawPage : "1";
+  const number = typeof rawNumber === "string" ? rawNumber.trim().replace(/^№\s*/, "").toLowerCase().slice(0, 16) : "";
+  return { page, number };
+}
+type OrderPage = ReturnType<typeof orderPage>;
+
+const commonFilters = [["all", "Все"], ["active", "В работе"], ["collected", "Завершённые"], ["cancelled", "Отменённые"]] as const;
+const staffFilters = [["active", "Очередь"], ["submitted", "Приняты"], ["ready", "К выдаче"], ["closed", "Завершённые"]] as const;
+
+export async function OrderArchive({ actor, query, from, focused, Notification }: ModuleViewProps & {
+  from: "orders" | "cart"; focused?: string; Notification?: ModuleTransactionControl;
+}) {
+  if (focused !== undefined) return <OrderList focused orders={await listOrders(actor, "all", focused)}
+    actor={actor} from={from} Notification={Notification} />;
+  const staff = actor.role === "staff";
+  const options: ReadonlyArray<readonly [OrderFilter, string]> = staff ? staffFilters : commonFilters;
+  const requested = readOrderFilter(query.filter, staff ? "active" : "all");
+  const filter = options.some(([value]) => value === requested) ? requested : options[0][0];
+  const back = orderPage(query.page, query.number);
+  const page = Number(back.page);
+  const number = back.number;
+  const valid = !number || /^[0-9a-f]{4,8}$/.test(number);
+  const rows = valid ? await listOrders(actor, number ? "all" : filter, undefined,
+    { offset: (page - 1) * orderPageSize, number }) : [];
+  const url = (n: number) => sectionHref(from, { filter, number, page: String(n) });
+  return <>
+    {!number && <WorkflowFilters section={from} parameter="filter" current={filter} options={options} label="Статус заказа" />}
+    <form className={styles.orderSearch} method="get" action="/" role="search" aria-label="Поиск заказов">
+      <input type="hidden" name="section" value={from} />
+      <input type="hidden" name="filter" value={filter} />
+      <input key={number} type="search" name="number" aria-label="Номер заказа" placeholder="Номер заказа"
+        defaultValue={number} maxLength={16} autoCapitalize="none" spellCheck={false} />
+      <button type="submit" className={styles.secondary}>Найти</button>
+    </form>
+    {number && <p>Поиск по всем статусам · <Link href={sectionHref(from, { filter })} prefetch={false}>Сбросить</Link></p>}
+    {!valid ? <p role="status">Введите от 4 до 8 первых символов номера заказа.</p>
+      : !rows.length && number ? <p role="status">Заказ не найден. Проверьте номер.</p>
+      : <OrderList orders={rows.slice(0, orderPageSize)} actor={actor} from={from} filter={filter} back={back} Notification={Notification} />}
+    {!rows.length && !number && actor.role === "customer" && from === "orders" &&
+      <Link className={styles.primary} href={sectionHref("catalog")}>Перейти в каталог</Link>}
+    {(page > 1 || rows.length > orderPageSize) && <nav className={styles.pagination} aria-label="Страницы заказов">
+      {page > 1 && <Link href={url(page - 1)} prefetch={false}>Назад</Link>}
+      {rows.length > orderPageSize && <Link href={url(page + 1)} prefetch={false}>Дальше</Link>}
+    </nav>}
+  </>;
+}
+
+function OrderList({ orders, actor, from, filter, Notification, focused, back }: {
+  back?: OrderPage;
   focused?: boolean;
   orders: Order[]; actor: ModuleActor; from: "orders" | "cart"; filter?: OrderFilter; Notification?: ModuleTransactionControl;
 }) {
@@ -127,7 +177,7 @@ export function OrderList({ orders, actor, from, filter, Notification, focused }
     : filter && filter !== "all" ? "В этом разделе пока нет заказов." : "Заказов пока нет."}</p>;
   return <ul className={styles.list}>{orders.map(order => <li key={order.id} className={styles.item}>
     <header className={styles.itemHeader}>
-      <div><h3>Заказ № {order.id.slice(0, 8)}</h3><time dateTime={order.created_at.toISOString()}>{orderDate.format(order.created_at)}</time></div>
+      <div><h3>Заказ № {order.id.slice(0, 8)}</h3><LocalTime iso={order.created_at.toISOString()} /></div>
       <WorkStatus tone={order.status === "ready" ? "done" : order.status === "submitted" ? "active" : "neutral"}>{orderStatus[order.status]}</WorkStatus>
     </header>
     {order.status === "submitted" && <p className={styles.nextAction}>{actor.role === "customer"
@@ -147,11 +197,11 @@ export function OrderList({ orders, actor, from, filter, Notification, focused }
       <OrderPayment order={order} customer={actor.role === "customer"} />
     </div>}
     {actor.role !== "customer" && (order.status === "submitted" || (order.status === "ready" && !needsPayment(order))) &&
-      <OrderAction focused={focused} order={order} from={from} filter={filter} />}
+      <OrderAction back={back} focused={focused} order={order} from={from} filter={filter} />}
     {!order.paid && (order.status === "submitted" || (order.status === "ready" && actor.role !== "customer")) &&
       <Editor label="Отменить заказ" title={`Отменить заказ № ${order.id.slice(0, 8)}?`}>
         <p>Товары из заказа снова появятся в наличии.</p>
-        <OrderAction focused={focused} order={order} from={from} filter={filter} cancel />
+        <OrderAction back={back} focused={focused} order={order} from={from} filter={filter} cancel />
       </Editor>}
     {actor.role === "customer" && order.status !== "cancelled" && Notification &&
       <Notification actor={actor.id} kind="order" subject={order.id} />}
@@ -192,11 +242,10 @@ export async function CartSection({ actor, query, hasOrderHistory, hasPayments, 
       <h2 id="cart-title">Самовывоз</h2>
       <Link className={styles.secondary} href={sectionHref("cart")} prefetch={false}>К списку</Link>
       <OrderFeedback status={query.cart} />
-      <OrderList focused orders={await listOrders(actor, "all", query.order)} actor={actor} from="cart" Notification={Notification} />
+      <OrderArchive focused={query.order} actor={actor} query={query} from="cart" Notification={Notification} />
     </section>;
   }
   const cart = customer ? await loadCart(actor) : null;
-  const queue = !hasOrderHistory ? await listOrders(actor, actor.role === "staff" ? "active" : "all") : [];
 
   return <section className={styles.section} aria-labelledby="cart-title">
     <h2 id="cart-title">{customer ? "Корзина" : "Заказы на самовывоз"}</h2>
@@ -233,6 +282,6 @@ export async function CartSection({ actor, query, hasOrderHistory, hasPayments, 
       {cafe ? "Выбрать из меню" : "Выбрать товары в каталоге"}
     </Link></div>)}
     {hasOrderHistory ? <p><Link className={styles.scheduleLink} href={sectionHref("orders")} prefetch={false}>Открыть список заказов</Link></p>
-      : <OrderList orders={queue} actor={actor} from="cart" Notification={Notification} />}
+      : <OrderArchive actor={actor} query={query} from="cart" Notification={Notification} />}
   </section>;
 }

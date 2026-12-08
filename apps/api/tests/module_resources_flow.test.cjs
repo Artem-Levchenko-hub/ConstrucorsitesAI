@@ -11,7 +11,7 @@ const read = file => readFileSync(path.join(root, file), "utf8");
 const modules = process.env.QA_MAX_MODULE_NODE_MODULES;
 const connectionString = process.env.QA_MAX_MODULE_TEST_DATABASE_URL;
 
-function loadStore(pool) {
+function loadStore(pool, moduleName = "resources") {
   const ts = require(path.join(modules, "typescript"));
   const dependencies = { zod: require(path.join(modules, "zod")), "@/lib/db": { pool } };
   function load(file) {
@@ -25,7 +25,12 @@ function loadStore(pool) {
   for (const name of ["money", "transaction"]) {
     dependencies[`@/lib/modular/${name}`] = load(`common/src/lib/modular/${name}.ts`);
   }
-  return load("modules/resources/src/lib/modular/resources/store.ts");
+  const base = `modules/${moduleName}/src/lib/modular/${moduleName}`;
+  if (moduleName === "forms") {
+    dependencies["./model"] = load(base + "/model.ts");
+    dependencies["@/lib/modular/composition.json"] = { install_order: ["forms", "requests"] };
+  }
+  return load(base + "/store.ts");
 }
 
 function form(values) {
@@ -134,6 +139,20 @@ test("resource reservation add-on runs against its own migrations", {
       assert.equal((await api.reserveResource(visitor, confirm(terms, 40000))).status, "saved");
     });
 
+    await t.test("only an administrator can release another person's reservation from management", async () => {
+      const resource = await add("Студия", 1, "0");
+      const terms = selection(resource, 1, 3);
+      const saved = await api.reserveResource(visitor, confirm(terms, 0));
+      assert.equal(saved.status, "saved");
+      for (const actor of [other, { role: "staff", id: "11" }]) {
+        assert.equal(await api.cancelResourceReservation(actor, saved.id, "manage"), "unavailable");
+      }
+      assert.equal((await api.quoteResource(terms)).remaining, 0);
+      assert.equal(await api.cancelResourceReservation(owner, saved.id, "manage"), "cancelled");
+      assert.equal((await api.loadOwnedReservation(visitor, saved.id)).status, "cancelled");
+      assert.equal((await api.quoteResource(terms)).remaining, 1);
+    });
+
     await t.test("uses peak daily occupancy and returns units on the return date", async () => {
       const resource = await add("Каяк", 2, "0");
       assert.equal((await api.reserveResource(visitor, confirm(selection(resource, 1, 2), 0))).status, "saved");
@@ -146,6 +165,30 @@ test("resource reservation add-on runs against its own migrations", {
     });
   } finally {
     await pool.query("drop schema " + schema + " cascade");
+    await pool.end();
+  }
+});
+
+test("withdrawal is owner-only and respects both orderings of a team claim", {
+  skip: !modules || !connectionString,
+}, async () => {
+  const { Pool } = require(path.join(modules, "pg"));
+  const pool = new Pool({ connectionString, max: 1 });
+  const api = loadStore(pool, "forms");
+  try {
+    await pool.query("create temporary table module_form_submissions(id uuid primary key, owner_id text)");
+    await pool.query("create temporary table module_form_requests(submission_id uuid primary key, status text, updated_at timestamptz)");
+    const id = randomUUID();
+    await pool.query("insert into module_form_submissions values ($1,$2)", [id, visitor.id]);
+    await pool.query("insert into module_form_requests values ($1,'new',now())", [id]);
+    for (const actor of [owner, other]) assert.equal(await api.withdrawFormRequest(actor, id), false);
+    assert.equal(await api.withdrawFormRequest(visitor, id), true);
+    assert.equal(await api.changeFormRequestStatus(owner, id, "new", "in_progress"), false);
+    await pool.query("update module_form_requests set status = 'new'");
+    assert.equal(await api.changeFormRequestStatus(owner, id, "new", "in_progress"), true);
+    assert.equal(await api.withdrawFormRequest(visitor, id), false);
+    assert.equal((await pool.query("select status from module_form_requests")).rows[0].status, "in_progress");
+  } finally {
     await pool.end();
   }
 });

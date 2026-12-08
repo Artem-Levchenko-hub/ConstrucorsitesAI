@@ -2,7 +2,17 @@ import { useState } from "react";
 import type { ComposerRole, ModuleId } from "@/lib/max-composer";
 import styles from "./max-module-composer.module.css";
 
-type Rental = { start: string; end: string; total: number };
+type Rental = { start: string; end: string; total: number; cancelled?: boolean };
+
+function Confirm({ label, confirm, onConfirm }: { label: string; confirm: string; onConfirm: () => void }) {
+  const [open, setOpen] = useState(false);
+  if (!open) return <button type="button" onClick={() => setOpen(true)}>{label}</button>;
+  return <div role="group" aria-label={label}>
+    <p>Изменение увидят все участники. Вернуть прежний статус не получится.</p>
+    <button type="button" onClick={() => setOpen(false)}>Оставить как есть</button>
+    <button type="button" onClick={onConfirm}>{confirm}</button>
+  </div>;
+}
 
 function localDay(offset: number) {
   const date = new Date();
@@ -14,7 +24,8 @@ function RentalPreview({ role, demo: d }: { role: ComposerRole; demo: ReturnType
   const [end, setEnd] = useState(() => localDay(2));
   const days = (Date.parse(end) - Date.parse(start)) / 86400000;
   const valid = start >= localDay(0) && days > 0;
-  const busy = d.reserved.some(item => item.start < end && item.end > start);
+  const overlaps = (item: Rental) => !item.cancelled && item.start < end && item.end > start;
+  const busy = d.reserved.some(overlaps);
   const admin = role === "admin";
   if (role === "staff") return <p>Личные брони сотрудника появятся здесь. Все брони доступны администратору.</p>;
   return <>
@@ -26,15 +37,16 @@ function RentalPreview({ role, demo: d }: { role: ComposerRole; demo: ReturnType
       <p role="status">{!valid ? "Возврат должен быть позже начала." : busy ? "Зал занят. Выберите другие даты."
         : `${days} сут. × ${d.daily} ₽ = ${days * d.daily} ₽`}</p>
       <button type="button" className={styles.previewPrimary} disabled={!valid || busy}
-        onClick={() => d.setReserved(rows => rows.some(item => item.start < end && item.end > start)
+        onClick={() => d.setReserved(rows => rows.some(overlaps)
           ? rows : [...rows, { start, end, total: days * d.daily }])}>Забронировать</button>
     </>}
     <strong>{admin ? "Все брони" : "Мои брони"}</strong>
     {!d.reserved.length && <p>Броней пока нет.</p>}
-    {d.reserved.map(item => <article key={item.start}>
+    {d.reserved.map((item, index) => <article key={index}>
       <strong>{item.start.split("-").reverse().join(".")} — {item.end.split("-").reverse().join(".")}</strong>
-      <p>Подтверждена · {item.total} ₽</p>
-      {!admin && <button type="button" onClick={() => d.setReserved(rows => rows.filter(row => row !== item))}>Отменить бронь</button>}
+      <p>{item.cancelled ? "Бронь отменена" : "Подтверждена"} · {item.total} ₽</p>
+      {!item.cancelled && item.start >= localDay(0) && <Confirm label="Отменить бронь" confirm="Да, отменить"
+        onConfirm={() => d.setReserved(rows => rows.map(row => row === item ? { ...row, cancelled: true } : row))} />}
     </article>)}
   </>;
 }
@@ -71,7 +83,7 @@ export function AddonPreview({ id, role, demo: d, has, navigate }: {
   const link = (target: ModuleId, label: string) => has(target) &&
     <button type="button" onClick={() => navigate(target)}>{label}</button>;
   function advance(entry: Response, status: Response["status"]) {
-    d.setEntries(rows => rows.map(row => row.id === entry.id ? { ...row, status } : row));
+    d.setEntries(rows => rows.map(row => row.id === entry.id && row.status === entry.status ? { ...row, status } : row));
   }
   function content() {
     switch (id) {
@@ -111,9 +123,11 @@ export function AddonPreview({ id, role, demo: d, has, navigate }: {
             {row.total !== undefined && <p>{row.total} ₽</p>}
             {customer && row.status === "Черновик" && <button type="button" onClick={() => advance(row, "Новая")}>Отправить заявку</button>}
             {!customer && row.status === "Новая" && <button type="button" onClick={() => advance(row, "В работе")}>Взять в работу</button>}
-            {!customer && (row.status === "Новая" || row.status === "В работе") &&
-              <button type="button" onClick={() => advance(row, "Отменена")}>Отменить</button>}
-            {!customer && row.status === "В работе" && <button type="button" onClick={() => advance(row, "Выполнена")}>Завершить</button>}
+            {(row.status === "Новая" || (!customer && row.status === "В работе")) &&
+              <Confirm key={row.status} label={customer ? "Отозвать заявку" : "Отменить"}
+                confirm={customer ? "Да, отозвать" : "Да, отменить"} onConfirm={() => advance(row, "Отменена")} />}
+            {!customer && row.status === "В работе" && <Confirm label="Завершить" confirm="Да, завершить"
+              onConfirm={() => advance(row, "Выполнена")} />}
           </article>)}</>;
       case "documents":
         if (!customer) return <p>Здесь доступны только ваши собственные документы. Пример PDF клиента находится на его экране.</p>;

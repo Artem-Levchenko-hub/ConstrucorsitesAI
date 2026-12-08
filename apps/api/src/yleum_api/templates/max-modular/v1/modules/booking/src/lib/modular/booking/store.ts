@@ -297,22 +297,35 @@ export async function reserveSlot(actor: ModuleActor, value: FormDataEntryValue 
   return ownBooking.rowCount === 1 ? "booked" : "unavailable";
 }
 
-export async function updateBooking(actor: ModuleActor, value: FormDataEntryValue | null) {
+export async function releasedBookings(actor: ModuleActor, offset: number) {
+  if (actor.role === "staff") return [];
+  const { rows } = await pool.query<{ id: string; service: string; starts_at: Date; time_zone: string }>(`
+    select booking.id, slot.service, slot.starts_at, slot.time_zone
+    from module_bookings booking join module_booking_slots slot on slot.id = booking.slot_id
+    where booking.status = 'cancelled' and ($1::boolean or booking.customer_id = $2)
+    order by slot.starts_at desc, booking.id limit 31 offset $3
+  `, [actor.role === "admin", actor.id, offset]);
+  return rows;
+}
+
+export async function updateBooking(actor: ModuleActor, value: FormDataEntryValue | null, action: "cancel" | "complete") {
   const booking = uuid.safeParse(value);
   if (!booking.success) return "invalid";
+  const cancel = action === "cancel";
+  if (action !== "cancel" && action !== "complete") return "invalid";
+  if ((cancel && actor.role === "staff") || (!cancel && actor.role === "customer")) return "unavailable";
+  // A stale confirmation must never become a completion after a role or time change.
+  const allowed = cancel
+    ? `($3 = 'admin' or booking.customer_id = $2) and slot.starts_at > statement_timestamp() ${changeAllowed}`
+    : `($3 = 'admin' or slot.staff_id = $2) and slot.starts_at <= statement_timestamp()
+       ${paymentRequired ? `and (slot.price_minor = 0 or ${paid})` : ""}`;
   return inProjectTransaction(async client => {
-    const condition = actor.role === "customer" ? changeAllowed
-      : paymentRequired ? `and (slot.price_minor = 0 or ${paid})` : "";
     if (paymentRequired) await client.query("select id from module_bookings where id = $1 for update", [booking.data]);
     const result = await client.query(`
-    update module_bookings as booking set status = case $3::text
-      when 'customer' then 'cancelled' else 'completed' end
-    from module_booking_slots as slot
-    where booking.id = $1 and slot.id = booking.slot_id and booking.status = 'booked'
-      and (($3 = 'customer' and booking.customer_id = $2 and slot.starts_at > now())
-        or ($3 in ('staff', 'admin') and ($3 = 'admin' or slot.staff_id = $2) and slot.starts_at <= now()))
-      ${condition}
-    `, [booking.data, actor.id, actor.role]);
+      update module_bookings as booking set status = $4
+      from module_booking_slots as slot
+      where booking.id = $1 and slot.id = booking.slot_id and booking.status = 'booked' and ${allowed}
+    `, [booking.data, actor.id, actor.role, cancel ? "cancelled" : "completed"]);
     return result.rowCount === 1 ? "updated" : "unavailable";
   });
 }

@@ -19,6 +19,8 @@ export async function DocumentsSection({ actor, query }: ModuleViewProps) {
         <h3>{entry.title}</h3>
         <SubmissionDate date={entry.createdAt} />
         {entry.quoteMinor !== null && <p>{rubles.format(entry.quoteMinor / 100)}</p>}
+        {actor.role === "customer" && <a className={styles.scheduleLink}
+          href={sectionHref("forms", { response: entry.id })}>Посмотреть ответы</a>}
         <DownloadAnswer id={entry.id} />
       </li>)}
     </ul>}

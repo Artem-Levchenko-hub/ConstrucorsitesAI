@@ -1,5 +1,6 @@
 import { OrderBreakdown } from "@/app/ModuleSheet";
 import Link from "next/link";
+import installed from "@/lib/modular/composition.json";
 import { ChevronRight } from "lucide-react";
 import { sectionHref } from "@/lib/modular/navigation";
 import type { ModuleViewProps } from "@/lib/modular/actor";
@@ -13,9 +14,11 @@ const count = new Intl.NumberFormat("ru-RU");
 const heading = { customer: "Моя активность", staff: "Итоги работы", admin: "Показатели бизнеса" };
 const periods = [["7", "7 дней"], ["30", "30 дней"], ["90", "90 дней"]] as const;
 
-function AnalyticsGroup({ title, items }: { title: string; items: [string, string][] }) {
+function AnalyticsGroup({ title, items, href }: { title: string; items: [string, string][]; href?: string }) {
   return <section className={styles.reportGroup}>
-    <h3>{title}</h3>
+    <h3>{href ? <Link className={styles.metricLink} href={href} prefetch={false}>
+      {title}<ChevronRight aria-hidden="true" size={18} />
+    </Link> : title}</h3>
     <dl>{items.map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{amount}</dd></div>)}</dl>
   </section>;
 }
@@ -45,19 +48,19 @@ export async function AnalyticsSection({ actor, query, loadInventory, hasOrders,
     {(orders || bookings || payments) && <WorkflowFilters section="analytics" parameter="period" current={period} options={periods} label="Период отчёта" />}
     {(orders || bookings || payments) && <p className={styles.periodNote}>За последние {period} дней{inventory ? ". Каталог показан на сегодня" : ""}.</p>}
     <div className={styles.reports}>
-      {payments && <AnalyticsGroup title="Оплата" items={[
+      {payments && <AnalyticsGroup title="Оплата" href={sectionHref("payments", { filter: "paid" })} items={[
         [actor.role === "customer" ? "Оплачено вами" : "Принято оплат", amount(payments.received)],
         ["Платежей", quantity(payments.count)],
       ]} />}
-      {orders && <AnalyticsGroup title="Заказы" items={[
+      {orders && <AnalyticsGroup title="Заказы" href={sectionHref(installed.install_order.includes("orders") ? "orders" : "cart")} items={[
         ["В работе", quantity(orders.active)], ["Выдано", quantity(orders.collected)],
         ["Отменено", quantity(orders.cancelled)], ["Стоимость выданных заказов", amount(orders.collected_amount)],
       ]} />}
-      {bookings && <AnalyticsGroup title="Записи" items={[
+      {bookings && <AnalyticsGroup title="Записи" href={sectionHref("booking", { filter: actor.role === "customer" ? "mine" : "schedule" })} items={[
         ["Подтверждено", quantity(bookings.confirmed)], ["Завершено", quantity(bookings.completed)],
         ["Отменено", quantity(bookings.cancelled)],
       ]} />}
-      {inventory && <AnalyticsGroup title="Каталог сейчас" items={[
+      {inventory && <AnalyticsGroup title="Каталог сейчас" href={sectionHref("catalog")} items={[
         ["Товары в наличии", quantity(inventory.available)], ["Товары закончились", quantity(inventory.sold_out)],
         ["Услуги на витрине", quantity(inventory.services)],
         ["Скрыты", quantity(inventory.hidden)],

@@ -65,6 +65,10 @@ export async function RemindersSection({ actor, query }: ModuleViewProps) {
           </label>
           <button type="submit">Сохранить</button>
         </form>
+        <nav className={styles.heroActions} aria-label="Что запланировано">
+          {reminderSources.booking && <a className={styles.scheduleLink} href={sectionHref("booking", { filter: "mine" })}>Мои записи</a>}
+          {reminderSources.rental && <a className={styles.scheduleLink} href={sectionHref("resources", { view: "mine" })}>Мои брони</a>}
+        </nav>
       </> : <><p>{settings.enabled ? "Напоминания включены для клиентов, которые дали согласие."
         : "Отправка напоминаний в приложении отключена."}</p>{settings.enabled && timing}</>}
     </div>

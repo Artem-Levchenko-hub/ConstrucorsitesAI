@@ -34,8 +34,13 @@ it("shares example data across roles and keeps tasks, documents and notification
     await show("requests");
     expect(host.children[1].textContent).not.toContain("Праздник");
     await click(0, "Отправить заявку");
+    await click(0, "Отозвать заявку");
+    await click(0, "Оставить как есть");
     await click(1, "Взять в работу");
+    expect(host.children[0].textContent).not.toContain("Отозвать заявку");
     await click(2, "Завершить");
+    expect(host.children[0].textContent).toContain("В работе");
+    await click(2, "Да, завершить");
     expect(host.children[0].textContent).toContain("Выполнена");
     await show("documents");
     expect(host.textContent).toContain("Итого 1000 ₽");
@@ -45,7 +50,13 @@ it("shares example data across roles and keeps tasks, documents and notification
     await show("resources");
     await click(0, "Забронировать");
     expect(host.children[1].textContent).not.toContain("Отменить бронь");
+    await click(2, "Отменить бронь");
+    await click(2, "Да, отменить");
+    expect(host.children[0].textContent).toContain("Бронь отменена");
+    await click(0, "Забронировать");
     await click(0, "Отменить бронь");
+    await click(0, "Да, отменить");
+    expect(host.children[2].textContent).not.toContain("Подтверждена");
     await show("reminders");
     await click(2, "30 мин");
     await click(0, "Получать напоминания в MAX");

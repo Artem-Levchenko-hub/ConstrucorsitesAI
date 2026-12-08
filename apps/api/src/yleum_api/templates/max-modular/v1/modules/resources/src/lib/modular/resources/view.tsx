@@ -25,7 +25,8 @@ const feedback: Readonly<Record<string, string>> = {
   invalid: "Проверьте заполнение полей.",
   unavailable: "Наличие изменилось. Проверьте остаток на эти даты.",
   changed: "Стоимость изменилась. Проверьте новый расчёт.",
-  cancellation: "Отмена недоступна.",
+  cancellation: "Отменить не удалось. Проверьте дату начала и текущий статус.",
+  cancelled: "Бронь отменена. Даты снова доступны для бронирования.",
   "actor-changed": "Учётная запись MAX изменилась. Проверьте даты и количество заново.",
 };
 const dateLabel = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeZone: "UTC" });
@@ -83,13 +84,14 @@ async function reserve(expectedActor: string, form: FormData) {
   });
 }
 
-async function cancel(form: FormData) {
+async function cancel(view: "manage" | "mine", form: FormData) {
   "use server";
   const actor = await resolveModuleActor();
   if (!actor) return "/";
   const reservation = value(form.get("reservation"));
-  const result = await cancelResourceReservation(actor, reservation);
-  return href({ view: "mine", reservation, ...(result === "unavailable" ? { resources: "cancellation" } : {}) });
+  const result = await cancelResourceReservation(actor, reservation, view);
+  return href({ view, ...(view === "mine" ? { reservation } : {}),
+    resources: result === "cancelled" ? "cancelled" : "cancellation" });
 }
 
 async function ResourcePicker({ actor, query }: ModuleViewProps) {
@@ -157,9 +159,10 @@ async function ResourcePicker({ actor, query }: ModuleViewProps) {
 
 function Reservation({ reservation, ownerView = false }: { reservation: ResourceReservation; ownerView?: boolean }) {
   const booked = reservation.status === "booked";
+  const view = ownerView ? "manage" : "mine";
   return <article className={styles.item}>
     <header className={styles.itemHeader}>
-      <h3>{reservation.resource_name}</h3>
+      <div><h3>{reservation.resource_name}</h3><small>Бронь №{reservation.id.slice(0, 8).toUpperCase()}</small></div>
       <WorkStatus tone={booked ? "active" : "neutral"}>{booked ? "Бронь подтверждена" : "Бронь отменена"}</WorkStatus>
     </header>
     <dl className={ui.summary}>
@@ -169,9 +172,11 @@ function Reservation({ reservation, ownerView = false }: { reservation: Resource
       <div><dt>Стоимость</dt><dd>{price(reservationTotalMinor(reservation))}</dd></div>
       {ownerView && <div><dt>Клиент</dt><dd>{reservation.customer_id === "preview" ? "Предпросмотр" : reservation.customer_id}</dd></div>}
     </dl>
-    {!ownerView && reservation.can_cancel && <Editor label="Отменить бронь" title="Отменить эту бронь?">
-      <SaveForm action={cancel} recoveryHref={href({ view: "mine", reservation: reservation.id })}>
-        <p>Освободить ресурсы на эти даты?</p>
+    {reservation.can_cancel && <Editor label="Отменить бронь" title="Отменить эту бронь?">
+      <SaveForm action={cancel.bind(null, view)} recoveryHref={href({ view, reservation: reservation.id })}>
+        <p><strong>{reservation.resource_name}</strong> · {reservation.quantity} шт.</p>
+        <p><LocalDate date={reservation.starts_on} /> — <LocalDate date={reservation.ends_on} /></p>
+        <p>Освободим эти даты. Запись об отмене останется в истории{ownerView ? " клиента" : ""}.</p>
         <input type="hidden" name="reservation" value={reservation.id} />
         <button className={styles.secondaryAction} type="submit">Да, отменить</button>
       </SaveForm>

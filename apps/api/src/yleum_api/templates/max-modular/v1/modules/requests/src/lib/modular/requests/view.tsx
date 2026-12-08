@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { formRequestStatuses, requestStatusLabels, requestTransitions, type FormRequestStatus } from "@/lib/modular/forms/model";
 import { changeFormRequestStatus, submissionHistory, listTeamFormRequests, teamRequestsPageSize } from "@/lib/modular/forms/store";
-import { HistoryPages, FormAnswers, FormRequestBadge, SubmissionDate, SubmissionList } from "@/lib/modular/forms/view";
+import { HistoryPages, RequestNumber, FormAnswers, FormRequestBadge, SubmissionDate, SubmissionList } from "@/lib/modular/forms/view";
+import { Editor } from "@/lib/modular/controls";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
 import { WorkflowFilters } from "@/lib/modular/workflow";
@@ -50,15 +51,26 @@ export async function RequestsSection({ actor, query }: ModuleViewProps) {
     {rows.length ? <ul className={styles.list}>
       {rows.slice(0, teamRequestsPageSize).map(request => <li key={request.id} className={styles.item}>
         <div className={styles.itemHeader}>
-          <div><h3>{request.title}</h3><SubmissionDate date={request.requestedAt} /></div>
+          <div><h3>{request.title}</h3><RequestNumber id={request.id} /><SubmissionDate date={request.requestedAt} /></div>
           <FormRequestBadge status={request.status} />
         </div>
         <FormAnswers answers={request.answers} />
         {request.quoteMinor !== null && <p className={styles.summaryLine}>Сумма расчёта <strong>{rubles.format(request.quoteMinor / 100)}</strong></p>}
         {!!requestTransitions[request.status].length && <div className={styles.heroActions}>
-          {requestTransitions[request.status].map(to => <form key={to} action={moveRequest.bind(null, request.id, request.status, to, filter, page)}>
-            <button type="submit" className={to === "cancelled" ? styles.secondary : styles.primary}>{actions[to]}</button>
-          </form>)}
+          {requestTransitions[request.status].map(to => {
+            const action = moveRequest.bind(null, request.id, request.status, to, filter, page);
+            if (to === "in_progress") return <form key={to} action={action}>
+              <button type="submit" className={styles.primary}>{actions[to]}</button>
+            </form>;
+            const cancel = to === "cancelled";
+            return <Editor key={to} label={actions[to]} title={cancel ? "Отменить заявку?" : "Завершить заявку?"}>
+              <p>{request.title} · <SubmissionDate date={request.requestedAt} /></p>
+              <p>Клиент увидит новый статус. Вернуть заявку в работу уже не получится.</p>
+              <form action={action}><button type="submit" className={cancel ? styles.secondaryAction : styles.primary}>
+                {cancel ? "Да, отменить" : "Да, завершить"}
+              </button></form>
+            </Editor>;
+          })}
         </div>}
       </li>)}
     </ul> : <div className={styles.empty}>Заявок с таким статусом пока нет.</div>}

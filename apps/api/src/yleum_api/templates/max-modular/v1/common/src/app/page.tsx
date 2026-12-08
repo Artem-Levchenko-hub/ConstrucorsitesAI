@@ -1,6 +1,6 @@
 import { ModuleSheet } from "./ModuleSheet";
 import cover from "./module-sheet.module.css";
-import { Editor, MemberProfile } from "@/lib/modular/controls";
+import { MemberProfile, MoreSections } from "@/lib/modular/controls";
 import Link from "next/link";
 import {
   ArrowRight, BarChart3, Bell, Calculator, CalendarDays, ChevronRight, ClipboardList, CreditCard, FileText,
@@ -46,9 +46,10 @@ function AppNavigation({ entries, active }: { entries: Destination[]; active: Se
     <nav className={styles.dock} aria-label="Разделы приложения">
       {entries.slice(0, visible).map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
       {overflow.length > 0 && <div key={active} className={styles.more} data-current={overflow.some(entry => entry.id === active)}>
-        <Editor label="Ещё" title="Разделы приложения" icon={<Ellipsis aria-hidden="true" />}>
-        <div>{overflow.map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}</div>
-      </Editor></div>}
+        <MoreSections icon={<Ellipsis aria-hidden="true" />} items={overflow.map(entry => ({
+          ...entry, link: <NavigationLink entry={entry} active={active} />,
+        }))} />
+      </div>}
     </nav>
   </>;
 }

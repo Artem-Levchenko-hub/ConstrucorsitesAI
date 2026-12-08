@@ -145,3 +145,7 @@ div.home > a small { color: inherit; }
 }
 .picker .times[data-compact="true"] time { padding: 0; background: transparent; color: inherit; }
 .picker .times[data-compact="true"] a:is(:hover, :focus-visible) { border-color: currentColor; color: var(--module-on-selection, var(--module-accent)); }
+
+.releasedVisit { display: grid; gap: 5px; padding-block: 15px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.releasedVisit strong { font-size: 1.08rem; }
+.releasedVisit small { color: var(--muted); }

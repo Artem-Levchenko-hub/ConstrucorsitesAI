@@ -288,17 +288,22 @@ it("keeps private drafts and calculations separate and shares only submitted req
     expect(staff.textContent).toContain("Личная заметка");
     await press(staff, "Взять в работу");
     await press(admin, "Завершить");
+    await press(admin, "Да, завершить");
     expect(customer.textContent).toContain("Выполнена");
   });
 });
 
-it("reserves dates, retains the original total and lets only the guest cancel their example", async () => {
+it("reserves dates, retains the original total and lets the guest and owner cancel with confirmation", async () => {
   await preview(<AddonRoles />, async ({ customer, staff, admin }) => {
     await press(customer, "Забронировать");
     expect(admin.textContent).toContain("Подтверждена · 1500 ₽");
     expect(customer.textContent).toContain("Зал занят");
-    for (const team of [staff, admin]) expect(team.textContent).not.toContain("Отменить бронь");
+    expect(staff.textContent).not.toContain("Отменить бронь");
+    await press(admin, "Отменить бронь");
+    await press(admin, "Оставить как есть");
+    expect(customer.textContent).toContain("Подтверждена");
     await press(customer, "Отменить бронь");
-    expect(admin.textContent).not.toContain("Подтверждена");
+    await press(customer, "Да, отменить");
+    expect(admin.textContent).toContain("Бронь отменена");
   });
 });
