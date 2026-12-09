@@ -13,15 +13,15 @@ const connectionString = process.env.QA_MAX_MODULE_TEST_DATABASE_URL;
 
 // Execute the actual template store with a project-local test pool. No generated
 // code, fixtures or test credentials are included in installed projects.
-function loadStore(pool, payments = false, moduleName = "booking") {
+function loadStore(pool, payments = false, moduleName = "booking", preset = "cafe") {
   const ts = require(path.join(modules, "typescript"));
   const dependencies = {
     "node:crypto": require("node:crypto"),
     zod: require(path.join(modules, "zod")),
     "@/lib/db": { pool },
     "@/lib/modular/composition.json": {
-      composition: { preset: "cafe", integrations: payments ? ["yookassa"] : [] },
-      install_order: moduleName === "catalog" ? ["catalog"] : moduleName === "cart" ? ["catalog", "cart"] : payments ? ["booking", "payments"] : ["booking"],
+      composition: { preset, integrations: payments ? ["yookassa"] : [] },
+      install_order: preset === "beauty" ? ["catalog","booking"] : moduleName === "catalog" ? ["catalog"] : moduleName === "cart" ? ["catalog", "cart"] : payments ? ["booking", "payments"] : ["booking"],
     },
   };
   function load(file) {
@@ -520,6 +520,94 @@ test("pickup capacity, consent, prices, responsibility, stock and handover acros
     assert.equal((await current()).status,"collected");
     assert.equal((await api.listOrders(admin,"overdue")).length,0);
     assert.equal((await api.pickupSchedule(false)).windows.length,0);
+  } finally {
+    try { await pool.query("drop schema " + schema + " cascade"); }
+    finally { await pool.end(); }
+  }
+});
+
+
+test("salon services share one hour across customer, staff, catalog, moves and closures", {
+  skip: !modules || !connectionString,
+}, async () => {
+  const { Pool } = require(path.join(modules, "pg"));
+  const schema = "salon_" + randomUUID().replaceAll("-", "");
+  const pool = new Pool({ connectionString, options: "-c search_path=" + schema });
+  await pool.query("create schema " + schema);
+  try {
+    await pool.query(read("common/drizzle/0100_module_team.sql"));
+    await pool.query(read("modules/booking/drizzle/0140_module_booking.sql"));
+    await pool.query(read("modules/booking/drizzle/0161_module_booking_guests.sql"));
+    await pool.query(read("common/drizzle/0170_module_team_profiles.sql"));
+    await pool.query(read("modules/booking/drizzle/0171_module_booking_closures.sql"));
+    await pool.query(read("modules/booking/drizzle/0172_module_booking_waitlist.sql"));
+    await pool.query(read("modules/booking/drizzle/0173_module_booking_offers.sql"));
+    await pool.query(read("modules/booking/drizzle/0174_module_booking_absences.sql"));
+    await pool.query(read("common/drizzle/0184_module_team_log.sql"));
+    await pool.query(read("common/drizzle/0185_module_staff_limits.sql"));
+    await pool.query(read("modules/catalog/drizzle/0110_module_catalog.sql"));
+    await pool.query(read("modules/catalog/drizzle/0169_module_catalog_kind.sql"));
+    await pool.query("insert into module_team(max_user_id,role) values ('11','staff'),('13','admin')");
+    const api = loadStore(pool, false, "booking", "beauty");
+    const admin = { role:"admin", id:"13" }, staff = { role:"staff", id:"11" };
+    const people = [{ role:"customer", id:"21" }, { role:"customer", id:"22" }];
+    const ids = (await pool.query(`insert into module_catalog_items(name,price_minor,in_stock,visible)
+      values ('Short',110000,1,true),('Long',210000,1,true) returning id`)).rows.map(x => x.id);
+    const start = new Date(Date.now()+4*86400000).toISOString().slice(0,10)+"T10:00:00.000Z";
+    const day = start.slice(0,10);
+    const form = new FormData();
+    for (const [k,v] of Object.entries({staff:"11",start,minutes:"60",timeZone:"UTC",first:day,last:day})) form.set(k,v);
+    form.append("service",ids[0]);
+    assert.equal(await api.addBookingSlot(admin,form,true),"added");
+    form.append("service",ids[1]);
+    assert.equal(await api.extendServices(staff,form),"invalid");
+    assert.equal(await api.extendServices(admin,form),"extended");
+    assert.equal(await api.extendServices(admin,form),"noMatching");
+    const list = (actor,filter) => api.listBookingSlots(actor,filter,"");
+    const hours = await list(staff,"free");
+    assert.equal(hours.length,1);
+    assert.equal(hours[0].alternatives.length,2);
+    const offers = await list(people[0],"available");
+    assert.deepEqual(offers.map(x=>x.price_minor).sort(),[110000,210000]);
+    assert.ok((await api.listCatalogBookingAvailability(ids)).every(x=>x.starts_at.toISOString()===start));
+    const race = await Promise.all(people.map((person,i)=>api.reserveSlot(person,offers[i].slot_id)));
+    assert.deepEqual([...race].sort(),["booked","unavailable"]);
+    assert.equal(await api.hasAvailableTime(),false);
+    assert.ok((await api.listCatalogBookingAvailability(ids)).every(x=>!x.starts_at));
+    const i = race.indexOf("booked"), winner = people[i];
+    assert.equal((await list(people[1-i],"mine")).length,0);
+    const [visit] = await list(winner,"mine");
+    assert.equal(visit.service,offers[i].service);
+    assert.equal(visit.price_minor,offers[i].price_minor);
+    assert.deepEqual((await list(admin,"schedule")).map(x=>x.booking_id),[visit.booking_id]);
+    form.set("start",day+"T11:00:00.000Z");
+    assert.equal(await api.addBookingSlot(admin,form,true),"added");
+    const target = (await list(winner,"available")).find(x=>x.service===visit.service);
+    assert.equal(await api.moveBooking(winner,visit.booking_id,target.slot_id),"moved");
+    assert.equal((await list(winner,"available")).length,2);
+    const [moved] = await list(winner,"mine");
+    assert.equal(moved.price_minor,visit.price_minor);
+    await api.updateBooking(winner,moved.booking_id,"cancel");
+    assert.equal((await list(winner,"available")).length,4);
+    form.set("target",offers[0].slot_id);
+    form.set("access","close");
+    assert.equal(await api.setScheduleAccess(admin,form),"closed");
+    assert.equal(await api.reserveSlot(winner,offers[1].slot_id),"unavailable");
+    form.set("access","reopen");
+    assert.equal(await api.setScheduleAccess(admin,form),"reopened");
+    assert.equal(await api.reserveSlot(winner,offers[1-i].slot_id),"booked");
+    assert.ok((await api.releasedBookings(winner,0)).every(x=>x.service===visit.service));
+
+    // An extension racing a closure must never reopen the second service.
+    form.set("start",day+"T12:00:00.000Z");
+    form.set("service",ids[0]);
+    assert.equal(await api.addBookingSlot(admin,form,true),"added");
+    const noon = (await list(staff,"free")).find(x=>x.starts_at.getUTCHours()===12);
+    form.append("service",ids[1]);
+    form.set("target",noon.slot_id);
+    form.set("access","close");
+    await Promise.all([api.extendServices(admin,form),api.setScheduleAccess(admin,form)]);
+    assert.ok(!(await list(winner,"available")).some(x=>x.starts_at.getUTCHours()===12));
   } finally {
     try { await pool.query("drop schema " + schema + " cascade"); }
     finally { await pool.end(); }

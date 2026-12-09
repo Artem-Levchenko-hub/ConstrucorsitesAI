@@ -22,6 +22,7 @@ const bookingSlot = z.object({
 });
 
 export type BookingView = {
+  alternatives?: { service: string; price_minor: number }[];
   slot_id: string;
   closed: boolean;
   absent: boolean;
@@ -56,7 +57,15 @@ function duringAbsence(staff = "slot.staff_id", start = "slot.starts_at", end = 
 const openSlot = `not exists (select 1 from module_booking_closures c where c.slot_id = slot.id)
   and not ${duringAbsence()}`;
 const specialist = "(select concat_ws(' · ', display_name, nullif(position_name, '')) from module_team_profiles where max_user_id = slot.staff_id)";
-const available = `booking.id is null and slot.starts_at > now() and ${openSlot}
+// A salon hour can have several immutable offers. Keep their IDs and prices
+// stable for receipts, moves and cancelled visits. Capacity belongs to the master.
+const salon = composition.composition.preset === "beauty";
+const sameHour = "peer.staff_id = slot.staff_id and peer.starts_at = slot.starts_at and peer.ends_at = slot.ends_at";
+const unclaimed = salon ? `not exists (
+  select 1 from module_booking_slots peer join module_bookings visit on visit.slot_id = peer.id
+  where ${sameHour} and visit.status <> 'cancelled'
+)` : "true";
+const available = `booking.id is null and slot.starts_at > now() and ${openSlot} and ${unclaimed}
   and exists (select 1 from module_team where max_user_id = slot.staff_id)`;
 const fromSlots = `from module_booking_slots as slot
   left join module_booking_capacity as capacity on capacity.slot_id = slot.id
@@ -106,16 +115,25 @@ export async function hasAvailableTime() {
 
 export async function listBookingSlots(actor: ModuleActor, filter: BookingFilter, service: string,
   options: { day?: string; compact?: boolean; offset?: number; focus?: string; guests?: number; move?: Move } = {}): Promise<BookingView[]> {
+  // Collapse free alternatives before paging the staff calendar. A booked hour
+  // shows just the service actually chosen. Customer time pickers stay per offer.
+  const group = salon && actor.role !== "customer" && filter !== "available";
   const result = await pool.query<BookingView>(`
-    select slot.id as slot_id, not (${openSlot}) as closed, ${duringAbsence()} as absent,
+    select ${group ? "options.alternatives," : ""} slot.id as slot_id, not (${openSlot}) as closed, ${duringAbsence()} as absent,
           ($16::text is not null and slot.staff_id <> $16) as "specialistChanged",
           ${specialist} as specialist, slot.service, slot.starts_at, slot.ends_at, slot.time_zone, slot.price_minor,
           case when $2 = 'admin' then slot.staff_id end as staff_id,
           booking.id as booking_id, booking.status, capacity.seats, party.guests,
           ${paymentRequired ? paid : "false"} as paid, ${onlinePayment ? pending : "false"} as pending
     ${fromSlots}
+    ${group ? `left join lateral (
+      select (array_agg(peer.id order by peer.id))[1] as representative,
+        jsonb_agg(jsonb_build_object('service',peer.service,'price_minor',peer.price_minor) order by peer.service) as alternatives
+      from module_booking_slots peer where ${sameHour}
+    ) options on booking.id is null` : ""}
     left join module_booking_parties as party on party.booking_id = booking.id
-    where ($2 <> 'staff' or slot.staff_id = $1 or ($3 = 'available' and $16::text is not null))
+    where ${group ? `(booking.id is not null or (slot.id = options.representative and ${unclaimed})) and` : ""}
+      ($2 <> 'staff' or slot.staff_id = $1 or ($3 = 'available' and $16::text is not null))
       and ($2 <> 'customer' or booking.id is null or booking.customer_id = $1)
       and ($4 = '' or slot.service = $4)
       and ($5 = '' or ${localDay} = $5)
@@ -151,10 +169,12 @@ export async function listBookingTeam(actor: ModuleActor) {
   `)).rows;
 }
 
+const bookable = `item.visible and not exists (
+  select 1 from module_catalog_kind where item_id = item.id and kind = 'product'
+)`;
 export async function listBookableServices() {
-  return (await pool.query<{ id: string; name: string }>(`
-    select id, name from module_catalog_items item where visible
-      and not exists (select 1 from module_catalog_kind where item_id = item.id and kind = 'product')
+  return (await pool.query<{ id: string; name: string; price_minor: number }>(`
+    select id, name, price_minor from module_catalog_items item where ${bookable}
       order by name, id limit 150
   `)).rows;
 }
@@ -167,7 +187,7 @@ export async function listCatalogBookingAvailability(itemIds: string[]) {
     left join lateral (
       select slot.starts_at, slot.time_zone
       from module_booking_slots as slot
-      where slot.service = item.name and slot.starts_at > now() and ${openSlot}
+      where slot.service = item.name and slot.starts_at > now() and ${openSlot} and ${unclaimed}
         and exists (select 1 from module_team where max_user_id = slot.staff_id)
         and not exists (
           select 1 from module_bookings as booking
@@ -187,6 +207,59 @@ export async function listCatalogBookingAvailability(itemIds: string[]) {
         select 1 from module_booking_slots as slot where slot.service = item.name
       ))
   `, [itemIds])).rows;
+}
+
+type Terms = { name: string; price_minor: number };
+async function selectedServices(db: DB, form: FormData) {
+  const ids = z.array(z.string().uuid()).min(1).max(salon ? 150 : 1).safeParse(form.getAll("service"));
+  if (!ids.success) return [];
+  const { rows } = await db.query<Terms>(`
+    select name, price_minor from module_catalog_items item
+    where item.id = any($1::uuid[]) and ${bookable} and char_length(name) between 1 and 120
+    order by item.id for share of item
+  `, [ids.data]);
+  return rows.length === ids.data.length && new Set(rows.map(row => row.name)).size === rows.length ? rows : [];
+}
+
+async function lockCalendar(db: DB, staff: string) {
+  await db.query("select pg_advisory_xact_lock(hashtextextended('module-booking:' || $1, 0))", [staff]);
+}
+
+// Extend only matching existing salon hours. Never create extra working hours,
+// change a booked visit, reopen closed dates or silently change an agreed price.
+export async function extendServices(actor: ModuleActor, form: FormData) {
+  if (!salon || !composition.install_order.includes("catalog") || actor.role !== "admin") return "invalid";
+  const parsed = bookingSlot.pick({ staff:true, minutes:true }).extend({
+    first:z.string().date(), last:z.string().date(),
+  }).safeParse(Object.fromEntries(form));
+  if (!parsed.success || parsed.data.first > parsed.data.last) return "invalid";
+  const { staff, minutes, first, last } = parsed.data;
+  return inProjectTransaction(async db => {
+    if (!await lockAdmin(db, actor)) return "invalid";
+    const terms = await selectedServices(db, form);
+    if (terms.length < 2) return "invalid";
+    await lockCalendar(db, staff);
+    await db.query(`select slot.id from module_booking_slots slot
+      where slot.staff_id=$1 and slot.starts_at>now() and ${localDay} between $2 and $3
+      order by slot.id for update`, [staff, first, last]);
+    const result = await db.query(`
+      with choices as (select * from unnest($5::text[], $6::int[]) as t(service,price_minor)),
+      hours as (
+        select distinct slot.staff_id,slot.starts_at,slot.ends_at,slot.time_zone
+        ${fromSlots} join choices original on original.service=slot.service and original.price_minor=slot.price_minor
+        where slot.staff_id=$1 and slot.ends_at=slot.starts_at+make_interval(mins=>$2::int)
+          and ${localDay} between $3 and $4 and ${available}
+          and not exists (select 1 from module_booking_slots peer where ${sameHour}
+            and not exists (select 1 from choices c where c.service=peer.service and c.price_minor=peer.price_minor))
+      )
+      insert into module_booking_slots(service,staff_id,starts_at,ends_at,time_zone,price_minor)
+      select c.service,h.staff_id,h.starts_at,h.ends_at,h.time_zone,c.price_minor
+      from hours h cross join choices c where not exists (
+        select 1 from module_booking_slots p where p.staff_id=h.staff_id and p.starts_at=h.starts_at and p.service=c.service
+      )
+    `, [staff,minutes,first,last,terms.map(t=>t.name),terms.map(t=>t.price_minor)]);
+    return result.rowCount ? "extended" : "noMatching";
+  });
 }
 
 function tableName(name: string) {
@@ -210,23 +283,12 @@ export async function addBookingSlot(actor: ModuleActor, form: FormData, hasCata
   const table = cafe && !!seats;
   return inProjectTransaction(async client => {
     if (!await lockAdmin(client, actor)) return "invalid";
-    let serviceName = service;
-    let price = input.data.price ?? 0;
-    if (hasCatalog) {
-      const id = z.string().uuid().safeParse(service);
-      if (!id.success) return "invalid";
-      const selected = await client.query<{ name: string; price_minor: number }>(
-        `select name, price_minor from module_catalog_items item where id = $1 and visible
-          and not exists (select 1 from module_catalog_kind where item_id = item.id and kind = 'product') for share`, [id.data],
-      );
-      if (!selected.rows[0]) return "invalid";
-      serviceName = selected.rows[0].name;
-      price = selected.rows[0].price_minor;
-    }
+    const terms = hasCatalog ? await selectedServices(client, form) : [{ name:service, price_minor:input.data.price ?? 0 }];
+    if (!terms.length) return "invalid";
     // Two hosts can assign the same physical table. Serialize cafe schedule edits
     // within this project before checking both the table and the staff calendar.
     if (cafe) await client.query("select pg_advisory_xact_lock(hashtext(current_database()), hashtext('cafe-schedule'))");
-    await client.query("select pg_advisory_xact_lock(hashtextextended('module-booking:' || $1, 0))", [staff]);
+    await lockCalendar(client, staff);
     // Validate the entire proposal while holding the same locks as a single shift.
     // Check each interval separately so lunch and days off remain usable.
     const windows = `with requested as (
@@ -248,7 +310,7 @@ export async function addBookingSlot(actor: ModuleActor, form: FormData, hasCata
         and exists (select 1 from proposed where existing.starts_at < begins + make_interval(mins => $2::int)
           and existing.ends_at > begins)
     `, [...args, cafe]);
-    const name = tableName(serviceName);
+    const name = tableName(terms[0].name);
     if (overlaps.rows.some(row => (row.same_staff && (!table || !row.has_seats)) ||
         (cafe && (table || row.has_seats) && tableName(row.service) === name))) return "overlap";
     const member = await client.query("select 1 from module_team where max_user_id = $1 and role in ('staff','admin') for share", [staff]);
@@ -262,18 +324,18 @@ export async function addBookingSlot(actor: ModuleActor, form: FormData, hasCata
     const result = await client.query<{ id: string }>(`
       ${windows}
       insert into module_booking_slots (service, staff_id, starts_at, ends_at, time_zone, price_minor)
-      select $8, $6, begins, begins + make_interval(mins => $2::int), $7, $9
-      from proposed
+      select choice.name, $6, begins, begins + make_interval(mins => $2::int), $7, choice.price
+      from proposed cross join unnest($8::text[], $9::int[]) as choice(name,price)
       returning id
-    `, [...args, serviceName, price]);
-    if (result.rows.length !== counts.rows[0].count) throw new Error("Incomplete booking schedule");
+    `, [...args, terms.map(t => t.name), terms.map(t => t.price_minor)]);
+    if (result.rows.length !== counts.rows[0].count * terms.length) throw new Error("Incomplete booking schedule");
     if (table) {
       await client.query(`
         insert into module_booking_capacity (slot_id, seats)
         select id, $2 from unnest($1::uuid[]) as slots(id)
       `, [result.rows.map(row => row.id), seats]);
     }
-    return result.rows.length === count * days.length ? "added" : "skippedDays";
+    return result.rows.length === count * days.length * terms.length ? "added" : "skippedDays";
   });
 }
 
@@ -331,6 +393,13 @@ export async function insertReservation(db: Pick<typeof pool, "query">, customer
   // A concurrent closure takes the same lock. Read availability in a fresh
   // statement after it commits, including when moving an existing booking.
   await db.query("select id from module_booking_slots where id = $1 for update", [slotId]);
+  if (salon) {
+    // Form conversion may already hold this row. Use a separate lock namespace
+    // from calendar edits, which take the calendar lock before locking rows.
+    // Recheck occupancy in a fresh statement after the winning visit commits.
+    await db.query(`select pg_advisory_xact_lock(hashtextextended('salon-reserve:' || staff_id, 0))
+      from module_booking_slots where id = $1`, [slotId]);
+  }
   // One statement commits the reservation and the party together. Old slots
   // have no capacity row and continue to accept bookings without a party.
   const result = await db.query(`
@@ -338,7 +407,7 @@ export async function insertReservation(db: Pick<typeof pool, "query">, customer
       insert into module_bookings (slot_id, customer_id)
       select slot.id, $2 from module_booking_slots as slot
       left join module_booking_capacity as capacity on capacity.slot_id = slot.id
-      where slot.id = $1 and starts_at > now() and ${openSlot} and ${sameTerms(4)}
+      where slot.id = $1 and starts_at > now() and ${openSlot} and ${unclaimed} and ${sameTerms(4)}
         and ((capacity.seats is null and $3::integer is null) or $3::integer between 1 and capacity.seats)
         and exists (select 1 from module_team where max_user_id = slot.staff_id)
       on conflict do nothing returning id
@@ -416,9 +485,18 @@ export async function setScheduleAccess(actor: ModuleActor, form: FormData) {
     !date.safeParse(last).success || String(last) < String(first)) return "invalid";
   return inProjectTransaction(async client => {
     if (!await lockAdmin(client, actor)) return "unchanged";
+    if (salon) {
+      // Read the entire group after any concurrent extension commits.
+      const owner = slot === null ? String(staff) : (await client.query<{ staff_id: string }>(
+        "select staff_id from module_booking_slots where id=$1", [slot])).rows[0]?.staff_id;
+      if (!owner) return "noTime";
+      await lockCalendar(client, owner);
+    }
     const rows = await client.query<{ id: string }>(`
       select slot.id from module_booking_slots slot
-      where slot.starts_at > now() and (${slot !== null ? "slot.id = $1" :
+      where slot.starts_at > now() and (${slot !== null ? (salon
+        ? `exists (select 1 from module_booking_slots peer where peer.id = $1 and ${sameHour})`
+        : "slot.id = $1") :
         `slot.staff_id = $1 and ${localDay} between $2 and $3`})
       order by slot.id for update
     `, slot !== null ? [slot] : [staff, first, last]);
@@ -428,7 +506,7 @@ export async function setScheduleAccess(actor: ModuleActor, form: FormData) {
       // Only reopen the selected interval. Never clear unrelated exceptions
       // when a manager returns from leave.
       if (slot === null) return "invalid";
-      const changed = await client.query("delete from module_booking_closures where slot_id = $1", [slot]);
+      const changed = await client.query("delete from module_booking_closures where slot_id = any($1::uuid[])", [ids]);
       return changed.rowCount ? "reopened" : "unchanged";
     }
     await client.query("insert into module_booking_closures(slot_id) select unnest($1::uuid[]) on conflict do nothing", [ids]);
@@ -461,7 +539,7 @@ export async function saveAbsence(actor: ModuleActor, form: FormData) {
   return inProjectTransaction(async client => {
     if (!await lockAdmin(client, actor)) return "unchanged";
     // Serialize future series with absences. Existing slot locks also exclude an in-flight reservation.
-    await client.query("select pg_advisory_xact_lock(hashtextextended('module-booking:' || $1, 0))", [staff]);
+    await lockCalendar(client, staff);
     const member = await client.query("select 1 from module_team where max_user_id = $1 for share", [staff]);
     if (!member.rowCount) return "invalid";
     const affected = await client.query<{ id: string }>(`

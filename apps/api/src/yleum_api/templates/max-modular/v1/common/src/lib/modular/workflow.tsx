@@ -1,5 +1,4 @@
 import { ChevronRight } from "lucide-react";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { sectionHref, type ModuleSection } from "./navigation";
 import styles from "@/app/module-app.module.css";
@@ -13,8 +12,8 @@ export function WorkflowFilters<T extends string>({ section, parameter, current,
   label: string;
 }) {
   return <nav className={styles.filters} aria-label={label}>{options.map(([value, name]) =>
-    <Link key={value} href={sectionHref(section, { ...params, [parameter]: value })} prefetch={false}
-      aria-current={current === value ? "true" : undefined}>{name}</Link>
+    <a key={value} href={sectionHref(section, { ...params, [parameter]: value })}
+      aria-current={current === value ? "true" : undefined}>{name}</a>
   )}</nav>;
 }
 

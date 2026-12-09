@@ -9,7 +9,7 @@ import { WorkStatus, WorkflowFilters } from "@/lib/modular/workflow";
 import {
   canManageVisits, joinWaitlist, waitingServices, waiting, resolveWait, saveAbsence, listAbsences, removeAbsence,
   proposeMove, visitOffers, answerOffer,
-  setScheduleAccess, addBookingSlot, availableDays, hasAvailableTime, listBookableServices, listBookingSlots, listBookingTeam, listCatalogBookingAvailability,
+  setScheduleAccess, extendServices, addBookingSlot, availableDays, hasAvailableTime, listBookableServices, listBookingSlots, listBookingTeam, listCatalogBookingAvailability,
   movableBooking, moveBooking, releasedBookings, reserveSlot, updateBooking, type BookingFilter, type BookingView,
 } from "./store";
 import { BookingForm } from "./booking-form";
@@ -25,6 +25,8 @@ const teamFilters = [
   ["schedule", "Ближайшие"], ["confirmed", "С записью"], ["free", "Свободное время"], ["closed", "Закрыто"], ["completed", "Завершённые"],
 ] as const;
 const bookingFeedback: Record<string, string> = {
+  extended: "Услуги добавлены в расписание. Клиент выбирает одну из них на свободное время.",
+  noMatching: "Нет подходящих часов для изменения. Проверьте даты, мастера, длительность и цены.",
   added: "Время добавлено в расписание.",
   skippedDays: "Расписание сохранено. Часы, попавшие на выходные или отпуск, пропущены.",
   allAway: "Все выбранные часы попали на выходные или отпуск. Измените даты.",
@@ -75,6 +77,23 @@ async function createSlot(fromCatalog: boolean, form: FormData) {
   const actor = await requireModuleAdmin();
   const result = await addBookingSlot(actor, form, fromCatalog);
   return href({ booking: result, ...(!["added", "skippedDays"].includes(result) ? { add: fromCatalog ? "catalog" : "manual" } : {}) });
+}
+
+async function extendAction(form: FormData) {
+  "use server";
+  const booking = await extendServices(await requireModuleAdmin(), form);
+  return href({ booking, filter:"schedule" });
+}
+
+function ServiceOptions({ services }: { services: Awaited<ReturnType<typeof listBookableServices>> }) {
+  return <fieldset className={ui.services}>
+    <legend>Услуги на выбор</legend>
+    <small>Отметьте услуги одинаковой длительности. Когда клиент выберет одну, время займётся для всех.</small>
+    {services.map(service => <label key={service.id}>
+      <input type="checkbox" name="service" value={service.id} defaultChecked={services.length === 1} />
+      <span>{service.name}</span><strong>{cost(service)}</strong>
+    </label>)}
+  </fieldset>;
 }
 
 async function changeAccess(form: FormData) {
@@ -318,6 +337,7 @@ function groupBookingDays(slots: BookingView[]) {
 
 async function AddTime({ actor, query, hasCatalog }: ModuleViewProps & { hasCatalog: boolean }) {
   const [team, services] = await Promise.all([listBookingTeam(actor), hasCatalog ? listBookableServices() : []]);
+  const salon = hasCatalog && composition.composition.preset === "beauty";
   const fromCatalog = hasCatalog && (!cafe || query.add === "catalog");
   return <section className={`${styles.item} ${ui.add}`}>
     {hasCatalog && cafe && <nav className={styles.filters} aria-label="Что бронируют">
@@ -326,10 +346,24 @@ async function AddTime({ actor, query, hasCatalog }: ModuleViewProps & { hasCata
     </nav>}
     {!team.length && <p>Кто будет принимать гостей? <a className={styles.scheduleLink} href={sectionHref("team")}>Добавить участника команды</a></p>}
     {fromCatalog && !services.length && <p>Сначала добавьте видимую услугу в <a className={styles.scheduleLink} href={sectionHref("catalog")}>каталог</a>.</p>}
+    {salon && !!team.length && services.length > 1 &&
+      <Editor label="Добавить услуги в открытые часы" title="Расширить выбор услуг">
+        <ScheduleForm saveAction={extendAction}>
+          <p>Выберите текущие и дополнительные услуги. Изменятся только свободные часы с совпадающими услугами, ценами и длительностью. Брони сохранятся.</p>
+          <Choices label="Мастер" name="staff" required initial={team.length === 1 ? team[0].max_user_id : undefined}
+            options={team.map(member => [member.max_user_id, memberLabel(member)])} />
+          <ServiceOptions services={services} />
+          <Choices label="Длительность" name="minutes" initial="60" required
+            options={["15","30","45","60","90","120"].map(n => [n,n+" мин"])} />
+          <label>С какой даты<input type="date" name="first" required /></label>
+          <label>По какую включительно<input type="date" name="last" required /></label>
+          <button type="submit">Добавить услуги</button>
+        </ScheduleForm>
+      </Editor>}
     {!!team.length && (!fromCatalog || !!services.length) &&
       <ScheduleForm key={String(fromCatalog)} saveAction={createSlot.bind(null, fromCatalog)}>
         <section>
-          {fromCatalog ? <Choices label="Услуга из каталога" name="service" required
+          {salon ? <ServiceOptions services={services} /> : fromCatalog ? <Choices label="Услуга из каталога" name="service" required
             initial={services.length === 1 ? services[0].id : undefined}
             options={services.map(service => [service.id, service.name])} /> :
             <label>{cafe ? "Название столика" : "Услуга"}<input name="service" maxLength={120} required
@@ -491,6 +525,7 @@ type VisitProps = Pick<ModuleViewProps, "actor"> & {
 function Visit({ actor, canManage, offer, slot, page, filter = "schedule", Notification, compact = false }: VisitProps & { compact?: boolean }) {
   const customer = actor.role === "customer";
   const future = slot.starts_at > new Date();
+  const alternatives = (slot.alternatives?.length ?? 0) > 1 ? slot.alternatives : undefined;
   const booked = slot.status === "booked";
   const completed = slot.status === "completed";
   const payable = payments && slot.price_minor > 0 && slot.booking_id;
@@ -504,8 +539,9 @@ function Visit({ actor, canManage, offer, slot, page, filter = "schedule", Notif
         {completed ? "Завершена" : booked ? "Подтверждена" : slot.closed ? "Закрыто" : "Свободно"}
       </WorkStatus>
     </header>
-    <h4>{slot.service}</h4>
-    <p>{duration(slot)} · {cost(slot)}{!compact && ` · ${zoneName(slot)}`}</p>
+    {alternatives ? <ul className={ui.offers}>{alternatives.map(item =>
+      <li key={item.service}><span>{item.service}</span><strong>{cost(item)}</strong></li>)}</ul> : <h4>{slot.service}</h4>}
+    <p>{duration(slot)}{!alternatives && " · " + cost(slot)}{!compact && ` · ${zoneName(slot)}`}</p>
     {slot.guests ? <p>Гостей · {slot.guests}</p> : slot.seats && <p>Мест · {slot.seats}</p>}
     {slot.specialist && <p>{slot.specialist}</p>}
     {slot.staff_id && !slot.specialist && <p>Сотрудник · MAX ID {slot.staff_id}</p>}
@@ -515,7 +551,7 @@ function Visit({ actor, canManage, offer, slot, page, filter = "schedule", Notif
     {!compact && actor.role === "admin" && future && !slot.absent && <Editor
       label={slot.closed ? "Снять ограничение" : "Закрыть время"}
       title={slot.closed ? "Снова принимать записи?" : "Закрыть это время?"}>
-      <p>{slot.service} · {formatBookingTime(slot.starts_at, slot.time_zone)}</p>
+      <p>{alternatives ? "Все услуги" : slot.service} · {formatBookingTime(slot.starts_at, slot.time_zone)}</p>
       {booked && <p>Текущая запись клиента сохранится.</p>}
       <ScheduleForm saveAction={changeAccess}>
         <input type="hidden" name="target" value={slot.slot_id} />

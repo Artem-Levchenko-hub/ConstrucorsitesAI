@@ -165,10 +165,10 @@ function CustomerAvailability({ service, time }: { service: string; time: Bookin
   const schedule = sectionHref("booking", { service }, "booking-title");
   return <div className={styles.serviceTime}>
     <small>{time ? <>Свободно <time dateTime={time.dateTime}>{time.label}</time></> : "Свободного времени пока нет."}</small>
-    <Link className={time ? styles.primary : styles.secondary} href={schedule} prefetch={false}
+    <a className={time ? styles.primary : styles.secondary} href={schedule}
       aria-label={`${time ? "Выбрать время" : "Расписание"} · ${service}`}>
       {time ? "Выбрать время" : "Расписание"}
-    </Link>
+    </a>
   </div>;
 }
 

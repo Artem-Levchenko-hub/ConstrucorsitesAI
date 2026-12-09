@@ -224,3 +224,29 @@ output.interval { margin-block: 14px; padding: 14px; background: var(--paper); b
 }
 .proposal button { width: 100%; }
 .proposal form + form { margin-top: 2px; }
+
+.services {
+  display: grid;
+  min-width: 0;
+  gap: .55rem;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.services legend { font-weight: 650; padding: 0; }
+.services label:has(input) {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-height: 48px;
+  padding: .65rem;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: .8rem;
+  cursor: pointer;
+}
+.services label:has(:checked) { border-color: currentColor; background: color-mix(in srgb, currentColor 5%, transparent); }
+.services label input[type=checkbox] { width: 20px; height: 20px; min-height: 0; flex: none; margin: 0; padding: 0; }
+.services span, .offers span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.services strong, .offers strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.offers { list-style: none; padding: 0; margin: 0; }
+.offers li { display: flex; align-items: baseline; gap: .5rem; padding: .25rem 0; }
