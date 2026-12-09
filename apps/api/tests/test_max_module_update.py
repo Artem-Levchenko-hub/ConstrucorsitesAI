@@ -101,6 +101,42 @@ def test_refresh_upgrades_only_the_stock_legacy_shell(overlay):
     assert overlay(packaged | {layout: custom}, packaged) == {}
 
 
+def test_salon_refresh_repairs_missing_module_tables_without_changing_existing_sql():
+    package = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Салон"),
+        ModuleComposition(
+            preset="beauty", modules=["catalog", "booking", "reminders"],
+            integrations=["max-notifications"],
+        ),
+    ).files
+    missing = {
+        "drizzle/0200_module_delivery_errors.sql",
+        "drizzle/0201_module_customer_notes.sql",
+    }
+    installed = {path: value for path, value in package.items() if path not in missing}
+    changes = max_module_update.composition_overlay(installed, package)
+    assert changes == {path: package[path] for path in missing}
+    assert max_module_update.composition_overlay(installed | changes, package) == {}
+    with pytest.raises(ValueError, match="schema"):
+        max_module_update.interface_overlay(installed, package)
+    with pytest.raises(ValueError, match="миграции"):
+        max_module_update.composition_overlay(package, installed)
+    for path in missing:
+        with pytest.raises(ValueError, match="миграции"):
+            max_module_update.composition_overlay(package, package | {path: "changed"})
+
+
+def test_refresh_recognizes_every_shipped_module_migration_and_protects_legacy_sql():
+    root = Path(max_module_update.__file__).parents[1] / "templates/max-modular/v1"
+    shipped = {f"drizzle/{path.name}": path.read_text(encoding="utf-8")
+               for path in root.glob("**/drizzle/*.sql")}
+    assert shipped
+    files = shipped | {"drizzle/0003_owner_management.sql": "platform schema"}
+    assert max_module_update._module_migrations(files) == shipped
+    with pytest.raises(ValueError, match="миграции"):
+        max_module_update._module_migrations({"drizzle/0190_unknown.sql": "custom"})
+
+
 def test_module_update_adds_canonical_dependencies_and_preserves_old_migrations():
     def composition(modules, integrations):
         return compile_module_project(ModuleComposition(

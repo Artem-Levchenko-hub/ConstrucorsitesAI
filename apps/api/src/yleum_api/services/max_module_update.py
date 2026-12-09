@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import re
 from uuid import UUID, uuid5
 
 from sqlalchemy import select
@@ -73,6 +74,18 @@ _LAYOUT = "src/app/layout.tsx"
 _LEGACY_LAYOUT_SHA256 = "a138893ed4a6400ec073a565496b41ea964acfad37d5c25a22005d83a4c3f142"
 
 
+def _module_migrations(files: dict[str, str]) -> dict[str, str]:
+    # The number orders migrations. Only the module namespace identifies their owner.
+    migrations = {}
+    for path, sql in files.items():
+        if re.fullmatch(r"drizzle/[0-9]+_module_[a-z0-9_]+\.sql", path):
+            migrations[path] = sql
+        elif path.startswith("drizzle/01"):
+            # Older versions reserved this entire range. Never silently adopt unknown SQL.
+            raise ValueError("Неизвестный файл миграции в старом пакете.")
+    return migrations
+
+
 def _updated_sources(
     installed: dict[str, str], packaged: dict[str, str], *, composition: bool,
 ) -> dict[str, str]:
@@ -83,14 +96,14 @@ def _updated_sources(
             paths.add(path)
     if composition:
         paths.update(_INTEGRATION_FILES)
+        paths.update(_module_migrations(packaged))
         paths.add(MODULE_DOCUMENT_ROUTE)
         if MODULE_OWNER_CONTRACT not in installed:
             paths.add(MODULE_OWNER_CONTRACT)
 
     return {
         path: content for path, content in packaged.items()
-        if (path in paths or path.startswith(_MODULE_ROOT)
-            or (composition and path.startswith("drizzle/01")))
+        if (path in paths or path.startswith(_MODULE_ROOT))
         and (composition or path != _COMPOSITION)
         and (path != DESIGN_PATH or path not in installed)
         and installed.get(path) != content
@@ -103,8 +116,7 @@ def composition_overlay(
     extend_composition(_read_composition(installed), _read_composition(packaged))
     if installed.get(".omnia/cell.json") != packaged.get(".omnia/cell.json"):
         raise ValueError("Изменилась среда приложения.")
-    if any(path.startswith("drizzle/01") and packaged.get(path) != sql
-           for path, sql in installed.items()):
+    if any(packaged.get(path) != sql for path, sql in _module_migrations(installed).items()):
         raise ValueError("Обновление изменило бы сохранённые миграции.")
     if any(path.startswith(_MODULE_ROOT) and path not in packaged for path in installed):
         raise ValueError("Предыдущий пакет содержит неизвестные файлы модулей.")
@@ -168,14 +180,8 @@ def interface_overlay(
     for path in (_COMPOSITION, ".omnia/cell.json"):
         if path not in installed or json.loads(installed[path]) != json.loads(packaged[path]):
             raise ValueError(f"module update changes the project contract: {path}")
-    def module_migrations(files: dict[str, str]) -> dict[str, str]:
-        return {
-            path: value for path, value in files.items()
-            if path.startswith("drizzle/01") and path.endswith(".sql")
-        }
-
-    installed_migrations = module_migrations(installed)
-    if not installed_migrations or installed_migrations != module_migrations(packaged):
+    installed_migrations = _module_migrations(installed)
+    if not installed_migrations or installed_migrations != _module_migrations(packaged):
         raise ValueError("module update changes the project schema")
     if any(path.startswith(_MODULE_ROOT) and path not in packaged for path in installed):
         raise ValueError("module update would leave unknown module source files")
