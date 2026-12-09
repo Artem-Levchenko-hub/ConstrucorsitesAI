@@ -34,6 +34,14 @@ class MigrationField(BaseModel):
     type: str = Field(min_length=1, max_length=128)
 
 
+# A single upgrade can add every table in the restoration data contract.
+# Keep the wire limit aligned with the API's MigrationStatus.
+ModuleTables = Annotated[
+    list[Annotated[str, Field(pattern=r"^module_[a-z0-9_]{1,56}$")]],
+    Field(max_length=200),
+]
+
+
 class PublicationMigrationStatus(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation_id: UUID
@@ -42,9 +50,7 @@ class PublicationMigrationStatus(BaseModel):
     state: MigrationState
     plan_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     fields: list[MigrationField] = Field(default_factory=list, max_length=128)
-    tables: list[Annotated[str, Field(pattern=r"^module_[a-z0-9_]{1,56}$")]] = Field(
-        default_factory=list, max_length=16, exclude_if=lambda tables: not tables,
-    )
+    tables: ModuleTables = Field(default_factory=list, exclude_if=lambda tables: not tables)
     backup_verified: bool = False
     error_code: str | None = None
     expires_at: datetime | None = None

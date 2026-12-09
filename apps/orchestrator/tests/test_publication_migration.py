@@ -87,6 +87,24 @@ async def test_prepare_is_durable_idempotent_and_public_projection_is_safe(tmp_p
     assert io.prepares == 1
 
 
+async def test_prepared_plan_exposes_every_reviewed_module_table(tmp_path, monkeypatch):
+    from yleum_orchestrator.services.module_packages import MODULE_PACKAGES
+
+    service, _, io = setup(tmp_path)
+    tables = sorted({name for _, names in MODULE_PACKAGES.values() for name in names})
+    original = io.prepare
+
+    async def prepare_modules(request, operation_id):
+        proof = await original(request, operation_id)
+        return {**proof, "public_fields": [], "public_tables": tables}
+
+    monkeypatch.setattr(io, "prepare", prepare_modules)
+    status = await prepared(service)
+    assert status.state == "prepared" and status.backup_verified
+    assert status.tables == tables
+    assert "never-public" not in status.model_dump_json()
+
+
 @pytest.mark.parametrize("code", [
     "migration_verifier_image_untrusted", "migration_verifier_image_unavailable",
     "migration_full_schema_mismatch", "migration_docker_sql_failed",

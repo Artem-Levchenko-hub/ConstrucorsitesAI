@@ -63,6 +63,16 @@ async def test_admission_ignores_legacy_and_allows_prepared_plan_to_become_stale
     await migrations.assert_no_active_migration(session, project_id)
 
 
+def test_module_plan_preserves_the_full_catalog_and_rejects_invalid_proofs():
+    project_id = uuid4()
+    tables = [f"module_item_{index}" for index in range(200)]
+    record = status(project_id, fields=[], tables=tables)
+    assert migrations.checked_status(record, project_id).tables == tables
+    for invalid in [[*tables, "module_extra"], ["private_table"], ["module_items; DROP"]]:
+        with pytest.raises(ApiError):
+            migrations.checked_status({**record, "tables": invalid}, project_id)
+
+
 def test_confirmation_requires_real_explicit_intent_and_pinned_plan():
     with pytest.raises(ValidationError):
         MigrationConfirmation(plan_sha256="a" * 64, explicit_intent="yes")
