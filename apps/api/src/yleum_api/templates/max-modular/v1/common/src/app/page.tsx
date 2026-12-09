@@ -1,7 +1,6 @@
 import { ModuleSheet } from "./ModuleSheet";
 import cover from "./module-sheet.module.css";
 import { MemberProfile, MoreSections } from "@/lib/modular/controls";
-import Link from "next/link";
 import {
   ArrowRight, BarChart3, Bell, Calculator, CalendarDays, ChevronRight, ClipboardList, CreditCard, FileText,
   Ellipsis, House, MessageCircle, Package, ShoppingBag, Coffee, Sparkles, UsersRound,
@@ -31,11 +30,13 @@ const icons = {
   resources: CalendarDays, ai_tasks: Sparkles, reminders: Bell,
 };
 
+// Use document navigation for section changes. A discarded router response
+// in the embedded app can otherwise leave the previous section selected.
 function NavigationLink({ entry, active }: { entry: Destination; active: Section }) {
   const Icon = entry.id === "home" && entry.label === "Столики" ? CalendarDays : icons[entry.id];
-  return <Link href={sectionHref(entry.id)} prefetch={false} aria-current={active === entry.id ? "page" : undefined}>
+  return <a href={sectionHref(entry.id)} aria-current={active === entry.id ? "page" : undefined}>
     <Icon aria-hidden="true" /><span>{entry.label}</span>
-  </Link>;
+  </a>;
 }
 
 function AppNavigation({ entries, active }: { entries: Destination[]; active: Section }) {
@@ -96,9 +97,9 @@ function CafeHome({ actor, query, entries, design }: ModuleViewProps & { entries
     {booking}
     {admin && has("analytics") && <ModuleViews actor={actor} query={compact} section="analytics" />}
     {menu && <ModuleViews actor={actor} query={query} section="catalog" catalogPage={{}} />}
-    {admin && <Link href={sectionHref("team")} className={styles.teamLink} prefetch={false}>
+    {admin && <a href={sectionHref("team")} className={styles.teamLink}>
       <UsersRound aria-hidden="true" size={20} />Команда и доступы<ChevronRight aria-hidden="true" size={18} />
-    </Link>}
+    </a>}
     {fallback && has("assistant") && <ModuleViews actor={actor} query={query} section="assistant" />}
     {fallback && !admin && !has("assistant") && has("analytics") && <ModuleViews actor={actor} query={query} section="analytics" />}
     {!customer && !admin && has("catalog") && !has("orders") && !has("cart") && !booking &&
@@ -139,29 +140,29 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
         <h1>{homeTitle}</h1>
         {description && <p>{description}</p>}
         {primary && <div className={styles.heroActions}>
-          <Link className={styles.primary} href={sectionHref(primary.id)} prefetch={false}>
+          <a className={styles.primary} href={sectionHref(primary.id)}>
             {primaryLabel}<ArrowRight aria-hidden="true" size={16} />
-          </Link>
-          {booking && <Link className={styles.secondary} href={sectionHref("booking")} prefetch={false}>
+          </a>
+          {booking && <a className={styles.secondary} href={sectionHref("booking")}>
             {cafe ? "Забронировать столик" : "Выбрать время"}
-          </Link>}
+          </a>}
         </div>}
       </div>
       {cafe && featured === "catalog" && <span className={styles.heroCoffee} aria-hidden="true" />}
     </header> : <header className={styles.workIntro}>
       <h1 className={styles.workTitle}>{homeTitle}</h1>
       {description && <p>{description}</p>}
-      {design.primary && primary && <Link className={styles.primary} href={sectionHref(primary.id)} prefetch={false}>
+      {design.primary && primary && <a className={styles.primary} href={sectionHref(primary.id)}>
         {primaryLabel}
-      </Link>}
+      </a>}
     </header>;
   const links = shortcuts.length > 0 && <section className={styles.shortcuts} aria-labelledby="shortcuts-title">
       <h2 id="shortcuts-title">{customer ? "Ещё в приложении" : "Рабочие разделы"}</h2>
       <div>{shortcuts.map(entry => {
         const Icon = icons[entry.id];
-        return <Link key={entry.id} href={sectionHref(entry.id)} prefetch={false}>
+        return <a key={entry.id} href={sectionHref(entry.id)}>
           <Icon aria-hidden="true" /><span>{entry.label}</span><ChevronRight aria-hidden="true" />
-        </Link>;
+        </a>;
       })}</div>
     </section>;
 
@@ -215,7 +216,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
     {appearance.stylesheet && <link rel="stylesheet" href={appearance.stylesheet} />}
     <div className={styles.shell}>
       <header className={styles.brand}>
-        <Link href="/" prefetch={false}>{cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{config.app_name}</Link>
+        <a href="/">{cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{config.app_name}</a>
         {actor.id === "preview" ? <span>{roleLabel[actor.role]}</span> :
           <MemberProfile id={actor.id} role={actor.role === "customer" ? "Клиент" : roleLabel[actor.role]}>{actor.role === "customer" && <JoinForm/>}</MemberProfile>}
       </header>

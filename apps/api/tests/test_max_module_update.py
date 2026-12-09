@@ -101,6 +101,21 @@ def test_refresh_upgrades_only_the_stock_legacy_shell(overlay):
     assert overlay(packaged | {layout: custom}, packaged) == {}
 
 
+def test_existing_salon_gets_document_navigation_without_a_database_change():
+    package = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Салон"),
+        ModuleComposition(preset="beauty", modules=["catalog", "booking"]),
+    ).files
+    page = "src/app/page.tsx"
+    previous = package | {page: "previous shell"}
+    for overlay in (max_module_update.interface_overlay, max_module_update.composition_overlay):
+        assert overlay(previous, package) == {page: package[page]}
+    # Section switches must also work when a client router response is discarded.
+    assert 'from "next/link"' not in package[page]
+    assert '<a href={sectionHref(entry.id)}' in package[page]
+    assert 'aria-current={active === entry.id ? "page" : undefined}' in package[page]
+
+
 def test_salon_refresh_repairs_missing_module_tables_without_changing_existing_sql():
     package = assemble_module_sources(
         uuid4(), MaxProjectConfigPayload.default_for("Салон"),
