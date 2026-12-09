@@ -32,7 +32,7 @@ function loadStore(pool, payments = false, moduleName = "booking") {
     new Function("exports", "require", source)(exports, name => dependencies[name]);
     return exports;
   }
-  for (const name of ["money", "transaction"]) {
+  for (const name of ["money", "transaction", "access"]) {
     dependencies["@/lib/modular/" + name] = load("common/src/lib/modular/" + name + ".ts");
   }
   if (moduleName === "cart" || moduleName === "catalog") {
@@ -40,7 +40,15 @@ function loadStore(pool, payments = false, moduleName = "booking") {
     const kind = load("modules/catalog/src/lib/modular/catalog/kind.ts");
     dependencies["../catalog/kind"] = dependencies["./kind"] = kind;
   }
-  return load("modules/" + moduleName + "/src/lib/modular/" + moduleName + "/store.ts");
+  if (moduleName === "cart") {
+    for (const name of ["pickup", "fulfillment"]) {
+      dependencies["./" + name] = load("modules/cart/src/lib/modular/cart/" + name + ".ts");
+    }
+  }
+  const store = load("modules/" + moduleName + "/src/lib/modular/" + moduleName + "/store.ts");
+  return moduleName === "cart"
+    ? { ...store, ...dependencies["./pickup"], ...dependencies["@/lib/modular/transaction"] }
+    : store;
 }
 
 test("café capacity, parallel hosts, reservation races and existing bookings", {
@@ -53,12 +61,17 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
   try {
     await pool.query(read("common/drizzle/0100_module_team.sql"));
     await pool.query(read("modules/booking/drizzle/0140_module_booking.sql"));
-    await pool.query("insert into module_team(max_user_id,role) values ('11','staff'),('12','staff')");
+    await pool.query("insert into module_team(max_user_id,role) values ('11','staff'),('12','staff'),('13','admin')");
     await pool.query(`insert into module_booking_slots(service,staff_id,starts_at,ends_at,time_zone,price_minor)
       values ('Старая запись','11',now()+interval '2 days',now()+interval '2 days 1 hour','Asia/Tomsk',0)`);
     await pool.query(read("modules/booking/drizzle/0161_module_booking_guests.sql"));
     await pool.query(read("common/drizzle/0170_module_team_profiles.sql"));
     await pool.query(read("modules/booking/drizzle/0171_module_booking_closures.sql"));
+    await pool.query(read("modules/booking/drizzle/0172_module_booking_waitlist.sql"));
+    await pool.query(read("modules/booking/drizzle/0173_module_booking_offers.sql"));
+    await pool.query(read("modules/booking/drizzle/0174_module_booking_absences.sql"));
+    await pool.query(read("common/drizzle/0184_module_team_log.sql"));
+    await pool.query(read("common/drizzle/0185_module_staff_limits.sql"));
     const api = loadStore(pool);
     const start = new Date(Date.now() + 86400000).toISOString();
     const add = (service, staff, seats, offset = 0, price = "0", count = "1") => {
@@ -67,11 +80,11 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
       for (const [key, value] of Object.entries({ service, staff, seats, price, count, start: time, minutes: "60", timeZone: "Asia/Tomsk" })) {
         form.set(key, value);
       }
-      return api.addBookingSlot(form);
+      return api.addBookingSlot(admin, form);
     };
+    const admin = { role: "admin", id: "13" };
     const hosts = await Promise.all([add("У окна", "11", "4"), add("У  ОКНА", "12", "4")]);
     assert.deepEqual(hosts.sort(), ["added", "overlap"]);
-    const admin = { role: "admin", id: "13" };
     const buyer = { role: "customer", id: "21" };
     const other = { role: "customer", id: "22" };
     const [table] = await api.listBookingSlots(admin, "schedule", "");
@@ -122,6 +135,7 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     assert.equal(await api.reserveSlot(buyer, legacy.slot_id), "booked");
 
     await pool.query(read("modules/payments/drizzle/0150_module_payments.sql"));
+    await pool.query(read("modules/payments/drizzle/0186_module_refunds.sql"));
     await pool.query(read("integrations/transactions/drizzle/0151_module_online_payments.sql"));
     const paidApi = loadStore(pool, true);
     for (const [offset, seats, price] of [[3, "4", "20"], [4, "1", "20"], [5, "4", "30"],
@@ -192,9 +206,9 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     const instant = hours => new Date(Date.parse(start) + hours*3600000).toISOString();
     for (const [key,value] of Object.entries({service:"Неделя",staff:"11",start:instant(240),timeZone:"Asia/Tomsk",
       minutes:"60",count:"3",price:"250",pauseAfter:"1",pauseMinutes:"30",repeatStart:instant(408)})) shift.set(key,value);
-    assert.equal(await api.addBookingSlot(shift),"added");
+    assert.equal(await api.addBookingSlot(admin, shift),"added");
     shift.set("start",instant(192));
-    assert.equal(await api.addBookingSlot(shift),"overlap");
+    assert.equal(await api.addBookingSlot(admin, shift),"overlap");
     const slots = (await pool.query("select id,starts_at from module_booking_slots where service='Неделя' order by starts_at")).rows;
     assert.deepEqual(slots.map(row=>row.starts_at.toISOString()),[240,241.5,242.5,408,409.5,410.5].map(instant));
     assert.equal(await paidApi.reserveSlot(buyer,slots[0].id),"booked");
@@ -224,11 +238,102 @@ test("café capacity, parallel hosts, reservation races and existing bookings", 
     pay.set("method","terminal");
     for (const actor of [buyer,other]) {
       pay.set("subject",(await paidApi.listBookingSlots(actor,"mine","Неделя"))[0].booking_id);
+      pay.set("amount","24999");
+      assert.equal(await ledger.recordPayment(admin,{hasBookings:true},pay),"unavailable");
+      pay.set("amount","25000");
       assert.equal(await ledger.recordPayment(admin,{hasBookings:true},pay),"paid");
     }
     assert.equal((await find(admin,{method:"terminal"}))[0].terminal_total,"50000");
     assert.equal((await find(other,{method:"terminal"}))[0].terminal_total,"25000");
     assert.deepEqual(await find({id:"12",role:"staff"},{method:"terminal"}),[]);
+
+    // Leave applies before a series exists, and reopening keeps separately closed slots closed.
+    const host = {id:"11", role:"staff"};
+    const secondHost = {id:"12", role:"staff"};
+    const formOf = data => {
+      const form = new FormData();
+      for (const [k,v] of Object.entries(data)) form.set(k,v);
+      return form;
+    };
+    const daytime = n => new Date(Date.now() + n * 86400000).toISOString().slice(0,10);
+    const date1 = daytime(60), date2 = daytime(61), date3 = daytime(62);
+    const leave = formOf({staff:"11",first:date2,last:date2});
+    assert.equal(await api.saveAbsence(host,leave),"unchanged");
+    assert.equal(await api.saveAbsence(admin,leave),"away");
+    const shifts = formOf({staff:"11",service:"Укладка",start:date1+"T03:00:00Z",minutes:"60",timeZone:"Asia/Tomsk"});
+    shifts.append("repeatStart",date2+"T03:00:00Z");
+    shifts.append("repeatStart",date3+"T03:00:00Z");
+    assert.equal(await api.addBookingSlot(admin, shifts),"skippedDays");
+    const [sourceTime,laterTime] = await api.listBookingSlots(buyer,"available","Укладка");
+    assert.equal(laterTime.starts_at.toISOString().slice(0,10),date3);
+    const alternate = formOf({staff:"12",service:"Укладка",start:date2+"T03:00:00Z",minutes:"60",timeZone:"Asia/Tomsk"});
+    assert.equal(await api.addBookingSlot(admin, alternate),"added");
+    const replacement = (await api.listBookingSlots(buyer,"available","Укладка",{day:date2}))[0];
+    assert.equal(await paidApi.reserveSlot(buyer,sourceTime.slot_id),"booked");
+    const originalVisit = (await paidApi.listBookingSlots(buyer,"mine","Укладка"))[0].booking_id;
+    assert.equal(await paidApi.moveBooking(admin,originalVisit,replacement.slot_id,true),"unavailable");
+    assert.equal(await paidApi.proposeMove(secondHost,originalVisit,replacement.slot_id),"unchanged");
+    await pool.query("insert into module_staff_limits(max_user_id,area) values ('11','booking')");
+    assert.equal(await paidApi.canManageVisits(host),false);
+    assert.equal(await paidApi.proposeMove(host,originalVisit,replacement.slot_id),"unchanged");
+    await pool.query("delete from module_staff_limits where max_user_id='11' and area='booking'");
+    assert.equal(await paidApi.proposeMove(host,originalVisit,replacement.slot_id),"proposed");
+    assert.deepEqual(await paidApi.visitOffers(other),[]);
+    assert.deepEqual(await paidApi.visitOffers(secondHost),[]);
+    const priorOffer = (await paidApi.visitOffers(buyer))[0];
+    assert.equal(priorOffer.free,true);
+    assert.equal(await paidApi.answerOffer(admin,originalVisit,priorOffer.id,"accept"),"unchanged");
+    assert.equal(await paidApi.answerOffer(other,originalVisit,priorOffer.id,"dismiss"),"unchanged");
+    assert.equal(await paidApi.proposeMove(admin,originalVisit,replacement.slot_id),"proposed");
+    assert.equal(await paidApi.answerOffer(buyer,originalVisit,priorOffer.id,"accept"),"unchanged");
+    const nextOffer = (await paidApi.visitOffers(buyer))[0];
+    assert.equal(await paidApi.answerOffer(buyer,originalVisit,nextOffer.id,"dismiss"),"declined");
+    assert.equal(await paidApi.proposeMove(admin,originalVisit,replacement.slot_id),"proposed");
+    const currentOffer = (await paidApi.visitOffers(buyer))[0];
+    assert.equal(await paidApi.reserveSlot(other,replacement.slot_id),"booked");
+    assert.equal((await paidApi.visitOffers(buyer))[0].free,false);
+    assert.equal(await paidApi.answerOffer(buyer,originalVisit,currentOffer.id,"accept"),"unavailable");
+    assert.equal((await paidApi.listBookingSlots(buyer,"mine","Укладка"))[0].booking_id,originalVisit);
+    const taken = (await paidApi.listBookingSlots(other,"mine","Укладка"))[0];
+    assert.equal(await paidApi.updateBooking(other,taken.booking_id,"cancel"),"updated");
+    const accepts = await Promise.all([1,2].map(()=>paidApi.answerOffer(buyer,originalVisit,currentOffer.id,"accept")));
+    assert.deepEqual(accepts.sort(),["moved","unchanged"]);
+    assert.equal((await paidApi.listBookingSlots(buyer,"mine","Укладка"))[0].slot_id,replacement.slot_id);
+    assert.equal(await paidApi.moveBooking(buyer,(await paidApi.listBookingSlots(buyer,"mine","Укладка"))[0].booking_id,sourceTime.slot_id,true),"moved");
+
+    assert.equal(await api.setScheduleAccess(admin,formOf({target:laterTime.slot_id,access:"close"})),"closed");
+    assert.equal(await api.saveAbsence(admin,formOf({staff:"11",first:date1,last:date3})),"closedVisits");
+    assert.equal((await api.listBookingSlots(buyer,"mine","Укладка"))[0].absent,true);
+    const absence = (await api.listAbsences(host)).find(item=>item.first===date1);
+    assert.equal(await api.removeAbsence(buyer,absence.id),"unchanged");
+    assert.equal(await api.removeAbsence(admin,absence.id),"back");
+    assert.equal(await api.reserveSlot(other,laterTime.slot_id),"unavailable");
+
+    // One slot reopens, two customers see it. Only the winner exits the waiting list.
+    const wish = formOf({service:"Укладка",first:date3,last:date3,earliest:"09:59",latest:"10:00"});
+    assert.equal(await api.joinWaitlist(host,wish),"unchanged");
+    assert.equal(await api.joinWaitlist(buyer,formOf({...Object.fromEntries(wish),service:"Нет такой услуги"})),"invalid");
+    const outsider = { role: "admin", id: "999" };
+    assert.equal(await api.addBookingSlot(outsider, alternate), "invalid");
+    assert.equal(await api.setScheduleAccess(outsider,formOf({target:laterTime.slot_id,access:"reopen"})),"unchanged");
+    for (const customer of [buyer,other]) {
+      assert.equal(await api.joinWaitlist(customer,wish),"waiting");
+      assert.equal(await api.joinWaitlist(customer,wish),"alreadyWaiting");
+      assert.equal((await api.waiting(customer))[0].match,null);
+    }
+    assert.equal(await api.setScheduleAccess(admin,formOf({target:laterTime.slot_id,access:"reopen"})),"reopened");
+    assert.equal((await api.waiting(host,0,true)).length,2);
+    assert.equal((await api.waiting(secondHost,0,true)).length,0);
+    const wishes = await Promise.all([buyer,other].map(async actor=>({actor,row:(await api.waiting(actor))[0]})));
+    assert.equal(wishes[0].row.match.slot_id,laterTime.slot_id);
+    assert.equal(await api.resolveWait(other,wishes[0].row.id,null,""),"unchanged");
+    assert.equal(await api.resolveWait(buyer,wishes[0].row.id,replacement.slot_id,""),"unavailable");
+    const booked = await Promise.all(wishes.map(({actor,row})=>api.resolveWait(actor,row.id,row.match.slot_id,"")));
+    const loser = wishes[booked.indexOf("unavailable")];
+    assert.deepEqual(booked.sort(),["booked","unavailable"]);
+    assert.equal((await api.waiting(loser.actor))[0].match,null);
+    assert.equal(await api.resolveWait(loser.actor,loser.row.id,null,""),"left");
+    assert.deepEqual(await api.waiting(admin),[]);
   } finally {
     try { await pool.query("drop schema " + schema + " cascade"); }
     finally { await pool.end(); }
@@ -245,6 +350,12 @@ test("repeat uses current prices, preserves a nonempty cart and never creates an
   try {
     await pool.query(read("modules/catalog/drizzle/0110_module_catalog.sql"));
     await pool.query(read("modules/cart/drizzle/0120_module_cart.sql"));
+    for (const file of [
+      "common/drizzle/0100_module_team.sql", "common/drizzle/0170_module_team_profiles.sql",
+      "modules/catalog/drizzle/0180_module_catalog_display.sql",
+      "modules/cart/drizzle/0176_module_pickup_windows.sql", "modules/cart/drizzle/0177_module_order_fulfillment.sql",
+      "modules/cart/drizzle/0178_module_order_substitutions.sql", "modules/cart/drizzle/0179_module_pickup_policy.sql",
+    ]) await pool.query(read(file));
     const api = loadStore(pool, false, "cart");
     const customer = { role: "customer", id: "31" };
     const order = randomUUID(), item = randomUUID();
@@ -287,9 +398,11 @@ test("sheet import validates the entire batch, serializes retries and protects v
   const pool = new Pool({ connectionString, options: "-c search_path=" + schema });
   await pool.query("create schema " + schema);
   try {
-    for (const name of ["0110_module_catalog","0160_module_cafe_details","0169_module_catalog_kind"]) {
+    for (const name of ["0110_module_catalog","0160_module_cafe_details","0169_module_catalog_kind","0180_module_catalog_display","0181_module_catalog_extras"]) {
       await pool.query(read("modules/catalog/drizzle/"+name+".sql"));
     }
+    await pool.query(read("common/drizzle/0100_module_team.sql"));
+    await pool.query("insert into module_team(max_user_id,role) values ('11','staff'),('13','admin')");
     const api = loadStore(pool,false,"catalog");
     const admin = {id:"13",role:"admin"}, staff = {id:"11",role:"staff"};
     const text = "Чай;99,50;4;Бар\nКофе\t250\t5";
@@ -312,6 +425,101 @@ test("sheet import validates the entire batch, serializes retries and protects v
     assert.equal(await api.setVisibility(admin,form),"saved");
     assert.equal(await api.setVisibility(admin,form),"conflict");
     assert.equal((await api.listCatalog(false,"","","all")).length,1);
+  } finally {
+    try { await pool.query("drop schema " + schema + " cascade"); }
+    finally { await pool.end(); }
+  }
+});
+
+test("pickup capacity, consent, prices, responsibility, stock and handover across roles", {
+  skip: !modules || !connectionString,
+}, async () => {
+  const { Pool } = require(path.join(modules, "pg"));
+  const schema = "pickup_test_" + randomUUID().replaceAll("-", "");
+  const pool = new Pool({ connectionString, options: "-c search_path=" + schema });
+  await pool.query("create schema " + schema);
+  try {
+    for (const file of [
+      "common/drizzle/0100_module_team.sql", "common/drizzle/0170_module_team_profiles.sql",
+      "common/drizzle/0185_module_staff_limits.sql", "modules/catalog/drizzle/0110_module_catalog.sql",
+      "modules/catalog/drizzle/0180_module_catalog_display.sql", "modules/cart/drizzle/0120_module_cart.sql",
+      "modules/cart/drizzle/0121_module_order_cancellations.sql", "modules/cart/drizzle/0162_module_pickup_notes.sql",
+      "modules/cart/drizzle/0176_module_pickup_windows.sql", "modules/cart/drizzle/0177_module_order_fulfillment.sql",
+      "modules/cart/drizzle/0178_module_order_substitutions.sql", "modules/cart/drizzle/0179_module_pickup_policy.sql",
+    ]) await pool.query(read(file));
+    const api = loadStore(pool, false, "cart");
+    const form = fields => {
+      const body = new FormData();
+      for (const [key, value] of Object.entries(fields)) body.set(key, value);
+      return body;
+    };
+    const admin = { role:"admin", id:"1" };
+    const staff = ["2","3"].map(id => ({ role:"staff", id }));
+    const customers = ["4","5"].map(id => ({ role:"customer", id }));
+    await pool.query("insert into module_team(max_user_id,role) values ('1','admin'),('2','staff'),('3','staff')");
+    const original = randomUUID(), replacement = randomUUID();
+    await pool.query("insert into module_catalog_items(id,name,price_minor,in_stock) values ($1,'Tea',19000,4),($2,'Coffee',23000,1)",[original,replacement]);
+    const open = form({ intent:"open", start:new Date(Date.now()+86400000).toISOString(), duration:30, count:1, capacity:1 });
+    assert.equal(await api.editPickup(staff[0],open),"unavailable");
+    assert.equal(await api.editPickup(admin,open),"pickup-opened");
+    assert.equal(await api.editPickup(admin,open),"window-conflict");
+    const window = (await api.pickupSchedule(false)).windows[0].id;
+    const requests = await Promise.all(customers.map(async who => {
+      await api.changeCart(who, form({ item:original, quantity:"add" }));
+      return form({ request:randomUUID(), window, quote:(await api.loadCart(who)).quote });
+    }));
+    const results = await Promise.all(customers.map((who,i)=>api.placeOrder(who,requests[i])));
+    const lost = results.indexOf("slot-gone");
+    assert.ok(lost >= 0);
+    const first = results[1-lost].id;
+    assert.ok(first);
+    assert.deepEqual(await api.placeOrder(customers[1-lost],requests[1-lost]), { id:first });
+    assert.equal((await api.pickupSchedule(false)).windows.length,0);
+    assert.equal(await api.changeOrder(customers[1-lost],form({ order:first,status:"submitted",revision:0,intent:"cancel" })),"cancelled");
+    assert.equal((await api.pickupSchedule(false)).windows.length,1);
+    const buyer = customers[lost];
+    await pool.query("update module_catalog_items set price_minor=21000 where id=$1",[original]);
+    assert.equal(await api.placeOrder(buyer,requests[lost]),"quote-changed");
+    requests[lost].set("quote",(await api.loadCart(buyer)).quote);
+    const { id:order } = await api.placeOrder(buyer,requests[lost]);
+    assert.ok(order);
+    const act = (who,revision,intent,fields={}) => api.changeOrder(who,form({ order,revision,status:"submitted",intent,...fields }));
+    const claims = await Promise.all(staff.map(who=>act(who,0,"claim")));
+    assert.deepEqual([...claims].sort(),["assigned","taken"]);
+    const handler = staff[claims.indexOf("assigned")];
+    await pool.query("insert into module_staff_limits values ($1,'orders')",[handler.id]);
+    assert.equal(await act(handler,1,"advance"),"read-only");
+    await pool.query("delete from module_staff_limits");
+    assert.equal(await act(handler,1,"cancel"),"reason-required");
+    const proposals = await Promise.all([handler, admin].map(who => act(who,1,"propose",{original,replacement})));
+    assert.deepEqual(proposals.sort(),["proposed","stale"]);
+    assert.equal((await pool.query("select id from module_order_substitutions where state='pending'")).rowCount,1);
+    await pool.query("update module_order_fulfillment set due_at=now()-interval '1 minute' where order_id=$1",[order]);
+    assert.deepEqual((await api.listOrders(handler,"mine")).map(x=>x.id),[order]);
+    assert.equal((await api.listOrders(admin,"overdue"))[0].overdue,true);
+    const current = async () => (await api.listOrders(buyer,"all",order))[0];
+    const proposal = (await current()).proposal.id;
+    assert.equal(await api.orderAwaitingSubstitution(pool,order),true);
+    assert.equal(await act(handler,2,"advance"),"awaiting-choice");
+    assert.equal(await act(customers[1-lost],2,"accept",{proposal}),"unavailable");
+    await pool.query("update module_catalog_items set price_minor=24000 where id=$1",[replacement]);
+    assert.equal(await act(buyer,2,"accept",{proposal}),"replacement-unavailable");
+    await pool.query("update module_catalog_items set price_minor=23000 where id=$1",[replacement]);
+    await pool.query("insert into module_catalog_display(item_id,paused_until) values ($1,now()+interval '1 hour')",[replacement]);
+    assert.equal(await act(buyer,2,"accept",{proposal}),"replacement-unavailable");
+    await pool.query("delete from module_catalog_display");
+    assert.equal(await act(buyer,2,"accept",{proposal}),"accepted");
+    assert.equal(await act(buyer,2,"accept",{proposal}),"stale");
+    assert.equal(await api.orderAwaitingSubstitution(pool,order),false);
+    assert.equal(+(await current()).total_minor,23000);
+    assert.deepEqual((await pool.query("select in_stock from module_catalog_items order by name")).rows.map(x=>x.in_stock),[0,4]);
+    assert.equal(await act(handler,3,"advance"),"updated");
+    assert.equal(await act(handler,4,"advance",{status:"ready"}),"confirm-required");
+    assert.equal(await act(handler,4,"advance",{status:"ready",handover:order}),"updated");
+    assert.equal(await act(handler,4,"advance",{status:"ready",handover:order}),"unavailable");
+    assert.equal((await current()).status,"collected");
+    assert.equal((await api.listOrders(admin,"overdue")).length,0);
+    assert.equal((await api.pickupSchedule(false)).windows.length,0);
   } finally {
     try { await pool.query("drop schema " + schema + " cascade"); }
     finally { await pool.end(); }

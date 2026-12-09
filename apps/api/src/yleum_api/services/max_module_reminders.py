@@ -32,7 +32,9 @@ _MAX_USER_ID = 9223372036854775807
 class _Claim(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID
-    kind: Literal["booking", "rental"]
+    kind: Literal[
+        "booking", "rental", "offer", "moved", "visit_cancelled", "ready", "order_cancelled"
+    ]
     customer_id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
     title: str = Field(min_length=1, max_length=120)
     event_label: str = Field(pattern=r"^[0-9]{2}\.[0-9]{2}\.[0-9]{4}( [0-9]{2}:[0-9]{2})?$")
@@ -40,6 +42,15 @@ class _Claim(BaseModel):
 
     def message(self) -> str:
         title = " ".join(self.title.split())
+        updates = {
+            "offer": "Вам предложили другое время. Выберите удобный вариант в приложении.",
+            "moved": "Запись перенесена. Новое время доступно в приложении.",
+            "visit_cancelled": "Запись отменена. Другое время можно выбрать в приложении.",
+            "ready": "Заказ готов к выдаче. Подробности в приложении.",
+            "order_cancelled": "Заказ отменён. Подробности в приложении.",
+        }
+        if self.kind in updates:
+            return f"№ {title} · {updates[self.kind]}"
         if self.kind == "rental":
             return f"Напоминаем о возврате «{title}» {self.event_label}. Подробности в приложении."
         return (
@@ -51,6 +62,20 @@ class _Claim(BaseModel):
 class _ClaimResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reminder: _Claim | None
+    verify: bool = False  # Already published older Cells have only claim/confirm.
+
+
+async def _record_failure(
+    session: AsyncSession, target: max_management._Context, owner_id: UUID,
+    claim: UUID, reason: str,
+) -> None:
+    try:
+        await max_management._rpc(session, target, owner_id, {
+            "op": "module-reminder-failure", "claim": str(claim), "reason": reason,
+        })
+    except ApiError as exc:
+        # Older publications retain their original claim and never resend it automatically.
+        log.warning("max_reminders.failure_record_unavailable", code=exc.code)
 
 
 async def _deliver_due(
@@ -69,14 +94,25 @@ async def _deliver_due(
                 break
             raise
 
-        claim = _ClaimResponse.model_validate(response).reminder
+        envelope = _ClaimResponse.model_validate(response)
+        claim = envelope.reminder
         if claim is None:
             break
         if claim.id != attempt:
             log.warning("max_reminders.cell_claim_mismatch")
             break
+        if envelope.verify:
+            # Recheck consent, latest state and the exact message just before MAX.
+            # A missing or ambiguous reply leaves the claim closed to further sends.
+            current = await max_management._rpc(session, target, owner_id, {
+                "op": "module-reminder-check", "claim": str(claim.id),
+            })
+            if _ClaimResponse.model_validate(current).reminder != claim:
+                await _record_failure(session, target, owner_id, claim.id, "expired")
+                continue
         user_id = int(claim.customer_id)
         if claim.expires_at <= datetime.now(UTC) or user_id > _MAX_USER_ID:
+            await _record_failure(session, target, owner_id, claim.id, "expired")
             continue
 
         # A committed Cell claim is never eligible for a second dispatch,
@@ -84,6 +120,12 @@ async def _deliver_due(
         try:
             await max_client.send_status_message(target.token, user_id, claim.message())
         except max_client.MaxClientError as exc:
+            reason = "unknown"
+            if isinstance(exc, max_client.MaxTokenInvalid):
+                reason = "token"
+            elif isinstance(exc, max_client.MaxRequestRejected):
+                reason = "rejected"
+            await _record_failure(session, target, owner_id, claim.id, reason)
             log.warning("max_reminders.provider_unconfirmed", error_type=type(exc).__name__)
             break
 

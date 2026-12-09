@@ -69,7 +69,12 @@ export function Editor({ label, title, children, primary = false, initial = fals
       const box = event.currentTarget.getBoundingClientRect();
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) ref.current?.close();
     }} ref={ref} aria-labelledby={heading} className={ui.panel}
-      onSubmitCapture={() => ref.current?.close()}>
+      onSubmitCapture={event => {
+        // Forms with inline results must stay visible after their server action.
+        if (!(event.target instanceof HTMLFormElement && event.target.hasAttribute("data-inline-result"))) {
+          ref.current?.close();
+        }
+      }}>
       <header><h3 id={heading}>{title ?? label}</h3>
         <button type="button" aria-label="Закрыть" onClick={() => ref.current?.close()}><X size={21} aria-hidden="true" /></button>
       </header>
@@ -104,7 +109,7 @@ export function LocalTime({ iso }: { iso: string }) {
   return <time dateTime={iso}>{stamp}</time>;
 }
 
-export function MemberProfile({ id, role }: { id: string; role: string }) {
+export function MemberProfile({ id, role, children }: { id: string; role: string; children?: ReactNode }) {
   const [notice, setNotice] = useState("");
   async function copy() {
     try {
@@ -119,5 +124,6 @@ export function MemberProfile({ id, role }: { id: string; role: string }) {
     <label>Ваш MAX ID<input readOnly value={id} onFocus={event => event.currentTarget.select()} /></label>
     <button type="button" onClick={copy}>Скопировать номер</button>
     {notice && <p role="status">{notice}</p>}
+    {children}
   </div></Editor>;
 }

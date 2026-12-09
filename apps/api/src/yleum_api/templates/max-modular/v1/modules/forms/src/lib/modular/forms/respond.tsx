@@ -1,36 +1,113 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import type { Draft } from "./policy";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { rubles } from "@/lib/modular/money";
-import { evaluateForm, type FormDefinition, maxAnswerLength, quantityPattern, visibleFormFields, type FormField } from "./model";
+import {
+  evaluateForm,
+  type FormDefinition,
+  maxAnswerLength,
+  quantityPattern,
+  visibleFormFields,
+  type FormField,
+} from "./model";
 import styles from "@/app/module-app.module.css";
 import ui from "./forms.module.css";
 
 export type FormResponseResult = { href: string } | { message: string; errors?: Record<string, string> };
 
-function ResponseInput({ field, answer, error, update }: {
-  field: FormField; answer: string; error?: string; update: (answer: string) => void;
+function ResponseInput({
+  field,
+  answer,
+  error,
+  update,
+}: {
+  field: FormField;
+  answer: string;
+  error?: string;
+  update: (answer: string) => void;
 }) {
   const description = error ? `error-${field.id}` : undefined;
-  const attributes = { name: field.id, required: field.required, "aria-invalid": !!error, "aria-describedby": description };
-  const prompt = <span>{field.label}{field.required && <strong aria-hidden="true"> *</strong>}</span>;
-  return <div className={ui.answer}>
-    {field.kind === "checkbox" ? <label className={styles.check}>
-      <input {...attributes} type="checkbox" value="yes" checked={answer === "yes"} onChange={event => update(event.target.checked ? "yes" : "no")} />
-      {prompt}
-    </label> : <label>
-      {prompt}
-      {field.kind === "select" && <select {...attributes} value={answer} onChange={event => update(event.target.value)}>
-        <option value="">Выберите вариант</option>
-        {field.options.map(option => <option key={option} value={option}>{option}</option>)}
-      </select>}
-      {field.kind === "text" && <textarea {...attributes} rows={2} maxLength={maxAnswerLength} value={answer}
-        onChange={event => update(event.target.value)} />}
-      {field.kind === "number" && <input {...attributes} inputMode="decimal" pattern={quantityPattern} maxLength={8}
-        value={answer} onChange={event => update(event.target.value)} />}
-    </label>}
-    {error && <span id={description} className={ui.error}>{error}</span>}
-  </div>;
+  const attributes = {
+    name: field.id,
+    required: field.required,
+    "aria-invalid": !!error,
+    "aria-describedby": description,
+  };
+  const prompt = (
+    <span>
+      {field.label}
+      {field.required && <strong aria-hidden="true"> *</strong>}
+    </span>
+  );
+  if (field.kind === "select") {
+    return (
+      <fieldset className={ui.options} aria-describedby={description}>
+        <legend>{prompt}</legend>
+        {[...field.options, ...(field.required ? [] : [""])].map((value) => (
+          <label key={value}>
+            <input
+              {...attributes}
+              type="radio"
+              value={value}
+              checked={answer === value}
+              onChange={() => update(value)}
+            />
+            <span>{value || "Пропустить"}</span>
+          </label>
+        ))}
+        {error && (
+          <span id={description} className={ui.error}>
+            {error}
+          </span>
+        )}
+      </fieldset>
+    );
+  }
+  return (
+    <div className={ui.answer}>
+      {field.kind === "checkbox" ? (
+        <label className={styles.check}>
+          <input
+            {...attributes}
+            type="checkbox"
+            value="yes"
+            checked={answer === "yes"}
+            onChange={(event) => update(event.target.checked ? "yes" : "no")}
+          />
+          {prompt}
+        </label>
+      ) : (
+        <label>
+          {prompt}
+          {field.kind === "text" && (
+            <textarea
+              {...attributes}
+              rows={2}
+              maxLength={maxAnswerLength}
+              value={answer}
+              onChange={(event) => update(event.target.value)}
+            />
+          )}
+          {field.kind === "number" && (
+            <input
+              {...attributes}
+              inputMode="decimal"
+              pattern={quantityPattern}
+              maxLength={8}
+              value={answer}
+              onChange={(event) => update(event.target.value)}
+            />
+          )}
+        </label>
+      )}
+      {error && (
+        <span id={description} className={ui.error}>
+          {error}
+        </span>
+      )}
+    </div>
+  );
 }
 
 function LiveQuote({ definition, answers }: { definition: FormDefinition; answers: Record<string, string> }) {
@@ -40,83 +117,266 @@ function LiveQuote({ definition, answers }: { definition: FormDefinition; answer
     if (value && (field.kind !== "checkbox" || value === "yes")) data.set(field.id, value);
   }
   const quote = evaluateForm(definition, data, true);
-  return <div className={ui.quote} aria-live="polite">
-    {quote.quoteMinor === null ? <p>{quote.errors.form || "Заполните обязательные поля, чтобы увидеть стоимость."}</p> : <>
-      {quote.quoteLines?.map((line, index) => <div key={index}>
-        <span>{line.label}</span><span>{rubles.format(line.totalMinor / 100)}</span>
-      </div>)}
-      <strong>Итого {rubles.format(quote.quoteMinor / 100)}</strong>
-    </>}
-  </div>;
+  return (
+    <div className={ui.quote} aria-live="polite">
+      {quote.quoteMinor === null ? (
+        <p>{quote.errors.form || "Заполните обязательные поля, чтобы увидеть стоимость."}</p>
+      ) : (
+        <>
+          {quote.quoteLines?.map((line, index) => (
+            <div key={index}>
+              <span>
+                {line.label} · {line.quantity.toLocaleString("ru-RU")} × {rubles.format(line.unitMinor / 100)}
+              </span>
+              <span>{rubles.format(line.totalMinor / 100)}</span>
+            </div>
+          ))}
+          <strong>Итого {rubles.format(quote.quoteMinor / 100)}</strong>
+        </>
+      )}
+    </div>
+  );
 }
 
-function AnswerFields({ definition, answers, update, errors, priced }: {
-  definition: FormDefinition; answers: Record<string, string>; update: (id: string, value: string) => void;
-  errors: Record<string, string>; priced: boolean;
+function AnswerFields({
+  definition,
+  answers,
+  update,
+  errors,
+  priced,
+}: {
+  definition: FormDefinition;
+  answers: Record<string, string>;
+  update: (id: string, value: string) => void;
+  errors: Record<string, string>;
+  priced: boolean;
 }) {
-  return <>
-    {visibleFormFields(definition.fields, id => answers[id]).map(field =>
-      <ResponseInput key={field.id} field={field} answer={answers[field.id] ?? ""} error={errors[field.id]}
-        update={answer => update(field.id, answer)} />)}
-    {priced && <LiveQuote definition={definition} answers={answers} />}
-  </>;
+  return (
+    <>
+      {visibleFormFields(definition.fields, (id) => answers[id]).map((field) => (
+        <ResponseInput
+          key={field.id}
+          field={field}
+          answer={answers[field.id] ?? ""}
+          error={errors[field.id]}
+          update={(answer) => update(field.id, answer)}
+        />
+      ))}
+      {priced && <LiveQuote definition={definition} answers={answers} />}
+    </>
+  );
 }
 
 export function Consultation({ definition, priced }: { definition: FormDefinition; priced: boolean }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  return <div className={styles.form}>
-    <p>Можно заполнить вместе с клиентом. Ответы здесь не сохраняются.</p>
-    <AnswerFields definition={definition} answers={answers} priced={priced} errors={{}}
-      update={(id, value) => setAnswers(current => ({ ...current, [id]: value }))} />
-    <button className={styles.secondary} type="button" onClick={() => setAnswers({})}>Очистить ответы</button>
-  </div>;
+  return (
+    <div className={styles.form}>
+      <p>Можно заполнить вместе с клиентом. Ответы здесь не сохраняются.</p>
+      <AnswerFields
+        definition={definition}
+        answers={answers}
+        priced={priced}
+        errors={{}}
+        update={(id, value) => setAnswers((current) => ({ ...current, [id]: value }))}
+      />
+      <button className={styles.secondary} type="button" onClick={() => setAnswers({})}>
+        Очистить ответы
+      </button>
+    </div>
+  );
 }
 
-export function RespondForm({ definition, submissionKey, priced, submitAction, fallbackAction }: {
-  definition: FormDefinition; submissionKey: string; priced: boolean;
-  submitAction: (data: FormData) => Promise<FormResponseResult>; fallbackAction: (data: FormData) => Promise<void>;
+function body(definition: FormDefinition, answers: Record<string, string>, key: string) {
+  const data = new FormData();
+  data.set("submissionKey", key);
+  for (const field of visibleFormFields(definition.fields, (id) => answers[id])) {
+    const value = answers[field.id];
+    if (value && (field.kind !== "checkbox" || value === "yes")) data.set(field.id, value);
+  }
+  return data;
+}
+
+export function RespondForm({
+  definition,
+  initial,
+  priced,
+  submitAction,
+  saveAction,
+}: {
+  definition: FormDefinition;
+  initial: Draft;
+  priced: boolean;
+  submitAction: (data: FormData) => Promise<FormResponseResult>;
+  saveAction: (draft: Draft) => Promise<boolean>;
 }) {
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
+  const [status, setStatus] = useState(
+    initial.sequence
+      ? "Черновик открыт"
+      : Object.keys(initial.answers).length
+        ? "Форма обновилась. Мы перенесли подходящие ответы. Проверьте вопросы и стоимость."
+        : "",
+  );
   const [busy, setBusy] = useState(false);
-  const saving = useRef(false);
+  const lock = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const latest = useRef(initial.sequence);
+  const { answers } = draft;
+  const visible = visibleFormFields(definition.fields, (id) => answers[id]);
+  const pages = Math.max(1, Math.ceil(visible.length / 3));
+  const step = Math.min(draft.step, pages - 1);
+  const last = step === pages - 1;
+  const page = visible.slice(step * 3, step * 3 + 3);
 
+  useEffect(() => {
+    if (!draft.sequence || draft.sequence === initial.sequence) return;
+    let sent = false;
+    const flush = () => {
+      if (sent || lock.current) return;
+      sent = true;
+      void saveAction(draft)
+        .catch(() => false)
+        .then((ok) => {
+          if (latest.current === draft.sequence && !lock.current)
+            setStatus(ok ? "Черновик сохранён" : "Не удалось сохранить черновик. Оставьте страницу открытой.");
+        });
+    };
+    const hidden = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    const timer = setTimeout(flush, 350);
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [draft, initial.sequence, saveAction]);
+
+  function update(values: Record<string, string>, next: number) {
+    const shown = visibleFormFields(definition.fields, (id) => values[id]);
+    const answers = Object.fromEntries(shown.filter((q) => q.id in values).map((q) => [q.id, values[q.id]]));
+    const sequence = ++latest.current;
+    setDraft({ key: draft.key, sequence, step: next, answers });
+    setMessage("");
+    setStatus("Сохраняем черновик…");
+    if (next !== step) requestAnimationFrame(() => heading.current?.focus());
+  }
+  function showErrors(problems: Record<string, string>, text: string) {
+    const index = visible.findIndex((q) => problems[q.id]);
+    if (index >= 0 && Math.floor(index / 3) !== step) update(answers, Math.floor(index / 3));
+    setErrors(problems);
+    setMessage(text);
+    if (index >= 0) requestAnimationFrame(() => document.getElementsByName(visible[index].id)[0]?.focus());
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving.current) return;
-    const data = new FormData(event.currentTarget);
-    saving.current = true;
+    if (lock.current) return;
+    const data = body(definition, answers, draft.key);
+    const checked = evaluateForm(definition, data, priced);
+    if (page.some((q) => checked.errors[q.id]) || (last && Object.keys(checked.errors).length)) {
+      showErrors(
+        last
+          ? checked.errors
+          : Object.fromEntries(page.filter((q) => checked.errors[q.id]).map((q) => [q.id, checked.errors[q.id]])),
+        checked.errors.form ?? "Проверьте выделенные ответы.",
+      );
+      return;
+    }
+    setErrors({});
+    if (!last) {
+      update(answers, step + 1);
+      return;
+    }
+    lock.current = true;
     setBusy(true);
     setMessage("");
-    setErrors({});
     try {
       const result = await submitAction(data);
       if ("href" in result) {
         window.location.replace(result.href);
         return;
       }
-      setMessage(result.message);
-      setErrors(result.errors ?? {});
+      showErrors(result.errors ?? {}, result.message);
     } catch {
-      setMessage("Связь прервалась. Повторите отправку, чтобы открыть сохранённый результат или отправить форму.");
+      setMessage("Не получили подтверждение. Отправьте ещё раз, повторный ответ не создастся.");
     }
-    saving.current = false;
+    lock.current = false;
     setBusy(false);
+    updateAfterFailure();
   }
-
-  return <form className={styles.form} action={fallbackAction} aria-busy={busy} onSubmit={submit}>
-    <fieldset className={ui.fields} disabled={busy}>
-      <input type="hidden" name="submissionKey" value={submissionKey} />
-      <AnswerFields definition={definition} answers={answers} errors={errors} priced={priced}
-        update={(id, value) => {
-          setAnswers(current => ({ ...current, [id]: value }));
-          setErrors(current => ({ ...current, [id]: "" }));
-        }} />
-      <button type="submit">{busy ? "Сохраняем…" : priced ? "Рассчитать и сохранить" : "Сохранить ответ"}</button>
-    </fieldset>
-    {message && <p className={ui.error} role="alert">{message}</p>}
-  </form>;
+  function updateAfterFailure() {
+    const sequence = ++latest.current;
+    setDraft((current) => ({ ...current, sequence }));
+  }
+  return (
+    <form className={styles.form} noValidate aria-busy={busy} onSubmit={submit} method="post">
+      <h3 ref={heading} tabIndex={-1}>
+        {pages > 1 ? "Шаг " + (step + 1) + " из " + pages : "Ваши ответы"}
+      </h3>
+      {pages > 1 && <progress className={ui.progress} aria-label="Заполнение анкеты" value={step + 1} max={pages} />}
+      <small>
+        Черновик хранится 7 дней после последнего изменения. В очередь команды попадёт только отправленная заявка.
+      </small>
+      {!!definition.retainDays && (
+        <small>
+          Отдельные ответы и PDF храним {definition.retainDays} дн. Для заявок и истории ИИ срок может отличаться.
+        </small>
+      )}
+      {priced && !!definition.validDays && <small>Сохранённая стоимость действует {definition.validDays} дн.</small>}
+      {priced && !!definition.minimumMinor && (
+        <small>Минимальная стоимость · {rubles.format(definition.minimumMinor / 100)}</small>
+      )}
+      <fieldset className={ui.fields} disabled={busy}>
+        {page.map((field) => (
+          <div key={field.id}>
+            <ResponseInput
+              field={field}
+              answer={answers[field.id] ?? ""}
+              error={errors[field.id]}
+              update={(value) => {
+                update({ ...answers, [field.id]: value }, step);
+                setErrors((prev) => ({ ...prev, [field.id]: "" }));
+              }}
+            />
+            {priced && field.priceMinor !== null && (
+              <small>
+                {rubles.format(field.priceMinor / 100)} {field.kind === "number" ? "за единицу" : "дополнительно"}
+                {field.tiers?.map((t) => " · от " + t.from + " по " + rubles.format(t.minor / 100)).join("")}
+              </small>
+            )}
+          </div>
+        ))}
+        {last && priced && <LiveQuote definition={definition} answers={answers} />}
+        {message && (
+          <p role="alert" className={ui.error}>
+            {message}
+          </p>
+        )}
+        <div className={ui.pair}>
+          {step > 0 && (
+            <button
+              type="button"
+              className={styles.secondaryAction}
+              onClick={() => {
+                setErrors({});
+                update(answers, step - 1);
+              }}
+            >
+              Назад
+            </button>
+          )}
+          <button type="submit">
+            {busy ? "Сохраняем…" : !last ? "Дальше" : priced ? "Рассчитать и сохранить" : "Сохранить ответ"}
+          </button>
+        </div>
+      </fieldset>
+      <small role="status">{status}</small>
+    </form>
+  );
 }
 
 // Use the same authenticated transport as the other in-app requests. A native
@@ -130,13 +390,15 @@ export function DownloadAnswer({ id }: { id: string }) {
     setState("loading");
     try {
       const response = await fetch(`/api/modules/documents?submission=${encodeURIComponent(id)}`, {
-        cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(30000),
+        cache: "no-store",
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(30000),
       });
       if (!response.ok || response.headers.get("content-type")?.split(";")[0] !== "application/pdf") {
         throw new Error("Document unavailable");
       }
       const file = await response.blob();
-      if (await file.slice(0, 5).text() !== "%PDF-") throw new Error("Invalid document");
+      if ((await file.slice(0, 5).text()) !== "%PDF-") throw new Error("Invalid document");
       const url = URL.createObjectURL(file);
       try {
         const link = document.createElement("a");
@@ -155,10 +417,14 @@ export function DownloadAnswer({ id }: { id: string }) {
       running.current = false;
     }
   }
-  return <div>
-    <button type="button" className={styles.secondary} disabled={state === "loading"} onClick={download}>
-      {state === "loading" ? "Готовим PDF…" : "Скачать PDF"}
-    </button>
-    {state === "error" && <p role="status">Не удалось скачать документ. Откройте свои ответы заново и попробуйте ещё раз.</p>}
-  </div>;
+  return (
+    <div>
+      <button type="button" className={styles.secondary} disabled={state === "loading"} onClick={download}>
+        {state === "loading" ? "Готовим PDF…" : "Скачать PDF"}
+      </button>
+      {state === "error" && (
+        <p role="status">Не удалось скачать документ. Откройте свои ответы заново и попробуйте ещё раз.</p>
+      )}
+    </div>
+  );
 }

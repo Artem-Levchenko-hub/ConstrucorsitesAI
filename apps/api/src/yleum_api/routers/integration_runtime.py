@@ -85,7 +85,9 @@ from yleum_api.services.max_module_ai_tasks import (
     TaskDispatch,
     TaskFormat,
     format_task_result,
+    legacy_chat_guard,
     run_form_task,
+    run_saved_chat,
 )
 from yleum_api.services.max_module_assistant import request_assistant_answer
 from yleum_api.services.max_module_payment_receipts import ModuleReceiptLine, prepayment_receipt
@@ -741,7 +743,24 @@ async def _run_module_assistant(
             )
 
         return await run_form_task(session, project, context.max_user_id, operation, profile, infer)
-    return await _run_module_inference(session, context, payload, profile, key, operation.history)
+    if operation.turn_id is not None:
+        async def answer(
+            request: RuntimeAIRequest, configured: AssistantProfile,
+            history: list[AssistantTurn], start: TaskDispatch,
+        ) -> RuntimeAIPublic:
+            return await _run_module_inference(
+                session, context, request, configured, key, history, before_dispatch=start,
+            )
+
+        return await run_saved_chat(
+            session, project, context.max_user_id, operation, profile, answer,
+        )
+    if operation.recover_only:
+        raise ApiError("validation_failed", "Укажите сохранённый вопрос", 422)
+    guard = await legacy_chat_guard(session, project)
+    return await _run_module_inference(
+        session, context, payload, profile, key, operation.history, before_dispatch=guard,
+    )
 
 
 async def _run_module_inference(
@@ -968,6 +987,10 @@ class ModuleTransactionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["payment-start", "payment-status", "notify"]
+    # Omitted by publications built before quote binding. Their original
+    # strictly validated RPC cannot accept the additional fields.
+    expected_amount: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,13}$")
+    pending_intent: UUID | None = None
     kind: Literal["order", "booking"]
     subject: UUID
     receipt_email: Annotated[EmailStr, Field(max_length=254)] | None = Field(
@@ -1042,6 +1065,7 @@ def _validate_module_payment(
         or money.get("currency") != "RUB"
         or money.get("value") != f"{Decimal(claim.amount) / 100:.2f}"
         or (payment.status == "succeeded" and value.get("paid") is not True)
+        or (payment.status == "canceled" and value.get("paid") is not False)
     ):
         raise invalid_response()
     test = value.get("test")
@@ -1125,11 +1149,19 @@ async def module_transaction(
                 "Кафе ещё настраивает чеки для онлайн-оплаты.",
                 409,
             )
-    raw_claim = await rpc("module-payment-reserve" if payment_start else "module-payment-current")
+    quote: dict[str, object] = {}
+    if payment_start and payload.expected_amount is not None:
+        quote["expected_amount"] = payload.expected_amount
+        quote["pending_intent"] = str(payload.pending_intent) if payload.pending_intent else None
+    raw_claim = await rpc(
+        "module-payment-reserve" if payment_start else "module-payment-current", **quote,
+    )
     try:
         claim = ModulePaymentClaim.model_validate(raw_claim)
     except ValidationError as exc:
         raise invalid_response() from exc
+    if payload.expected_amount is not None and claim.amount != payload.expected_amount:
+        raise ApiError("conflict", "Сумма изменилась. Обновите счёт перед оплатой.", 409)
     if claim.state == "succeeded" and payment_start:
         return {"status": "succeeded"}
     if claim.state not in {"pending", "succeeded"}:

@@ -26,6 +26,7 @@ export type FormField = {
   required: boolean;
   options: string[];
   priceMinor: number | null;
+  tiers?: { from:number; minor:number }[];
   showWhen: FormCondition | null;
 };
 
@@ -34,6 +35,11 @@ export type FormDefinition = {
   description: string;
   fields: FormField[];
   basePriceMinor: number | null;
+  minimumMinor?:number;
+  validDays?:number;
+  retainDays?:number;
+  issuer?:string;
+  logo?:string;
   acceptsRequests: boolean;
   published: boolean;
 };
@@ -60,7 +66,7 @@ export function visibleFormFields(fields: FormField[], read: (id: string) => unk
 }
 
 export function hasFormPricing(form: FormDefinition) {
-  return form.basePriceMinor !== null || form.fields.some(field => field.priceMinor !== null);
+  return !!form.minimumMinor || form.basePriceMinor !== null || form.fields.some(field => field.priceMinor !== null);
 }
 
 function parseQuantity(value: string) {
@@ -117,10 +123,15 @@ export function evaluateForm(form: FormDefinition, data: FormData, calculator: b
       continue;
     }
     answers.push({ label: field.label, value: display });
-    if (priced && field.priceMinor !== null && quantity) lines.push(priceLine(field.label, field.priceMinor, quantity));
+    if (priced && field.priceMinor !== null && quantity) {
+      const rate = field.tiers?.filter(tier => quantity >= tier.from * 100).at(-1)?.minor ?? field.priceMinor;
+      lines.push(priceLine(field.label, rate, quantity));
+    }
   }
 
-  const total = lines.reduce((sum, line) => sum + line.totalMinor, 0);
+  const subtotal = lines.reduce((sum, line) => sum + line.totalMinor, 0);
+  const total = priced ? Math.max(subtotal, form.minimumMinor ?? 0) : subtotal;
+  if (total > subtotal) lines.push(priceLine("До минимальной стоимости", total - subtotal, 100));
   if (total > maxQuoteMinor) errors.form = "Сумма превышает 10 000 000 ₽. Уменьшите количество.";
   const quoted = priced && !Object.keys(errors).length;
   return { answers, errors, quoteMinor: quoted ? total : null, quoteLines: quoted ? lines : null };

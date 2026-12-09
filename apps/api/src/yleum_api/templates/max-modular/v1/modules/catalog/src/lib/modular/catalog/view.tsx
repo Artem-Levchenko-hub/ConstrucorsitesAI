@@ -11,18 +11,32 @@ import type { ScreenDesign } from "@/lib/modular/interface";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
 import { WorkStatus } from "@/lib/modular/workflow";
-import { ProductPhoto } from "./photo";
+import { BatchEditor, ExtrasEditor, PauseTime } from "./edits";
+import { ProductPhoto, PhotoEditor } from "./photo";
 import commerce from "./commerce.module.css";
 import {
-  importProducts, setVisibility, canEditStock, catalogCounts, catalogPageSize, changeStock, changeStockAccess, getVisibleCatalogItem,
+  visibleVariants, visibleExtras, changeBatch, extraChoices, saveExtras, importProducts, setVisibility, canEditStock, catalogCounts, catalogPageSize, changeStock, changeStockAccess, getVisibleCatalogItem,
   listCatalog, listCategories, saveCatalogItem, stockMembers, type CatalogItem,
 } from "./store";
 import styles from "@/app/module-app.module.css";
 async function updateCatalog(form: FormData) {
   "use server";
-  await requireModuleAdmin();
-  const result = await saveCatalogItem(form);
+  const result = await saveCatalogItem(await requireModuleAdmin(),form);
   redirect(sectionHref("catalog", { catalog: result }, "catalog-title"));
+}
+
+async function batch(filters:Record<string,string>, form:FormData) {
+  "use server";
+  const actor = await resolveModuleActor();
+  if (!actor) redirect("/");
+  const catalog = await changeBatch(actor,form);
+  redirect(sectionHref("catalog",{...filters,catalog},"catalog-title"));
+}
+
+async function changeExtras(filters:Record<string,string>, form:FormData) {
+  "use server";
+  const catalog = await saveExtras(await requireModuleAdmin(),form);
+  redirect(sectionHref("catalog",{...filters,catalog},"catalog-title"));
 }
 
 async function importSheet(_previous:string, form:FormData) {
@@ -56,7 +70,7 @@ type Members = Awaited<ReturnType<typeof stockMembers>>;
 
 function StockAccess({ members, open }: { members: Members; open: boolean }) {
   return <Editor id="stock-access" initial={open} label="Доступ к остаткам">
-    <p>Выберите, кто может менять количество. Цены и видимость доступны только администратору.</p>
+    <p>Выберите, кто может менять количество и временно приостанавливать продажи. Цены и видимость доступны только администратору.</p>
     {!members.length && <Link className={styles.scheduleLink} href={sectionHref("team")} prefetch={false}>Добавить сотрудника</Link>}
     {members.map(member => <form key={member.id} className={`${styles.form} ${commerce.access}`} action={updateAccess}>
       <input type="hidden" name="member" value={member.id} />
@@ -83,21 +97,26 @@ function StockEditor({ item, filters }: { item: CatalogItem; filters: Record<str
 
 function EditCatalogItem({ item, copy = false }: { item?: CatalogItem; copy?: boolean }) {
   return <form className={styles.form} action={updateCatalog}>
-    {copy && <p>Укажите отличие в названии, например размер или объём. У новой позиции будут свои цена и остаток.</p>}
+    {copy && item && <>
+      <input type="hidden" name="source" value={item.id}/>
+      <input type="hidden" name="sourceRevision" value={item.revision}/>
+      <input type="hidden" name="kind" value="product"/>
+      <p>Укажите полное название для заказа, например «Капучино 350 мл». Клиент выберет размер в общей карточке. У каждого варианта свои цена и остаток.</p>
+    </>}
     {item && !copy && <>
       <input type="hidden" name="id" value={item.id} />
       <input type="hidden" name="revision" value={item.revision} />
     </>}
     <label>Название<input name="name" maxLength={120} required defaultValue={copy ? "" : item?.name} placeholder={copy ? item?.name : undefined} /></label>
     <label>Категория<input name="category" maxLength={48} defaultValue={item?.category} placeholder="Например, Завтраки" /></label>
-    <label>Фото по ссылке<input name="photo" type="url" pattern="https://.*" maxLength={2048} defaultValue={item?.photo} placeholder="https://…" />
-      <small>Необязательно. Используйте открытую ссылку на изображение.</small></label>
+    <PhotoEditor initial={item?.photo} framing={item}/>
     <label>Описание<textarea name="description" maxLength={1200} defaultValue={item?.description} /></label>
     <div className={styles.row}>
       <label>Цена, ₽<input name="price" inputMode="decimal" required
         defaultValue={item ? (item.price_minor / 100).toFixed(2) : undefined} /></label>
     </div>
-    <SaleFields schedule={hasSchedule} initial={item?.kind ?? "auto"} autoService={item?.kind ? defaultService : item?.service ?? defaultService}
+    <SaleFields schedule={hasSchedule && !copy} initial={item?.kind ?? "auto"} autoService={item?.kind ? defaultService : item?.service ?? defaultService}
+      family={item?.family || (copy ? item?.name : "")} copy={copy} locked={copy && Boolean(item?.family)}
       stock={copy ? 0 : item?.in_stock ?? 0} />
     <label className={styles.check}><input name="visible" type="checkbox" defaultChecked={!copy && (item?.visible ?? true)} /> Видно клиентам</label>
     <button type="submit">{copy ? "Добавить вариант" : item ? "Сохранить" : hasSchedule ? "Добавить позицию" : "Добавить товар"}</button>
@@ -105,13 +124,15 @@ function EditCatalogItem({ item, copy = false }: { item?: CatalogItem; copy?: bo
 }
 
 const feedback: Record<string, string> = {
+  "pause-saved": "Стоп-лист обновлён. Остатки сохранены.",
+  "extras-saved": "Дополнения сохранены.",
   imported: "Товары добавлены. Видимость можно изменить у каждой позиции.",
-  saved: "Позиция сохранена.",
+  saved: "Изменения сохранены.",
   "access-denied": "Доступ изменился. Проверьте состав команды и разрешения.",
   "access-saved": "Доступ к остаткам обновлён.",
   "stock-saved": "Остаток обновлён.",
   "invalid-stock": "Укажите целое количество от 0 до 1 000 000.",
-  invalid: "Проверьте название, цену, остаток и ссылку на фото.",
+  invalid: "Проверьте поля. Для варианта нужно отличающееся название, для паузы — время в будущем.",
   conflict: "Позиция изменилась. Откройте свежую версию и повторите правку.",
 };
 
@@ -140,18 +161,15 @@ type Props = {
   detailQuery: Record<string, string>;
 };
 
-function CustomerAvailability({ service, quantity, time }: { service: string; quantity: number; time?: BookingTime | null }) {
-  if (time !== undefined) {
-    const schedule = sectionHref("booking", { service }, "booking-title");
-    return <div className={styles.serviceTime}>
-      <small>{time ? <>Свободно <time dateTime={time.dateTime}>{time.label}</time></> : "Свободного времени пока нет."}</small>
-      <Link className={time ? styles.primary : styles.secondary} href={schedule} prefetch={false}
-        aria-label={`${time ? "Выбрать время" : "Расписание"} · ${service}`}>
-        {time ? "Выбрать время" : "Расписание"}
-      </Link>
-    </div>;
-  }
-  return quantity === 0 ? <small>Нет в наличии</small> : null;
+function CustomerAvailability({ service, time }: { service: string; time: BookingTime | null }) {
+  const schedule = sectionHref("booking", { service }, "booking-title");
+  return <div className={styles.serviceTime}>
+    <small>{time ? <>Свободно <time dateTime={time.dateTime}>{time.label}</time></> : "Свободного времени пока нет."}</small>
+    <Link className={time ? styles.primary : styles.secondary} href={schedule} prefetch={false}
+      aria-label={`${time ? "Выбрать время" : "Расписание"} · ${service}`}>
+      {time ? "Выбрать время" : "Расписание"}
+    </Link>
+  </div>;
 }
 
 function CatalogView({ members, accessOpen, stockEditable, items, quantities, add, categories, category, role, status, search, visibility, customerTitle, page, CartButton, bookingTimes, detailQuery }: Props) {
@@ -172,6 +190,15 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
       <Editor label="Из таблицы" title="Добавить товары из таблицы"><ProductImport submit={importSheet} /></Editor>
       <StockAccess members={members} open={accessOpen} />
     </div>}
+    {items.length > 0 && (edit || (stockEditable && items.some(item => !item.service))) &&
+      <div className={styles.tools}>
+        <Editor label={edit ? "Изменить несколько · стоп-лист" : "Стоп-лист"} title="Управление позициями">
+          <BatchEditor admin={edit} submit={batch.bind(null,detailQuery)}
+            items={items.map(({id,revision,name,service,visible,paused_until,in_stock,price_minor})=>
+              ({id,revision,name,service,visible,paused_until,in_stock,price_minor}))}/>
+        </Editor>
+        {stockEditable && <small>Временно остановите продажи до конца смены. Количество останется прежним.</small>}
+      </div>}
     {role !== "customer" && (filtered || items.length > 0) &&
       <nav className={styles.filters} aria-label="Видимость">
         {([["all","Все"],["visible","В каталоге"],["hidden","Скрытые"]] as const).map(([key,label]) =>
@@ -201,11 +228,15 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
     </div>}
     <ul className={`${styles.list} ${styles.catalogList} ${role === "customer" ? commerce.menu : ""}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id} data-service={item.service}>
       {edit ? <><div className={styles.itemHeader}>
-        <span>{item.name}<small>{rubles.format(item.price_minor / 100)} · {item.service ? "По записи" : `остаток ${item.in_stock}`}</small></span>
-        <WorkStatus tone={item.visible ? "active" : "neutral"}>{item.visible ? "В каталоге" : "Скрыт"}</WorkStatus>
+        <span>{item.name}{item.family && !item.service && <small>Карточка · {item.family}</small>}<small>{rubles.format(item.price_minor / 100)} · {item.service ? "По записи" : `остаток ${item.in_stock}`}</small></span>
+        <WorkStatus tone={item.visible && (item.service || !item.paused_until) ? "active" : "neutral"}>
+          {!item.visible ? "Скрыт" : !item.service && item.paused_until ? <>Пауза до <PauseTime until={item.paused_until}/></> : "В каталоге"}
+        </WorkStatus>
       </div><div className={styles.tools}>
         <Editor label="Изменить" title={item.name}><EditCatalogItem item={item} /></Editor>
-        <Editor label="Создать вариант" title="Новая позиция"><EditCatalogItem item={item} copy /></Editor>
+        {!item.service && <Editor label="Создать вариант" title="Новый вариант"><EditCatalogItem item={item} copy /></Editor>}
+        {!item.service && CartButton && <Link className={styles.secondary} prefetch={false}
+          href={sectionHref("catalog",{...detailQuery,extras:item.id})}>Дополнения</Link>}
         <form className={styles.form} action={changeVisibility.bind(null,detailQuery)}>
           <input type="hidden" name="id" value={item.id} />
           <input type="hidden" name="revision" value={item.revision} />
@@ -217,13 +248,20 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
       </div></> : <>
         <div><h3>{role === "customer" ? <Link className={styles.productLink}
           href={sectionHref("catalog", { ...detailQuery, item: item.id })} prefetch={false}>
-          <ProductPhoto src={item.photo} /><span>{item.name}{item.description && <small>{item.description}</small>}</span><ChevronRight aria-hidden="true" size={16} />
+          <ProductPhoto src={item.photo} crop={item}/><span>{item.family && !item.service ? item.family : item.name}
+            {item.family && !item.service && <small>{(item.variant_count ?? 0)>1 ? "Вариантов · "+item.variant_count : item.name}</small>}
+            {item.description && (item.variant_count ?? 0)<=1 && <small>{item.description}</small>}</span><ChevronRight aria-hidden="true" size={16} />
         </Link> : item.name}</h3>{role !== "customer" && item.description && <p>{item.description}</p>}</div>
         <div className={styles.values}>
-          <strong>{rubles.format(item.price_minor / 100)}</strong>
-          {role === "staff" && <WorkStatus tone={item.visible && item.in_stock > 0 ? "done" : "neutral"}>{item.visible ? item.service ? "По записи" : `${item.in_stock} шт.` : "Скрыт"}</WorkStatus>}
-          {role === "customer" && <CustomerAvailability service={item.name} quantity={item.in_stock} time={item.service ? bookingTimes?.get(item.id) ?? null : undefined} />}
-          {role === "customer" && !item.service && item.in_stock > 0 && CartButton && <CartButton item={item} quantity={quantities.get(item.id) ?? 0} />}
+          <strong>{role==="customer" && (item.variant_count ?? 0)>1 ? "от " : ""}{rubles.format(item.price_minor / 100)}</strong>
+          {role === "staff" && <WorkStatus tone={item.visible && !item.paused_until && item.in_stock > 0 ? "done" : "neutral"}>
+            {!item.visible ? "Скрыт" : item.service ? "По записи" : <>{item.in_stock} шт.{item.paused_until && <> · пауза до <PauseTime until={item.paused_until}/></>}</>}
+          </WorkStatus>}
+          {role === "customer" && ((item.variant_count ?? 0)>1 || (CartButton && !item.service && item.has_extras))
+            ? <Link className={styles.primary} href={sectionHref("catalog",{...detailQuery,item:item.id})} prefetch={false}>
+                {(item.variant_count ?? 0)>1 ? "Выбрать вариант" : "С дополнениями"}
+              </Link>
+            : role === "customer" && <Purchase item={item} quantity={quantities.get(item.id) ?? 0} bookingTimes={bookingTimes} CartButton={CartButton}/>}
         </div>
         {stockEditable && !item.service && <StockEditor item={item} filters={detailQuery} />}
       </>}
@@ -231,21 +269,49 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
   </section>;
 }
 
-function ProductDetail({ item, back, CartButton, bookingTimes, quantity }: {
-  item: CatalogItem | null; back: string; quantity: number; CartButton?: CartControl; bookingTimes?: BookingTimes;
+function Purchase({item,quantity,CartButton,bookingTimes,detail}:{
+  item:CatalogItem; quantity:number; CartButton?:CartControl; bookingTimes?:BookingTimes; detail?:boolean;
+}) {
+  if (item.service) return <CustomerAvailability service={item.name} time={bookingTimes?.get(item.id) ?? null}/>;
+  if (item.paused_until) return <small>Продажа приостановлена до <PauseTime until={item.paused_until}/></small>;
+  if (!item.in_stock) return <small>Нет в наличии</small>;
+  return CartButton ? <CartButton item={item} quantity={quantity} detail={detail}/> : <small>В наличии</small>;
+}
+
+function ProductDetail({ item, filters, CartButton, bookingTimes, quantities, variants, extras }: {
+  item: CatalogItem | null; filters: Record<string,string>; quantities: Map<string,number>; CartButton?: CartControl;
+  bookingTimes?: BookingTimes; variants: CatalogItem[]; extras: CatalogItem[];
 }) {
   return <section className={styles.productDetail} aria-labelledby="product-title">
-    <Link className={styles.secondary} href={back} prefetch={false}><ArrowLeft aria-hidden="true" size={16} />К списку</Link>
-    <h1 id="product-title">{item?.name ?? "Позиция недоступна"}</h1>
+    <Link className={styles.secondary} href={sectionHref("catalog",filters)} prefetch={false}><ArrowLeft aria-hidden="true" size={16}/>К списку</Link>
+    <h1 id="product-title">{item ? (!item.service && item.family) || item.name : "Позиция недоступна"}</h1>
+    {item && <ProductPhoto src={item.photo} crop={item} detail/>}
+    {variants.length>0 && <nav aria-label="Варианты товара" className={commerce.variants}>
+      <strong>{item ? "Выберите вариант" : "Другие варианты"}</strong>
+      {variants.map(choice => <Link key={choice.id} href={sectionHref("catalog",{...filters,item:choice.id})}
+        aria-current={choice.id===item?.id ? "page" : undefined} prefetch={false} scroll={false}>
+        <span>{choice.name}
+          {choice.paused_until ? <small>Пауза до <PauseTime until={choice.paused_until}/></small> :
+            !choice.in_stock ? <small>Нет в наличии</small> : choice.id===item?.id && <small>Выбрано</small>}
+        </span>
+        <strong>{rubles.format(choice.price_minor/100)}</strong>
+      </Link>)}
+    </nav>}
     {item && <>
-      <ProductPhoto src={item.photo} detail />
       {item.description && <p>{item.description}</p>}
       <div className={styles.summaryLine}>
-        <strong>{rubles.format(item.price_minor / 100)}</strong>
-        {!item.service && item.in_stock > 0 && CartButton && <WorkStatus tone="done">В наличии</WorkStatus>}
-        <CustomerAvailability service={item.name} quantity={item.in_stock} time={item.service ? bookingTimes?.get(item.id) ?? null : undefined} />
+        {!variants.length && <strong>{rubles.format(item.price_minor/100)}</strong>}
+        {!item.service && !item.paused_until && item.in_stock>0 && CartButton && <WorkStatus tone="done">В наличии</WorkStatus>}
       </div>
-      {!item.service && item.in_stock > 0 && CartButton && <CartButton item={item} quantity={quantity} detail />}
+      <Purchase item={item} detail quantity={quantities.get(item.id) ?? 0} bookingTimes={bookingTimes} CartButton={CartButton}/>
+      {CartButton && extras.length>0 && <section className={commerce.variants}>
+        <h2>Добавить к заказу</h2>
+        <small>Дополнения попадут в корзину отдельными позициями.</small>
+        {extras.map(extra=><div key={extra.id} className={commerce.extra}>
+          <span>{extra.name}<small>{rubles.format(extra.price_minor/100)}</small></span>
+          <CartButton item={extra} quantity={quantities.get(extra.id) ?? 0}/>
+        </div>)}
+      </section>}
     </>}
   </section>;
 }
@@ -264,6 +330,14 @@ export async function CatalogSection({ actor, query, customerTitle = "Катал
   const category = typeof query.category === "string" ? query.category.slice(0, 48) : "";
   const filters = { ...(category ? { category } : {}), ...(search ? { q: search } : {}), ...(visibility !== "all" ? { visibility } : {}) };
   const detailQuery = { ...filters, ...(after ? { after } : {}) };
+  if (actor.role==="admin" && CartButton && typeof query.extras==="string") {
+    const data=await extraChoices(actor,query.extras);
+    return <section className={styles.section}>
+      <Link className={styles.secondary} href={sectionHref("catalog",detailQuery)} prefetch={false}>К каталогу</Link>
+      <h2>Дополнения к товару</h2>
+      {data ? <ExtrasEditor data={data} submit={changeExtras.bind(null,detailQuery)}/> : <p>Позиция недоступна.</p>}
+    </section>;
+  }
   const cart = actor.role === "customer" && loadCart ? await loadCart(actor) : undefined;
   const quantities = new Map(cart?.lines.map(line => [line.id, line.quantity]));
   const bar = cart && cart.lines.length > 0 && <div className={commerce.bar} data-cart-bar="">
@@ -275,7 +349,9 @@ export async function CatalogSection({ actor, query, customerTitle = "Катал
   if (actor.role === "customer" && typeof query.item === "string") {
     const item = await getVisibleCatalogItem(query.item);
     const bookingTimes = item && loadBookingTimes ? await loadBookingTimes([item.id]) : undefined;
-    return <><ProductDetail item={item} back={sectionHref("catalog", detailQuery)} quantity={quantities.get(query.item) ?? 0}
+    const variants = item?.service ? [] : await visibleVariants(query.item);
+    const extras = item && !item.service && CartButton ? await visibleExtras(item.id) : [];
+    return <><ProductDetail item={item} filters={detailQuery} quantities={quantities} variants={variants} extras={extras}
       CartButton={CartButton} bookingTimes={bookingTimes} />{bar}</>;
   }
   const includeHidden = actor.role !== "customer";
@@ -284,7 +360,7 @@ export async function CatalogSection({ actor, query, customerTitle = "Катал
     stockMembers(actor), canEditStock(actor),
   ]);
   const visible = items.slice(0, catalogPageSize);
-  const next = items.length > catalogPageSize ? visible.at(-1)?.id : undefined;
+  const next = items.length > catalogPageSize ? visible.at(-1)?.cursor_id : undefined;
   const bookingTimes = actor.role === "customer" && loadBookingTimes
     ? await loadBookingTimes(visible.map(item => item.id)) : undefined;
   return <>

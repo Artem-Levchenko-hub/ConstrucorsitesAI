@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { lockAdmin, staffCanWrite } from "@/lib/modular/access";
 import { pool } from "@/lib/db";
 import type { ModuleActor } from "@/lib/modular/actor";
 import { money } from "@/lib/modular/money";
-import { inProjectTransaction } from "@/lib/modular/transaction";
+import { inProjectTransaction, queueStatus } from "@/lib/modular/transaction";
 import composition from "@/lib/modular/composition.json";
 
 const bookingSlot = z.object({
@@ -23,6 +24,8 @@ const bookingSlot = z.object({
 export type BookingView = {
   slot_id: string;
   closed: boolean;
+  absent: boolean;
+  specialistChanged: boolean;
   specialist: string | null;
   service: string;
   starts_at: Date;
@@ -44,7 +47,14 @@ const onlinePayment = composition.composition.integrations.some(id => id === "yo
 const paid = "exists (select 1 from module_payments p where p.kind = 'booking' and p.subject_id = booking.id)";
 const pending = "exists (select 1 from module_online_payments p where p.kind = 'booking' and p.subject_id = booking.id and p.state <> 'canceled')";
 const localDay = "to_char(slot.starts_at at time zone slot.time_zone, 'YYYY-MM-DD')";
-const openSlot = "not exists (select 1 from module_booking_closures c where c.slot_id = slot.id)";
+// End is exclusive. A visit finishing exactly at midnight does not touch the next day.
+function duringAbsence(staff = "slot.staff_id", start = "slot.starts_at", end = "slot.ends_at", zone = "slot.time_zone") {
+  return `exists (select 1 from module_booking_absences away where away.staff_id = ${staff}
+    and away.last_day >= ((${start}) at time zone ${zone})::date
+    and away.first_day <= ((${end} - interval '1 microsecond') at time zone ${zone})::date)`;
+}
+const openSlot = `not exists (select 1 from module_booking_closures c where c.slot_id = slot.id)
+  and not ${duringAbsence()}`;
 const specialist = "(select concat_ws(' · ', display_name, nullif(position_name, '')) from module_team_profiles where max_user_id = slot.staff_id)";
 const available = `booking.id is null and slot.starts_at > now() and ${openSlot}
   and exists (select 1 from module_team where max_user_id = slot.staff_id)`;
@@ -52,10 +62,10 @@ const fromSlots = `from module_booking_slots as slot
   left join module_booking_capacity as capacity on capacity.slot_id = slot.id
   left join module_bookings as booking on booking.slot_id = slot.id and booking.status <> 'cancelled'`;
 
-type Move = Pick<BookingView, "service" | "price_minor" | "starts_at" | "ends_at" | "time_zone" | "guests"> & { staff_id: string };
+type Move = Pick<BookingView, "service" | "price_minor" | "starts_at" | "ends_at" | "time_zone" | "guests"> & { staff_id: string; specialist: string | null; anyStaff?: boolean };
 
 function moveValues(move?: Move) {
-  return move ? [move.service, move.price_minor, move.ends_at.getTime() - move.starts_at.getTime(), move.guests, move.staff_id]
+  return move ? [move.service, move.price_minor, move.ends_at.getTime() - move.starts_at.getTime(), move.guests, move.anyStaff ? null : move.staff_id]
     : [null, null, null, null, null];
 }
 
@@ -64,7 +74,7 @@ function moveValues(move?: Move) {
 function sameTerms(first: number) {
   return `($${first}::text is null or (
     slot.service = $${first} and slot.price_minor = $${first + 1}::integer
-    and slot.staff_id = $${first + 4}
+    and ($${first + 4}::text is null or slot.staff_id = $${first + 4})
     and slot.ends_at - slot.starts_at = $${first + 2}::bigint * interval '1 millisecond'
     and ((capacity.seats is null and $${first + 3}::integer is null) or capacity.seats >= $${first + 3})
   ))`;
@@ -97,13 +107,15 @@ export async function hasAvailableTime() {
 export async function listBookingSlots(actor: ModuleActor, filter: BookingFilter, service: string,
   options: { day?: string; compact?: boolean; offset?: number; focus?: string; guests?: number; move?: Move } = {}): Promise<BookingView[]> {
   const result = await pool.query<BookingView>(`
-    select slot.id as slot_id, not (${openSlot}) as closed, ${specialist} as specialist, slot.service, slot.starts_at, slot.ends_at, slot.time_zone, slot.price_minor,
+    select slot.id as slot_id, not (${openSlot}) as closed, ${duringAbsence()} as absent,
+          ($16::text is not null and slot.staff_id <> $16) as "specialistChanged",
+          ${specialist} as specialist, slot.service, slot.starts_at, slot.ends_at, slot.time_zone, slot.price_minor,
           case when $2 = 'admin' then slot.staff_id end as staff_id,
           booking.id as booking_id, booking.status, capacity.seats, party.guests,
           ${paymentRequired ? paid : "false"} as paid, ${onlinePayment ? pending : "false"} as pending
     ${fromSlots}
     left join module_booking_parties as party on party.booking_id = booking.id
-    where ($2 <> 'staff' or slot.staff_id = $1)
+    where ($2 <> 'staff' or slot.staff_id = $1 or ($3 = 'available' and $16::text is not null))
       and ($2 <> 'customer' or booking.id is null or booking.customer_id = $1)
       and ($4 = '' or slot.service = $4)
       and ($5 = '' or ${localDay} = $5)
@@ -127,7 +139,7 @@ export async function listBookingSlots(actor: ModuleActor, filter: BookingFilter
              slot.starts_at desc, slot.id
     limit $8 offset $9
   `, [actor.id, actor.role, filter, service, options.day ?? "", !!options.compact, options.focus ?? "",
-    options.compact ? 2 : 91, options.offset ?? 0, options.guests ?? 0, ...moveValues(options.move)]);
+    options.compact ? 2 : 91, options.offset ?? 0, options.guests ?? 0, ...moveValues(options.move), options.move?.staff_id ?? null]);
   return result.rows;
 }
 
@@ -181,7 +193,7 @@ function tableName(name: string) {
   return name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-export async function addBookingSlot(form: FormData, hasCatalog = false): Promise<"added" | "invalid" | "overlap"> {
+export async function addBookingSlot(actor: ModuleActor, form: FormData, hasCatalog = false): Promise<"added" | "skippedDays" | "allAway" | "invalid" | "overlap"> {
   const input = bookingSlot.safeParse(Object.fromEntries(form));
   if (!input.success) return "invalid";
   const { service, staff, start, minutes, count, timeZone, seats } = input.data;
@@ -197,6 +209,7 @@ export async function addBookingSlot(form: FormData, hasCatalog = false): Promis
   const cafe = composition.composition.preset === "cafe";
   const table = cafe && !!seats;
   return inProjectTransaction(async client => {
+    if (!await lockAdmin(client, actor)) return "invalid";
     let serviceName = service;
     let price = input.data.price ?? 0;
     if (hasCatalog) {
@@ -216,45 +229,51 @@ export async function addBookingSlot(form: FormData, hasCatalog = false): Promis
     await client.query("select pg_advisory_xact_lock(hashtextextended('module-booking:' || $1, 0))", [staff]);
     // Validate the entire proposal while holding the same locks as a single shift.
     // Check each interval separately so lunch and days off remain usable.
-    const windows = `with proposed as (
+    const windows = `with requested as (
       select day_start + make_interval(mins => step * $2::int +
         case when step >= $4::int then $5::int else 0 end) as begins
       from unnest($1::timestamptz[]) as days(day_start)
       cross join generate_series(0, $3::int - 1) as series(step)
+    ), proposed as (
+      select begins from requested
+      where not ${duringAbsence("$6::text", "begins", "begins + make_interval(mins => $2::int)", "$7::text")}
     )`;
-    const args = [days, minutes, count, after, pause];
+    const args = [days, minutes, count, after, pause, staff, timeZone];
     const overlaps = await client.query<{ service: string; same_staff: boolean; has_seats: boolean }>(`
       ${windows}
       select distinct existing.service, existing.staff_id = $6 as same_staff, capacity.seats is not null as has_seats
       from module_booking_slots existing
       left join module_booking_capacity capacity on capacity.slot_id = existing.id
-      where (existing.staff_id = $6 or $7::boolean)
+      where (existing.staff_id = $6 or $8::boolean)
         and exists (select 1 from proposed where existing.starts_at < begins + make_interval(mins => $2::int)
           and existing.ends_at > begins)
-    `, [...args, staff, cafe]);
+    `, [...args, cafe]);
     const name = tableName(serviceName);
     if (overlaps.rows.some(row => (row.same_staff && (!table || !row.has_seats)) ||
         (cafe && (table || row.has_seats) && tableName(row.service) === name))) return "overlap";
     const member = await client.query("select 1 from module_team where max_user_id = $1 and role in ('staff','admin') for share", [staff]);
     if (!member.rowCount) return "invalid";
+    const counts = await client.query<{ count: number; invalid: boolean }>(`
+      ${windows} select (select count(*)::int from proposed) as count,
+        exists (select 1 from requested where begins <= now() or begins >= now() + interval '180 days') as invalid
+    `, args);
+    if (counts.rows[0].invalid) return "overlap";
+    if (!counts.rows[0].count) return "allAway";
     const result = await client.query<{ id: string }>(`
       ${windows}
       insert into module_booking_slots (service, staff_id, starts_at, ends_at, time_zone, price_minor)
-      select $6, $7, begins, begins + make_interval(mins => $2::int), $8, $9
-      from proposed where not exists (
-        select 1 from proposed where begins <= now() or begins >= now() + interval '180 days'
-      )
+      select $8, $6, begins, begins + make_interval(mins => $2::int), $7, $9
+      from proposed
       returning id
-    `, [...args, serviceName, staff, timeZone, price]);
-    if (!result.rows.length) return "overlap";
-    if (result.rows.length !== count * days.length) throw new Error("Incomplete booking schedule");
+    `, [...args, serviceName, price]);
+    if (result.rows.length !== counts.rows[0].count) throw new Error("Incomplete booking schedule");
     if (table) {
       await client.query(`
         insert into module_booking_capacity (slot_id, seats)
         select id, $2 from unnest($1::uuid[]) as slots(id)
       `, [result.rows.map(row => row.id), seats]);
     }
-    return "added";
+    return result.rows.length === count * days.length ? "added" : "skippedDays";
   });
 }
 
@@ -263,33 +282,51 @@ const uuid = z.string().uuid();
 const changeAllowed = [paymentRequired && `and not ${paid}`, onlinePayment && `and not ${pending}`].filter(Boolean).join(" ");
 
 export async function movableBooking(actor: ModuleActor, id: string, db: Pick<typeof pool, "query"> = pool) {
-  if (actor.role === "staff" || !uuid.safeParse(id).success) return undefined;
+  if (!uuid.safeParse(id).success) return undefined;
   const result = await db.query<Move & {customer_id:string}>(`
-    select booking.customer_id, slot.service, slot.price_minor, slot.starts_at, slot.ends_at, slot.time_zone, slot.staff_id, party.guests
+    select booking.customer_id, ${specialist} as specialist, slot.service, slot.price_minor, slot.starts_at, slot.ends_at, slot.time_zone, slot.staff_id, party.guests
     ${fromSlots}
     left join module_booking_parties as party on party.booking_id = booking.id
-    where booking.id = $1 and ($3 = 'admin' or booking.customer_id = $2) and booking.status = 'booked'
+    where booking.id = $1 and ($3 = 'admin' or ($3 = 'customer' and booking.customer_id = $2)
+      or ($3 = 'staff' and slot.staff_id = $2)) and booking.status = 'booked'
       and slot.starts_at > now() ${changeAllowed}
   `, [id, actor.id, actor.role]);
   return result.rows[0];
 }
 
-export async function moveBooking(actor: ModuleActor, id: string, target: string) {
+type DB = Pick<typeof pool, "query">;
+
+async function lockVisit(db: DB, id: string) {
+  // Settlement, cancellation, offers and moves serialize on the same row.
+  await db.query("select id from module_bookings where id = $1 for update", [id]);
+}
+
+async function replaceVisit(db: DB, source: Move & { customer_id: string }, id: string, target: string) {
+  if (!await insertReservation(db, source.customer_id, target, source.guests, source)) return "unavailable";
+  await db.query("update module_bookings set status = 'cancelled' where id = $1", [id]);
+  await db.query("delete from module_booking_offers where booking_id = $1", [id]);
+  if (composition.install_order.includes("reminders")) {
+    await queueStatus(db,composition.install_order,id,"retire_visit");
+    const replacement = await db.query<{ id: string }>(
+      "select id from module_bookings where slot_id=$1 and customer_id=$2 and status='booked'", [target,source.customer_id]);
+    await queueStatus(db,composition.install_order,replacement.rows[0].id,"moved");
+  }
+  return "moved";
+}
+
+export async function moveBooking(actor: ModuleActor, id: string, target: string, consentToSwitch = false) {
   if (actor.role === "staff" || !uuid.safeParse(id).success || !uuid.safeParse(target).success) return "unchanged";
   return inProjectTransaction(async client => {
-    // Settlement takes the same row lock. Check payment state in the next
-    // statement, after any concurrent settlement has become visible.
-    await client.query("select id from module_bookings where id = $1 and ($3 = 'admin' or customer_id = $2) for update", [id, actor.id, actor.role]);
+    if (!await canChange(client, actor)) return "unchanged";
+    await lockVisit(client, id);
     const source = await movableBooking(actor, id, client);
     if (!source) return "unchanged";
-    const inserted = await insertReservation(client, source.customer_id, target, source.guests, source);
-    if (!inserted) return "unavailable";
-    await client.query("update module_bookings set status = 'cancelled' where id = $1", [id]);
-    return "moved";
+    // A manager can never bypass the customer's approval of a different specialist.
+    return replaceVisit(client, { ...source, anyStaff: actor.role === "customer" && consentToSwitch }, id, target);
   });
 }
 
-async function insertReservation(db: Pick<typeof pool, "query">, customer: string, slotId: string,
+export async function insertReservation(db: Pick<typeof pool, "query">, customer: string, slotId: string,
   guests: number | null, move?: Move) {
   // A concurrent closure takes the same lock. Read availability in a fresh
   // statement after it commits, including when moving an existing booking.
@@ -351,13 +388,17 @@ export async function updateBooking(actor: ModuleActor, value: FormDataEntryValu
     : `($3 = 'admin' or slot.staff_id = $2) and slot.starts_at <= statement_timestamp()
        ${paymentRequired ? `and (slot.price_minor = 0 or ${paid})` : ""}`;
   return inProjectTransaction(async client => {
-    if (paymentRequired) await client.query("select id from module_bookings where id = $1 for update", [booking.data]);
+    if (!await canChange(client, actor)) return "unavailable";
+    if (paymentRequired) await lockVisit(client, booking.data);
     const result = await client.query(`
       update module_bookings as booking set status = $4
       from module_booking_slots as slot
       where booking.id = $1 and slot.id = booking.slot_id and booking.status = 'booked' and ${allowed}
     `, [booking.data, actor.id, actor.role, cancel ? "cancelled" : "completed"]);
-    return result.rowCount === 1 ? "updated" : "unavailable";
+    if (result.rowCount !== 1) return "unavailable";
+    if (cancel) await queueStatus(client,composition.install_order,booking.data,"visit_cancelled");
+    await client.query("delete from module_booking_offers where booking_id = $1", [booking.data]);
+    return "updated";
   });
 }
 
@@ -374,6 +415,7 @@ export async function setScheduleAccess(actor: ModuleActor, form: FormData) {
     typeof staff !== "string" || !/^[1-9]\d{0,19}$/.test(staff) || !date.safeParse(first).success ||
     !date.safeParse(last).success || String(last) < String(first)) return "invalid";
   return inProjectTransaction(async client => {
+    if (!await lockAdmin(client, actor)) return "unchanged";
     const rows = await client.query<{ id: string }>(`
       select slot.id from module_booking_slots slot
       where slot.starts_at > now() and (${slot !== null ? "slot.id = $1" :
@@ -392,5 +434,225 @@ export async function setScheduleAccess(actor: ModuleActor, form: FormData) {
     await client.query("insert into module_booking_closures(slot_id) select unnest($1::uuid[]) on conflict do nothing", [ids]);
     const visits = await client.query("select 1 from module_bookings where slot_id = any($1::uuid[]) and status = 'booked' limit 1", [ids]);
     return visits.rowCount ? "closedVisits" : "closed";
+  });
+}
+
+export async function listAbsences(actor: ModuleActor) {
+  if (actor.role === "customer") return [];
+  return (await pool.query<{ id: string; first: string; last: string; name: string }>(`
+    select away.id, away.first_day::text as first, away.last_day::text as last,
+      coalesce(profile.display_name, 'MAX ID ' || away.staff_id) as name
+    from module_booking_absences away
+    left join module_team_profiles profile on profile.max_user_id = away.staff_id
+    where ($1 = 'admin' or away.staff_id = $2) and away.last_day >= current_date - 1
+    order by away.first_day, name, away.id
+  `, [actor.role, actor.id])).rows;
+}
+
+const dates = z.object({ first: z.string().date(), last: z.string().date() })
+  .refine(({ first, last }) => first <= last && !first.startsWith("0000"));
+
+export async function saveAbsence(actor: ModuleActor, form: FormData) {
+  if (actor.role !== "admin") return "unchanged";
+  const staff = form.get("staff");
+  const parsed = dates.safeParse(Object.fromEntries(form));
+  if (typeof staff !== "string" || !/^\d{1,20}$/.test(staff) || !parsed.success) return "invalid";
+  const { first, last } = parsed.data;
+  return inProjectTransaction(async client => {
+    if (!await lockAdmin(client, actor)) return "unchanged";
+    // Serialize future series with absences. Existing slot locks also exclude an in-flight reservation.
+    await client.query("select pg_advisory_xact_lock(hashtextextended('module-booking:' || $1, 0))", [staff]);
+    const member = await client.query("select 1 from module_team where max_user_id = $1 for share", [staff]);
+    if (!member.rowCount) return "invalid";
+    const affected = await client.query<{ id: string }>(`
+      select slot.id from module_booking_slots slot where slot.staff_id = $1 and slot.ends_at > now()
+        and (slot.starts_at at time zone slot.time_zone)::date <= $3::date
+        and ((slot.ends_at - interval '1 microsecond') at time zone slot.time_zone)::date >= $2::date
+      order by slot.id for update
+    `, [staff, first, last]);
+    const saved = await client.query(`
+      insert into module_booking_absences (staff_id, first_day, last_day)
+      select $1, $2::date, $3::date where $3::date >= current_date - 1
+      on conflict (staff_id, first_day, last_day) do update set first_day = excluded.first_day
+    `, [staff, first, last]);
+    if (!saved.rowCount) return "invalid";
+    const visits = await client.query("select 1 from module_bookings where slot_id = any($1::uuid[]) and status = 'booked' limit 1",
+      [affected.rows.map(row => row.id)]);
+    return visits.rowCount ? "closedVisits" : "away";
+  });
+}
+
+export async function removeAbsence(actor: ModuleActor, id: string) {
+  if (actor.role !== "admin" || !uuid.safeParse(id).success) return "unchanged";
+  return inProjectTransaction(async client => {
+    if (!await lockAdmin(client, actor)) return "unchanged";
+    const row = (await client.query<{ staff_id: string }>("select staff_id from module_booking_absences where id = $1", [id])).rows[0];
+    if (!row) return "unchanged";
+    await client.query("select pg_advisory_xact_lock(hashtextextended('module-booking:' || $1, 0))", [row.staff_id]);
+    const deleted = await client.query("delete from module_booking_absences where id = $1", [id]);
+    return deleted.rowCount ? "back" : "unchanged";
+  });
+}
+
+function canChange(db: Pick<typeof pool, "query">, actor: ModuleActor) {
+  return actor.role === "admin" ? lockAdmin(db, actor) : staffCanWrite(db, actor, "booking");
+}
+
+export async function canManageVisits(actor: ModuleActor) {
+  return actor.role !== "customer" && canChange(pool, actor);
+}
+
+type SuggestedTime = Pick<BookingView,"slot_id"|"specialist"|"service"|"starts_at"|"ends_at"|"time_zone"|"price_minor"|"seats">;
+const suggestion = `slot.id as slot_id, ${specialist} as specialist, slot.service, slot.starts_at,
+  slot.ends_at, slot.time_zone, slot.price_minor, capacity.seats`;
+
+export async function proposeMove(actor: ModuleActor, id: string, target: string) {
+  if (actor.role === "customer" || !uuid.safeParse(id).success || !uuid.safeParse(target).success) return "unchanged";
+  return inProjectTransaction(async client => {
+    if (!await canChange(client, actor)) return "unchanged";
+    await lockVisit(client, id);
+    const source = await movableBooking(actor, id, client);
+    if (!source) return "unchanged";
+    // Re-read after the slot lock, so a concurrent booking or closure is visible.
+    await client.query("select id from module_booking_slots where id = $1 for update", [target]);
+    const slot = await client.query(`
+      select slot.id ${fromSlots} where slot.id = $1 and ${available} and ${sameTerms(2)}
+    `, [target, ...moveValues({ ...source, anyStaff: true })]);
+    if (!slot.rowCount) return "unavailable";
+    // Replace the token too. A stale consent may never accept a newer offer.
+    await client.query(`
+      insert into module_booking_offers (booking_id, target_id) values ($1,$2)
+      on conflict (booking_id) do update set id = excluded.id, target_id = excluded.target_id, created_at = now()
+    `, [id, target]);
+    await queueStatus(client,composition.install_order,id,"offer");
+    return "proposed";
+  });
+}
+
+export async function visitOffers(actor: ModuleActor) {
+  return (await pool.query<SuggestedTime & { id: string; source: string; original: string; free: boolean; specialistChanged: boolean }>(`
+    select offer.id, offer.booking_id as source, own.slot_id as original,
+      (own.staff_id <> slot.staff_id) as "specialistChanged", (${available}) as free, ${suggestion}
+    ${fromSlots}
+    join module_booking_offers offer on offer.target_id = slot.id
+    join (
+      select booking.id, booking.slot_id, slot.staff_id from module_bookings booking join module_booking_slots slot on slot.id = booking.slot_id
+      where booking.status = 'booked' and slot.starts_at > now() ${changeAllowed}
+        and ($1 = 'admin' or ($1 = 'staff' and slot.staff_id = $2) or ($1 = 'customer' and booking.customer_id = $2))
+    ) own on own.id = offer.booking_id
+    order by offer.created_at, offer.id
+  `, [actor.role, actor.id])).rows;
+}
+
+export async function answerOffer(actor: ModuleActor, id: string, token: string, action: string) {
+  if (!uuid.safeParse(id).success || !uuid.safeParse(token).success ||
+      (action !== "dismiss" && !(action === "accept" && actor.role === "customer"))) return "unchanged";
+  return inProjectTransaction(async client => {
+    if (!await canChange(client, actor)) return "unchanged";
+    await lockVisit(client, id);
+    const source = await movableBooking(actor, id, client);
+    if (!source) return "unchanged";
+    const offer = (await client.query<{ target_id: string }>(
+      "select target_id from module_booking_offers where id = $1 and booking_id = $2 for update", [token,id])).rows[0];
+    if (!offer) return "unchanged";
+    if (action === "accept") return replaceVisit(client, { ...source, anyStaff: true }, id, offer.target_id);
+    await client.query("delete from module_booking_offers where id = $1", [token]);
+    return "declined";
+  });
+}
+
+export async function waitingServices(hasCatalog: boolean) {
+  return (await pool.query<{ service: string }>(`
+    select distinct slot.service from module_booking_slots slot where slot.starts_at >= now() - interval '30 days'
+    ${hasCatalog ? `union select item.name from module_catalog_items item where item.visible
+      and not exists (select 1 from module_catalog_kind where item_id = item.id and kind = 'product')` : ""}
+    order by service
+  `)).rows;
+}
+
+const clockInput = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+export async function joinWaitlist(actor: ModuleActor, form: FormData) {
+  if (actor.role !== "customer") return "unchanged";
+  const values = Object.fromEntries(form);
+  const range = dates.safeParse(values);
+  const preferences = z.object({
+    service: z.string().trim().max(120),
+    earliest: clockInput, latest: clockInput,
+    guests: z.string().regex(/^(?:[1-9]\d{0,2})?$/).optional(),
+  }).safeParse(values);
+  if (!range.success || !preferences.success) return "invalid";
+  const { first, last } = range.data;
+  const { service, earliest, latest, guests } = preferences.data;
+  if (latest < earliest) return "invalid";
+  if (service) {
+    const choices = await waitingServices(composition.install_order.includes("catalog"));
+    if (!choices.some(item => item.service === service)) return "invalid";
+  }
+  const result = await inProjectTransaction(async client => {
+    // Serialize matching requests even when guests is null. Expression indexes cannot be restored.
+    await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", ["waitlist:"+actor.id]);
+    return client.query(`
+      insert into module_booking_waitlist(customer_id,service,first_day,last_day,earliest,latest,guests)
+      select $1::text,$2::text,$3::date,$4::date,$5::text,$6::text,$7::int where $4::date >= current_date - 1
+        and not exists (select 1 from module_booking_waitlist where customer_id=$1 and service=$2
+          and first_day=$3 and last_day=$4 and earliest=$5 and latest=$6 and guests is not distinct from $7)
+    `, [actor.id,service,first,last,earliest,latest,guests || null]);
+  });
+  if (result.rowCount) return "waiting";
+  return last < new Date(Date.now()-86400000).toISOString().slice(0,10) ? "invalid" : "alreadyWaiting";
+}
+
+const matchesWait = `(w.service = '' or slot.service = w.service)
+  and (slot.starts_at at time zone slot.time_zone)::date between w.first_day and w.last_day
+  and date_trunc('minute',slot.starts_at at time zone slot.time_zone)::time between w.earliest::time and w.latest::time
+  and (w.guests is null or capacity.seats >= w.guests)`;
+type Wait = {
+  id: string; wanted: string; first: string; last: string; earliest: string; latest: string; guests: number | null;
+  match: SuggestedTime | null;
+};
+
+export async function waiting(actor: ModuleActor, offset = 0, matchedOnly = false) {
+  // Staff see requests for their services and only matches in their own schedule.
+  // Never send customer IDs or another specialist's working hours to that view.
+  const result = await pool.query<Omit<Wait,"match"> & Partial<SuggestedTime>>(`
+    select w.id, w.service as wanted, w.first_day::text as first, w.last_day::text as last,
+      w.earliest, w.latest, w.guests, choice.*
+    from module_booking_waitlist w
+    left join lateral (
+      select ${suggestion} ${fromSlots}
+      where ${available} and ${matchesWait} and ($1 <> 'staff' or slot.staff_id = $2)
+      order by slot.starts_at, slot.id limit 1
+    ) choice on true
+    where w.last_day >= current_date - 1
+      and ($1 <> 'customer' or w.customer_id = $2)
+      and ($1 <> 'staff' or w.service = '' or exists (
+        select 1 from module_booking_slots mine where mine.staff_id = $2 and mine.service = w.service
+      ))
+      and (not $4::boolean or choice.slot_id is not null)
+    order by choice.starts_at nulls last, w.created_at, w.id limit 31 offset $3
+  `, [actor.role, actor.id, offset, matchedOnly]);
+  return result.rows.map(({id,wanted,first,last,earliest,latest,guests,...slot}): Wait => ({
+    id,wanted,first,last,earliest,latest,guests, match: slot.slot_id ? slot as SuggestedTime : null,
+  }));
+}
+
+export async function resolveWait(actor: ModuleActor, id: string, target: string | null, guests: string) {
+  if (actor.role !== "customer" || !uuid.safeParse(id).success ||
+      (target !== null && !uuid.safeParse(target).success)) return "unchanged";
+  return inProjectTransaction(async client => {
+    const request = (await client.query<{ guests: number | null }>(
+      "select guests from module_booking_waitlist where id = $1 and customer_id = $2 for update", [id,actor.id])).rows[0];
+    if (!request) return "unchanged";
+    if (target !== null) {
+      const match = await client.query(`
+        select slot.id ${fromSlots} join module_booking_waitlist w on w.id = $1
+        where slot.id = $2 and ${available} and ${matchesWait}
+      `, [id,target]);
+      if (!match.rowCount) return "unavailable";
+      const party = request.guests ?? (guests && /^[1-9]\d{0,2}$/.test(guests) ? Number(guests) : null);
+      if (!await insertReservation(client, actor.id, target, party)) return "unavailable";
+    }
+    await client.query("delete from module_booking_waitlist where id = $1", [id]);
+    return target ? "booked" : "left";
   });
 }

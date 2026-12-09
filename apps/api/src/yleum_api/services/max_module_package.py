@@ -43,6 +43,14 @@ _BASE_FILES = (
     ".omnia/cell.json",
     "drizzle/0100_module_team.sql",
     "drizzle/0170_module_team_profiles.sql",
+    "drizzle/0201_module_customer_notes.sql",
+    "src/lib/modular/clients.tsx",
+    "drizzle/0183_module_team_invites.sql",
+    "drizzle/0184_module_team_log.sql",
+    "drizzle/0185_module_staff_limits.sql",
+    "src/lib/modular/access.ts",
+    "src/lib/modular/invitations.tsx",
+    "src/lib/modular/team-actions.ts",
     *APP_VIEW_FILES,
     "src/lib/modular/navigation.ts",
     "src/lib/modular/section-search.ts",
@@ -58,6 +66,9 @@ _BASE_FILES = (
 )
 _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
     "catalog": (
+        "drizzle/0180_module_catalog_display.sql",
+        "drizzle/0181_module_catalog_extras.sql",
+        "src/lib/modular/catalog/edits.tsx",
         "drizzle/0110_module_catalog.sql",
         "drizzle/0160_module_cafe_details.sql",
         "drizzle/0164_module_stock_access.sql",
@@ -72,6 +83,14 @@ _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
         "src/lib/modular/catalog/commerce.module.css",
     ),
     "cart": (
+        "src/lib/modular/cart/queue.module.css",
+        "src/lib/modular/cart/queue.tsx",
+        "drizzle/0176_module_pickup_windows.sql",
+        "drizzle/0177_module_order_fulfillment.sql",
+        "drizzle/0178_module_order_substitutions.sql",
+        "drizzle/0179_module_pickup_policy.sql",
+        "src/lib/modular/cart/fulfillment.ts",
+        "src/lib/modular/cart/pickup.ts",
         "drizzle/0120_module_cart.sql",
         "drizzle/0121_module_order_cancellations.sql",
         "drizzle/0162_module_pickup_notes.sql",
@@ -81,6 +100,9 @@ _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
     ),
     "orders": ("src/lib/modular/orders/view.tsx",),
     "booking": (
+        "drizzle/0172_module_booking_waitlist.sql",
+        "drizzle/0173_module_booking_offers.sql",
+        "drizzle/0174_module_booking_absences.sql",
         "drizzle/0140_module_booking.sql",
         "drizzle/0161_module_booking_guests.sql",
         "drizzle/0171_module_booking_closures.sql",
@@ -91,20 +113,35 @@ _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
         "src/lib/modular/booking/booking.module.css",
     ),
     "analytics": (
+        "src/lib/modular/analytics/report.module.css",
         "src/lib/modular/analytics/store.ts",
         "src/lib/modular/analytics/view.tsx",
     ),
     "assistant": (
+        "src/lib/modular/assistant/controls.tsx",
+        "src/lib/modular/assistant/rpc.ts",
+        "src/lib/modular/assistant/store.ts",
+        "drizzle/0195_module_chat_turns.sql",
+        "drizzle/0196_module_chat_usage.sql",
+        "drizzle/0194_module_chat_policy.sql",
         "src/lib/modular/assistant/chat.tsx",
         "src/lib/modular/assistant/view.tsx",
     ),
     "payments": (
+        "drizzle/0186_module_refunds.sql",
         "drizzle/0150_module_payments.sql",
         "src/lib/modular/payments/export.tsx",
         "src/lib/modular/payments/store.ts",
         "src/lib/modular/payments/view.tsx",
     ),
     "forms": (
+        "src/lib/modular/forms/workflow-ui.tsx",
+        "src/lib/modular/forms/workflow.ts",
+        "drizzle/0190_module_form_policy.sql",
+        "drizzle/0191_module_form_drafts.sql",
+        "drizzle/0192_module_form_receipts.sql",
+        "drizzle/0193_module_request_events.sql",
+        "src/lib/modular/forms/policy.ts",
         "drizzle/0165_module_forms.sql",
         "src/lib/modular/forms/model.ts",
         "src/lib/modular/forms/store.ts",
@@ -123,6 +160,9 @@ _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
         "src/lib/modular/documents/view.tsx",
     ),
     "resources": (
+        "drizzle/0187_module_resource_terms.sql",
+        "drizzle/0188_module_resource_handover.sql",
+        "drizzle/0189_module_resource_extensions.sql",
         "drizzle/0167_module_resources.sql",
         "src/lib/modular/resources/store.ts",
         "src/lib/modular/resources/view.tsx",
@@ -130,6 +170,7 @@ _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
         "src/lib/modular/resources/resources.module.css",
     ),
     "ai_tasks": (
+        "drizzle/0197_module_task_versions.sql",
         "drizzle/0166_module_ai_tasks.sql",
         "src/lib/modular/ai_tasks/store.ts",
         "src/lib/modular/ai_tasks/view.tsx",
@@ -137,6 +178,9 @@ _MODULE_FILES: dict[ModuleId, tuple[str, ...]] = {
         "src/lib/modular/ai_tasks/rpc.ts",
     ),
     "reminders": (
+        "drizzle/0198_module_status_consent.sql",
+        "drizzle/0199_module_status_events.sql",
+        "drizzle/0200_module_delivery_errors.sql",
         "drizzle/0168_module_reminders.sql",
         "src/lib/modular/reminders/store.ts",
         "src/lib/modular/reminders/view.tsx",
@@ -152,6 +196,7 @@ _CATALOG_ADAPTER_FILES = (
 _INTEGRATION_RPC = "src/lib/modular/integration-rpc.ts"
 _INTEGRATION_CONTROLS = "src/lib/modular/integration-controls.tsx"
 _OWNER_HANDLERS = {
+    "assistant": ("assistant/rpc", "handleModuleAssistant"),
     "ai_tasks": ("ai_tasks/rpc", "handleModuleAiTask"),
     "reminders": ("reminders/rpc", "handleModuleReminder"),
 }
@@ -161,6 +206,24 @@ _OWNER_HANDLERS = {
 class MaxModuleSourcePackage:
     plan: ModuleInstallPlan
     files: dict[str, str]
+
+
+def _form_targets(modules: set[str]) -> str:
+    booking = (
+        "export { insertReservation as book, listBookingSlots } from '../booking/store';"
+        if "booking" in modules
+        else "export const book = null; export const listBookingSlots = null;"
+    )
+    cart = (
+        "export { orderFromRequest } from '../cart/store';\n"
+        "export { sellingSql } from '../catalog/kind';\n"
+        "export { pickupSchedule } from '../cart/pickup';"
+        if "cart" in modules else
+        "export const orderFromRequest = null;\n"
+        "export const sellingSql = 'false';\n"
+        "export const pickupSchedule = null;"
+    )
+    return f"{booking}\n{cart}\n"
 
 
 def assemble_module_sources(
@@ -198,6 +261,9 @@ def assemble_module_sources(
     if installed_integrations:
         sources.append((integration_source, (_INTEGRATION_RPC,)))
         handlers.append(("integration-rpc", "handleModuleIntegration"))
+    if "yookassa" in installed_integrations:
+        sources.append((integration_source, ("src/lib/modular/refund-rpc.ts",)))
+        handlers.append(("refund-rpc", "handleRefundSync"))
     if handlers:
         if MODULE_OWNER_CONTRACT not in files:
             raise RuntimeError("Module owner handlers require a management contract")
@@ -212,6 +278,8 @@ def assemble_module_sources(
                 raise RuntimeError(f"Module source collision: {path}")
             files[path] = (package / path).read_text(encoding="utf-8")
     files["src/lib/modular/composition.json"] = _json_source(plan.model_dump(mode="json"))
+    if "forms" in plan.install_order:
+        files["src/lib/modular/forms/targets.ts"] = _form_targets(set(plan.install_order))
     files[DESIGN_PATH] = _json_source({})
     files["src/lib/modular/views.tsx"] = _render_views(plan)
     files["src/lib/modular/theme.json"] = _json_source(

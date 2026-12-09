@@ -1,3 +1,6 @@
+import { confirmQuote,readDraft,writeDraft,type Draft } from "./policy";
+import { customerUpdate,updateRequest,pickup,type Target } from "./workflow";
+import { Pickup } from "./workflow-ui";
 import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
@@ -38,10 +41,52 @@ async function submitResponse(screen: FormsScreen, id: string, version: number, 
   return "id" in result ? { href: sectionHref(screen, { response: result.id, done: "response" }) } : result;
 }
 
-async function submitResponseFallback(screen: FormsScreen, id: string, version: number, expectedActor: string, form: FormData) {
+async function saveDraft(id:string,version:number,owner:string,draft:Draft){
   "use server";
-  const result = await submitResponse(screen, id, version, expectedActor, form);
-  redirect("href" in result ? result.href : sectionHref(screen, { form: id, done: "invalid" }));
+  const actor=await resolveModuleActor();
+  return !!actor && actor.id===owner && writeDraft(actor,id,version,draft);
+}
+
+async function decide(screen:FormsScreen,id:string,origin:Record<string,string>,version:number,action:string,form:FormData){
+  "use server";
+  const actor=await resolveModuleActor();
+  if(!actor)redirect("/");
+  const done=action==="confirm" ? await confirmQuote(actor,id) ? "confirmed":"changed"
+    : await updateRequest(actor,id,version,action,form);
+  redirect(sectionHref(screen,{...origin,response:id,done}));
+}
+
+export function targetLabel(target:Target){
+  if(target.kind==="order")return target.name+" × "+target.quantity+" · "+rubles.format(target.price*target.quantity/100);
+  const start=new Date(target.start).toLocaleString("ru-RU",{timeZone:target.zone,dateStyle:"medium",timeStyle:"short"});
+  const end=new Date(target.end).toLocaleTimeString("ru-RU",{timeZone:target.zone,hour:"2-digit",minute:"2-digit"});
+  return [target.name,target.host,start+" – "+end,target.zone,rubles.format(target.price/100)].filter(Boolean).join(" · ");
+}
+
+async function NextStep({actor,screen,id,origin}:{actor:ModuleViewProps["actor"];screen:FormsScreen;id:string;origin:Record<string,string>}){
+  const event=await customerUpdate(actor,id);
+  if(!event)return null;
+  if(event.reason)return <p>Причина отмены · {event.reason}</p>;
+  const target=event.target;
+  if(!target)return null;
+  const order=target.kind==="order";
+  const schedule=order&&!target.result ? await pickup():null;
+  const act=decide.bind(null,screen,id,origin,event.version);
+  return <section className={ui.notice}>
+    <h3>{target.result ? order?"Заказ оформлен":"Запись подтверждена" : order?"Оформить заказ?":"Подтвердить запись?"}</h3>
+    <p>{targetLabel(target)}</p>
+    {target.result?<a className={styles.scheduleLink}
+      href={order?sectionHref(plan.install_order.includes("orders")?"orders":"cart",{order:target.result}):sectionHref("booking",{filter:"mine",focus:target.id})}>
+      {order?"Открыть заказ":"Мои записи"}</a>:<>
+      <small>Это предложение команды. Сверьте его с расчётом. Наличие проверим при подтверждении. Деньги сейчас не спишутся.</small>
+      <form className={styles.form} action={act.bind(null,"convert")}>
+        {schedule?.scheduled && (schedule.windows.length ? <Pickup windows={schedule.windows}/> : <p>Нет свободного времени для выдачи. Вернитесь позже.</p>)}
+        {target.kind==="booking" && target.seats!==null && <label>Число гостей<input name="guests" type="number" min={1} max={target.seats} required/></label>}
+        <button type="submit" disabled={schedule?.scheduled&&!schedule.windows.length}>{order?"Оформить заказ":"Записаться"}</button>
+      </form>
+      <form action={act.bind(null,"decline")}><button className={styles.secondaryAction} type="submit">Отклонить предложение</button></form>
+    </>}
+  </section>;
 }
 
 function archiveOrigin(requests: boolean, page: unknown) {
@@ -103,7 +148,7 @@ async function AdminForms({ actor, query }: ModuleViewProps) {
       {edit === "new" && query.example === "1" && <p>Это пример. Проверьте вопросы и условия перед публикацией. Пока клиенты его не видят.</p>}
       {query.done === "saved" && <p role="status">Форма сохранена.</p>}
       {form ? <div className={styles.item}>
-        <FormEditor key={`${form.id}:${form.revision}`} form={form} calculator={formsCalculatorInstalled} requests={formsRequestsInstalled}
+        <FormEditor key={`${form.id}:${form.revision}`} form={form} calculator={formsCalculatorInstalled} requests={formsRequestsInstalled} documents={documentsInstalled}
           saveAction={saveConfiguration.bind(null, form.id, form.revision)} />
       </div> : <div className={styles.empty}>Форма не найдена.</div>}
     </section>;
@@ -166,7 +211,7 @@ export function SubmissionList({ submissions, screen, page, requests = false }: 
       <ActionRow href={sectionHref(screen, { response: result.id, ...origin })} title={result.title}
         action={requests ? "Открыть заявку" : screen === "calculator" ? "Посмотреть расчёт" : "Посмотреть ответы"}>
         <div className={styles.itemHeader}>
-          <div>{result.status && <RequestNumber id={result.id} />}<SubmissionDate date={result.createdAt} /></div>
+          <div>№ {result.id.slice(0,8)} · версия {result.version} · <SubmissionDate date={result.createdAt} /></div>
           {result.status && <FormRequestBadge status={result.status} />}
         </div>
         {result.quoteMinor !== null && <strong>{rubles.format(result.quoteMinor / 100)}</strong>}
@@ -197,7 +242,7 @@ async function ResponseDetail({ actor, screen, response, query }: Pick<ModuleVie
       {done === "unavailable" && <p role="alert" className={ui.error}>Приём заявок по этой форме закрыт.</p>}
       <article className={styles.item}>
         <div className={styles.itemHeader}>
-          <div>{result.status && <RequestNumber id={result.id} />}<SubmissionDate date={result.createdAt} /></div>
+          <div>№ {result.id.slice(0,8)} · версия {result.version} · <SubmissionDate date={result.createdAt} /></div>
           {result.status && <FormRequestBadge status={result.status} />}
         </div>
         <FormAnswers answers={result.answers} />
@@ -205,7 +250,19 @@ async function ResponseDetail({ actor, screen, response, query }: Pick<ModuleVie
           {result.quoteLines.map((line, index) => <li key={index}>{line.label} · {line.quantity.toLocaleString("ru-RU")} × {rubles.format(line.unitMinor / 100)} = {rubles.format(line.totalMinor / 100)}</li>)}
         </ul>}
         {result.quoteMinor !== null && <p className={styles.summaryLine}>Сумма расчёта <strong>{rubles.format(result.quoteMinor / 100)}</strong></p>}
-        {formsRequestsInstalled && result.acceptsRequests && !result.status && <form className={styles.form} action={sendRequest.bind(null, screen, result.id, origin)}>
+        {done==="changed"&&<p role="status">Условия изменились. Проверьте актуальную заявку.</p>}
+        {done==="updated"&&<p role="status">Ваш ответ передан команде.</p>}
+        {result.status&&<NextStep actor={actor} screen={screen} id={result.id} origin={origin}/>}
+        {result.expires&&<p>{result.expired?"Срок расчёта истёк":"Стоимость действует до"} · <SubmissionDate date={result.expires}/>
+          {result.expired&&<> · <a href={sectionHref(screen)}>Получить новый расчёт</a></>}</p>}
+        {result.confirmed&&<p>Стоимость подтверждена · <SubmissionDate date={result.confirmed}/></p>}
+        {result.hasReceipt&&result.quoteMinor!==null&&!result.confirmed&&!result.expired&&
+          <form className={styles.form} action={decide.bind(null,screen,result.id,origin,0,"confirm")}>
+            <small>Подтверждение сохраняет ваше согласие с суммой. Оплата и отправка заявки выполняются отдельно.</small>
+            <button type="submit">Подтвердить сумму · {rubles.format(result.quoteMinor/100)}</button>
+          </form>}
+        {formsRequestsInstalled && result.acceptsRequests && !result.status && !result.expired &&
+          (!result.hasReceipt || result.quoteMinor===null || result.confirmed) && <form className={styles.form} action={sendRequest.bind(null, screen, result.id, origin)}>
           <button type="submit">Отправить заявку</button>
         </form>}
         <div className={styles.heroActions}>
@@ -241,9 +298,9 @@ export async function CustomerForms({ actor, query, screen }: ModuleViewProps & 
       {query.done === "invalid" && <p role="alert" className={ui.error}>Проверьте ответы и отправьте форму ещё раз.</p>}
       {form && (!calculator || priced) ? <article className={styles.item}>
         {form.description && <p>{form.description}</p>}
-        <RespondForm key={`${form.id}:${form.revision}`} definition={form} priced={priced} submissionKey={randomUUID()}
+        <RespondForm key={`${actor.id}:${form.id}:${form.revision}`} definition={form} priced={priced} initial={await readDraft(actor,form.id,form.revision)??{key:randomUUID(),sequence:0,step:0,answers:{}}}
           submitAction={submitResponse.bind(null, screen, form.id, form.revision, actor.id)}
-          fallbackAction={submitResponseFallback.bind(null, screen, form.id, form.revision, actor.id)} />
+          saveAction={saveDraft.bind(null,form.id,form.revision,actor.id)} />
       </article> : <div className={styles.empty}>Эта форма сейчас недоступна.</div>}
     </section>;
   }
@@ -261,7 +318,7 @@ export async function CustomerForms({ actor, query, screen }: ModuleViewProps & 
     {!history && (forms.length ? <ul className={styles.list}>
       {forms.map(form => <li key={form.id}>
         <ActionRow href={sectionHref(screen, { form: form.id })} title={form.title}
-          action={calculator ? "Рассчитать стоимость" : "Заполнить анкету"}>
+          action={form.hasDraft ? "Продолжить заполнение" : calculator ? "Рассчитать стоимость" : "Заполнить анкету"}>
           {form.description && <p>{form.description}</p>}
         </ActionRow>
       </li>)}

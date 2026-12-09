@@ -553,6 +553,13 @@ async def refund_to_buyer(
     return await module_refunds.process(session, project_id, owner, operation, payload)
 
 
+@router.post("/{project_id}/refunds/{operation}/sync")
+async def sync_payment_returns(
+    project_id: UUID, operation: UUID, session: SessionDep, owner: UUID = Depends(_refund_owner),
+) -> Row:
+    return await module_refunds.sync_returns(session,project_id,owner,operation)
+
+
 async def _initial_appearance(
     session: SessionDep, record: MaxModuleProject,
 ) -> ModuleProjectAppearance:

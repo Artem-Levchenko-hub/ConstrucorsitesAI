@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from datetime import datetime
 from uuid import UUID
 
 import httpx
@@ -12,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yleum_api.core.errors import ApiError
 from yleum_api.models.app_integration import AccountIntegration, ProjectIntegrationBinding
 from yleum_api.models.integration_operation import IntegrationOperation as Op
-from yleum_api.services import integration_operations
+from yleum_api.services import integration_operations, max_management
 from yleum_api.services.integration_credentials import load_credentials
 from yleum_api.services.module_refund_lines import (
     RefundRequest,
@@ -93,8 +94,15 @@ async def listing(db: AsyncSession, project: UUID, owner: UUID, page: int, numbe
     shop = await active_shop(db, project, owner)
     query = payments(project)
     if number:
+        # The app shows the first eight UUID characters. Older payments have
+        # only an intent and a provider ID, without a purchase snapshot.
+        subject = Op.result["purchase"]["subject"].astext
+        normalized = number.removeprefix("№").strip().lower()
+        match = subject == normalized
+        if re.fullmatch(r"[a-f0-9]{8}", normalized):
+            match = subject.startswith(normalized)
         query = query.where(
-            (Op.result["id"].astext == number) | (Op.result["purchase"]["subject"].astext == number)
+            (Op.result["id"].astext == number) | (Op.client_key == normalized) | match
         )
     rows = (
         await db.scalars(
@@ -194,7 +202,11 @@ def refund_info(row: Row, number: str) -> Row:
     ):
         raise invalid()
     return dict(
-        id=identifier(row.get("id")), amount=amount, status=row["status"], receipt=registration(row)
+        id=identifier(row.get("id")),
+        amount=amount,
+        status=row["status"],
+        receipt=registration(row),
+        created=row.get("created_at") if isinstance(row.get("created_at"), str) else None,
     )
 
 
@@ -305,7 +317,8 @@ async def inspect_payment(
             if (
                 row["id"] == saved["id"]
                 if saved.get("id")
-                else row.get("description") == saved.get("reference")
+                else bool(saved.get("reference"))
+                and row.get("description") == saved.get("reference")
             )
         ]
         if len(matches) != 1 or minor(matches[0]["amount"]) != saved.get("amount"):
@@ -317,7 +330,17 @@ async def inspect_payment(
         except ApiError:
             if returned:
                 blocked = "Состав оставшихся позиций не подтверждён. Оформите возврат в ЮKassa."
+    final = (payment["status"] == "succeeded" and payment.get("paid") is True) or (
+        payment["status"] == "canceled" and payment.get("paid") is False and not returned
+    )
+    can_sync = (
+        final
+        and not any(row["status"] == "pending" for row in refunds)
+        and sum(row["amount"] for row in paid) == returned
+    )
     state = dict(
+        can_sync=can_sync,
+        captured=payment.get("captured_at") if payment["status"] == "succeeded" else None,
         number=number,
         shop=shop,
         test=test,
@@ -418,3 +441,68 @@ async def process(
                 409,
             ) from exc
         return {k: result[k] for k in ("id", "amount", "status", "receipt")}
+
+
+def _timestamp(value: object) -> str:
+    if not isinstance(value, str):
+        raise invalid()
+    try:
+        instant = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise invalid() from exc
+    if instant.tzinfo is None:
+        raise invalid()
+    return instant.isoformat()
+
+
+async def sync_returns(db: AsyncSession, project: UUID, owner: UUID, operation: UUID) -> Row:
+    """Reconcile a final provider state in the app. No provider writes or new intents."""
+    state = await process(db, project, owner, operation, None)
+    if not state["can_sync"]:
+        raise invalid()
+    op = await db.scalar(payments(project).where(Op.id == operation))
+    if op is None or op.result.get("id") != state["number"]:
+        raise invalid()
+    purchase = purchase_info(op)
+    entries = [
+        {"id": row["id"], "amount": row["amount"], "created": _timestamp(row["created"])}
+        for row in state["refunds"]
+        if row["status"] == "succeeded"
+    ]
+    settlement = {
+        "state": state["status"],
+        "captured": _timestamp(state["captured"]) if state["captured"] is not None else None,
+        "purchase": (
+            {"kind": purchase["kind"], "subject": purchase["subject"]} if purchase else None
+        ),
+    }
+    owned = await max_management._owned(db, project, owner)
+    try:
+        target = await max_management._prepare(db, owned, owner, module_operations=True)
+        result = await max_management._rpc(
+            db,
+            target,
+            owner,
+            {
+                "op": "module-refund-sync",
+                "actor": op.max_user_id,
+                "intent": op.client_key,
+                "total": state["total"],
+                "refunds": entries,
+                "settlement": settlement,
+            },
+        )
+    except (max_management._State, ApiError, httpx.HTTPError, TimeoutError) as exc:
+        raise ApiError(
+            "conflict",
+            "Нет подтверждения от приложения. Проверьте сумму и обновите публикацию, "
+            "если она старая. Затем повторите сверку. Повторно платить не нужно.",
+            409,
+        ) from exc
+    if (
+        not isinstance(result, dict)
+        or type(result.get("count")) is not int
+        or result["count"] != len(entries)
+    ):
+        raise invalid()
+    return {"count": len(entries), "status": state["status"]}

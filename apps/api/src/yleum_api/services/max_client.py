@@ -19,6 +19,10 @@ class MaxClientError(RuntimeError):
     pass
 
 
+class MaxRequestRejected(MaxClientError):
+    """The provider explicitly refused the request before accepting a message."""
+
+
 class MaxTokenInvalid(MaxClientError):
     pass
 
@@ -115,6 +119,8 @@ async def _request(
         raise MaxTokenInvalid("MAX отклонил токен бота")
     if response.status_code >= 500:
         raise MaxApiUnavailable("MAX API временно недоступен")
+    if response.status_code in (400, 404, 422, 429):
+        raise MaxRequestRejected(f"MAX API вернул HTTP {response.status_code}")
     if response.status_code >= 400:
         raise MaxClientError(f"MAX API вернул HTTP {response.status_code}")
     if response.status_code == 204 or not response.content:

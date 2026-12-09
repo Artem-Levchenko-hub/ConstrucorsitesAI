@@ -331,5 +331,7 @@ class AssistantTurn(StrictInput):
 
 
 class AssistantContext(StrictInput):
+    turn_id: UUID | None = None
+    recover_only: bool = False
     task: Literal["module_chat_v1"]
     history: list[AssistantTurn] = Field(default_factory=list, max_length=8)

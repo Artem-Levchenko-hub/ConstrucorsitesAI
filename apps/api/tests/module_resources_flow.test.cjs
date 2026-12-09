@@ -22,13 +22,15 @@ function loadStore(pool, moduleName = "resources") {
     new Function("exports", "require", source)(exports, name => dependencies[name]);
     return exports;
   }
-  for (const name of ["money", "transaction"]) {
+  for (const name of ["money", "transaction", "access"]) {
     dependencies[`@/lib/modular/${name}`] = load(`common/src/lib/modular/${name}.ts`);
   }
   const base = `modules/${moduleName}/src/lib/modular/${moduleName}`;
   if (moduleName === "forms") {
+    dependencies["node:crypto"]=require("node:crypto");
     dependencies["./model"] = load(base + "/model.ts");
     dependencies["@/lib/modular/composition.json"] = { install_order: ["forms", "requests"] };
+    return {...load(base+"/store.ts"),...load(base+"/workflow.ts")};
   }
   return load(base + "/store.ts");
 }
@@ -58,6 +60,27 @@ test("resource reservation add-on runs against its own migrations", {
     // Load the public store first, then exercise the live migration with no other modules installed.
     const api = loadStore(pool);
     await pool.query(read("modules/resources/drizzle/0167_module_resources.sql"));
+    await pool.query(read("common/drizzle/0100_module_team.sql"));
+    await pool.query(read("common/drizzle/0185_module_staff_limits.sql"));
+    await pool.query("insert into module_team(max_user_id,role) values ('11','staff')");
+    // Simulate deployment over a real reservation made before deposits existed.
+    const legacy = (await pool.query(`
+      with item as (insert into module_resources(name,quantity,unit_price_minor,time_zone)
+        values ('Старый комплект',1,100,'UTC') returning id)
+      insert into module_resource_reservations
+        (resource_id,customer_id,request_id,resource_name,starts_on,ends_on,quantity,unit_price_minor,time_zone)
+      select id,'21',gen_random_uuid(),'Старый комплект',(now() at time zone 'UTC')::date,
+        (now() at time zone 'UTC')::date+1,1,100,'UTC' from item returning id
+    `)).rows[0];
+    for (const migration of ["0187_module_resource_terms","0188_module_resource_handover","0189_module_resource_extensions"]) {
+      await pool.query(read("modules/resources/drizzle/"+migration+".sql"));
+    }
+    const staff = { role:"staff", id:"11" };
+    const previous = await api.loadOwnedReservation(visitor,legacy.id);
+    assert.equal(previous.deposit_minor,0);
+    assert.equal(previous.prep_days,0);
+    assert.equal(await api.recordHandover(staff,form({reservation:legacy.id,action:"issue",note:"Кейс"})),"issued");
+    assert.equal(await api.recordHandover(staff,form({reservation:legacy.id,action:"return"})),"returned");
     async function add(name, quantity, price) {
       const request = form({ id: randomUUID(), name, quantity, price, timeZone: "Europe/Moscow" });
       assert.equal(await api.addResource(visitor, request), "forbidden");
@@ -163,6 +186,108 @@ test("resource reservation add-on runs against its own migrations", {
       assert.equal((await api.quoteResource(covering)).status, "unavailable");
       assert.equal((await api.quoteResource(selection(resource, 3, 4, 2))).remaining, 2);
     });
+
+    await t.test("deposit terms, preparation, issue, damage and recorded settlement are shared safely",async () => {
+      const item = await add("Камера",2,"100");
+      const terms = selection(item,0,2,2);
+      const old = confirm(terms,40000);
+      assert.equal(await api.reviseResource(owner,form({
+        id:item.id,quantity:2,previous:api.termsVersion(item),price:"100",deposit:"1000,25",prep:1,
+      })),"updated");
+      assert.equal((await api.reserveResource(visitor,old)).status,"changed");
+      const quote = await api.quoteResource(terms);
+      assert.equal(quote.depositMinor,200050);
+      old.set("depositMinor",String(quote.depositMinor));
+      const saved = await api.reserveResource(visitor,old);
+      assert.equal(saved.status,"saved");
+      assert.equal((await api.quoteResource(selection(item,2,3))).remaining,0);
+      assert.equal((await api.quoteResource(selection(item,3,4))).remaining,2);
+      const calendar = await api.weeklyCapacity(item,item.today);
+      assert.equal(calendar[2].entries[0].state,"Подготовка");
+      const act = (who,action,fields={})=>api.recordHandover(who,form({reservation:saved.id,action,...fields}));
+      const kit = {note:"Камеры 1 и 2 в чехлах",received:200050};
+      assert.equal(await act(visitor,"issue",kit),"forbidden");
+      await pool.query("insert into module_staff_limits values ('11','resources')");
+      assert.equal(await api.canWork(staff),false);
+      assert.equal(await act(staff,"issue",kit),"forbidden");
+      await pool.query("delete from module_staff_limits where max_user_id='11'");
+      assert.equal(await act(staff,"issue",{...kit,received:0}),"invalid");
+      assert.equal(await act(staff,"issue",kit),"issued");
+      assert.equal(await act(staff,"issue",kit),"stale");
+      assert.equal(await api.cancelResourceReservation(owner,saved.id,"manage"),"unavailable");
+      assert.equal(await act(staff,"return",{note:"Трещина корпуса"}),"returned");
+      assert.equal((await api.quoteResource(selection(item,5,6))).remaining,0);
+      assert.equal(await act(staff,"restore"),"forbidden");
+      assert.equal(await act(owner,"restore"),"restored");
+      assert.equal((await api.quoteResource(selection(item,0,1))).remaining,0);
+      assert.equal((await api.quoteResource(selection(item,1,2))).remaining,2);
+      assert.equal(await act(staff,"settle",{refunded:"2000,50"}),"forbidden");
+      assert.equal(await act(owner,"settle",{refunded:"2500"}),"settlement");
+      assert.equal(await act(owner,"settle",{refunded:"1800"}),"settlement");
+      assert.equal(await act(owner,"settle",{refunded:"1800",note:"Ремонт"}),"settled");
+      assert.equal(await act(owner,"settle",{refunded:"2000,50"}),"settlement");
+      const receipt = await api.loadOwnedReservation(visitor,saved.id);
+      assert.equal(receipt.refunded_minor,180000);
+      assert.equal(receipt.settlement_note,"Ремонт");
+      assert.equal(receipt.issue_note,kit.note);
+      assert.equal(receipt.damage,"Трещина корпуса");
+      assert.equal(await api.loadOwnedReservation(other,saved.id),null);
+    });
+
+    await t.test("overdue units remain unavailable until actual return and revoked staff cannot release them",async () => {
+      const item = await add("Микрофон",1,"0");
+      const saved = await api.reserveResource(visitor,confirm(selection(item,0,1),0));
+      const act = action => api.recordHandover(staff,form({reservation:saved.id,action,note:action==="issue"?"В футляре":""}));
+      assert.equal(await act("issue"),"issued");
+      await pool.query("update module_resource_reservations set starts_on=starts_on-2, ends_on=ends_on-2 where id=$1",[saved.id]);
+      assert.equal((await api.quoteResource(selection(item,2,3))).remaining,0);
+      assert.equal((await api.weeklyCapacity(item,item.today))[0].entries[0].state,"Просрочено");
+      await pool.query("delete from module_team where max_user_id='11'");
+      assert.equal(await act("return"),"forbidden");
+      await pool.query("insert into module_team(max_user_id,role) values ('11','staff')");
+      assert.equal(await act("return"),"returned");
+      assert.equal((await api.quoteResource(selection(item,2,3))).remaining,1);
+    });
+
+    await t.test("numbered units cannot be issued twice or removed while out",async () => {
+      const item = await add("Объектив",2,"0");
+      const visits = await Promise.all([visitor,other].map(actor =>
+        api.reserveResource(actor,confirm(selection(item,0,1),0))));
+      const issue = (visit,units) => api.recordHandover(staff,form({
+        reservation:visit.id,action:"issue",note:"Без царапин",units,
+      }));
+      const race = await Promise.all(visits.map(visit => issue(visit,"2")));
+      assert.deepEqual([...race].sort(),["issued","units"]);
+      assert.deepEqual(await api.availableUnits(item.id),[1]);
+      const loser = race.indexOf("units");
+      assert.equal(await api.cancelResourceReservation(owner,visits[loser].id,"manage"),"cancelled");
+      assert.equal(await api.reviseResource(owner,form({
+        id:item.id,quantity:1,previous:api.termsVersion(item),price:"0",
+      })),"assigned");
+      assert.deepEqual((await api.weeklyCapacity(item,item.today))[0].entries[0].units,[2]);
+    });
+
+    await t.test("extension and a new rental compete for one interval under the same lock",async () => {
+      const item = await add("Штатив",1,"20");
+      const request = confirm(selection(item,0,2),4000);
+      const saved = await api.reserveResource(visitor,request);
+      const extend = form({reservation:saved.id,previous:day(item.today,2),end:day(item.today,4),extra:4000});
+      assert.equal(await api.extendResource(other,extend),"stale");
+      const [result,next] = await Promise.all([
+        api.extendResource(visitor,extend),api.reserveResource(other,confirm(selection(item,2,4),4000)),
+      ]);
+      assert.ok((result==="extended" && next.status==="unavailable") || (result==="conflict" && next.status==="saved"));
+      if (result==="conflict") {
+        assert.equal(await api.cancelResourceReservation(other,next.id),"cancelled");
+        assert.equal(await api.extendResource(visitor,extend),"extended");
+      }
+      assert.equal(await api.extendResource(visitor,extend),"stale");
+      assert.deepEqual(await api.reserveResource(visitor,request),saved);
+      const visit = await api.loadOwnedReservation(visitor,saved.id);
+      assert.equal(visit.extensions.length,1);
+      assert.equal(visit.extensions[0].extra,4000);
+      assert.equal(api.reservationTotalMinor(visit),8000);
+    });
   } finally {
     await pool.query("drop schema " + schema + " cascade");
     await pool.end();
@@ -180,12 +305,15 @@ test("withdrawal is owner-only and respects both orderings of a team claim", {
     await pool.query("create temporary table module_form_requests(submission_id uuid primary key, status text, updated_at timestamptz)");
     const id = randomUUID();
     await pool.query("insert into module_form_submissions values ($1,$2)", [id, visitor.id]);
+    await pool.query("create temporary table module_team(max_user_id text primary key,granted_at timestamptz)");
+    await pool.query("create temporary table module_team_profiles(max_user_id text primary key,display_name text)");
+    await pool.query(read("modules/forms/drizzle/0193_module_request_events.sql").replace("CREATE TABLE","CREATE TEMPORARY TABLE"));
     await pool.query("insert into module_form_requests values ($1,'new',now())", [id]);
     for (const actor of [owner, other]) assert.equal(await api.withdrawFormRequest(actor, id), false);
     assert.equal(await api.withdrawFormRequest(visitor, id), true);
-    assert.equal(await api.changeFormRequestStatus(owner, id, "new", "in_progress"), false);
+    assert.equal(await api.updateRequest(owner,id,0,"take",form({})), "changed");
     await pool.query("update module_form_requests set status = 'new'");
-    assert.equal(await api.changeFormRequestStatus(owner, id, "new", "in_progress"), true);
+    assert.equal(await api.updateRequest(owner,id,0,"take",form({})), "updated");
     assert.equal(await api.withdrawFormRequest(visitor, id), false);
     assert.equal((await pool.query("select status from module_form_requests")).rows[0].status, "in_progress");
   } finally {

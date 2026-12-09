@@ -1,3 +1,4 @@
+import { deflateSync } from "node:zlib";
 import { compressedFont, fontGlyphs, fontLength } from "./font";
 
 const pageWidth = 595;
@@ -75,7 +76,7 @@ function unicodeMap(codes: ReadonlyMap<number, number>) {
 }
 
 /** Build a downloadable PDF with embedded Cyrillic glyphs and selectable text. */
-export function makeDocumentPdf(title: string, paragraphs: readonly string[]): Buffer {
+export function makeDocumentPdf(title: string, paragraphs: readonly string[], logo?:string|null): Buffer {
   const lines = [
     ...wrap(title, 21),
     { text: "", size: 12 },
@@ -83,8 +84,10 @@ export function makeDocumentPdf(title: string, paragraphs: readonly string[]): B
   ];
   const used = new Map<number, number>();
   const pages: string[] = [];
-  let content = "";
-  let y = pageHeight - margin;
+  const pixels=logo?.length===40960 ? Buffer.from(logo,"base64") : null;
+  const image=pixels?.length===160*64*3 ? pixels : null;
+  let content=image ? `q 120 0 0 48 ${margin} ${pageHeight-margin-48} cm /Logo Do Q\n` : "";
+  let y = pageHeight - margin - (image ? 72 : 0);
   for (const line of lines) {
     const height = line.size * 1.5;
     if (y - height < margin) {
@@ -125,10 +128,12 @@ export function makeDocumentPdf(title: string, paragraphs: readonly string[]): B
   const toUnicode = add(stream(unicodeMap(used)));
   const font = add(`<< /Type /Font /Subtype /Type0 /BaseFont ${fontName}
     /Encoding /Identity-H /DescendantFonts [${cidFont} 0 R] /ToUnicode ${toUnicode} 0 R >>`);
+  const logoId=image ? add(stream(deflateSync(image),
+    "/Type /XObject /Subtype /Image /Width 160 /Height 64 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode")) : null;
   const children = pages.map(page => {
     const contents = add(stream(page));
     return add(`<< /Type /Page /Parent ${pageTree} 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}]
-      /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${contents} 0 R >>`);
+      /Resources << ${logoId?`/XObject << /Logo ${logoId} 0 R >>`:""} /Font << /F1 ${font} 0 R >> >> /Contents ${contents} 0 R >>`);
   });
   objects[pageTree - 1] = Buffer.from(
     `<< /Type /Pages /Count ${children.length} /Kids [${children.map(id => `${id} 0 R`).join(" ")}] >>`,

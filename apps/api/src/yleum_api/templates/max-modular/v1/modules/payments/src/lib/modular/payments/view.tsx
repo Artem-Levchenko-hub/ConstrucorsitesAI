@@ -1,3 +1,5 @@
+import { pool } from "@/lib/db";
+import { staffCanWrite } from "@/lib/modular/access";
 import { ExportPayments } from "./export";
 import { Choices, Editor, LocalTime } from "@/lib/modular/controls";
 import Link from "next/link";
@@ -24,11 +26,13 @@ const methods = { cash: "наличные", terminal: "терминал", online
 const filters = [["unpaid", "К оплате"], ["paid", "Оплачено"], ["all", "Все"]] as const;
 const feedback: Record<string, string> = {
   paid: "Оплата записана.", already: "Оплата уже записана.", unavailable: "Не удалось записать оплату. Проверьте заказ или запись.",
-  "online-pending": "У клиента открыта онлайн-оплата. Дождитесь её статуса.",
+  "substitution-pending": "Сначала согласуйте замену в заказе.",
+  "online-pending": "Открыта онлайн-оплата. Сначала сверьте её с ЮKassa.",
 };
 
 export async function PaymentsSection({ actor, query, hasOrders, hasBookings, OnlineControl }:
   ModuleViewProps & PaymentSources & { OnlineControl?: ModuleTransactionControl }) {
+  const writable = await staffCanWrite(pool,actor,"payments");
   const sources = { hasOrders, hasBookings };
   const filter: PaymentFilter = filters.find(([value]) => value === query.filter)?.[0] ?? (actor.role === "admin" ? "all" : "unpaid");
   const target: PaymentTarget | undefined = typeof query.subject === "string" && (query.kind === "order" || query.kind === "booking")
@@ -52,8 +56,10 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
     const lines = receipts.map(row => [
       time.format(row.confirmed_at!), row.kind === "order" ? "Заказ" : "Запись", row.subject,
       methods[row.method!], (Number(row.amount)/100).toFixed(2).replace(".",","),
+      (Number(row.refunded)/100).toFixed(2).replace(".",","),
+      ((Number(row.amount)-Number(row.refunded))/100).toFixed(2).replace(".",","),
     ].join(";"));
-    return { csv:"\ufeffДата оплаты (Москва);Тип;Номер;Способ;Получено (руб.)\r\n"+lines.join("\r\n") };
+    return { csv:"\ufeffДата оплаты (Москва);Тип;Номер;Способ;Получено (руб.);Возвращено по этим платежам;Осталось\r\n"+lines.join("\r\n") };
   }
   const size = 25;
   const result = await listPayments(actor, sources, target ? "all" : filter, online, target, (page - 1) * size, size + 1, journal);
@@ -92,6 +98,9 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
       {(["cash","terminal","online"] as const).map(key => (key !== "online" || OnlineControl || Number(rows[0].online_total)>0) &&
         <p key={key} className={styles.summaryLine}><span>{methods[key]}</span><span>{rubles.format(Number(rows[0][`${key}_total`])/100)}</span></p>)}
       <small>Все страницы. Только подтверждённые поступления по доступным вам счетам, без вычета возвратов и комиссий.</small>
+      <p>Учтено возвратов по выбранным платежам · {rubles.format(Number(rows[0].refund_total)/100)}</p>
+      <p>После возвратов · <strong>{rubles.format((Number(rows[0].cash_total)+Number(rows[0].terminal_total)+Number(rows[0].online_total)-Number(rows[0].refund_total))/100)}</strong></p>
+      {OnlineControl && <small>Здесь видны возвраты, которые владелец сверил с ЮKassa в Yleum.</small>}
       {actor.role === "admin" && <ExportPayments load={exportReceipts} />}
     </section>}
     {status && <p role="status">{status}</p>}
@@ -100,7 +109,7 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
     <ul className={styles.list}>{rows.map(row => <li className={styles.item} key={`${row.kind}:${row.subject}`}>
       <header className={styles.itemHeader}><h3>{row.title}</h3>
         <WorkStatus tone={row.method ? "done" : row.online_pending ? "active" : "neutral"}>
-          {row.method ? "Оплачено" : row.online_pending ? "Ждём подтверждения" : "К оплате"}
+          {row.method ? Number(row.refunded)>0 ? row.refunded === row.amount ? "Возвращено" : "Частичный возврат" : "Оплачено" : row.online_pending ? "Ждём подтверждения" : "К оплате"}
         </WorkStatus>
       </header>
       {row.kind === "booking" && <small>Запись № {row.subject.slice(0,8)}</small>}
@@ -112,15 +121,21 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
             filter: actor.role === "customer" ? "mine" : row.completed ? "completed" : "schedule", focus: row.slot_id,
           })}>Открыть запись</Link>}
       <p className={styles.summaryLine}><span>{row.method ? methods[row.method] : "Сумма"}</span><strong>{rubles.format(Number(row.amount) / 100)}</strong></p>
+      {Number(row.refunded)>0 && <p>Возвращено {rubles.format(Number(row.refunded)/100)} · осталось оплачено {rubles.format((Number(row.amount)-Number(row.refunded))/100)}</p>}
       {row.confirmed_at && <LocalTime iso={row.confirmed_at.toISOString()} />}
       {row.method ? (row.method === "online" && actor.role === "customer" && OnlineControl
-        ? <OnlineControl actor={actor.id} kind={row.kind} subject={row.subject} paidOnline /> : null)
-        : actor.role === "customer" ? (OnlineControl
-          ? <OnlineControl actor={actor.id} kind={row.kind} subject={row.subject} />
+        ? <OnlineControl actor={actor.id} kind={row.kind} subject={row.subject} expectedAmount={row.amount} paidOnline /> : null)
+        : row.replacing ? <p>Сначала согласуйте замену в заказе. После этого появится итоговая сумма.</p> : actor.role === "customer" ? (OnlineControl
+          ? <OnlineControl actor={actor.id} kind={row.kind} key={row.subject+":"+row.amount+":"+row.pending_intent} subject={row.subject} expectedAmount={row.amount} pendingIntent={row.pending_intent} />
           : <p>Оплата при получении или визите</p>)
-          : row.online_pending ? <p>Дождитесь подтверждения онлайн-платежа.</p> : <form className={styles.form} action={submitPayment.bind(null, sources)}>
+          : row.online_pending ? <div>
+            <strong>Не принимайте оплату повторно</strong>
+            <p>Попросите клиента нажать «Проверить оплату» в этом счёте. Если статус не изменился, передайте номер владельцу проекта.</p>
+            <p>В Yleum откройте «Возвраты», найдите счёт и нажмите «Сверить с ЮKassa», затем «Обновить учёт» после подтверждения оплаты или отмены.</p>
+            <small style={{overflowWrap:"anywhere"}}>Номер счёта · {row.subject}<br/>Код операции · {row.pending_intent}</small>
+          </div> : !writable ? <p>Получение денег отмечает администратор или кассир с доступом к оплатам.</p> : <form className={styles.form} action={submitPayment.bind(null, sources)}>
             {target && <input name="focused" type="hidden" value="1" />}
-            <input name="subject" value={row.subject} type="hidden" /><input name="kind" value={row.kind} type="hidden" />
+            <input name="amount" type="hidden" value={row.amount} /><input name="subject" value={row.subject} type="hidden" /><input name="kind" value={row.kind} type="hidden" />
             <p>Отмечайте только полученные деньги. Эта кнопка не списывает средства с карты.</p>
             <Choices label="Как приняли оплату?" name="method" required options={[["cash","Наличными"],["terminal","Терминал"]]} />
             <button type="submit">Подтвердить получение {rubles.format(Number(row.amount) / 100)}</button>

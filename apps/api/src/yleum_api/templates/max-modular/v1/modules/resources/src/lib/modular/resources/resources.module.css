@@ -79,3 +79,33 @@
   margin: 10px 0;
   color: var(--ink);
 }
+
+.task, .day {
+  display: grid;
+  min-width: 0;
+  gap: .6rem;
+  padding-block: 1rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  overflow-wrap: anywhere;
+}
+.task textarea {
+  min-height: 6rem;
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+.week, .day header, .day a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+.week a, .day a {
+  min-height: 44px;
+  align-content: center;
+  color: var(--module-accent);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.day meter { width: 100%; height: .75rem; }

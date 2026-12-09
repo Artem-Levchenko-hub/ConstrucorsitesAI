@@ -154,8 +154,9 @@ def test_service_kind_is_additive_and_cart_rechecks_it_at_checkout():
     assert 'name="kind"' in files[root + "catalog/sale-fields.tsx"]
     assert "item.service" in files[root + "catalog/view.tsx"]
     cart = files[root + "cart/store.ts"]
-    assert cart.count("not (${serviceSql})") == 3
-    assert 'cartSql + " for update of item"' in cart
+    assert cart.count("${sellingSql}") == 4
+    assert "not (${serviceSql})" in files[root + "catalog/kind.ts"]
+    assert cart.index("order by item.id for update of item") < cart.index("const cart = quoteCart(")
     layout = files["src/app/layout.tsx"]
     assert 'existsSync(join(process.cwd(), "src/lib/modular/composition.json"))' in layout
     for script in ("inspector", "brief-narration"):

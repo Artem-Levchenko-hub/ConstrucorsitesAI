@@ -1,0 +1,13 @@
+.panel { margin-block: 16px; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--paper); font-variant-numeric: tabular-nums; }
+.head, .body { display: grid; gap: 6px; padding: 18px; }
+.head { background: var(--selection); color: var(--ink); }
+.head span, .body small { font-size: .82rem; }
+.head strong { font-size: clamp(1.7rem, 5vw, 2.45rem); letter-spacing: -.035em; overflow-wrap: anywhere; }
+.body small { color: var(--muted); }
+.body table { width: 100%; margin-bottom: 6px; border-collapse: collapse; table-layout: fixed; }
+.body th, .body td { overflow-wrap: anywhere; text-align: right; padding: 10px 0 10px 6px; border-bottom: 1px solid var(--line); }
+.body th:first-child { width: 42%; text-align: left; padding-left: 0; font-weight: 500; }
+.body thead th, .body td:last-child { color: var(--muted); font-weight: 400; }
+.body thead th { font-size: .8rem; }
+.body td:first-of-type { font-weight: 650; }
+.download { display: flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }

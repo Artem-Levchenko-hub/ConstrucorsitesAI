@@ -1,4 +1,6 @@
 import { Checkout } from "./checkout";
+import { pickupSchedule } from "./pickup";
+import { Operations, PromiseTime, QueueSettings, queueAccess } from "./queue";
 import { Editor, LocalTime } from "@/lib/modular/controls";
 import { ShoppingBag } from "lucide-react";
 import { randomUUID } from "node:crypto";
@@ -25,7 +27,7 @@ async function submitOrder(expectedActor: string, form: FormData) {
   if (!actor || actor.id !== expectedActor) return { message: "Учётная запись изменилась. Откройте корзину заново." };
   const result = await placeOrder(actor, form);
   if (typeof result !== "string") return { href: sectionHref(historySection, { order: result.id }) };
-  return { message: result === "quote-changed" ? cartFeedback[result] : "Проверьте состав корзины и данные заказа." };
+  return { message: cartFeedback[result] ?? "Проверьте состав корзины и данные заказа.", review: result === "quote-changed" };
 }
 
 async function cartAction(form: FormData) {
@@ -46,6 +48,7 @@ async function orderAction(form: FormData) {
   const actor = await resolveModuleActor();
   if (!actor) redirect("/");
   const status = await changeOrder(actor, form);
+  revalidatePath("/");
   const from = form.get("from") === "orders" ? "orders" : "cart";
   const filter = readOrderFilter(form.get("filter"), actor.role === "staff" ? "active" : "all");
   const order = form.has("focused") ? String(form.get("order")) : undefined;
@@ -78,21 +81,6 @@ export function CatalogCartButton({ item, quantity, detail }: { item: CatalogIte
 const orderStatus = { submitted: "Принят", ready: "Готов к выдаче", collected: "Выдан", cancelled: "Отменён" };
 
 
-function OrderAction({ order, from, cancel, filter, focused, back }: { back?: OrderPage; focused?: boolean; order: Order; from: "orders" | "cart"; cancel?: boolean; filter?: OrderFilter }) {
-  return <form className={styles.form} action={orderAction}>
-    <input type="hidden" name="order" value={order.id} />
-    <input type="hidden" name="status" value={order.status} />
-    <input type="hidden" name="from" value={from} />
-    {back && <><input type="hidden" name="page" value={back.page} /><input type="hidden" name="number" value={back.number} /></>}
-    {focused && <input type="hidden" name="focused" value="1" />}
-    {filter && <input type="hidden" name="filter" value={filter} />}
-    <button type="submit" name="intent" value={cancel ? "cancel" : "advance"}
-      className={cancel ? styles.secondaryAction : undefined}>
-      {cancel ? "Подтвердить отмену" : order.status === "submitted" ? "Готов к выдаче" : "Выдать заказ"}
-    </button>
-  </form>;
-}
-
 function needsPayment(order: Order) {
   return payments && order.status !== "cancelled" && Number(order.total_minor) > 0 && !order.paid;
 }
@@ -105,7 +93,8 @@ export async function ActiveOrders({ actor }: ModuleViewProps) {
     {orders.slice(0, 2).map(order => <Link key={order.id} prefetch={false}
       href={sectionHref(historySection, { order: order.id })}>
       <strong>{orderStatus[order.status]} · № {order.id.slice(0, 8)}</strong>
-      <span>{needsPayment(order) ? "К оплате" : order.paid ? "Оплачено" : "Сумма"} · {rubles.format(Number(order.total_minor) / 100)} →</span>
+      {order.proposal?.state === "pending" && <strong>Нужно согласовать замену</strong>}
+      <span>{order.proposal?.state==="pending" ? "Сейчас" : needsPayment(order) ? "К оплате" : order.paid ? "Оплачено" : "Сумма"} · {rubles.format(Number(order.total_minor) / 100)} →</span>
     </Link>)}
     {orders.length > 2 && <Link href={sectionHref(historySection)} prefetch={false}>Все заказы</Link>}
   </section>;
@@ -128,14 +117,15 @@ function orderPage(rawPage: unknown, rawNumber: unknown) {
 type OrderPage = ReturnType<typeof orderPage>;
 
 const commonFilters = [["all", "Все"], ["active", "В работе"], ["collected", "Завершённые"], ["cancelled", "Отменённые"]] as const;
-const staffFilters = [["active", "Очередь"], ["submitted", "Приняты"], ["ready", "К выдаче"], ["closed", "Завершённые"]] as const;
+const staffFilters = [["active", "Очередь"], ["mine", "Мои"], ["overdue", "Просрочены"], ["submitted", "Приняты"], ["ready", "К выдаче"], ["closed", "Завершённые"], ["cancelled", "Отменённые"], ["collected", "Выданные"], ["all", "Все"]] as const;
 
 export async function OrderArchive({ actor, query, from, focused, Notification }: ModuleViewProps & {
   from: "orders" | "cart"; focused?: string; Notification?: ModuleTransactionControl;
 }) {
   if (focused !== undefined) return <OrderList focused orders={await listOrders(actor, "all", focused)}
-    actor={actor} from={from} Notification={Notification} />;
-  const staff = actor.role === "staff";
+    actor={actor} from={from} Notification={Notification} open={query.replace === "1"}
+    search={typeof query.replacement === "string" ? query.replacement.slice(0,120) : ""} />;
+  const staff = actor.role !== "customer";
   const options: ReadonlyArray<readonly [OrderFilter, string]> = staff ? staffFilters : commonFilters;
   const requested = readOrderFilter(query.filter, staff ? "active" : "all");
   const filter = options.some(([value]) => value === requested) ? requested : options[0][0];
@@ -147,7 +137,14 @@ export async function OrderArchive({ actor, query, from, focused, Notification }
     { offset: (page - 1) * orderPageSize, number }) : [];
   const url = (n: number) => sectionHref(from, { filter, number, page: String(n) });
   return <>
-    {!number && <WorkflowFilters section={from} parameter="filter" current={filter} options={options} label="Статус заказа" />}
+    <QueueSettings actor={actor} from={from}/>
+    {!number && <div className={styles.orderTabs}>
+      <WorkflowFilters section={from} parameter="filter" current={filter}
+        options={staff ? options.filter(([key])=>["active","mine","ready"].includes(key)) : options} label="Статус заказа" />
+      {staff && <Editor key={filter} label={["active","mine","ready"].includes(filter) ? "Фильтры" : options.find(([key])=>key===filter)![1]} title="Какие заказы показать">
+        <WorkflowFilters section={from} parameter="filter" current={filter} options={options} label="Все статусы заказа" />
+      </Editor>}
+    </div>}
     <form className={styles.orderSearch} method="get" action="/" role="search" aria-label="Поиск заказов">
       <input type="hidden" name="section" value={from} />
       <input type="hidden" name="filter" value={filter} />
@@ -168,19 +165,22 @@ export async function OrderArchive({ actor, query, from, focused, Notification }
   </>;
 }
 
-function OrderList({ orders, actor, from, filter, Notification, focused, back }: {
+async function OrderList({ orders, actor, from, filter, Notification, focused, back, search="", open }: {
+  search?:string; open?:boolean;
   back?: OrderPage;
   focused?: boolean;
   orders: Order[]; actor: ModuleActor; from: "orders" | "cart"; filter?: OrderFilter; Notification?: ModuleTransactionControl;
 }) {
   if (!orders.length) return <p className={styles.empty}>{focused ? "Заказ недоступен." : filter === "active" ? "Нет заказов в работе."
     : filter && filter !== "all" ? "В этом разделе пока нет заказов." : "Заказов пока нет."}</p>;
+  const access = await queueAccess(actor,orders.some(o=>o.status==="submitted" || o.status==="ready"));
   return <ul className={styles.list}>{orders.map(order => <li key={order.id} className={styles.item}>
     <header className={styles.itemHeader}>
       <div><h3>Заказ № {order.id.slice(0, 8)}</h3><LocalTime iso={order.created_at.toISOString()} /></div>
       <WorkStatus tone={order.status === "ready" ? "done" : order.status === "submitted" ? "active" : "neutral"}>{orderStatus[order.status]}</WorkStatus>
     </header>
-    {order.status === "submitted" && <p className={styles.nextAction}>{actor.role === "customer"
+    <PromiseTime order={order} customer={actor.role==="customer"}/>
+    {order.status === "submitted" && order.proposal?.state!=="pending" && <p className={styles.nextAction}>{actor.role === "customer"
       ? "Заказ принят. Здесь появится отметка, когда его можно забрать."
       : "Соберите заказ и отметьте его готовым к выдаче."}</p>}
     {order.status === "ready" && <p className={styles.nextAction}>{actor.role === "customer"
@@ -193,16 +193,19 @@ function OrderList({ orders, actor, from, filter, Notification, focused, back }:
     {actor.role === "customer" && order.status === "collected" && <form className={styles.form} action={cartAction}>
       <button type="submit" name="repeat" value={order.id} className={styles.secondaryAction}>Снова добавить в корзину</button>
     </form>}
-    {(needsPayment(order) || order.paid) && <div className={commerce.payment}>
+    {order.proposal?.state!=="pending" && (needsPayment(order) || order.paid) && <div className={commerce.payment}>
       <OrderPayment order={order} customer={actor.role === "customer"} />
     </div>}
-    {actor.role !== "customer" && (order.status === "submitted" || (order.status === "ready" && !needsPayment(order))) &&
-      <OrderAction back={back} focused={focused} order={order} from={from} filter={filter} />}
-    {!order.paid && (order.status === "submitted" || (order.status === "ready" && actor.role !== "customer")) &&
-      <Editor label="Отменить заказ" title={`Отменить заказ № ${order.id.slice(0, 8)}?`}>
-        <p>Товары из заказа снова появятся в наличии.</p>
-        <OrderAction back={back} focused={focused} order={order} from={from} filter={filter} cancel />
-      </Editor>}
+    <Operations actor={actor} access={access} order={order} from={from} action={orderAction}
+      needsPayment={needsPayment(order)} focused={focused} search={search} open={open} fields={<>
+        <input type="hidden" name="order" value={order.id}/>
+        <input type="hidden" name="revision" value={order.revision}/>
+        <input type="hidden" name="status" value={order.status}/>
+        <input type="hidden" name="from" value={from}/>
+        {back && <><input type="hidden" name="page" value={back.page}/><input type="hidden" name="number" value={back.number}/></>}
+        {focused && <input type="hidden" name="focused" value="1"/>}
+        {filter && <input type="hidden" name="filter" value={filter}/>}
+      </>}/>
     {actor.role === "customer" && order.status !== "cancelled" && Notification &&
       <Notification actor={actor.id} kind="order" subject={order.id} />}
   </li>)}</ul>;
@@ -210,6 +213,24 @@ function OrderList({ orders, actor, from, filter, Notification, focused, back }:
 
 const orderFeedback: Record<string, string> = {
   updated: "Статус заказа обновлён.",
+  assigned: "Исполнитель назначен.",
+  released: "Заказ снова в общей очереди.",
+  taken: "Заказ уже взял другой участник. Проверьте исполнителя.",
+  stale: "Заказ изменился. Проверьте обновлённые данные.",
+  "read-only": "У вас доступ только к просмотру заказов.",
+  "reason-required": "Напишите покупателю причину отмены.",
+  "confirm-required": "Подтвердите передачу заказа покупателю.",
+  "awaiting-choice": "Сначала согласуйте замену.",
+  proposed: "Предложение появилось в заказе покупателя.",
+  accepted: "Замена согласована. Состав и сумма обновлены.",
+  declined: "Предложение отклонено. Состав заказа сохранён.",
+  withdrawn: "Предложение отозвано. Состав заказа сохранён.",
+  "replacement-unavailable": "Цена или наличие не позволяют сделать эту замену. Исходный заказ сохранён.",
+  "pickup-saved": "Условия выдачи сохранены.",
+  "pickup-opened": "Время открыто. Новые заказы принимаются по интервалам.",
+  "pickup-closed": "Приём на это время закрыт. Принятые заказы сохранены.",
+  "invalid-time": "Проверьте дату и параметры выдачи.",
+  "window-conflict": "Выберите будущее время без пересечений. Можно открыть до 500 интервалов.",
   cancelled: "Заказ отменён. Товары вернулись в наличие.",
   "payment-recorded": "По заказу уже принята оплата. Обратитесь к администратору.",
   "online-pending": "Дождитесь результата онлайн-оплаты, затем проверьте заказ.",
@@ -225,6 +246,7 @@ export function OrderFeedback({ status }: { status: ModuleViewProps["query"][str
 
 const cartFeedback: Record<string, string> = {
   placed: "Заказ принят.",
+  "slot-gone": "Условия выдачи изменились или время занято. Выберите доступное время. Корзина сохранена.",
   changed: "Корзина обновлена.",
   repeated: "Позиции добавлены. Проверьте корзину и подтвердите новый заказ.",
   "repeat-changed": "Название или цена изменились. Проверьте актуальные позиции и сумму перед заказом.",
@@ -262,6 +284,7 @@ export async function CartSection({ actor, query, hasOrderHistory, hasPayments, 
         </header>
         {(!line.visible || line.in_stock < line.quantity) && <p className={styles.lineWarning}>
           {line.visible && line.in_stock > 0 ? `Доступно ${line.in_stock} шт. Уменьшите количество.` : "Позиция недоступна. Уберите её из корзины."}
+          {" "}<Link prefetch={false} href={sectionHref("catalog",{item:line.id})}>Посмотреть другие варианты</Link>
         </p>}
         <form className={`${styles.form} ${styles.quantityForm}`} action={cartAction}>
           <input type="hidden" name="item" value={line.id} />
@@ -274,7 +297,8 @@ export async function CartSection({ actor, query, hasOrderHistory, hasPayments, 
           <button type="submit" name="quantity" value="remove" className={styles.secondaryAction}>Убрать</button>
         </form>
       </li>)}</ul>
-      <Checkout request={randomUUID()} quote={cart.quote} available={cart.available} amount={cart.amount}
+      <Checkout key={actor.id} owner={actor.id} names={Object.fromEntries(cart.lines.map(line=>[line.id,line.name]))} prices={Object.fromEntries(cart.lines.map(line=>[line.id,line.price_minor]))}
+        schedule={await pickupSchedule(false)} request={randomUUID()} quote={cart.quote} available={cart.available} amount={cart.amount}
         cafe={cafe} hasPayments={Boolean(hasPayments)} fallbackAction={cartAction} submitAction={submitOrder.bind(null, actor.id)} />
     </> : <div className={styles.empty}>
       <ShoppingBag aria-hidden="true" /><strong>Корзина пока пуста</strong>

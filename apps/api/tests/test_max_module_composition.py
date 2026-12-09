@@ -173,20 +173,34 @@ def test_module_package_combines_real_files_without_writing_unselected_modules()
     assert 'customerTitle="Меню" page={props.catalogPage}' in views
     assert "hasOrderHistory" in views
     assert "hasOrders hasBookings loadInventory={catalogTotals}" in views
-    assert {name for name in package.files if name.startswith("drizzle/01")} == {
+    module_sql = {n for n in package.files if n.startswith("drizzle/") and "_module_" in n}
+    assert module_sql == {
         "drizzle/0100_module_team.sql",
-        "drizzle/0170_module_team_profiles.sql",
         "drizzle/0110_module_catalog.sql",
         "drizzle/0120_module_cart.sql",
         "drizzle/0121_module_order_cancellations.sql",
         "drizzle/0140_module_booking.sql",
         "drizzle/0160_module_cafe_details.sql",
         "drizzle/0161_module_booking_guests.sql",
-        "drizzle/0171_module_booking_closures.sql",
         "drizzle/0162_module_pickup_notes.sql",
         "drizzle/0163_module_cafe_profile.sql",
         "drizzle/0164_module_stock_access.sql",
         "drizzle/0169_module_catalog_kind.sql",
+        "drizzle/0170_module_team_profiles.sql",
+        "drizzle/0171_module_booking_closures.sql",
+        "drizzle/0172_module_booking_waitlist.sql",
+        "drizzle/0173_module_booking_offers.sql",
+        "drizzle/0174_module_booking_absences.sql",
+        "drizzle/0176_module_pickup_windows.sql",
+        "drizzle/0177_module_order_fulfillment.sql",
+        "drizzle/0178_module_order_substitutions.sql",
+        "drizzle/0179_module_pickup_policy.sql",
+        "drizzle/0180_module_catalog_display.sql",
+        "drizzle/0181_module_catalog_extras.sql",
+        "drizzle/0183_module_team_invites.sql",
+        "drizzle/0184_module_team_log.sql",
+        "drizzle/0185_module_staff_limits.sql",
+        "drizzle/0201_module_customer_notes.sql",
     }
     booking = assemble_module_sources(
         project, config, ModuleComposition(preset="beauty", modules=["booking"])

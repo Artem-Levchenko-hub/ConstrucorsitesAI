@@ -195,3 +195,27 @@ output.interval { margin-block: 14px; padding: 14px; background: var(--paper); b
 .week button[aria-pressed="true"] { background: var(--module-accent); color: var(--module-on-accent, white); }
 .week button:disabled { cursor: default; opacity: 1; }
 .exception { padding: 10px 12px; border-left: 3px solid var(--module-accent); background: var(--paper); }
+
+.tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
+.requests { display: grid; min-width: 0; gap: 14px; margin-block: 12px; }
+.request, .proposal {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.request { padding-block: 14px; border-block-start: 1px solid var(--line); }
+.request > * { min-width: 0; }
+.request > span:first-child { justify-self: start; }
+.request h3, .proposal h4, .proposal p { margin: 0; }
+.request small { color: var(--muted); }
+.proposal {
+  margin-block: 10px 4px;
+  padding: 14px;
+  border-inline-start: 3px solid var(--module-accent);
+  background: var(--paper);
+  color: var(--ink);
+}
+.proposal button { width: 100%; }
+.proposal form + form { margin-top: 2px; }

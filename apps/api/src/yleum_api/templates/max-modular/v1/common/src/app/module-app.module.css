@@ -698,3 +698,12 @@
 
 .orderSearch { display: flex; align-items: stretch; gap: 8px; }
 .orderSearch input { min-width: 0; flex: 1; min-height: 44px; padding: 10px 12px; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--paper); }
+
+.orderTabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block: 14px; }
+.orderTabs > nav { margin: 0; display: flex; flex: 0 1 auto; width: auto; }
+.main .orderSearch { margin-bottom: 16px; }
+.clientEvent { display: grid; gap: 4px; padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.clientEvent small { color: var(--muted); }
+.clientEvent:hover strong { text-decoration: underline; }
+.section .historyTitle { margin: 20px 0 8px; font-size: 1.05rem; font-weight: 650; }
+.orderTabs > nav a { padding-inline: 10px; }

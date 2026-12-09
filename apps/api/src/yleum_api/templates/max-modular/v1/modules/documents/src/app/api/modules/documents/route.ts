@@ -23,7 +23,12 @@ export async function GET(request: Request) {
   const quote = (entry.quoteLines ?? []).map(line =>
     `${line.label} — ${line.quantity.toLocaleString("ru-RU")} по ${price(line.unitMinor)} = ${price(line.totalMinor)}`);
   const paragraphs = [
-    `Дата: ${date}`, "",
+    ...(entry.issuer?[entry.issuer,""]:[]),
+    `Документ № ${entry.id.slice(0,8)} · версия формы ${entry.version}`,
+    `Дата: ${date} (UTC)`,
+    ...(entry.expires?["Стоимость действует до "+entry.expires.toLocaleString("ru-RU",{timeZone:"UTC"})+" UTC"]:[]),
+    ...(entry.confirmed?["Стоимость подтверждена "+entry.confirmed.toLocaleString("ru-RU",{timeZone:"UTC"})+" UTC"]:[]),
+    "",
     ...entry.answers.map(({ label, value }) => `${label}: ${value}`),
     ...(quote.length ? ["", "Состав расчёта", ...quote] : []),
     ...(total ? ["", total] : []),
@@ -35,7 +40,7 @@ export async function GET(request: Request) {
     );
     if (result.rows[0]?.answer) paragraphs.push("", "Результат ИИ", result.rows[0].answer);
   }
-  const pdf = makeDocumentPdf(entry.title, paragraphs);
+  const pdf = makeDocumentPdf(entry.title, paragraphs, entry.logo);
   return new Response(new Uint8Array(pdf), { headers: {
     "Content-Type": "application/pdf",
     "Content-Disposition": `attachment; filename="yleum-${entry.id}.pdf"`,

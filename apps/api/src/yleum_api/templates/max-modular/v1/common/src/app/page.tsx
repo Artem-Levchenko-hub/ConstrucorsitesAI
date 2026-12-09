@@ -13,6 +13,8 @@ import interfaceSource from "@/lib/modular/interface.json";
 import { activeSection, appNavigation, sectionHref, type Destination, type Section } from "@/lib/modular/navigation";
 import installed from "@/lib/modular/composition.json";
 import { CafePlace } from "@/lib/modular/cafe-place";
+import { IncomingInvite, JoinForm } from "@/lib/modular/invitations";
+import { ClientLink, Clients } from "@/lib/modular/clients";
 import { ModuleTeam } from "@/lib/modular/team";
 import { CafeTasks, ModuleViews } from "@/lib/modular/views";
 import { resolveAppearance } from "@/lib/modular/appearance";
@@ -215,10 +217,11 @@ export default async function ModuleAppPage({ searchParams }: Props) {
       <header className={styles.brand}>
         <Link href="/" prefetch={false}>{cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{config.app_name}</Link>
         {actor.id === "preview" ? <span>{roleLabel[actor.role]}</span> :
-          <MemberProfile id={actor.id} role={actor.role === "customer" ? "Клиент" : roleLabel[actor.role]} />}
+          <MemberProfile id={actor.id} role={actor.role === "customer" ? "Клиент" : roleLabel[actor.role]}>{actor.role === "customer" && <JoinForm/>}</MemberProfile>}
       </header>
       <AppNavigation entries={tabs} active={section === landing ? "home" : section} />
       <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>
+        {actor.role === "customer" && <IncomingInvite/>}
         {salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading}>
           <h1>{screen?.title || (sheet === "catalog" ? "Услуги" : "Запись")}</h1>
           {screen?.description && <p>{screen.description}</p>}
@@ -230,7 +233,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
         {section === "home" && salonOverview ? <div className={styles.homeLayout}>
           <div className={styles.serviceHeading}><h1>Сегодня</h1></div>
           <ModuleViews actor={actor} section="booking" query={{ compact: "home" }} />
-          {entries.some(item => item.id === "analytics") && <ModuleViews actor={actor} section="analytics" query={query} />}
+          {entries.some(item => item.id === "analytics") && <ModuleViews actor={actor} section="analytics" query={{compact:"home"}} />}
         </div> : section === "home" && taskHome ? <CafeHome actor={actor} query={query} entries={entries} design={design} />
           : section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} preset={installed.composition.preset} design={design} />
           : section === "catalog" ? <ModuleViews actor={actor} query={query} section={section} catalogPage={sheet ? {} : screen ?? {}} />
@@ -239,7 +242,8 @@ export default async function ModuleAppPage({ searchParams }: Props) {
               <h1 className={styles.workTitle}>{screen.title ?? entry?.label}</h1>
               {screen.description && <p>{screen.description}</p>}
             </header> : <h1 className={styles.srOnly}>{entry?.label}</h1>}
-            {section === "team" ? <ModuleTeam actor={actor} status={query.team} page={query.page} />
+            {section === "team" && actor.role==="admin" && query.clients!=="1" && <ClientLink />}
+            {section === "team" && query.clients==="1" ? <Clients actor={actor} query={query}/> : section === "team" ? <ModuleTeam actor={actor} status={query.team} page={query.page} />
               : <ModuleViews actor={actor} query={query} section={section} />}
           </>}
       </main>

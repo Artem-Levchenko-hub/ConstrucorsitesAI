@@ -15,7 +15,7 @@ type List = { connected: boolean; more: boolean; items: { id: string; created: s
 type Refund = { id: string; amount: number; status: string; receipt: string | null };
 type Line = { name: string; price: number; count: number };
 type Payment = {
-  number: string; shop: string; version: string; test: boolean; status: string;
+  can_sync?: boolean; number: string; shop: string; version: string; test: boolean; status: string;
   total: number; returned: number; blocked: string; receipt: string | null;
   fiscal: boolean; lines: Line[]; refunds: Refund[];
 };
@@ -55,6 +55,7 @@ function Form({ pay, url, reload }: { pay: Payment; url: string; reload: () => v
   });
   if (send.isSuccess || send.isError) return <div role="status" className={s.stack}>
     {send.data ? <Result item={send.data} /> : <p>{send.error instanceof Error && "status" in send.error && send.error.status ? describeApiError(send.error) : "Нет подтверждения от ЮKassa. Сначала сверьте статус платежа."}</p>}
+    <p>После подтверждения обновите статус и нажмите «Обновить учёт», чтобы возврат появился в приложении.</p>
     <Button onClick={reload}>Обновить статус</Button>
   </div>;
   if (pay.blocked) return <p role="status">{pay.blocked}</p>;
@@ -94,6 +95,20 @@ function Form({ pay, url, reload }: { pay: Payment; url: string; reload: () => v
   </form>;
 }
 
+function SyncReturns({ url }: { url: string }) {
+  const sync = useMutation({
+    retry: false,
+    mutationFn: () => apiFetch<{ count: number; status: string }>(url + "/sync", { method: "POST", json: {}, timeoutMs: 65_000 }),
+  });
+  return <section className={s.setup}>
+    <h3>Обновить статус в приложении</h3>
+    <p>Перенесём подтверждённую оплату или отмену и все возвраты в опубликованное приложение. Деньги не списываются и не возвращаются.</p>
+    <Button disabled={sync.isPending} onClick={() => sync.mutate()}>{sync.isPending ? "Сверяем…" : "Обновить учёт"}</Button>
+    {sync.data && <p role="status">{sync.data.status === "canceled" ? "Отмена подтверждена." : "Оплата подтверждена."} Учтено возвратов · {sync.data.count}. Обновите журнал в приложении.</p>}
+    {sync.error && <p role="alert">{describeApiError(sync.error)}</p>}
+  </section>;
+}
+
 function Details({ url, back }: { url: string; back: () => void }) {
   const query = useQuery({ queryKey: ["owner-refund", url], gcTime: 0, retry: false, refetchOnWindowFocus: false,
     queryFn: ({ signal }) => apiFetch<Payment>(url, { signal, cache: "no-store", timeoutMs: 60_000 }) });
@@ -112,6 +127,7 @@ function Details({ url, back }: { url: string; back: () => void }) {
       </dl>
       {pay.receipt && <p>{receiptLabels[pay.receipt]}</p>}
       {pay.refunds.map(item => <Result key={item.id} item={item}/>)}
+      {pay.can_sync && <SyncReturns key={pay.version} url={url} />}
       <Form key={query.dataUpdatedAt} pay={pay} url={url} reload={reload} />
     </>}
   </div>;
@@ -129,7 +145,7 @@ export function MaxModuleRefunds({ project }: { project: string }) {
   return <section className={s.panel} aria-label="Возвраты ЮKassa">
     {selected ? <Details url={root + "/" + selected} back={() => setSelected("")}/> : <>
       <h2>Возвраты</h2>
-      <p>Вернуть деньги может только владелец проекта.</p>
+      <p>Только владелец проекта может вернуть деньги. Если оплата зависла, найдите счёт, сверьте статус с ЮKassa и нажмите «Обновить учёт», когда платёж подтвердится или отменится.</p>
       {list.data?.connected === false && <div className={s.setup}>
         <h3>Подключите магазин ЮKassa</h3>
         <p>Откройте подключения, выберите ЮKassa и укажите магазин. Для возврата по старому платежу нужен тот же магазин, который принял оплату.</p>
@@ -137,8 +153,8 @@ export function MaxModuleRefunds({ project }: { project: string }) {
       </div>}
       {canSearch && <>
       <form className={s.search} onSubmit={e => { e.preventDefault(); setNumber(search.trim()); setPage(0); }}>
-        <label className={s.searchLabel} htmlFor="refund-search">ID платежа, заказа или записи</label>
-        <input id="refund-search" name="number" aria-label="ID платежа, заказа или записи" placeholder="Введите номер" value={search} onChange={e => setSearch(e.target.value)} maxLength={128}/>
+        <label className={s.searchLabel} htmlFor="refund-search">Номер платежа, заказа, записи или код операции</label>
+        <input id="refund-search" name="number" aria-label="Номер платежа, заказа, записи или код операции" placeholder="Введите номер" value={search} onChange={e => setSearch(e.target.value)} maxLength={128}/>
         <Button variant="outline" type="submit"><Search size={16}/>Найти</Button>
       </form>
       {number && <Button variant="outline" onClick={() => { setSearch(""); setNumber(""); setPage(0); }}>Все платежи</Button>}
@@ -147,7 +163,7 @@ export function MaxModuleRefunds({ project }: { project: string }) {
         list.data.items.length ? <div>{list.data.items.map(item => <button key={item.id} className={s.payment} onClick={() => setSelected(item.id)}>
           <span>{item.purchase && <><strong>{item.purchase.kind === "booking" ? "Запись" : "Заказ"} · {amount(item.purchase.amount)}</strong><small>{item.purchase.subject}</small></>}
             {date.format(new Date(item.created))}<small>ЮKassa · {item.number}</small></span><ChevronRight size={18}/></button>)}</div>
-        : !canSearch ? null : <p className={s.empty}>{number ? "Платёж не найден. Проверьте номер и проект." : "Платежей пока нет. Здесь появятся платежи по заказам и записям этого приложения."}</p>}
+        : !canSearch ? null : <p className={s.empty}>{number ? "Платёж не найден. Для старого счёта введите код операции из журнала или полный ID платежа ЮKassa. Если деньги списаны, сверьте операцию в магазине. Не просите платить повторно." : "Платежей пока нет. Здесь появятся платежи по заказам и записям этого приложения."}</p>}
       <div className={s.bar}>
         {page > 0 && <Button variant="outline" onClick={() => setPage(page - 1)}>Предыдущие</Button>}
         {list.data?.more && <Button variant="outline" onClick={() => setPage(page + 1)}>Следующие</Button>}

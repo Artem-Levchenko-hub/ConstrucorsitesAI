@@ -276,7 +276,8 @@ async def _rpc(
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     limit = (
         MAX_MODULE_AI_RESULT_RPC_BYTES
-        if payload.get("op") == "module-ai-complete" else MAX_REQUEST_BYTES
+        if payload.get("op") in ("module-ai-complete", "module-assistant-complete")
+        else MAX_REQUEST_BYTES
     )
     if len(body) > limit:
         raise _error("invalid_request")

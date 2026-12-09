@@ -134,6 +134,7 @@ async def test_only_project_owner_can_read_and_dispatch(client, sale):
     app.dependency_overrides[get_current_user] = lambda: other
     for url in (root, path):
         assert (await client.get(url)).status_code == 404
+    assert (await client.post(path + "/sync")).status_code == 404
     payload = dict(version="a" * 64, amount=1)
     assert (await client.post(path, json=payload)).status_code == 404
     app.dependency_overrides.pop(get_current_user)
@@ -274,6 +275,8 @@ async def test_purchase_lookup_never_leaks_redirect(client, sale, db_session):
         listing.json()["items"][0]["purchase"]["subject"] == subject
         and "private" not in listing.text
     )
+    short = await client.get(root + "?number=" + subject[:8].upper())
+    assert short.json()["items"] == listing.json()["items"]
     assert (await client.get(path)).json()["blocked"]
     payment["amount"] = money(1)
     assert (await client.get(path)).status_code == 409
@@ -290,3 +293,153 @@ async def test_disconnected_shop_offers_setup_but_preserves_history(client, sale
     assert data["connected"] is False and len(data["items"]) == 1
     assert (await client.get(path)).status_code == 409
     assert not state["calls"]
+
+
+async def test_sync_confirmed_returns_without_new_provider_writes(client, sale, monkeypatch):
+    _, path, state, _ = sale
+    prepare = AsyncMock(return_value=object())
+    rpc = AsyncMock(return_value={"count": 1})
+    monkeypatch.setattr(refunds.max_management, "_prepare", prepare)
+    monkeypatch.setattr(refunds.max_management, "_rpc", rpc)
+    initial = (await client.get(path)).json()
+    response = await client.post(path, json={"version": initial["version"], "amount": 10000})
+    assert response.status_code == 200
+    assert (await client.post(path + "/sync")).status_code >= 400
+    rpc.assert_not_called()
+    state["history"][0].update(status="succeeded", created_at="2026-12-01T04:05:06Z")
+    state["payment"]["refunded_amount"] = money(10000)
+    for _ in range(2):
+        result = await client.post(path + "/sync")
+        assert result.status_code == 200, result.text
+        assert result.json()["count"] == 1
+    assert len(state["writes"]) == 1
+    assert rpc.await_count == 2
+    payload = rpc.await_args.args[-1]
+    assert payload["op"] == "module-refund-sync"
+    assert payload["intent"] == state["payment"]["metadata"]["module_intent"]
+    assert payload["refunds"] == [
+        {
+            "id": state["history"][0]["id"],
+            "amount": 10000,
+            "created": "2026-12-01T04:05:06+00:00",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("status", "paid", "allowed"),
+    [
+        ("pending", False, False),
+        ("waiting_for_capture", True, False),
+        ("succeeded", False, False),
+        ("canceled", True, False),
+        ("canceled", False, True),
+        ("succeeded", True, True),
+    ],
+)
+async def test_sync_original_payment_requires_final_shop_state(
+    client, sale, monkeypatch, status, paid, allowed
+):
+    root, path, state, _ = sale
+    payment = state["payment"]
+    payment.update(status=status, paid=paid)
+    intent = payment["metadata"]["module_intent"]
+    assert (await client.get(root + "?number=" + intent)).json()["items"][0]["number"] == payment[
+        "id"
+    ]
+    rpc = AsyncMock(return_value={"count": 0})
+    monkeypatch.setattr(refunds.max_management, "_prepare", AsyncMock(return_value=object()))
+    monkeypatch.setattr(refunds.max_management, "_rpc", rpc)
+    assert (await client.get(path)).json()["can_sync"] is allowed
+    result = await client.post(path + "/sync")
+    assert result.status_code == (200 if allowed else 409), result.text
+    if allowed:
+        payload = rpc.await_args.args[-1]
+        assert payload["intent"] == intent
+        assert payload["settlement"] == {"state": status, "captured": None, "purchase": None}
+        assert payload["refunds"] == []
+    else:
+        rpc.assert_not_called()
+    assert not state["writes"]
+
+
+async def test_legacy_publication_refuses_unsupported_sync_without_payment_retry(
+    client, sale, monkeypatch
+):
+    _, path, state, _ = sale
+    rpc = AsyncMock(side_effect=refunds.invalid())
+    monkeypatch.setattr(refunds.max_management, "_prepare", AsyncMock(return_value=object()))
+    monkeypatch.setattr(refunds.max_management, "_rpc", rpc)
+    result = await client.post(path + "/sync")
+    assert result.status_code == 409
+    rpc.assert_awaited_once()
+    assert not state["writes"]
+
+
+@pytest.mark.parametrize("paid", [True, None])
+def test_unconfirmed_cancellation_cannot_release_an_online_payment(paid):
+    from yleum_api.core.errors import ApiError
+    from yleum_api.routers import integration_runtime as runtime
+
+    context = runtime.RuntimeContext(uuid4(), 301, same_origin=True)
+    claim = runtime.ModulePaymentClaim(id=uuid4(), amount="500", state="pending")
+    payment = dict(
+        id=str(uuid4()),
+        status="canceled",
+        paid=paid,
+        amount=money(500),
+        metadata=dict(
+            omnia_project_id=str(context.project_id), max_user_id="301", module_intent=str(claim.id)
+        ),
+    )
+    with pytest.raises(ApiError):
+        runtime._validate_module_payment(payment, context, claim)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("legacy", [True, False])
+async def test_reserve_keeps_legacy_shape_and_rejects_changed_quote_before_charge(
+    monkeypatch, legacy
+):
+    from types import SimpleNamespace
+
+    from yleum_api.core.errors import ApiError
+    from yleum_api.routers import integration_runtime as runtime
+
+    context = runtime.RuntimeContext(uuid4(), 301, same_origin=True)
+    subject = uuid4()
+    quote = {} if legacy else {"expected_amount": "12000", "pending_intent": None}
+    payload = runtime.ModuleTransactionRequest(
+        action="payment-start", kind="order", subject=subject, **quote
+    )
+    owner = uuid4()
+    target = object()
+    monkeypatch.setattr(runtime, "_runtime_context", AsyncMock(return_value=context))
+    monkeypatch.setattr(
+        runtime, "_module_target", AsyncMock(return_value=(SimpleNamespace(owner_id=owner), target))
+    )
+    monkeypatch.setattr(
+        runtime,
+        "_connections",
+        AsyncMock(return_value={"yookassa": SimpleNamespace(id=uuid4(), public_config={})}),
+    )
+    rpc = AsyncMock(return_value={"id": str(uuid4()), "state": "succeeded", "amount": "13000"})
+    dispatch = AsyncMock()
+    monkeypatch.setattr(runtime.max_management, "_rpc", rpc)
+    monkeypatch.setattr(runtime.integration_operations, "execute_once", dispatch)
+    session = SimpleNamespace(scalar=AsyncMock(return_value={}))
+    call = runtime.module_transaction(context.project_id, payload, session, None)
+    if legacy:
+        assert await call == {"status": "succeeded"}
+    else:
+        with pytest.raises(ApiError) as error:
+            await call
+        assert error.value.code == "conflict"
+    assert rpc.await_args.args[-1] == {
+        "op": "module-payment-reserve",
+        "actor": "301",
+        "kind": "order",
+        "subject": str(subject),
+        **quote,
+    }
+    dispatch.assert_not_awaited()

@@ -10,7 +10,7 @@ export type ModuleViewProps = {
   query: Record<string, string | string[] | undefined>;
 };
 
-export type ModuleTransactionProps = { actor: string; kind: "order" | "booking"; subject: string; paidOnline?: boolean };
+export type ModuleTransactionProps = { actor: string; kind: "order" | "booking"; subject: string; paidOnline?: boolean; expectedAmount?: string; pendingIntent?: string | null };
 export type ModuleTransactionControl = ComponentType<ModuleTransactionProps>;
 
 export async function resolveModuleActor(): Promise<ModuleActor | null> {

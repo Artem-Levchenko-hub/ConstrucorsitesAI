@@ -17,6 +17,9 @@ export async function DocumentsSection({ actor, query }: ModuleViewProps) {
     </div> : <ul className={styles.list}>
       {archive.entries.map(entry => <li className={styles.item} key={entry.id}>
         <h3>{entry.title}</h3>
+        <p>№ {entry.id.slice(0,8)} · версия формы {entry.version}</p>
+        {entry.expires&&<p>{entry.expired?"Срок истёк":"Стоимость действует до"} · <SubmissionDate date={entry.expires}/></p>}
+        {entry.confirmed&&<p>Сумма подтверждена</p>}
         <SubmissionDate date={entry.createdAt} />
         {entry.quoteMinor !== null && <p>{rubles.format(entry.quoteMinor / 100)}</p>}
         {actor.role === "customer" && <a className={styles.scheduleLink}

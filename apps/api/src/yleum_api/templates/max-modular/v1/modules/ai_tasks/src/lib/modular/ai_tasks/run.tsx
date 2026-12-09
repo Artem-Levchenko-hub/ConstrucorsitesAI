@@ -1,46 +1,104 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Choices } from "@/lib/modular/controls";
+import styles from "@/app/module-app.module.css";
+import type { TaskSettings } from "./store";
 
-export function RunFormTask({ actor, submission }: { actor: string; submission: string }) {
-  const running = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const router = useRouter();
-
-  async function run() {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const response = await fetch("/api/omnia/integrations/ai", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedActor: actor, payload: {
-          message: "Подготовить результат по анкете",
-          idempotency_key: `module-form-task:${submission}`,
-          context: { task: "module_chat_v1", form_submission_id: submission },
-        } }),
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => null);
-        const message = data?.error?.message;
-        throw new Error(typeof message === "string" ? message : "Не удалось выполнить ИИ-задачу");
-      }
-      router.refresh();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось выполнить ИИ-задачу");
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }
-
-  return <div>
-    <button type="button" onClick={run} disabled={busy}>{busy ? "Готовим результат…" : "Запустить ИИ по анкете"}</button>
-    <p>Ответы из анкеты получит ИИ-провайдер, которого подключил владелец.</p>
-    {error && <p role="alert">{error}</p>}
-  </div>;
+export function TaskEditor({
+  initial,
+  revision,
+  save,
+  forms,
+}: {
+  initial: TaskSettings | null;
+  revision: string;
+  save: (form: FormData) => Promise<void>;
+  forms: { id: string; title: string; fields: string[] }[];
+}) {
+  const [format, setFormat] = useState<string>(initial?.format ?? "text");
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [selected, setSelected] = useState(forms[0]?.id);
+  const form = forms.find((item) => item.id === selected);
+  return (
+    <form className={styles.form} action={save}>
+      <input type="hidden" name="revision" value={revision} />
+      <label>
+        Как назвать результат
+        <input
+          name="title"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          maxLength={100}
+          required
+          placeholder="Например, рекомендации по уходу"
+        />
+      </label>
+      {form ? (
+        <>
+          <Choices
+            name="sample"
+            label="Откуда берутся данные"
+            initial={form.id}
+            onPick={setSelected}
+            options={forms.map((f) => [f.id, f.title])}
+          />
+          <small>
+            Задача общая для всех анкет. Выбирая анкету здесь, вы смотрите её поля. Провайдер получит название
+            и сохранённые ответы клиента.
+          </small>
+          <ul>
+            {form.fields.map((field, index) => (
+              <li key={index}>{field}</li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p>Сначала добавьте анкету, чтобы увидеть поля для ответа.</p>
+      )}
+      <label>
+        Что сделать по ответам
+        <textarea
+          name="instructions"
+          defaultValue={initial?.instructions}
+          rows={5}
+          placeholder="Например, предложи три варианта с учётом предпочтений и объясни выбор"
+          maxLength={1400}
+          required
+        />
+      </label>
+      <Choices
+        label="Формат ответа"
+        name="format"
+        initial={format}
+        onPick={setFormat}
+        options={[
+          ["text", "Свободный текст"],
+          ["meal_plan", "Меню на 30 дней"],
+        ]}
+      />
+      <article className={styles.item}>
+        <small>Пример оформления без обращения к модели</small>
+        <strong>{title || "Ваш результат"}</strong>
+        {format === "meal_plan" ? (
+          <>
+            <b>День 1 из 30</b>
+            <p>
+              Завтрак · Каша с ягодами
+              <br />
+              Обед · Овощной суп
+              <br />
+              Ужин · Рис с овощами
+            </p>
+          </>
+        ) : (
+          <p>
+            По вашим ответам подойдёт индивидуальная консультация. Вы предпочитаете вечернее время и хотите
+            обсудить вопросы лично.
+          </p>
+        )}
+      </article>
+      <button>Сохранить для новых запросов</button>
+    </form>
+  );
 }

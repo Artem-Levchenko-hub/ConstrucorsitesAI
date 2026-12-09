@@ -1,0 +1,25 @@
+.settings, .actions, .person, .when { display: flex; align-items: center; gap: 10px; }
+.settings { justify-content: space-between; flex-wrap: wrap; padding: 12px 0 16px; border-bottom: 1px solid var(--line); }
+.settings small, .slot small, .when small, .when strong { display: block; }
+.settings small, .slot small, .when small { color: var(--muted); line-height: 1.45; }
+.actions { flex-wrap: wrap; }
+.actions > form { margin: 0; }
+.person svg, .when svg { flex: none; }
+.when { border-inline-start: 3px solid var(--module-accent); padding: 4px 12px; }
+.when[data-late=true] { border-color: #9c460a; background: #fff4e1; color: #522803; }
+.when[data-late=true] small { color: #713509; }
+.slot { padding-block: 12px; border-top: 1px solid var(--line); }
+.offer { padding: 14px; background: var(--wash); border: 1px solid var(--line); border-radius: var(--module-radius); display: grid; gap: 8px; }
+.pair, .times { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(130px,100%),1fr)); gap: 8px; }
+.pair label, .pair input, .slots { min-width: 0; }
+.slots { border: 0; padding: 0; margin: 0; }
+.slots legend { font-weight: 650; margin-bottom: 8px; }
+.days { display: flex; gap: 6px; flex-wrap: wrap; max-height: 155px; overflow: auto; padding: 4px; }
+.days button[aria-pressed=true], .times input:checked + span { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.times { padding: 4px; margin-block: 6px; }
+.times label { cursor: pointer; position: relative; }
+.times label input { position: absolute; width: 1px; min-height: 0; height: 1px; padding: 0; opacity: 0; }
+.times span { padding: 10px 6px; min-height: 44px; text-align: center; border: 1px solid var(--line); border-radius: var(--module-radius); font-variant-numeric: tabular-nums; }
+.times input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 2px; }
+label.agree { display: flex; align-items: center; min-height: 44px; gap: 10px; }
+label.agree input { width: 22px; min-height: 22px; height: 22px; flex: none; accent-color: var(--module-accent); }
