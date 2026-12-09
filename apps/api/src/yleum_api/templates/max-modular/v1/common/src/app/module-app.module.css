@@ -386,6 +386,11 @@
   }
   .cafeHome:has([data-cart-bar]) { flex: 1; }
   :global(body):has(.dock) { padding-bottom: calc(12px + var(--dock-height, 64px) + env(safe-area-inset-bottom)); }
+  :global(body):has(.dock) footer:has(> a[href="/legal/privacy"]) > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 @media (prefers-color-scheme: dark) {
   .main[data-cafe="true"]:where(:not([data-module-palette])) :is(a, summary, .chatTurn strong) { color: var(--ink); }
@@ -679,7 +684,9 @@
 /* Keep actions separate when the viewport or a translated label wraps. */
 .section > .secondary + .list { margin-top: 14px; }
 .section :is(.scheduleLink, .pagination a) { min-height: 44px; display: inline-flex; align-items: center; }
-.section .scheduleLink + .scheduleLink { margin-inline-start: 12px; }
+@media (min-width: 760px) {
+  .section .scheduleLink + .scheduleLink { margin-inline-start: 12px; }
+}
 .main :is(a, button, input, textarea, select):focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 3px;

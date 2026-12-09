@@ -112,6 +112,11 @@ form.party {
 .visit > header time { font-size: 1.6rem; font-weight: 720; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 .visit h4 { font-size: 1rem; margin: 5px 0 0; }
 .visit p { margin: 3px 0 0; font-size: .88rem; color: var(--muted); }
+.visit .completionHint { margin-top: 6px; line-height: 1.45; }
+@media (max-width: 759px) {
+  .visit { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .visit > a { justify-self: start; max-width: 100%; }
+}
 @media (min-width: 760px) {
   .visit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 4px 22px; }
   .visit > header { grid-column: 1 / -1; justify-content: flex-start; }

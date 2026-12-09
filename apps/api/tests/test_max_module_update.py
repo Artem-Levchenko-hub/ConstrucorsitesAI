@@ -101,15 +101,23 @@ def test_refresh_upgrades_only_the_stock_legacy_shell(overlay):
     assert overlay(packaged | {layout: custom}, packaged) == {}
 
 
-def test_existing_salon_gets_document_navigation_without_a_database_change():
+def test_existing_salon_gets_navigation_and_mobile_visit_fixes_without_a_database_change():
     package = assemble_module_sources(
         uuid4(), MaxProjectConfigPayload.default_for("Салон"),
         ModuleComposition(preset="beauty", modules=["catalog", "booking"]),
     ).files
     page = "src/app/page.tsx"
-    previous = package | {page: "previous shell"}
+    booking = "src/lib/modular/booking/"
+    paths = (
+        page,
+        "src/app/module-app.module.css",
+        booking + "view.tsx",
+        booking + "booking.module.css",
+    )
+    changed = {path: package[path] for path in paths}
+    previous = package | dict.fromkeys(changed, "previous interface")
     for overlay in (max_module_update.interface_overlay, max_module_update.composition_overlay):
-        assert overlay(previous, package) == {page: package[page]}
+        assert overlay(previous, package) == changed
     # Section switches must also work when a client router response is discarded.
     assert 'from "next/link"' not in package[page]
     assert '<a href={sectionHref(entry.id)}' in package[page]

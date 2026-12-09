@@ -494,8 +494,10 @@ function Visit({ actor, canManage, offer, slot, page, filter = "schedule", Notif
   const booked = slot.status === "booked";
   const completed = slot.status === "completed";
   const payable = payments && slot.price_minor > 0 && slot.booking_id;
-  const canCancel = (customer || actor.role === "admin") && booked && future && !slot.paid && !slot.pending;
-  const canComplete = canManage && booked && !future && (!payable || slot.paid);
+  const movable = booked && future && !slot.paid && !slot.pending;
+  const canCancel = (customer || actor.role === "admin") && movable;
+  const awaitingPayment = Boolean(payable && !slot.paid);
+  const canComplete = canManage && booked && !future && !awaitingPayment;
   return <article className={ui.visit}>
     <header><time dateTime={slot.starts_at.toISOString()}>{compact ? formatBookingTime(slot.starts_at, slot.time_zone) : clock(slot)}</time>
       <WorkStatus tone={completed ? "done" : booked ? "active" : "neutral"}>
@@ -527,7 +529,7 @@ function Visit({ actor, canManage, offer, slot, page, filter = "schedule", Notif
     </a>}
 
     {offer && <Offer customer={customer} canManage={canManage} slot={slot} offer={offer} />}
-    {canManage && future && booked && slot.booking_id && !slot.paid && !slot.pending &&
+    {canManage && movable && slot.booking_id &&
       <a className={styles.scheduleLink} href={href({ move:slot.booking_id, propose:"yes", original:slot.slot_id })}>
         {offer ? "Предложить другой вариант" : "Предложить перенос клиенту"}
       </a>}
@@ -544,7 +546,11 @@ function Visit({ actor, canManage, offer, slot, page, filter = "schedule", Notif
         <button className={styles.secondaryAction} type="submit">Да, отменить</button>
       </ScheduleForm>
     </Editor>}
-    {canManage && booked && future && <small>Завершить визит можно с начала записи.</small>}
+    {canManage && booked && !canComplete && <p className={ui.completionHint}>
+      {future
+        ? awaitingPayment ? "Завершить визит можно после начала записи и подтверждения оплаты." : "Завершить визит можно с начала записи."
+        : "Чтобы завершить визит, дождитесь подтверждения оплаты."}
+    </p>}
     {canComplete && <ScheduleForm saveAction={changeBooking}>
       <input type="hidden" name="booking" value={slot.booking_id ?? ""} />
       <input type="hidden" name="action" value="complete" />
