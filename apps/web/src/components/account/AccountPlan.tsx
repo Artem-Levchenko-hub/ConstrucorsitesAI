@@ -1,4 +1,5 @@
 "use client";
+import { planMetricFor } from "@/lib/product-metrics";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
@@ -42,10 +43,10 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
       <div className="account-renewal">
         <span className="account-status pending">{current.cancel_at_period_end ? "Отменится в конце периода" : current.auto_renew ? "Автопродление включено" : "Без автопродления"}</span>
         {current.next_charge_at && <p>Следующее списание: {date(current.next_charge_at)}</p>}
-        {current.auto_renew && <Button variant="outline" disabled={manage.isPending} onClick={() => manage.mutate("cancel")}>Отменить автопродление</Button>}
+        {current.auto_renew && <Button variant="outline" disabled={manage.isPending} data-product-action="renewal_disable" onClick={() => manage.mutate("cancel")}>Отменить автопродление</Button>}
         {current.can_restore && <>
           <p>Восстановление разрешает ежемесячное списание стоимости тарифа.</p>
-          <Button variant="outline" disabled={manage.isPending} onClick={() => manage.mutate("restore")}>Согласен и восстановить автопродление</Button>
+          <Button variant="outline" disabled={manage.isPending} data-product-action="renewal_enable" onClick={() => manage.mutate("restore")}>Согласен и восстановить автопродление</Button>
         </>}
         <QueryError error={manage.error} />{manage.isSuccess && <p role="status">Настройки подписки обновлены.</p>}
       </div>
@@ -63,7 +64,7 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
       <h2>Проверочная оплата</h2>
       <p>Разовая оплата {money(personal.price_rub)} для проверки платежа и письма о подтверждении.</p>
       <p>Действующая подписка, её срок, автопродление и пакеты не изменятся. Доступно до {date(personal.expires_at)}.</p>
-      <Button disabled={!j.config.data?.enabled || j.locked} onClick={() => j.choose({ kind: "test", code: "payment_test", title: "Проверочная оплата", price: personal.price_rub, offerId: personal.id, credit: "0" })}>Проверить оплату за {money(personal.price_rub)}</Button>
+      <Button disabled={!j.config.data?.enabled || j.locked} data-product-action="test_payment_select" onClick={() => j.choose({ kind: "test", code: "payment_test", title: "Проверочная оплата", price: personal.price_rub, offerId: personal.id, credit: "0" })}>Проверить оплату за {money(personal.price_rub)}</Button>
     </section>}
     <section className="account-panel">
       <h2>Выберите подходящий тариф</h2>
@@ -100,8 +101,8 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
           </dl>
           <p className="account-hint">{planPeriodDescription(plan)}</p>
           {requested && plan.code === "free" && current && current.plan.code !== "free" &&
-            <a href="#current-plan" className="text-accent underline">Управление текущей подпиской</a>}
-          {plan.code !== "free" && <Button variant={active ? "outline" : "primary"} disabled={active || !current || !j.config.data?.enabled || j.locked} data-product-action="choose_plan" onClick={() => j.choose({ kind: "plan", code: plan.code, title: plan.name, price: plan.price_rub, credit: plan.included_credit_rub, allowance: planAllowanceDescription(plan) })}>{active ? "Текущий тариф" : `Выбрать ${plan.name}`}</Button>}</article>;
+            <a data-product-action="manage_subscription" href="#current-plan" className="text-accent underline">Управление текущей подпиской</a>}
+          {plan.code !== "free" && <Button variant={active ? "outline" : "primary"} disabled={active || !current || !j.config.data?.enabled || j.locked} data-product-action={planMetricFor(plan.code)} onClick={() => j.choose({ kind: "plan", code: plan.code, title: plan.name, price: plan.price_rub, credit: plan.included_credit_rub, allowance: planAllowanceDescription(plan) })}>{active ? "Текущий тариф" : `Выбрать ${plan.name}`}</Button>}</article>;
       })}</div>
       {j.config.data && !j.config.data.enabled && <p className="account-notice pending">{j.config.data.reason ?? "Платёжный сервис недоступен"}</p>}
       <p className="account-hint">Тариф и его лимиты активируются после подтверждения оплаты. Автопродление подключается только с отдельного согласия при проверке заказа.</p>

@@ -1,9 +1,11 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MaxWorkspacePage from "@/app/(app)/max/[id]/page";
 import MaxPublishPage from "@/app/(app)/max/[id]/publish/page";
 import MaxIntegrationsPage from "@/app/(app)/max/[id]/integrations/page";
 
-const mocks = vi.hoisted(() => ({ getSession: vi.fn(), load: vi.fn(), project: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getSession: vi.fn(), load: vi.fn(), project: vi.fn(), editor: vi.fn() }));
+vi.mock("@/components/max/MaxWorkspaceShell", () => ({ MaxWorkspaceShell: mocks.editor }));
 vi.mock("@/lib/auth-mock", () => ({ getSession: mocks.getSession }));
 vi.mock("@/lib/max-project-server", () => ({ loadMaxProject: mocks.load }));
 vi.mock("@/lib/api/server", () => ({ serverApiFetchResult: mocks.project }));
@@ -21,7 +23,9 @@ beforeEach(() => {
   mocks.getSession.mockResolvedValue({ email: "test@example.invalid" });
   mocks.project.mockResolvedValue({ ok: true, data: project });
   mocks.load.mockResolvedValue(project);
+  mocks.editor.mockReturnValue(null);
 });
+afterEach(() => vi.unstubAllEnvs());
 
 it.each([
   [{ data: "details" }, "/settings?tab=app&section=details"],
@@ -45,9 +49,20 @@ it("never redirects a legacy link before owner admission", async () => {
     .rejects.toThrow(/^redirect:\/max$/);
 });
 
-it("keeps normal chat and starter draft entry in the editor", async () => {
-  const page = await MaxWorkspacePage({ params, searchParams: Promise.resolve({ starter: "1", panel: ["max", "services"] }) });
-  expect(page?.props.project).toBe(project);
+it.each([
+  { label: "ordinary chat", search: {}, initialPreview: false },
+  { label: "a saved starter draft", search: { starter: "1", panel: ["max", "services"] }, initialPreview: false },
+  { label: "an explicit preview", search: { preview: "1" }, initialPreview: true },
+])("renders the admitted owner's editor for $label", async ({ search, initialPreview }) => {
+  const release = "f".repeat(40);
+  vi.stubEnv("OMNIA_RELEASE_SHA", release);
+  const page = await MaxWorkspacePage({ params, searchParams: Promise.resolve(search) });
+  renderToStaticMarkup(page);
+  expect(mocks.project).toHaveBeenCalledWith("/api/projects/owned");
+  expect(mocks.editor).toHaveBeenCalledTimes(1);
+  expect(mocks.editor.mock.calls[0][0]).toEqual({
+    project, email: "test@example.invalid", initialPreview, release,
+  });
 });
 
 it.each([[MaxPublishPage, "publish"], [MaxIntegrationsPage, "integrations"]] as const)("renders its owner page only after checking access", async (Page, active) => {

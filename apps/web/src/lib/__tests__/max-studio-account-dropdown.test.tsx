@@ -61,13 +61,21 @@ describe("Yleum account dropdown", () => {
     await act(async () => root.unmount());
   });
 
-  it("uses one direct interactive menu-item surface for links and logout", () => {
+  it("offers direct account and analytics links and a single logout action", () => {
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-
-    expect(items).toHaveLength(7);
-    expect(items.some(item => item.getAttribute("href") === "/max/staff")).toBe(false);
-    expect(items.slice(0, -1).every((item) => item.tagName === "A")).toBe(true);
-    expect(items.at(-1)?.tagName).toBe("BUTTON");
+    const destinations = items.filter(item => item.tagName === "A");
+    expect(destinations.map(item => item.getAttribute("href"))).toEqual([
+      "/max", "/account", "/account/security", "/billing", "/billing/transactions", "/billing/plan",
+      "/legal/cookies#analytics",
+    ]);
+    const settings = destinations.at(-1)!;
+    expect(settings.textContent?.trim()).toBe("Настройки аналитики");
+    expect(settings.hasAttribute("data-metrics-ignore")).toBe(true);
+    const actions = items.filter(item => item.tagName !== "A");
+    expect(actions.map(item => [item.tagName, item.getAttribute("type"), item.textContent?.trim()]))
+      .toEqual([["BUTTON", "submit", "Выйти"]]);
+    expect(items.at(-1)).toBe(actions[0]);
+    expect(actions[0].closest("form")).not.toBeNull();
     expect(items.every((item) => item.querySelector("button, a") === null)).toBe(true);
   });
 

@@ -17,6 +17,9 @@ it("renders anonymous server catalog, lifetime allowance and monthly credit with
   vi.stubEnv("INTERNAL_API_URL", "http://api.internal:8000/");
   const fetchMock = vi.fn().mockResolvedValue(Response.json(plans)); vi.stubGlobal("fetch", fetchMock);
   const html = renderToStaticMarkup(await PricingPage());
+  const choices = document.createElement("main"); choices.innerHTML = html;
+  expect([...choices.querySelectorAll(".yl-plan-cta")].map(link => link.getAttribute("data-product-action")))
+    .toEqual(["plan_free", "plan_pro", "plan_business"]);
   expect(html).toMatch(/2\s990/); expect(html).toMatch(/6\s990/);
   expect(html).toContain("Сообщений для генерации за всё время");
   expect(html).toContain("после каждой успешной ежемесячной оплаты");

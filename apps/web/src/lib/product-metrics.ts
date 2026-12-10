@@ -1,5 +1,29 @@
 // Only these application-authored names may cross the browser boundary.
-const pricing = ["start_builder", "open_signup", "open_pricing", "open_login", "choose_plan"] as const;
+export const planMetric = { free: "plan_free", pro: "plan_pro", business: "plan_business" } as const;
+export function planMetricFor(code: string) {
+  return Object.hasOwn(planMetric, code) ? planMetric[code as keyof typeof planMetric] : "choose_plan";
+}
+export const faqMetric = {
+  free: { open: "faq_open_free", close: "faq_close_free" },
+  max: { open: "faq_open_max", close: "faq_close_max" },
+  team: { open: "faq_open_team", close: "faq_close_team" },
+  payments: { open: "faq_open_payments", close: "faq_close_payments" },
+  change: { open: "faq_open_change", close: "faq_close_change" },
+  custom: { open: "faq_open_custom", close: "faq_close_custom" },
+} as const;
+const faqCloseByOpen = new Map<string,string>(Object.values(faqMetric).map(({ open, close }) => [open, close]));
+const landingControls = [
+  "section_examples", "section_modules", "section_design", "section_launch",
+  "section_faq", "section_prices", "skip_to_content", "landing_home",
+  "open_projects", "open_changelog", "open_contacts", "open_requisites",
+  "open_security", "open_terms", "open_offer", "open_privacy",
+  "open_refunds", "open_quickstart", "example_beauty", "example_cafe",
+  "example_retail", "tour_prev", "tour_next", "signup_hero",
+  "signup_final", "builder_hero", "builder_final",
+  ...Object.values(faqMetric).flatMap(({open,close}) => [open,close]),
+] as const;
+const planTargets = Object.values(planMetric);
+const pricing = [...planTargets, "open_plan_account", "start_builder", "open_signup", "open_pricing", "open_login", "choose_plan"] as const;
 const auth = ["submit_signup", "start_vk", "start_yandex", "open_signup", "open_login", "submit_login"] as const;
 const project = [
   "open_preview", "open_management", "open_publish", "publish_project", "edit_design",
@@ -8,7 +32,7 @@ const project = [
 ] as const;
 const publicPage = ["start_builder", "open_signup", "open_pricing", "open_login"] as const;
 export const metricTargets = {
-  landing: [...pricing, "view_example", "open_help", "open_company"], pricing,
+  landing: [...pricing, ...landingControls, "view_example", "open_help", "open_company"], pricing,
   help: publicPage, company: publicPage, onboarding: publicPage,
   register: auth, login: auth, oauth_complete: auth,
   projects: ["start_builder", "open_project"],
@@ -23,7 +47,10 @@ export const metricTargets = {
     "choose_palette", "choose_typography",
   ],
   project, management: project, publish: project,
-  billing: ["choose_plan"], account: ["open_billing"],
+  billing: [...planTargets,
+    "renewal_disable", "renewal_enable", "manage_subscription", "test_payment_select",
+    "checkout_start", "checkout_resume", "checkout_provider", "checkout_refresh",
+    "open_transactions", "choose_plan"], account: ["open_billing"],
 } as const;
 export type MetricRoute = keyof typeof metricTargets;
 export const generalMetricTargets = ["other_button", "other_link", "other_form", "other_choice", "expand_section"] as const;
@@ -98,7 +125,11 @@ export function interaction(event: Event, route: MetricRoute): Target | null {
       || (node instanceof HTMLInputElement && node.type === "submit")) return null;
     fallback = node.matches("a") ? "other_link" : node.matches("summary") ? "expand_section" : "other_button";
   } else return null;
-  const declared = node.getAttribute("data-product-action");
+  let declared = node.getAttribute("data-product-action");
+  // A native summary's click is captured immediately before its open state toggles.
+  if (route === "landing" && declared && node.matches("summary") && node.parentElement instanceof HTMLDetailsElement && node.parentElement.open) {
+    declared = faqCloseByOpen.get(declared) ?? declared;
+  }
   return declared === null ? fallback : allowed(route, declared) ? declared : null;
 }
 const endpoint = "/api/product-metrics/events";

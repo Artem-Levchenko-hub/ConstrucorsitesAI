@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import { faqMetric } from "@/lib/product-metrics";
 import { YleumMark } from "@/components/brand/YleumMark";
 import type { BillingPlan } from "@/lib/api/account";
 import { BusinessExamples, BookingTour } from "./landing/ModuleTour";
@@ -104,7 +105,7 @@ const faqs = [
 
 function Brand() {
   return (
-    <Link href="/" className="yl-brand" aria-label="Yleum — главная">
+    <Link data-product-action="landing_home" href="/" className="yl-brand" aria-label="Yleum — главная">
       <YleumMark className="yl-brand-mark" />
       Yleum
     </Link>
@@ -119,11 +120,11 @@ export function YleumLanding({
   signedIn?: boolean;
 }) {
   const destination = signedIn ? "/max/modules" : "/max/register?next=%2Fmax%2Fmodules";
-  const start = (placement: string) => (
+  const start = (placement: "hero" | "final") => (
     <Link
       className="yl-cta ym-primary"
       href={destination}
-      data-product-action={signedIn ? "start_builder" : "open_signup"}
+      data-product-action={signedIn ? (placement === "hero" ? "builder_hero" : "builder_final") : (placement === "hero" ? "signup_hero" : "signup_final")}
       data-marketing={signedIn ? undefined : "signup_click"}
       data-placement={placement}
     >
@@ -133,25 +134,25 @@ export function YleumLanding({
   return (
     <main data-max-studio className="yl ym">
       <ProductMetricsScreen route="landing" />
-      <a className="yl-skip" href="#main-content">
+      <a data-product-action="skip_to_content" className="yl-skip" href="#main-content">
         К содержимому
       </a>
       <header className="yl-header">
         <div className="yl-header__inner">
           <Brand />
           <nav aria-label="Разделы страницы">
-            <a href="#examples">Для бизнеса</a>
-            <a href="#stack">Модули</a>
-            <a href="#design">ИИ-дизайн</a>
-            <a href="#process">Запуск</a>
-            <a data-product-action="open_pricing" href="#pricing">Тарифы</a>
-            <a href="#faq">Вопросы</a>
+            <a data-product-action="section_examples" href="#examples">Для бизнеса</a>
+            <a data-product-action="section_modules" href="#stack">Модули</a>
+            <a data-product-action="section_design" href="#design">ИИ-дизайн</a>
+            <a data-product-action="section_launch" href="#process">Запуск</a>
+            <a data-product-action="section_prices" href="#pricing">Тарифы</a>
+            <a data-product-action="section_faq" href="#faq">Вопросы</a>
           </nav>
-          <a className="ym-mobile-price" data-product-action="open_pricing" href="#pricing">
+          <a className="ym-mobile-price" data-product-action="section_prices" href="#pricing">
             Тарифы
           </a>
           <Link
-            data-product-action={signedIn ? undefined : "open_login"} className="yl-login"
+            data-product-action={signedIn ? "open_projects" : "open_login"} className="yl-login"
             href={signedIn ? "/max" : "/login?next=%2Fmax"}
             data-marketing={signedIn ? undefined : "login_click"}
             data-placement="header"
@@ -173,7 +174,7 @@ export function YleumLanding({
             </p>
             <div className="ym-actions">
               {start("hero")}
-              <a href="#examples">
+              <a data-product-action="section_examples" href="#examples">
                 Что можно собрать <ArrowRight size={16} />
               </a>
             </div>
@@ -267,7 +268,7 @@ export function YleumLanding({
             <h2>Как запустить приложение</h2>
             <Link
               className="yl-quiet"
-              data-product-action="open_help" href="/max/start"
+              data-product-action="open_quickstart" href="/max/start"
               data-marketing="guide_click"
               data-placement="process"
             >
@@ -291,7 +292,7 @@ export function YleumLanding({
           <div className="yl-faq">
             {faqs.map(([id, q, a]) => (
               <details key={id} data-faq={id}>
-                <summary>
+                <summary data-product-action={faqMetric[id].open}>
                   {q}
                   <span aria-hidden="true">+</span>
                 </summary>
@@ -318,28 +319,28 @@ export function YleumLanding({
               <h3>Продукт</h3>
               <nav aria-label="Продукт">
                 <Link data-product-action="open_help" href="/max/guide#modules">Руководство</Link>
-                <Link data-product-action="open_help" href="/max/start">Быстрый старт</Link>
+                <Link data-product-action="open_quickstart" href="/max/start">Быстрый старт</Link>
                 <Link data-product-action="open_pricing" href="/pricing">Тарифы</Link>
-                <Link href="/changelog">Что нового</Link>
+                <Link data-product-action="open_changelog" href="/changelog">Что нового</Link>
               </nav>
             </div>
             <div>
               <h3>Компания</h3>
               <nav aria-label="Компания">
                 <Link data-product-action="open_company" href="/about">О нас</Link>
-                <Link href="/contact">Контакты</Link>
-                <Link href="/requisites">Реквизиты</Link>
-                <Link href="/security">Безопасность</Link>
+                <Link data-product-action="open_contacts" href="/contact">Контакты</Link>
+                <Link data-product-action="open_requisites" href="/requisites">Реквизиты</Link>
+                <Link data-product-action="open_security" href="/security">Безопасность</Link>
               </nav>
             </div>
             <div>
               <h3>Документы</h3>
               <nav aria-label="Документы">
-                <Link href="/legal/terms">Условия</Link>
-                <Link href="/legal/offer">Оферта</Link>
-                <Link href="/legal/privacy">Конфиденциальность</Link>
-                <Link href="/legal/cookies#analytics">Настройки аналитики</Link>
-                <Link href="/legal/refunds">Оплата и возвраты</Link>
+                <Link data-product-action="open_terms" href="/legal/terms">Условия</Link>
+                <Link data-product-action="open_offer" href="/legal/offer">Оферта</Link>
+                <Link data-product-action="open_privacy" href="/legal/privacy">Конфиденциальность</Link>
+                <Link data-metrics-ignore href="/legal/cookies#analytics">Настройки аналитики</Link>
+                <Link data-product-action="open_refunds" href="/legal/refunds">Оплата и возвраты</Link>
               </nav>
             </div>
           </div>

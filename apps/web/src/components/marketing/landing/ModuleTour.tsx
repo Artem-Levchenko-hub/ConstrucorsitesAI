@@ -55,7 +55,7 @@ export function BookingTour() {
       <figcaption>
         <button
           type="button"
-          aria-label="Предыдущий экран"
+          data-product-action="tour_prev" aria-label="Предыдущий экран"
           onClick={() => setIndex((index + screens.length - 1) % screens.length)}
         >
           <ArrowLeft />
@@ -69,7 +69,7 @@ export function BookingTour() {
         </span>
         <button
           type="button"
-          aria-label="Следующий экран"
+          data-product-action="tour_next" aria-label="Следующий экран"
           onClick={() => setIndex((index + 1) % screens.length)}
         >
           <ArrowRight />
@@ -130,7 +130,7 @@ export function BusinessExamples() {
             key={id}
             type="button"
             aria-pressed={i === index}
-            data-product-action="view_example" data-marketing="scenario_select"
+            data-product-action={`example_${id}`} data-marketing="scenario_select"
             data-placement={id}
             onClick={() => setIndex(i)}
           >

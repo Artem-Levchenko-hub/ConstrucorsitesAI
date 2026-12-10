@@ -23,7 +23,7 @@ export default async function PricingPage() {
     >
       <LandingPricing plans={plans} signedIn={signedIn} standalone />
       <Link
-        data-product-action={signedIn ? "choose_plan" : "open_login"} href={signedIn ? "/billing/plan" : "/login?next=/billing/plan"}
+        data-product-action={signedIn ? "open_plan_account" : "open_login"} href={signedIn ? "/billing/plan" : "/login?next=/billing/plan"}
         className="max-public-button max-public-button--primary"
       >
         Тарифы в аккаунте <ArrowRight size={18} aria-hidden="true" />

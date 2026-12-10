@@ -26,6 +26,58 @@ const routes: Readonly<Record<string, string>> = {
   billing: "Оплата", account: "Аккаунт", help: "Помощь", company: "О компании", onboarding: "Начало работы",
 } satisfies Record<MetricRoute, string>;
 const actions: Readonly<Record<string, string>> = {
+  section_examples: "Перейти к примерам для бизнеса",
+  section_modules: "Перейти к модулям",
+  section_design: "Перейти к ИИ-дизайну",
+  section_launch: "Перейти к этапам запуска",
+  section_faq: "Перейти к вопросам",
+  section_prices: "Перейти к ценам на лендинге",
+  skip_to_content: "Перейти к содержимому",
+  landing_home: "Перейти на главную",
+  open_projects: "Открыть список приложений",
+  open_changelog: "Открыть список изменений",
+  open_contacts: "Открыть контакты",
+  open_requisites: "Открыть реквизиты",
+  open_security: "Открыть страницу безопасности",
+  open_terms: "Открыть условия",
+  open_offer: "Открыть оферту",
+  open_privacy: "Открыть политику",
+  open_refunds: "Открыть условия возврата",
+  open_quickstart: "Открыть быстрый старт",
+  example_beauty: "Посмотреть пример салона",
+  example_cafe: "Посмотреть пример кафе",
+  example_retail: "Посмотреть пример магазина",
+  tour_prev: "Предыдущий экран примера записи",
+  tour_next: "Следующий экран примера записи",
+  signup_hero: "Начать регистрацию в первом блоке",
+  signup_final: "Начать регистрацию в конце страницы",
+  builder_hero: "Открыть конструктор в первом блоке",
+  builder_final: "Открыть конструктор в конце страницы",
+  renewal_disable: "Отключить автопродление",
+  renewal_enable: "Включить автопродление",
+  manage_subscription: "Перейти к действующей подписке",
+  test_payment_select: "Выбрать проверочную оплату",
+  checkout_start: "Перейти к оплате",
+  checkout_resume: "Продолжить незавершённую оплату",
+  checkout_provider: "Продолжить оплату у провайдера",
+  checkout_refresh: "Проверить состояние оплаты",
+  open_transactions: "Открыть операции",
+  open_plan_account: "Перейти к тарифам в аккаунте",
+  plan_free: "Выбрать тариф Free",
+  plan_pro: "Выбрать тариф Pro",
+  plan_business: "Выбрать тариф Business",
+  faq_open_free: "Раскрыть ответ о бесплатном тарифе",
+  faq_close_free: "Свернуть ответ о бесплатном тарифе",
+  faq_open_max: "Раскрыть ответ о боте MAX",
+  faq_close_max: "Свернуть ответ о боте MAX",
+  faq_open_team: "Раскрыть ответ о сотрудниках",
+  faq_close_team: "Свернуть ответ о сотрудниках",
+  faq_open_payments: "Раскрыть ответ о приёме платежей",
+  faq_close_payments: "Свернуть ответ о приёме платежей",
+  faq_open_change: "Раскрыть ответ об обновлении приложения",
+  faq_close_change: "Свернуть ответ об обновлении приложения",
+  faq_open_custom: "Раскрыть ответ о возможностях ИИ",
+  faq_close_custom: "Свернуть ответ о возможностях ИИ",
   start_builder: "Начать сборку", open_signup: "Открыть регистрацию", open_pricing: "Посмотреть тарифы",
   open_login: "Перейти ко входу", choose_plan: "Выбрать тариф", submit_signup: "Отправить регистрацию",
   start_vk: "Продолжить с VK", start_yandex: "Продолжить с Яндексом", submit_login: "Отправить форму входа",
@@ -114,7 +166,21 @@ function Journey({ data }: { data: ProductMetrics }) {
     </section>;
 }
 
+// Totals here are derived from the same click rows as the per-control table.
+// No synthetic event is emitted for a group, and historical unsplit rows stay visible.
+const groups = [
+  { label: "Выбор тарифа", keys: ["choose_plan", "plan_free", "plan_pro", "plan_business"] },
+  { label: "Примеры для бизнеса", keys: ["view_example", "example_beauty", "example_cafe", "example_retail"], landing: true },
+  { label: "Переход к регистрации с лендинга", keys: ["open_signup", "signup_hero", "signup_final"], landing: true },
+  { label: "Переход в конструктор с лендинга", keys: ["start_builder", "builder_hero", "builder_final"], landing: true },
+  { label: "Просмотр тарифов с лендинга", keys: ["open_pricing", "section_prices"], landing: true },
+  { label: "Руководство и быстрый старт", keys: ["open_help", "open_quickstart"], landing: true },
+];
+
 export function Breakdown({ data }: { data: ProductMetrics }) {
+  const grouped = groups.map(group => [group.label, data.actions.reduce((total, row) =>
+    total + ((!group.landing || row.route === "landing") && group.keys.includes(row.target) ? row.clicks : 0), 0)] as const)
+    .filter(([, clicks]) => clicks > 0).map(([label, clicks]) => [label, clicks]);
   return <>
     <div className={s.columns}><Journey data={data}/><section className={s.panel}><h2>Созданные аккаунты</h2><p>Успешные регистрации по данным сервера, включая посетителей без согласия на аналитику.</p>
       <div className={s.regTotal}><strong>{fmt(data.totals.registrations)}</strong><span>всего за период</span></div>
@@ -123,7 +189,9 @@ export function Breakdown({ data }: { data: ProductMetrics }) {
     </section></div>
     <div className={s.columns}><Rankings title="Страницы" heads={["Страница", "Просмотры", "Сеансы"]} rows={data.pages.map(row => [routes[row.route] ?? row.route, row.views, row.sessions])} empty="За этот период просмотров с согласием пока нет."/>
       <Rankings title="Действия" heads={["Действие", "Страница", "Нажатия"]} rows={data.actions.map(row => [actions[row.target] ?? row.target, routes[row.route] ?? row.route, row.clicks])} empty="За этот период нажатий с согласием пока нет."/></div>
-    <footer className={s.note}>Посещения, нажатия и шаги воронки учитываются после согласия на аналитику. Один человек может начать несколько сеансов.
+    {grouped.length > 0 && <Rankings title="Сводка по действиям" heads={["Группа", "Нажатия"]} rows={grouped} empty=""/>}
+    <footer className={s.note}>В сводке объединены прежние общие кнопки и новые подробные метки. Выбор тарифа означает нажатие. Оплата учитывается в биллинге.
+      Посещения, нажатия и шаги воронки учитываются после согласия на аналитику. Один человек может начать несколько сеансов.
       {data.collection_started_at && <> Сбор ведётся с {formatDate(data.collection_started_at, true)} (UTC).</>}</footer>
   </>;
 }

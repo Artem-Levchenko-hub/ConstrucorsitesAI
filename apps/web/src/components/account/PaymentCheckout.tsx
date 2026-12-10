@@ -189,14 +189,14 @@ export function PaymentCheckout({ journey: j }: { journey: PaymentJourney }) {
         <details className="account-payment-result-details"><summary>Детали платежа</summary><small>Заказ: {j.paymentId}</small>{j.payment && <time dateTime={j.payment.created_at}>{date(j.payment.created_at)}</time>}</details>
       </div>
       <div className="account-actions">
-        <Button variant="outline" disabled={j.payments.isFetching} onClick={() => void j.payments.refetch()}>Проверить статус</Button>
-        {j.payment?.confirmation_url && !state.terminal && !j.payments.isError && <a className="account-link-button" href={j.payment.confirmation_url}>Продолжить в ЮKassa</a>}
-        <Link href="/billing/transactions">Операции →</Link>
+        <Button variant="outline" disabled={j.payments.isFetching} data-product-action="checkout_refresh" onClick={() => void j.payments.refetch()}>Проверить статус</Button>
+        {j.payment?.confirmation_url && !state.terminal && !j.payments.isError && <a className="account-link-button" data-product-action="checkout_provider" href={j.payment.confirmation_url}>Продолжить в ЮKassa</a>}
+        <Link data-product-action="open_transactions" href="/billing/transactions">Операции →</Link>
       </div>
     </section>}
     {j.attempt && <div className="account-attempt">
       <p>Есть незавершённый заказ: {j.attempt.selection.title}. Сначала проверьте или продолжите его.</p>
-      <Button variant="outline" onClick={j.resume}>Продолжить незавершённую оплату</Button>
+      <Button variant="outline" data-product-action="checkout_resume" onClick={j.resume}>Продолжить незавершённую оплату</Button>
     </div>}
     <Dialog open={Boolean(j.selection)} onOpenChange={open => { if (!open) j.setSelection(null); }}>
       <DialogContent data-max-studio className="account-dialog">
@@ -226,7 +226,7 @@ export function PaymentCheckout({ journey: j }: { journey: PaymentJourney }) {
           <p className="account-hint">Нажимая «Перейти к оплате», вы принимаете <Link href="/legal/offer" target="_blank" rel="noopener noreferrer">публичную оферту</Link>. {j.selection.kind === "test" ? "Это разовая проверочная оплата." : j.selection.kind === "topup" ? "Это разовое пополнение, без подписки." : "Тариф активируется после подтверждения оплаты."}</p>
           {j.error && <p role="alert" className="account-notice error">{j.error}</p>}
           {!j.config.data?.enabled && <p className="account-notice pending">{j.config.data?.reason ?? "Платёжный сервис недоступен"}</p>}
-          <Button disabled={j.pending || !j.config.data?.enabled || Boolean(j.storageError)} onClick={() => void j.pay()}>Перейти к оплате в ЮKassa{j.pending ? "…" : ""}</Button>
+          <Button disabled={j.pending || !j.config.data?.enabled || Boolean(j.storageError)} data-product-action="checkout_start" onClick={() => void j.pay()}>Перейти к оплате в ЮKassa{j.pending ? "…" : ""}</Button>
           <p className="account-hint">Возврат из ЮKassa сам по себе не подтверждает оплату. Мы проверим результат на сервере.</p>
         </>}
       </DialogContent>

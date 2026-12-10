@@ -2,6 +2,7 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 
 import type { BillingPlan } from "@/lib/api/account";
+import { planMetricFor } from "@/lib/product-metrics";
 import { isPublicPlan } from "@/lib/billing-plan-contract";
 import { modulePlanRows, planAllowanceRows, planPeriodDescription } from "@/lib/billing-allowances";
 
@@ -142,7 +143,7 @@ export function LandingPricing({
                     : "Автопродление можно подключить отдельно при оплате."}
                 </p>
                 <Link
-                  data-product-action="choose_plan" href={href}
+                  data-product-action={planMetricFor(plan.code)} href={href}
                   className="yl-cta yl-cta--outline yl-plan-cta"
                   aria-label={`Выбрать тариф «${name}»`}
                 >
@@ -156,7 +157,7 @@ export function LandingPricing({
             <h3>Не удалось загрузить тарифы</h3>
             <p>
               Обновите страницу или{" "}
-              <Link href={accountHref} className="yl-quiet">
+              <Link data-product-action="open_plan_account" href={accountHref} className="yl-quiet">
                 откройте тарифы в аккаунте
               </Link>
               .

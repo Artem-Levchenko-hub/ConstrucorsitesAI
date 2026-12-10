@@ -25,8 +25,60 @@ Route = Literal[
 RegistrationSource = Literal["email", "vk", "yandex", "guest_upgrade"]
 SOURCES: tuple[RegistrationSource, ...] = ("email", "vk", "yandex", "guest_upgrade")
 
-_ACQUISITION = frozenset(
-    {"start_builder", "open_signup", "open_pricing", "open_login", "choose_plan"}
+_PLANS = frozenset({"plan_free", "plan_pro", "plan_business"})
+_FAQ = frozenset(
+    f"faq_{state}_{topic}"
+    for state in ("open", "close")
+    for topic in ("free", "max", "team", "payments", "change", "custom")
+)
+_LANDING_CONTROLS = frozenset(
+    {
+        "section_examples",
+        "section_modules",
+        "section_design",
+        "section_launch",
+        "section_faq",
+        "section_prices",
+        "skip_to_content",
+        "landing_home",
+        "open_projects",
+        "open_changelog",
+        "open_contacts",
+        "open_requisites",
+        "open_security",
+        "open_terms",
+        "open_offer",
+        "open_privacy",
+        "open_refunds",
+        "open_quickstart",
+        "example_beauty",
+        "example_cafe",
+        "example_retail",
+        "tour_prev",
+        "tour_next",
+        "signup_hero",
+        "signup_final",
+        "builder_hero",
+        "builder_final",
+    }
+)
+_BILLING_CONTROLS = frozenset(
+    {
+        "renewal_disable",
+        "renewal_enable",
+        "manage_subscription",
+        "test_payment_select",
+        "checkout_start",
+        "checkout_resume",
+        "checkout_provider",
+        "checkout_refresh",
+        "open_transactions",
+    }
+)
+_ACQUISITION = (
+    _PLANS
+    | {"open_plan_account"}
+    | frozenset({"start_builder", "open_signup", "open_pricing", "open_login", "choose_plan"})
 )
 _AUTH = frozenset(
     {"submit_signup", "start_vk", "start_yandex", "open_signup", "open_login", "submit_login"}
@@ -100,7 +152,10 @@ class Event(BaseModel):
     action: Literal["view", "click"]
     target: str = Field(strict=True, min_length=1, max_length=32)
     clicks: ClassVar[dict[str, frozenset[str]]] = {
-        "landing": _ACQUISITION | {"view_example", "open_help", "open_company"},
+        "landing": _ACQUISITION
+        | _LANDING_CONTROLS
+        | _FAQ
+        | {"view_example", "open_help", "open_company"},
         "pricing": _ACQUISITION,
         "register": _AUTH,
         "login": _AUTH,
@@ -113,7 +168,7 @@ class Event(BaseModel):
         "help": _PUBLIC,
         "company": _PUBLIC,
         "onboarding": _PUBLIC,
-        "billing": frozenset({"choose_plan"}),
+        "billing": _BILLING_CONTROLS | _PLANS | {"choose_plan"},
         "account": frozenset({"open_billing"}),
     }
 

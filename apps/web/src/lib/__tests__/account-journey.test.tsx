@@ -83,8 +83,10 @@ it("focuses the requested plan without opening checkout or submitting payment", 
     await wait(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Тариф «Pro»"));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(requests).toHaveLength(0);
+    expect(button("Выбрать Pro").dataset.productAction).toBe("plan_pro");
     await click("Выбрать Pro");
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Pro");
+    expect(button("Перейти к оплате в ЮKassa").dataset.productAction).toBe("checkout_start");
     expect(requests).toHaveLength(0);
   } finally { await app.close(); }
 });

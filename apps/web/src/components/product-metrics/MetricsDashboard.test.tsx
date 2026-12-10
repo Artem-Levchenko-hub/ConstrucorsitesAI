@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ProductMetrics } from "@/lib/api/product-metrics";
 import { MetricsDashboard } from "./MetricsDashboard";
+import { Breakdown } from "./MetricsReport";
 
 const demo: ProductMetrics = {
   days: 7, from_utc: "2026-12-01T00:00:00Z", until_utc: "2026-12-07T10:00:00Z",
@@ -30,6 +31,20 @@ const render = () => act(async () => root.render(<MetricsDashboard/>));
 const locate = (label: string) => [...host.querySelectorAll("button")].find(el => el.textContent === label || el.ariaLabel === label)!;
 const click = (label: string) => act(async () => locate(label).click());
 const authOK = () => json({ authenticated: true });
+
+it("shows individual plan and FAQ counts and sums legacy and new plan clicks once", async () => {
+  const sample = { ...demo, actions: [
+    {route:"pricing",target:"choose_plan",clicks:6}, {route:"landing",target:"plan_free",clicks:1},
+    {route:"billing",target:"plan_pro",clicks:2}, {route:"pricing",target:"plan_business",clicks:3},
+    {route:"landing",target:"faq_open_free",clicks:4}, {route:"landing",target:"faq_close_free",clicks:3},
+  ] };
+  await act(async () => root.render(<Breakdown data={sample} />));
+  const rows = [...host.querySelectorAll("tbody tr")].map(row=>[...row.querySelectorAll("td")].map(c=>c.textContent));
+  expect(rows).toContainEqual(["Выбрать тариф Pro","Оплата","2"]);
+  expect(rows).toContainEqual(["Раскрыть ответ о бесплатном тарифе","Главная","4"]);
+  expect(rows).toContainEqual(["Свернуть ответ о бесплатном тарифе","Главная","3"]);
+  expect(rows).toContainEqual(["Выбор тарифа","12"]);
+});
 
 it("requests no private data before authentication and sends the password only in the login body", async () => {
   fetcher.mockResolvedValueOnce(json({}, 401));
