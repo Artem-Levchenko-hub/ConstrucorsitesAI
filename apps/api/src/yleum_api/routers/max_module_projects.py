@@ -104,6 +104,11 @@ from yleum_api.services.runtime_ai_idempotency import reserve_runtime_ai
 
 router = APIRouter(prefix="/api/max/module-projects", tags=["max-module-projects"])
 
+# Gemini 3.1 Pro's output limit includes reasoning. Allow the gateway's
+# 240-second provider wait plus time to settle usage before replying.
+_INTERFACE_MAX_TOKENS = 65_536
+_INTERFACE_GATEWAY_TIMEOUT_SECONDS = 250.0
+
 
 @router.get("/appearance/catalog")
 def get_appearance_catalog(response: Response) -> dict[str, object]:
@@ -139,6 +144,8 @@ async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
     invalid_message: str,
     *,
     parse_cached: Callable[[str], Suggestion] | None = None,
+    max_tokens: int | None = None,
+    timeout_seconds: float | None = None,
 ) -> Suggestion:
     await session.rollback()
     reservation = await reserve_runtime_ai(
@@ -149,7 +156,7 @@ async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
             return (parse_cached or parse)(reservation.answer)
         answer = await _request_gateway_ai(
             owner_id=owner, project_id=project_id, system_prompt=prompt,
-            user_message=request.message,
+            user_message=request.message, max_tokens=max_tokens, timeout_seconds=timeout_seconds,
         )
         result = parse(answer.answer)
     except ValueError as exc:
@@ -424,6 +431,8 @@ async def suggest_module_interface(
         parse_cached=lambda raw: validate_design(
             ModuleInterfaceDesign.model_validate_json(raw), composition,
         ),
+        max_tokens=_INTERFACE_MAX_TOKENS,
+        timeout_seconds=_INTERFACE_GATEWAY_TIMEOUT_SECONDS,
     )
 
 

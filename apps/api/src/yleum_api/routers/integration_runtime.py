@@ -443,11 +443,14 @@ async def _request_gateway_ai(
     project_id: UUID,
     system_prompt: str,
     user_message: str,
+    max_tokens: int | None = None,
+    timeout_seconds: float | None = None,
 ) -> RuntimeAIPublic:
     """Request billed inference through Yleum's internal LLM gateway."""
     settings = get_settings()
+    timeout = httpx.Timeout(35.0 if timeout_seconds is None else timeout_seconds, connect=5.0)
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=5.0)) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(
                 f"{settings.llm_gateway_url.rstrip('/')}/v1/chat/completions",
                 headers={
@@ -472,7 +475,7 @@ async def _request_gateway_ai(
                         "stage": "runtime_ai",
                     },
                     "stream": False,
-                    "max_tokens": 1_600,
+                    "max_tokens": 1_600 if max_tokens is None else max_tokens,
                     "temperature": 0.35,
                 },
             )

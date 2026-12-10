@@ -1,13 +1,14 @@
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import httpx
 import pytest
 from pydantic import ValidationError
 
 from yleum_api.core.errors import ApiError
-from yleum_api.routers import max_module_projects
-from yleum_api.schemas.integration_runtime import RuntimeAIPublic
+from yleum_api.routers import integration_runtime, max_module_projects
 from yleum_api.schemas.max_module_apps import (
     ModuleComposition,
     ModuleInterfaceDesign,
@@ -97,10 +98,25 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(monke
     )))
     state = ModuleInterfaceState(snapshot_id=snapshot, editable=True, design=current)
     monkeypatch.setattr(max_module_projects, "_interface_state", AsyncMock(return_value=state))
-    gateway = AsyncMock(return_value=RuntimeAIPublic(
-        answer=template.format('{"roles":{"customer":{"home_title":null}}}'), model="stub",
+    settings = SimpleNamespace(
+        llm_gateway_url="http://gateway.test",
+        max_runtime_ai_model="gemini-3.1-pro-preview-customtools",
+    )
+    monkeypatch.setattr(integration_runtime, "get_settings", lambda: settings)
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={
+            "choices": [{"message": {
+                "content": template.format('{"roles":{"customer":{"home_title":null}}}'),
+            }}],
+        })
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(
+        **kwargs, transport=httpx.MockTransport(respond),
     ))
-    monkeypatch.setattr(max_module_projects, "_request_gateway_ai", gateway)
     store = SimpleNamespace(record_outcome=AsyncMock())
     reserve = AsyncMock(return_value=store)
     monkeypatch.setattr(max_module_projects, "reserve_runtime_ai", reserve)
@@ -109,17 +125,20 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(monke
     )
     args = (project_id, request, session, SimpleNamespace(id=owner))
     assert await max_module_projects.suggest_module_interface(*args) == ModuleInterfaceDesign()
+    assert len(requests) == 1
+    assert json.loads(requests[0].content)["max_tokens"] == 65_536
+    assert requests[0].extensions["timeout"]["read"] == 250.0
     reserve.return_value = store.record_outcome.await_args.args[0]
     assert reserve.return_value.answer == '{"roles":{}}'
     assert await max_module_projects.suggest_module_interface(*args) == ModuleInterfaceDesign()
-    gateway.assert_awaited_once()
+    assert len(requests) == 1
     state.editable = False
     with pytest.raises(ApiError, match="актуальный черновик"):
         await max_module_projects.suggest_module_interface(*args)
     state.requires_module_update = True
     with pytest.raises(ApiError, match="обновите установленные модули"):
         await max_module_projects.suggest_module_interface(*args)
-    gateway.assert_awaited_once()
+    assert len(requests) == 1
 
 
 @pytest.mark.parametrize("answer", (
