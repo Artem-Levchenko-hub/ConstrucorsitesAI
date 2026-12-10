@@ -118,12 +118,19 @@ def test_completed_restoration_publication_has_distinct_provenance():
 
 
 async def test_module_publication_uses_restoration_receipt_for_the_new_snapshot(monkeypatch):
+    from yleum_api.models.module_trial import PriorModulePublication
+    from yleum_api.models.project_version import ProjectVersion
     from yleum_api.services import cell_publication, restorations
 
     data = restored_evidence()
     data["project"].source = "modules"
     session = AsyncMock()
-    session.get.side_effect = [data["snapshot"], data["version"]]
+    rows = {
+        (Snapshot, data["snapshot"].id): data["snapshot"],
+        (PriorModulePublication, data["project"].id): None,
+        (ProjectVersion, data["version"].id): data["version"],
+    }
+    session.get.side_effect = lambda model, key: rows[model, key]
     session.scalar.side_effect = [data["restoration"]]
     monkeypatch.setattr(cell_publication.project_cell_runtime, "_active_generation",
                         AsyncMock(return_value=None))
