@@ -20,8 +20,8 @@ describe("public MAX entry", () => {
 
     expect(html).toContain("data-max-studio");
     expect(html).toContain("Пример интерфейса");
-    expect(html).toContain('href="/max/register"');
-    expect(html).toContain('href="/login?next=/max"');
+    expect(html).toContain('href="/max/register?next=%2Fmax%2Fmodules"');
+    expect(html).toContain('href="/login?next=%2Fmax"');
     expect(html).not.toContain("Веб-приложения");
     expect(html).not.toContain("Лендинги");
     expect(html).not.toContain('href="/max/new"');

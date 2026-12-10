@@ -13,6 +13,7 @@ class PaymentCreate(BaseModel):
 
 class SubscriptionCheckoutCreate(BaseModel):
     plan_code: Literal["pro", "business"]
+    expected_price_rub: Decimal | None = None
     idempotency_key: UUID
     auto_renew: bool = False
     consent_version: str | None = None

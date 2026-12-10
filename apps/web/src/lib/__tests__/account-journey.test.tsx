@@ -251,7 +251,7 @@ it("shows generation and edit allowances from the plan and no monetary included 
     expect(entries).toContain("Правок за всё время1");
     expect(entries).toContain("Генераций в месяц2");
     expect(entries).toContain("Правок в месяц25");
-    expect(entries).toContain("Постоянно работающих приложений1");
+    expect(document.body.textContent).toContain("ИИ-дизайн использует отдельный рублёвый баланс");
     expect(document.body.textContent).not.toContain("Включённый кредит");
     await click("Выбрать Pro");
     const dialog = document.querySelector('[role="dialog"]')!;
@@ -326,7 +326,7 @@ it("shows disabled provider reason and unit balances without offering checkout",
 });
 it("reviews monthly server plan with auto-renew explicitly off by default", async () => {
   const app = await mount("plan");
-  try { await wait(() => expect(button("Выбрать Pro")).toBeDefined()); await click("Выбрать Pro"); expect(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')!.checked).toBe(false); await click("Перейти к оплате в ЮKassa"); await wait(() => expect(requests).toHaveLength(1)); expect(requests[0]).toMatchObject({ plan_code: "pro", auto_renew: false, consent_version: null }); } finally { await app.close(); }
+  try { await wait(() => expect(button("Выбрать Pro")).toBeDefined()); await click("Выбрать Pro"); expect(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')!.checked).toBe(false); await click("Перейти к оплате в ЮKassa"); await wait(() => expect(requests).toHaveLength(1)); expect(requests[0]).toMatchObject({ plan_code: "pro", expected_price_rub: plan.price_rub, auto_renew: false, consent_version: null }); } finally { await app.close(); }
 });
 it("labels current device and exposes session query errors", async () => {
   let app = await mount("security"); try { await wait(() => expect(document.body.textContent).toContain("Текущая сессия")); expect(document.body.textContent).toContain("Mac"); } finally { await app.close(); }
@@ -448,7 +448,7 @@ it("compares publication capacity and integrations from actual entitlements", as
   try {
     await wait(() => expect(button("Выбрать Pro")).toBeDefined());
     const entries = [...document.querySelectorAll("article dl > div")].map(row => row.textContent);
-    expect(entries).toContain("Публикаций5"); expect(entries).toContain("Постоянно работающих приложений2"); expect(entries).toContain("ИнтеграцииНет");
+    expect(entries).toContain("Публикаций5"); expect(entries.join(" ")).not.toMatch(/Постоянно работающих приложений|Мест в команде/); expect(entries).toContain("ИнтеграцииНет");
     expect(entries).toContain("Проектов1"); expect(entries).toContain("Публикаций1"); expect(entries).toContain("ИнтеграцииДа");
     expect(entries).toContain("Сообщений для генерации за всё время1");
     expect(document.body.textContent).toContain("после каждой успешной ежемесячной оплаты");

@@ -120,7 +120,7 @@ export function usePaymentJourney(email: string) {
         ? await createPayment(current.selection.code, current.key)
         : current.selection.kind === "test"
           ? await createTestPayment(current.selection.offerId!, current.key)
-          : await createSubscriptionCheckout(current.selection.code as "pro" | "business", current.autoRenew, current.key);
+          : await createSubscriptionCheckout(current.selection.code as "pro" | "business", current.autoRenew, current.key, current.selection.price);
       // The server order survives navigation. Only its original mounted owner
       // may update the browser or follow its confirmation link; keep the saved
       // idempotency key so that owner can recover it on their next visit.

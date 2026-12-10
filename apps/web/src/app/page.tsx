@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import { YleumLandingPage } from "@/components/marketing/YleumLandingPage";
 
 export const metadata: Metadata = {
-  title: "Yleum — создайте приложение для бизнеса без кода",
-  description: "Каталог, запись на услуги или клуб клиентов внутри MAX. Опишите идею, соберите приложение с ИИ и меняйте его в чате. Начните на бесплатном тарифе.",
+  title: "Yleum — конструктор мини-приложений для MAX",
+  description: "Соберите приложение для салона, кафе или магазина из готовых модулей. Онлайн-запись, каталог и заказы в MAX. Отдельные экраны для клиента, сотрудника и администратора.",
 };
 
 export default YleumLandingPage;

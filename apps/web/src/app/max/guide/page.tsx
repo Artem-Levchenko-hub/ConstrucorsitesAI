@@ -145,7 +145,7 @@ export default async function MaxGuidePage() {
               <Link href="/max/start" className="omnia-button omnia-button-primary min-h-11 px-5">Быстрый старт <ArrowRight className="size-4" aria-hidden="true" /></Link>
               <a href="#errors" className="omnia-button min-h-11 border border-white/20 px-5 text-white hover:bg-white/5">Нужна помощь <LifeBuoy className="size-4" aria-hidden="true" /></a>
             </div>
-            <p className="guide-learning-hint">Начинаете впервые? Идите по главам по порядку. К нужному этапу можно вернуться позже.</p>
+            <p className="guide-learning-hint">Для сборки из модулей начните с <a href="#modules" className="underline">инструкции по конструктору</a>. К нужному этапу можно вернуться позже.</p>
           </div>
           <div className="rounded-[14px] border border-white/15 bg-white/[.04] p-6">
             <div className="flex items-center gap-3"><BookOpenText className="size-5 text-accent" aria-hidden="true" /><p className="text-sm font-semibold">Как пользоваться</p></div>
@@ -159,6 +159,39 @@ export default async function MaxGuidePage() {
           </div>
         </div>
         <div className="guide-journey-wrap"><GoldenPathVisual /></div>
+      </section>
+
+      <section id="modules" className="mx-auto max-w-[960px] scroll-mt-24 px-5 py-12">
+        <h2 className="text-3xl font-semibold">Сборка из модулей</h2>
+        <ol className="mt-6 list-decimal space-y-6 pl-6">
+          <li id="modules-project" className="scroll-mt-24">
+            <h3 className="text-lg font-semibold">Выберите основу</h3>
+            <p className="mt-2 leading-7">Откройте «Сборку из модулей». Выберите близкий пример бизнеса и назовите приложение. Оставьте функции, которыми будете пользоваться. Если для заказа нужна корзина или для записи нужен каталог услуг, проверьте, что они тоже выбраны.</p>
+          </li>
+          <li id="modules-builder" className="scroll-mt-24">
+            <h3 className="text-lg font-semibold">Посмотрите приложение до сборки</h3>
+            <p className="mt-2 leading-7">Выберите оформление и пройдите пример за клиента, сотрудника и администратора. Данные в примере демонстрационные. Когда состав вас устроит, запустите сборку и дождитесь появления разделов управления.</p>
+          </li>
+          <li id="modules-settings" className="scroll-mt-24">
+            <h3 className="text-lg font-semibold">Подготовьте приложение к работе</h3>
+            <p className="mt-2 leading-7">В управлении добавьте свои позиции и цены. Для записи пригласите сотрудников, укажите услуги и откройте свободное время. Проверьте видимость позиций у клиента. Для онлайн-оплаты подключите магазин ЮKassa и проверьте настройки чеков.</p>
+          </li>
+          <li id="modules-max-bot" className="scroll-mt-24">
+            <h3 className="text-lg font-semibold">Подключите бота</h3>
+            <p className="mt-2 leading-7">Создайте бота в кабинете партнёра MAX и пройдите требуемую модерацию. Подключите бота в проекте Yleum. Вводите токен только в поле подключения. Не отправляйте его в чат и не добавляйте в описание.</p>
+          </li>
+          <li id="modules-publish" className="scroll-mt-24">
+            <h3 className="text-lg font-semibold">Опубликуйте версию</h3>
+            <p className="mt-2 leading-7">Проверьте контакты поддержки, сведения о владельце и документы. Выполните оставшиеся пункты в разделе публикации. Опубликуйте приложение и укажите полученный адрес в настройках бота в MAX. После изменения интерфейса обновите публикацию.</p>
+          </li>
+          <li id="modules-acceptance" className="scroll-mt-24">
+            <h3 className="text-lg font-semibold">Проверьте результат с телефона</h3>
+            <p className="mt-2 leading-7">Откройте приложение из бота как клиент. Сделайте пробную запись или заказ без списания денег. Проверьте, что сотрудник видит обращение и может изменить статус, а клиент видит результат. Только после этого приглашайте клиентов.</p>
+          </li>
+        </ol>
+        <Link href="/max/modules" className="mt-6 inline-block underline">Открыть конструктор</Link>
+        <h2 className="mt-16 text-3xl font-semibold">Руководство для проектов с генератором ИИ</h2>
+        <p className="mt-2">Дальше показан редактор с чатом. В модульных проектах состав приложения и публикация настраиваются в отдельных разделах.</p>
       </section>
 
       <div id="video-lessons" className="guide-contents mx-auto grid max-w-[1440px] gap-8 px-4 sm:px-7 lg:grid-cols-[225px_minmax(0,1fr)] lg:gap-10">

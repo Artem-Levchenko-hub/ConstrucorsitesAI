@@ -34,9 +34,12 @@ PRO_PLAN_V2_ID: Final = uuid.UUID("00000000-0000-4000-8000-000000000006")
 BUSINESS_PLAN_V2_ID: Final = uuid.UUID("00000000-0000-4000-8000-000000000007")
 FREE_PLAN_ID: Final = uuid.UUID("00000000-0000-4000-8000-000000000008")
 PRO_PLAN_V3_ID: Final = uuid.UUID("00000000-0000-4000-8000-000000000009")
-BUSINESS_PLAN_ID: Final = uuid.UUID("00000000-0000-4000-8000-000000000010")
+BUSINESS_PLAN_V3_ID: Final = uuid.UUID("00000000-0000-4000-8000-000000000010")
 PRO_PLAN_V4_ID: Final = uuid.UUID("00000000-0000-4000-8000-000000000011")
-PRO_PLAN_ID: Final = uuid.UUID("00000000-0000-4000-8000-000000000012")
+PRO_PLAN_V5_ID: Final = uuid.UUID("00000000-0000-4000-8000-000000000012")
+
+PRO_PLAN_ID: Final = uuid.UUID("00000000-0000-4000-8000-000000000013")
+BUSINESS_PLAN_ID: Final = uuid.UUID("00000000-0000-4000-8000-000000000014")
 
 # Entitlement keys the platform enforces. A numeric key set to ``null`` (or
 # missing) means "no limit"; a flag key missing means "allowed".
@@ -47,6 +50,35 @@ ENTITLEMENT_LIMIT_KEYS: Final[tuple[str, ...]] = (
     "team_seats",
 )
 ENTITLEMENT_FLAG_KEYS: Final[tuple[str, ...]] = ("integrations",)
+
+
+def _pro_allowances() -> dict[str, int | bool]:
+    return {
+        "custom_domains": 0,
+        "initial_generations_monthly": 2,
+        "edits_monthly": 25,
+        "max_projects": 3,
+        "static_publish_slots": 3,
+        "always_on_slots": 1,
+        "team_seats": 1,
+        "integrations": True,
+        "preview_idle_minutes": 60,
+    }
+
+
+def _business_allowances() -> dict[str, int | bool]:
+    return {
+        "custom_domains": 0,
+        "initial_generations_monthly": 5,
+        "edits_monthly": 50,
+        "max_projects": 10,
+        "static_publish_slots": 10,
+        "always_on_slots": 1,
+        "team_seats": 5,
+        "integrations": True,
+        "preview_idle_minutes": 0,
+    }
+
 
 DEFAULT_BILLING_PLANS: Final[tuple[dict[str, object], ...]] = (
     {
@@ -216,17 +248,7 @@ DEFAULT_BILLING_PLANS: Final[tuple[dict[str, object], ...]] = (
         "price_rub": Decimal("1.00"),
         "billing_interval": "month",
         "included_credit_rub": Decimal("0.0000"),
-        "entitlements": {
-            "custom_domains": 0,
-            "initial_generations_monthly": 2,
-            "edits_monthly": 25,
-            "max_projects": 3,
-            "static_publish_slots": 3,
-            "always_on_slots": 1,
-            "team_seats": 1,
-            "integrations": True,
-            "preview_idle_minutes": 60,
-        },
+        "entitlements": _pro_allowances(),
         "sort_order": 10,
         "is_active": False,
     },
@@ -238,61 +260,55 @@ DEFAULT_BILLING_PLANS: Final[tuple[dict[str, object], ...]] = (
         "price_rub": Decimal("2990.00"),
         "billing_interval": "month",
         "included_credit_rub": Decimal("0.0000"),
-        "entitlements": {
-            "custom_domains": 0,
-            "initial_generations_monthly": 2,
-            "edits_monthly": 25,
-            "max_projects": 3,
-            "static_publish_slots": 3,
-            "always_on_slots": 1,
-            "team_seats": 1,
-            "integrations": True,
-            "preview_idle_minutes": 60,
-        },
+        "entitlements": _pro_allowances(),
         "sort_order": 10,
         "is_active": False,
     },
     {
-        "id": PRO_PLAN_ID,
+        "id": PRO_PLAN_V5_ID,
         "code": "pro",
         "version": 5,
         "name": "Pro",
         "price_rub": Decimal("1.00"),
         "billing_interval": "month",
         "included_credit_rub": Decimal("0.0000"),
-        "entitlements": {
-            "custom_domains": 0,
-            "initial_generations_monthly": 2,
-            "edits_monthly": 25,
-            "max_projects": 3,
-            "static_publish_slots": 3,
-            "always_on_slots": 1,
-            "team_seats": 1,
-            "integrations": True,
-            "preview_idle_minutes": 60,
-        },
+        "entitlements": _pro_allowances(),
         "sort_order": 10,
-        "is_active": True,
+        "is_active": False,
     },
     {
-        "id": BUSINESS_PLAN_ID,
+        "id": BUSINESS_PLAN_V3_ID,
         "code": "business",
         "version": 3,
         "name": "Business",
         "price_rub": Decimal("6990.00"),
         "billing_interval": "month",
         "included_credit_rub": Decimal("0.0000"),
-        "entitlements": {
-            "custom_domains": 0,
-            "initial_generations_monthly": 5,
-            "edits_monthly": 50,
-            "max_projects": 10,
-            "static_publish_slots": 10,
-            "always_on_slots": 1,
-            "team_seats": 5,
-            "integrations": True,
-            "preview_idle_minutes": 0,
-        },
+        "entitlements": _business_allowances(),
+        "sort_order": 20,
+        "is_active": False,
+    },
+    {
+        "id": PRO_PLAN_ID,
+        "code": "pro",
+        "version": 6,
+        "name": "Pro",
+        "price_rub": Decimal("999.00"),
+        "billing_interval": "month",
+        "included_credit_rub": Decimal("0.0000"),
+        "entitlements": _pro_allowances(),
+        "sort_order": 10,
+        "is_active": True,
+    },
+    {
+        "id": BUSINESS_PLAN_ID,
+        "code": "business",
+        "version": 4,
+        "name": "Business",
+        "price_rub": Decimal("3990.00"),
+        "billing_interval": "month",
+        "included_credit_rub": Decimal("0.0000"),
+        "entitlements": _business_allowances(),
         "sort_order": 20,
         "is_active": True,
     },

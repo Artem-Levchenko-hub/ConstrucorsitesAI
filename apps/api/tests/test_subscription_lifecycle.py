@@ -13,7 +13,9 @@ from tests.account_fixture import register_verified_account
 from yleum_api.core.config import get_settings
 from yleum_api.models.account import Payment
 from yleum_api.models.billing import (
+    BUSINESS_PLAN_V3_ID,
     PRO_PLAN_V1_ID,
+    PRO_PLAN_V5_ID,
     BillingAccount,
     BillingPaymentMethod,
     BillingPlan,
@@ -98,14 +100,14 @@ async def test_auto_renew_requires_consent_and_can_be_cancelled_then_restored(
     )
     assert created.status_code == 201
     assert create_calls[0]["save_payment_method"] is True
-    assert create_calls[0]["amount"] == "1.00"
+    assert create_calls[0]["amount"] == "999.00"
     payment_id = created.json()["id"]
 
     async def fake_get_payment(_provider_id: str) -> dict[str, object]:
         return {
             "id": "provider-saved-method",
             "status": "succeeded",
-            "amount": {"value": "1.00", "currency": "RUB"},
+            "amount": {"value": "999.00", "currency": "RUB"},
             "metadata": {"payment_id": payment_id},
             "payment_method": {
                 "id": "saved-method-1",
@@ -148,9 +150,14 @@ async def test_auto_renew_requires_consent_and_can_be_cancelled_then_restored(
 
 
 @pytest.mark.parametrize(
-    ("plan_id", "version", "amount"),
-    [(PRO_PLAN_ID, 2, "2990.00"), (PRO_PLAN_V1_ID, 1, "1490.00")],
-    ids=["legacy-inactive-pro-v2", "legacy-inactive-pro-v1"],
+    ("plan_id", "version", "amount", "credit"),
+    [
+        (BUSINESS_PLAN_V3_ID, 3, "6990.00", "0"),
+        (PRO_PLAN_V5_ID, 5, "1.00", "0"),
+        (PRO_PLAN_ID, 2, "2990.00", "500"),
+        (PRO_PLAN_V1_ID, 1, "1490.00", "500"),
+    ],
+    ids=["business-v3", "pro-v5", "pro-v2", "pro-v1"],
 )
 async def test_lifecycle_renews_and_credits_exactly_once(
     client: httpx.AsyncClient,
@@ -159,6 +166,7 @@ async def test_lifecycle_renews_and_credits_exactly_once(
     plan_id: UUID,
     version: int,
     amount: str,
+    credit: str,
 ) -> None:
     user, account, free = await _registered_billing_context(
         client,
@@ -241,7 +249,7 @@ async def test_lifecycle_renews_and_credits_exactly_once(
         or 0
     )
     assert renewal_count == 1
-    assert credit_count == 1
+    assert credit_count == int(Decimal(credit) > 0)
     renewal = (
         await db_session.execute(
             select(Payment).where(
@@ -251,8 +259,8 @@ async def test_lifecycle_renews_and_credits_exactly_once(
         )
     ).scalar_one()
     assert renewal.amount_rub == Decimal(amount)
-    assert renewal.credit_rub == Decimal("500.0000")
-    assert renewal.package_code == f"subscription:pro:v{version}"
+    assert renewal.credit_rub == Decimal(credit)
+    assert renewal.package_code == f"subscription:{plan.code}:v{version}"
     assert renewal.status == "succeeded"
 
 

@@ -26,43 +26,43 @@ const steps = [
   {
     number: "01",
     title: "Создайте проект",
-    text: "Назовите приложение и одним предложением опишите, что сможет делать пользователь.",
-    href: "/max/guide#project",
+    text: "Выберите салон, кафе или магазин. Назовите проект и отметьте нужные модули.",
+    href: "/max/guide#modules-project",
     icon: Smartphone,
   },
   {
     number: "02",
     title: "Проверьте сборку",
-    text: "Откройте основные экраны в мобильном предпросмотре и попросите агента исправить найденное.",
-    href: "/max/guide#builder",
+    text: "Выберите оформление, посмотрите три роли в предпросмотре и запустите сборку из модулей.",
+    href: "/max/guide#modules-builder",
     icon: Check,
   },
   {
     number: "03",
     title: "Заполните данные",
-    text: "Добавьте сведения о продукте, владельце, поддержке, контенте и реальных функциях.",
-    href: "/max/guide#settings",
+    text: "Добавьте товары или услуги, цены, сотрудников и расписание. Укажите владельца, контакты поддержки и проверьте документы.",
+    href: "/max/guide#modules-settings",
     icon: FileCheck2,
   },
   {
     number: "04",
     title: "Подключите безопасный вход MAX",
     text: "Создайте и промодерируйте бота в MAX Partner, затем один раз добавьте его секрет через защищённую форму Yleum.",
-    href: "/max/guide#max-bot",
+    href: "/max/guide#modules-max-bot",
     icon: Bot,
   },
   {
     number: "05",
     title: "Опубликуйте",
-    text: "Запустите production-развёртывание и дождитесь постоянного HTTPS-адреса.",
-    href: "/max/guide#publish",
+    text: "Проверьте готовность в разделе публикации, опубликуйте проект и скопируйте адрес приложения.",
+    href: "/max/guide#modules-publish",
     icon: Rocket,
   },
   {
     number: "06",
     title: "Проверьте запуск в MAX",
-    text: "Вставьте production URL в MAX Partner и откройте приложение в реальном клиенте. Webhook Yleum подготовит автоматически.",
-    href: "/max/guide#acceptance",
+    text: "Укажите адрес приложения в кабинете MAX. Откройте его из бота и пройдите путь клиента.",
+    href: "/max/guide#modules-acceptance",
     icon: ShieldCheck,
   },
 ] as const;
@@ -81,7 +81,7 @@ export default async function MaxQuickStartPage() {
           </h1>
           <p className="mt-5 max-w-[700px] text-sm leading-7 text-white/55 sm:text-base">
             Идите по порядку от создания проекта до проверки приложения в MAX.
-            В Yleum галочка появится после выполнения шага.
+            Для онлайн-оплаты отдельно подключите магазин ЮKassa и проверьте чеки.
           </p>
         </div>
       </section>

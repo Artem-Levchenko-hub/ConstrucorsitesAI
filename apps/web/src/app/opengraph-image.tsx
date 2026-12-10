@@ -88,7 +88,7 @@ export default function OpenGraphImage() {
             maxWidth: 1000,
           }}
         >
-          Интерфейс, backend, интеграции, MAX-бот, HTTPS и управляемая публикация.
+          Запись, каталог и заказы из готовых модулей.
         </div>
       </div>
     ),

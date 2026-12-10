@@ -59,6 +59,8 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
     </section>}
     <section className="account-panel">
       <h2>Выберите подходящий тариф</h2>
+      <p>Для сборки из модулей смотрите число проектов и публикаций. Сотрудников добавляют в самом приложении.</p>
+      <p>Лимиты генераций и правок относятся к генератору. ИИ-дизайн использует отдельный рублёвый баланс Yleum. Новые подписки его не пополняют.</p>
       <QueryError error={plans.error} retry={() => void plans.refetch()} />
       <QueryError error={j.config.error} retry={() => void j.config.refetch()} />
       <div className="account-plans" oai-annotation-container="">{plans.data?.map(plan => {
@@ -78,14 +80,10 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
               <dt>Проектов</dt>
               <dd>{limit(plan.entitlements.max_projects)}</dd>
             </div>
-            <div>
-              <dt>Мест в команде</dt>
-              <dd>{limit(plan.entitlements.team_seats)}</dd>
-            </div>
-            {([["static_publish_slots", "Публикаций"], ["always_on_slots", "Постоянно работающих приложений"]] as const).map(([key, label]) => plan.entitlements[key] !== undefined && <div key={key}>
-              <dt>{label}</dt>
-              <dd>{limit(plan.entitlements[key])}</dd>
-            </div>)}
+            {plan.entitlements.static_publish_slots !== undefined && <div>
+              <dt>Публикаций</dt>
+              <dd>{limit(plan.entitlements.static_publish_slots)}</dd>
+            </div>}
             {planAllowanceRows(plan).map(row => <div key={row.key}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
             {typeof plan.entitlements.integrations === "boolean" && <div>
               <dt>Интеграции</dt>

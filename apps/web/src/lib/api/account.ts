@@ -190,11 +190,13 @@ export function createSubscriptionCheckout(
   planCode: "pro" | "business",
   autoRenew: boolean,
   idempotencyKey = crypto.randomUUID(),
+  expectedPriceRub?: string,
 ): Promise<Payment> {
   return apiFetch<Payment>("/api/payments/subscription", {
     method: "POST",
     json: {
       plan_code: planCode,
+      expected_price_rub: expectedPriceRub,
       idempotency_key: idempotencyKey,
       auto_renew: autoRenew,
       consent_version: autoRenew

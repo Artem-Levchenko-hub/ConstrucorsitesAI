@@ -5,9 +5,60 @@ import { LandingPricing } from "@/components/marketing/landing/LandingPricing";
 import type { BillingPlan } from "@/lib/api/account";
 
 const plans: BillingPlan[] = [
-  { id: "free-v4", code: "free", version: 4, name: "Free", price_rub: "0.00", included_credit_rub: "0.0000", billing_interval: "month", entitlements: { max_projects: 1, static_publish_slots: 1, initial_generations_lifetime: 1, edits_lifetime: 1, team_seats: 1, always_on_slots: 0, integrations: true } },
-  { id: "pro-v5", code: "pro", version: 5, name: "Pro", price_rub: "1.00", included_credit_rub: "0.0000", billing_interval: "month", entitlements: { max_projects: 3, static_publish_slots: 3, initial_generations_monthly: 2, edits_monthly: 25, team_seats: 1, always_on_slots: 1, integrations: true } },
-  { id: "business-v3", code: "business", version: 3, name: "Business", price_rub: "6990.00", included_credit_rub: "0.0000", billing_interval: "month", entitlements: { max_projects: 10, static_publish_slots: 10, initial_generations_monthly: 5, edits_monthly: 50, team_seats: 5, always_on_slots: 1, integrations: true } },
+  {
+    id: "free-v4",
+    code: "free",
+    version: 4,
+    name: "Free",
+    price_rub: "0.00",
+    included_credit_rub: "0.0000",
+    billing_interval: "month",
+    entitlements: {
+      max_projects: 1,
+      static_publish_slots: 1,
+      initial_generations_lifetime: 1,
+      edits_lifetime: 1,
+      team_seats: 1,
+      always_on_slots: 0,
+      integrations: true,
+    },
+  },
+  {
+    id: "pro-v5",
+    code: "pro",
+    version: 5,
+    name: "Pro",
+    price_rub: "1.00",
+    included_credit_rub: "0.0000",
+    billing_interval: "month",
+    entitlements: {
+      max_projects: 3,
+      static_publish_slots: 3,
+      initial_generations_monthly: 2,
+      edits_monthly: 25,
+      team_seats: 1,
+      always_on_slots: 1,
+      integrations: true,
+    },
+  },
+  {
+    id: "business-v3",
+    code: "business",
+    version: 3,
+    name: "Business",
+    price_rub: "6990.00",
+    included_credit_rub: "0.0000",
+    billing_interval: "month",
+    entitlements: {
+      max_projects: 10,
+      static_publish_slots: 10,
+      initial_generations_monthly: 5,
+      edits_monthly: 50,
+      team_seats: 5,
+      always_on_slots: 1,
+      integrations: true,
+    },
+  },
 ];
 
 function render(catalog: BillingPlan[] | null, signedIn = false) {
@@ -30,51 +81,72 @@ function expectUnavailable(catalog: BillingPlan[] | null) {
 
 it("shows all three supplied plans and their lifetime or monthly allowances without mutating their order", () => {
   const reversed = [...plans].reverse();
-  const originalOrder = reversed.map(plan => plan.code);
+  const originalOrder = reversed.map((plan) => plan.code);
   const host = render(reversed);
   const cards = Array.from(host.querySelectorAll("article"));
   expect(cards).toHaveLength(3);
-  expect(cards.map(card => card.querySelector("h3")?.textContent)).toEqual(["Бесплатный", "Pro", "Business"]);
-  expect(cards.map(card => card.getAttribute("oai-annotatable"))).toEqual(["Бесплатный", "Pro", "Business"]);
+  expect(cards.map((card) => card.querySelector("h3")?.textContent)).toEqual([
+    "Бесплатный",
+    "Pro",
+    "Business",
+  ]);
+  expect(cards.map((card) => card.getAttribute("oai-annotatable"))).toEqual([
+    "Бесплатный",
+    "Pro",
+    "Business",
+  ]);
   for (const card of cards) {
     const price = card.querySelector(".yl-price")!;
     expect(price.closest("[oai-annotatable]")).toBe(card);
     expect(card.closest("[oai-annotation-container]")).toBe(card.parentElement);
   }
   const expected = [
-    ["0,00 ₽", "Проектов: 1", "Публикаций: 1", "Генераций за всё время: 1", "Правок за всё время: 1"],
-    ["1,00 ₽", "Проектов: 3", "Публикаций: 3", "Генераций в месяц: 2", "Правок в месяц: 25"],
-    ["6 990,00 ₽", "Проектов: 10", "Публикаций: 10", "Генераций в месяц: 5", "Правок в месяц: 50"],
+    ["0 ₽", "Проектов 1", "Опубликованных приложений 1", "Генераций за всё время 1", "Правок за всё время 1"],
+    ["1 ₽", "Проектов 3", "Опубликованных приложений 3", "Генераций в месяц 2", "Правок в месяц 25"],
+    ["6 990 ₽", "Проектов 10", "Опубликованных приложений 10", "Генераций в месяц 5", "Правок в месяц 50"],
   ];
   cards.forEach((card, index) => {
-    expected[index].forEach(value => expect(text(card)).toContain(value));
+    expected[index].forEach((value) => expect(text(card)).toContain(value));
     const rows = Array.from(card.querySelectorAll("li")).map(text);
-    expect(rows.slice(-2)).toEqual([
-      "Подключение ЮKassa: Да",
-      `Постоянно работающих приложений: ${index === 0 ? 0 : 1}`,
-    ]);
+    expect(rows).toContain("Интеграции Да");
+    expect(text(card)).not.toMatch(/Постоянно работающих приложений|Мест в команде/);
+    expect(card.querySelector("details")?.textContent).toContain("Генератор приложений");
   });
   expect(text(cards[0])).toContain("один раз на аккаунт");
   expect(text(cards[1])).toContain("после каждой успешной ежемесячной оплаты");
-  expect(reversed.map(plan => plan.code)).toEqual(originalOrder);
+  expect(reversed.map((plan) => plan.code)).toEqual(originalOrder);
 });
 
 it("keeps changed prices and allowances associated with the plan that supplied them", () => {
-  const changed = plans.map(plan => plan.code === "pro" ? {
-    ...plan, price_rub: "4275.50", entitlements: {
-      ...plan.entitlements, max_projects: 7, static_publish_slots: 6,
-      initial_generations_monthly: 4, edits_monthly: 33,
-    },
-  } : plan);
+  const changed = plans.map((plan) =>
+    plan.code === "pro"
+      ? {
+          ...plan,
+          price_rub: "4275.50",
+          entitlements: {
+            ...plan.entitlements,
+            max_projects: 7,
+            static_publish_slots: 6,
+            initial_generations_monthly: 4,
+            edits_monthly: 33,
+          },
+        }
+      : plan,
+  );
   const cards = Array.from(render(changed).querySelectorAll("article"));
   expect(cards).toHaveLength(3);
   expect(text(cards[1])).toContain("4 275,50 ₽");
-  for (const value of ["Проектов: 7", "Публикаций: 6", "Генераций в месяц: 4", "Правок в месяц: 33"]) {
+  for (const value of [
+    "Проектов 7",
+    "Опубликованных приложений 6",
+    "Генераций в месяц 4",
+    "Правок в месяц 33",
+  ]) {
     expect(text(cards[1])).toContain(value);
     expect(text(cards[0])).not.toContain(value);
     expect(text(cards[2])).not.toContain(value);
   }
-  expect(text(cards[2])).toContain("6 990,00 ₽");
+  expect(text(cards[2])).toContain("6 990 ₽");
 });
 
 it("gives each plan a direct choice and preserves the paid plan through login", () => {
@@ -84,14 +156,20 @@ it("gives each plan a direct choice and preserves the paid plan through login", 
   expect(host.querySelector('a[href="/pricing"]')).toBeNull();
   const links = Array.from(host.querySelectorAll("a"));
   expect(links).toHaveLength(3);
-  expect(links.every(link => link.textContent?.trim() === "Выбрать тариф")).toBe(true);
+  expect(links.every((link) => link.textContent?.trim() === "Выбрать тариф")).toBe(true);
   expect(links[0].getAttribute("href")).toBe("/max/register");
-  expect(new URL(links[1].getAttribute("href")!, location.origin).searchParams.get("next")).toBe("/billing/plan?plan=pro");
-  expect(new URL(links[2].getAttribute("href")!, location.origin).searchParams.get("next")).toBe("/billing/plan?plan=business");
-  const memberLinks = Array.from(render(plans, true).querySelectorAll("article a"));
-  expect(memberLinks.map(link => link.getAttribute("href"))).toEqual(
-    ["/billing/plan?plan=free", "/billing/plan?plan=pro", "/billing/plan?plan=business"],
+  expect(new URL(links[1].getAttribute("href")!, location.origin).searchParams.get("next")).toBe(
+    "/billing/plan?plan=pro",
   );
+  expect(new URL(links[2].getAttribute("href")!, location.origin).searchParams.get("next")).toBe(
+    "/billing/plan?plan=business",
+  );
+  const memberLinks = Array.from(render(plans, true).querySelectorAll("article a"));
+  expect(memberLinks.map((link) => link.getAttribute("href"))).toEqual([
+    "/billing/plan?plan=free",
+    "/billing/plan?plan=pro",
+    "/billing/plan?plan=business",
+  ]);
 });
 
 it("shows no invented prices when the complete unique catalog is unavailable", () => {

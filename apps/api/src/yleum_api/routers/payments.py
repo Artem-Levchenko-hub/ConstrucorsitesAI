@@ -320,6 +320,14 @@ async def create_subscription_checkout(
             "Тариф недоступен для покупки",
             status.HTTP_409_CONFLICT,
         )
+    # Replays above keep the original invoice. A new order must match the
+    # amount shown when the customer opened the confirmation dialog.
+    if payload.expected_price_rub is not None and payload.expected_price_rub != plan.price_rub:
+        raise ApiError(
+            "subscription_plan_not_purchasable",
+            "Цена изменилась. Обновите страницу и заново выберите тариф.",
+            status.HTTP_409_CONFLICT,
+        )
     current = (
         await session.execute(
             select(Subscription)

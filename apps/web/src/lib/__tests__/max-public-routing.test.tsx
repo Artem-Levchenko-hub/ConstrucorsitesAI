@@ -34,16 +34,16 @@ describe("public MAX routing", () => {
 
     expect(html).toMatch(/<a\b[^>]*href="\/max"[^>]*>Мои приложения<\/a>/);
     expect(html).toContain('href="/billing/plan"');
-    expect(html).not.toContain('href="/login?next=/max"');
-    expect(html).not.toContain('href="/max/register"');
+    expect(html).not.toContain('href="/login?next=%2Fmax"');
+    expect(html).not.toContain('href="/max/register?next=%2Fmax%2Fmodules"');
   });
 
   it.each(landingPages)("keeps sign-in and registration on the guest %s page", async (_, page) => {
     getSessionMock.mockResolvedValue(null);
     const html = renderToStaticMarkup(await page());
 
-    expect(html).toContain('href="/login?next=/max"');
-    expect(html).toContain('href="/max/register"');
+    expect(html).toContain('href="/login?next=%2Fmax"');
+    expect(html).toContain('href="/max/register?next=%2Fmax%2Fmodules"');
     expect(html).toContain('href="/login?next=/billing/plan"');
   });
 

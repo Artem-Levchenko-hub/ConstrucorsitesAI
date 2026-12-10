@@ -120,8 +120,8 @@ async def test_subscription_payment_activates_plan_and_credit_exactly_once(
     assert duplicate.status_code == 201
     assert duplicate.json()["id"] == created.json()["id"]
     assert len(provider_calls) == 1
-    assert provider_calls[0]["amount"] == "1.00"
-    assert provider_calls[0]["receipt"]["items"][0]["amount"]["value"] == "1.00"
+    assert provider_calls[0]["amount"] == "999.00"
+    assert provider_calls[0]["receipt"]["items"][0]["amount"]["value"] == "999.00"
     metadata = provider_calls[0]["metadata"]
     assert isinstance(metadata, dict)
     assert metadata["purpose"] == "subscription_initial"
@@ -135,7 +135,7 @@ async def test_subscription_payment_activates_plan_and_credit_exactly_once(
         return {
             "id": "provider-subscription-1",
             "status": "succeeded",
-            "amount": {"value": "1.00", "currency": "RUB"},
+            "amount": {"value": "999.00", "currency": "RUB"},
             "metadata": {"payment_id": payment_id},
         }
 
@@ -152,8 +152,8 @@ async def test_subscription_payment_activates_plan_and_credit_exactly_once(
     active = await client.get("/api/billing/subscription")
     assert active.status_code == 200
     assert active.json()["plan"]["code"] == "pro"
-    assert active.json()["plan"]["version"] == 5
-    assert active.json()["plan"]["price_rub"] == "1.00"
+    assert active.json()["plan"]["version"] == 6
+    assert active.json()["plan"]["price_rub"] == "999.00"
     assert active.json()["status"] == "active"
     assert active.json()["auto_renew"] is False
     assert active.json()["current_period_start"] is not None
@@ -228,10 +228,21 @@ async def test_only_one_subscription_checkout_can_wait_for_payment(
         }
 
     monkeypatch.setattr(yookassa, "create_payment", fake_create_payment)
+    stale = await client.post(
+        "/api/payments/subscription",
+        json={
+            "plan_code": "pro",
+            "expected_price_rub": "1.00",
+            "idempotency_key": "45dd6827-095d-446d-b78b-28ed541b1ad1",
+        },
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "subscription_plan_not_purchasable"
     first = await client.post(
         "/api/payments/subscription",
         json={
             "plan_code": "pro",
+            "expected_price_rub": "999.00",
             "idempotency_key": "57a4f44d-3307-4f0b-9cba-76bd2b3b4f2e",
         },
     )
@@ -255,11 +266,11 @@ async def test_subscription_checkout_applies_immediate_provider_success(
     await register_verified_account(client, "immediate-subscription@example.com")
 
     async def fake_create_payment(**kwargs: object) -> dict[str, object]:
-        assert kwargs["amount"] == "6990.00"
+        assert kwargs["amount"] == "3990.00"
         return {
             "id": "provider-immediate-subscription",
             "status": "succeeded",
-            "amount": {"value": "6990.00", "currency": "RUB"},
+            "amount": {"value": "3990.00", "currency": "RUB"},
             "metadata": kwargs["metadata"],
         }
 
@@ -277,8 +288,8 @@ async def test_subscription_checkout_applies_immediate_provider_success(
     subscription = await client.get("/api/billing/subscription")
     assert subscription.status_code == 200
     assert subscription.json()["plan"]["code"] == "business"
-    assert subscription.json()["plan"]["version"] == 3
-    assert subscription.json()["plan"]["price_rub"] == "6990.00"
+    assert subscription.json()["plan"]["version"] == 4
+    assert subscription.json()["plan"]["price_rub"] == "3990.00"
     wallet = await client.get("/api/wallet")
     assert wallet.status_code == 200
     assert wallet.json()["balance_rub"] == "100.0000"

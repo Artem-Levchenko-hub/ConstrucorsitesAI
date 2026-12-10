@@ -24,15 +24,15 @@ PRO_V4 = "00000000-0000-4000-8000-000000000011"
 PRO_V5 = "00000000-0000-4000-8000-000000000012"
 
 
-def test_new_public_pro_is_one_ruble_with_existing_allowances() -> None:
-    active = [p for p in DEFAULT_BILLING_PLANS if p["code"] == "pro" and p["is_active"]]
-    assert len(active) == 1
-    assert active[0]["price_rub"] == Decimal("1.00")
-    assert active[0]["version"] == 5
-    assert str(active[0]["id"]) == PRO_V5
+def test_historical_payment_check_pro_keeps_one_ruble_terms() -> None:
+    historical = [p for p in DEFAULT_BILLING_PLANS if p["code"] == "pro" and p["version"] == 5]
+    assert len(historical) == 1 and not historical[0]["is_active"]
+    assert historical[0]["price_rub"] == Decimal("1.00")
+    assert historical[0]["version"] == 5
+    assert str(historical[0]["id"]) == PRO_V5
     previous = next(p for p in DEFAULT_BILLING_PLANS if str(p["id"]) == PRO_V4)
     assert previous["price_rub"] == Decimal("2990.00")
-    assert active[0]["entitlements"] == previous["entitlements"]
+    assert historical[0]["entitlements"] == previous["entitlements"]
 
 
 def test_pro_price_migration_only_switches_catalog() -> None:
