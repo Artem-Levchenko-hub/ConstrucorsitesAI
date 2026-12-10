@@ -141,6 +141,17 @@ it("offers add-ons separately and selects only the required form with the calcul
     expect(restored.querySelector<HTMLInputElement>('[aria-label="Расчёт цены"]')?.checked).toBe(true);
     await act(async () => restored.querySelector<HTMLInputElement>('[aria-label="Расчёт цены"]')?.click());
     expect(restored.querySelector<HTMLInputElement>('[aria-label="Анкеты"]')?.checked).toBe(false);
+
+    const payment = host.querySelector<HTMLInputElement>('input[aria-label="ЮKassa"]')!;
+    const card = payment.closest("label")!;
+    const selectionArea = payment.closest("[oai-annotation-container]");
+    expect(selectionArea?.closest("section")?.getAttribute("aria-labelledby")).toBe("composer-integrations-title");
+    expect(payment.closest("[oai-annotatable]")).toBe(card);
+    expect(card.getAttribute("oai-annotatable")).toBe("ЮKassa");
+
+    await act(async () => card.click());
+    expect(payment.checked).toBe(true);
+    expect(parseModuleDraft(readModuleStorage(moduleDraftKey(owner, savedId!)))?.selection?.integrations).toEqual(["yookassa"]);
   } finally {
     await act(async () => root.unmount());
     const id = new URLSearchParams(window.location.search).get("draft");

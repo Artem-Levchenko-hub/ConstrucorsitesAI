@@ -60,7 +60,7 @@ function ComposerChoice({ icon, name, summary, checked, requiredBy, onChange }: 
 }) {
   const descriptionId = useId();
   const Indicator = requiredBy ? LockKeyhole : checked ? Check : Plus;
-  return <label className={styles.choice}>
+  return <label className={styles.choice} oai-annotatable={name}>
     <input className={styles.choiceControl} type="checkbox" aria-label={name} aria-describedby={descriptionId}
       checked={checked} disabled={Boolean(requiredBy)} onChange={event => onChange(event.target.checked)} />
     <span className={styles.choiceMark} aria-hidden="true"><Indicator /></span>
@@ -336,6 +336,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
                   </header>
                   {composition.warnings.length > 0 && <p className={styles.warning} role="status">{composition.warnings.join(" ")}</p>}
                   <div id={stage === "addons" ? addonsRailId : undefined} ref={stage === "addons" ? addonsRail : undefined}
+                    oai-annotation-container=""
                     className={stage === "addons" ? styles.choiceRail : styles.choiceGrid}
                     onScroll={stage === "addons" ? event => {
                       const { scrollLeft, scrollWidth, clientWidth } = event.currentTarget;
@@ -352,7 +353,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
                 {stage === "addons" && connectionGroups.map(({ id, heading, icon: Icon, integration: key }) => (
                   <section key={id} aria-labelledby={id} className={styles.settings}>
                     <header><h2 id={id}>{heading}</h2></header>
-                    <div className={`${styles.choiceGrid} ${styles.integrationChoices}`}>
+                    <div className={`${styles.choiceGrid} ${styles.integrationChoices}`} oai-annotation-container="">
                       {availableIntegrations.filter(item => item.id === key).map(item => <ComposerChoice key={item.id}
                         icon={<Icon />} name={item.name} summary={item.summary} checked={selection.integrations.includes(item.id)}
                         onChange={enabled => updateIntegration(item.id, enabled)} />)}
@@ -362,7 +363,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
                 {stage === "addons" && savedConnections.length > 0 && (
                   <section aria-labelledby="composer-saved-connections" className={styles.settings}>
                     <header><h2 id="composer-saved-connections">Ранее выбранные подключения</h2></header>
-                    <div className={`${styles.choiceGrid} ${styles.integrationChoices}`}>
+                    <div className={`${styles.choiceGrid} ${styles.integrationChoices}`} oai-annotation-container="">
                       {savedConnections.map(item => (
                         <ComposerChoice key={item.id} icon={<Link2 />} name={item.name} summary={item.summary}
                           checked onChange={enabled => updateIntegration(item.id, enabled)} />
