@@ -30,6 +30,7 @@ function reminderApi(pool, sources) {
     new Function("exports", "require", script)(exports, key => dependencies[key]);
     return exports;
   }
+  dependencies["./business-trial"]=dependencies["@/lib/modular/business-trial"]=load("common/src/lib/modular/business-trial");
   for (const name of ["access","transaction"]) dependencies["@/lib/modular/"+name] = load("common/src/lib/modular/"+name);
   const store = load("store");
   dependencies["./store"] = store;

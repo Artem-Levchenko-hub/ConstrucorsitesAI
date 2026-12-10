@@ -16,6 +16,13 @@ export function planAllowances(plan: BillingPlan) {
     edits: count(plan.entitlements[lifetime ? "edits_lifetime" : "edits_monthly"]),
   };
 }
+export function modulePlanRows(plan: BillingPlan) {
+  const { design_edits: design, business_actions_lifetime: actions } = plan;
+  return [
+    { key: "design", label: design.period === "lifetime" ? "ИИ-правок дизайна за всё время" : "ИИ-правок дизайна в месяц", value: String(design.limit) },
+    { key: "business-actions", label: "Заказов и записей суммарно", value: actions === null ? "Без лимита тарифа" : String(actions) },
+  ];
+}
 export function planAllowanceRows(plan: BillingPlan) {
   const { lifetime, generations, edits } = planAllowances(plan);
   const period = lifetime ? "за всё время" : "в месяц";
@@ -28,8 +35,11 @@ export function planAllowanceRows(plan: BillingPlan) {
 }
 export function planAllowanceDescription(plan: BillingPlan) {
   const { lifetime, generations, edits } = planAllowances(plan);
-  if (generations === undefined || edits === undefined) return undefined;
-  return `${allowanceCount(generations, "generations")} и ${allowanceCount(edits, "edits")} ${lifetime ? "на аккаунт" : "в месяц"}`;
+  const modules = modulePlanRows(plan).map(row => `${row.label} — ${row.value}`);
+  if (generations !== undefined && edits !== undefined) modules.push(
+    `Генератор приложений — ${allowanceCount(generations, "generations")} и ${allowanceCount(edits, "edits")} ${lifetime ? "на аккаунт" : "в месяц"}`,
+  );
+  return modules.join(". ");
 }
 export function planPeriodDescription(plan: BillingPlan) {
   return plan.code === "free"

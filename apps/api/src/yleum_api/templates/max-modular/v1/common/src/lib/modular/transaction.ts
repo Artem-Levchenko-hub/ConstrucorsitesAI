@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { abandonBusinessAction, admitBusinessAction, clearBusinessAction } from "./business-trial";
 import { pool } from "@/lib/db";
 
 // Call after locking the order row so cancellations and settlements serialize.
@@ -12,15 +13,22 @@ export async function orderWasCancelled(client: PoolClient, orderId: string): Pr
 export async function inProjectTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   let releaseError: Error | undefined;
+  let committing = false;
   try {
     await client.query("begin");
     const result = await work(client);
+    await admitBusinessAction(client);
+    committing = true;
     await client.query("commit");
     return result;
   } catch (error) {
     await client.query("rollback").catch(() => { releaseError = new Error("Project rollback failed"); });
+    // A lost COMMIT acknowledgement is not proof of rollback. Retain the receipt
+    // in that case; retrying the original intent is idempotent.
+    if (!committing && !releaseError) await abandonBusinessAction(client);
     throw error;
   } finally {
+    clearBusinessAction(client);
     client.release(releaseError);
   }
 }

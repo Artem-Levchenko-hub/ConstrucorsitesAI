@@ -447,8 +447,9 @@ async def _request_gateway_ai(
     max_tokens: int | None = None,
     timeout_seconds: float | None = None,
     require_complete: bool = False,
+    included_module_edit: bool = False,
 ) -> RuntimeAIPublic:
-    """Request billed inference through Yleum's internal LLM gateway."""
+    """Visitor inference uses the owner's wallet; reserved editor edits are plan-funded."""
     settings = get_settings()
     timeout = httpx.Timeout(35.0 if timeout_seconds is None else timeout_seconds, connect=5.0)
     selected_model = settings.max_runtime_ai_model if model is None else model
@@ -471,14 +472,13 @@ async def _request_gateway_ai(
                         {"role": "user", "content": user_message},
                     ],
                     "user": str(owner_id),
-                    # `stage` marks the ledger row as an answer to the app's
-                    # visitor, so the owner's usage report can show it apart
-                    # from the builds (services/billing_usage.py).
+                    # The gateway still records provider expense on plan-funded edits.
+                    # Only the internal editor sets this flag, after reserving a unit.
                     "metadata": {
                         "project_id": str(project_id),
-                        "free": False,
-                        "require_billing": True,
-                        "stage": "runtime_ai",
+                        "free": included_module_edit,
+                        "require_billing": not included_module_edit,
+                        "stage": "runtime_ai" if not included_module_edit else "module_design",
                     },
                     "stream": False,
                     "max_tokens": 1_600 if max_tokens is None else max_tokens,
@@ -491,7 +491,7 @@ async def _request_gateway_ai(
             "ИИ временно недоступен. Попробуйте ещё раз.",
             status.HTTP_503_SERVICE_UNAVAILABLE,
         ) from exc
-    if response.status_code == 402:
+    if response.status_code == 402 and not included_module_edit:
         raise ApiError(
             "wallet_empty",
             "На балансе владельца приложения недостаточно средств для ИИ-запроса.",
@@ -503,7 +503,7 @@ async def _request_gateway_ai(
             "Лимит ИИ-запросов временно исчерпан. Попробуйте позже.",
             status.HTTP_429_TOO_MANY_REQUESTS,
         )
-    if response.status_code >= 500:
+    if response.status_code == 402 or response.status_code >= 500:
         raise ApiError(
             "integration_provider_unavailable",
             "ИИ временно недоступен. Попробуйте ещё раз.",

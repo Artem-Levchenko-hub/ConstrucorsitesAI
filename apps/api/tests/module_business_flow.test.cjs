@@ -32,6 +32,7 @@ test("isolated roles, invitations, scoped analytics, refunds and consent", {skip
   }
   const store=name=>load("modules/"+name+"/src/lib/modular/"+name+"/store");
   const access=deps["./access"]=deps["@/lib/modular/access"]=load("common/src/lib/modular/access");
+  deps["./business-trial"]=deps["@/lib/modular/business-trial"]=load("common/src/lib/modular/business-trial");
   const tx=deps["./transaction"]=deps["@/lib/modular/transaction"]=load("common/src/lib/modular/transaction");
   const team=load("common/src/lib/modular/team-actions");
   const stats=store("analytics"),notices=store("reminders");

@@ -94,8 +94,10 @@ it("keeps installed appearance drafts separate until save and applies the saved 
   catalog.mockResolvedValue({ items: [], next_cursor: null });
   const save = vi.mocked(saveModuleTheme);
   save.mockImplementation(async (_, input) => ({ theme: input.theme, version: 4 }));
-  const retryTheme = vi.fn(async () => Response.json(fresh));
-  vi.stubGlobal("fetch", retryTheme);
+  const retryTheme = vi.fn(async (_url: string, _init?: RequestInit) => Response.json(fresh));
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => url === "/api/billing/design-allowance" ?
+    Response.json({ plan_code: "free", limit: 1, remaining: 1, used: 0, reserved: 0, period: "lifetime", resets_at: null })
+    : retryTheme(url, init));
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);

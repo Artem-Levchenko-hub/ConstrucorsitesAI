@@ -53,7 +53,19 @@ def test_real_allowed_relay_hop_and_negative_destinations(monkeypatch):
                     "v1.fixture.signature",
                 )
             ]
+            captured = []
+            def admit(origin, project, body, assertion, *, admission):
+                captured.append((project, json.loads(body), admission))
+                return 402
+            monkeypatch.setattr(egress, "_deliver_business", admit)
+            unit = {"action": "admit", "attempt": str(uuid4()), "receipt": "a" * 64}
+            assert request("POST", egress.BUSINESS_ADMISSION_PATH, json.dumps(unit)) == 402
+            assert captured == [(server.analytics_project, unit, True)]
             for method, path, data in [
+                ("POST", egress.BUSINESS_ADMISSION_PATH, receipt),
+                ("POST", egress.BUSINESS_ADMISSION_PATH, json.dumps(unit | {"receipt": "x"})),
+                ("POST", egress.BUSINESS_ADMISSION_PATH, json.dumps(unit | {"url": "elsewhere"})),
+                ("POST", egress.BUSINESS_RELAY_PATH, json.dumps(unit)),
                 ("CONNECT", "platform.example.test:443", ""),
                 ("POST", "https://platform.example.test/api/admin", receipt),
                 ("GET", "/__yleum/business-analytics", ""),

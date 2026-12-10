@@ -3,7 +3,29 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+from yleum_api.services.module_trial_limits import FREE_BUSINESS_ACTION_LIMIT
+
+
+class DesignEditTerms(BaseModel):
+    limit: int
+    period: Literal["lifetime", "subscription"]
+
+
+def design_edit_terms(code: str) -> DesignEditTerms:
+    """All versions of these commercial plans share this additional benefit."""
+    if code == "free":
+        return DesignEditTerms(limit=1, period="lifetime")
+    return DesignEditTerms(limit={"pro": 10, "business": 50}.get(code, 0), period="subscription")
+
+
+class DesignAllowancePublic(DesignEditTerms):
+    plan_code: str
+    used: int
+    reserved: int
+    remaining: int
+    resets_at: datetime | None
 
 
 class BillingPlanPublic(BaseModel):
@@ -17,6 +39,16 @@ class BillingPlanPublic(BaseModel):
     billing_interval: str
     included_credit_rub: Decimal
     entitlements: dict[str, object]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def design_edits(self) -> DesignEditTerms:
+        return design_edit_terms(self.code)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def business_actions_lifetime(self) -> int | None:
+        return FREE_BUSINESS_ACTION_LIMIT if self.code == "free" else None
 
 
 class BillingPurchaseOfferPublic(BaseModel):

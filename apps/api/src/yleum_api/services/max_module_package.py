@@ -44,6 +44,7 @@ _BASE_FILES = (
     "drizzle/0100_module_team.sql",
     "drizzle/0170_module_team_profiles.sql",
     "drizzle/0201_module_customer_notes.sql",
+    "src/lib/modular/business-trial.ts",
     "src/lib/modular/clients.tsx",
     "drizzle/0183_module_team_invites.sql",
     "drizzle/0184_module_team_log.sql",

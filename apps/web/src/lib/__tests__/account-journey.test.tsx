@@ -10,8 +10,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: mocks.replace }
 vi.mock("@/lib/api/wallet", () => ({ getWallet: async () => ({ balance_rub: 1234, recent_charges: [] }) }));
 vi.mock("@/lib/api/mocks", () => ({ USE_MOCKS: false }));
 const payment = { id: "pay-1", purpose: "wallet_topup", subscription_id: null, package_code: "start", amount_rub: "777", credit_rub: "888", edit_units: 5, edits_only: true, package_version: 2, status: "pending", confirmation_url: null, created_at: "2026-09-07T00:00:00Z" };
-const plan = { id: "pro-1", code: "pro", version: 1, name: "Pro", price_rub: "999", billing_interval: "month", included_credit_rub: "456", entitlements: { max_projects: 7, team_seats: 3, static_publish_slots: 5, always_on_slots: 2, integrations: false } };
-const freePlan = { id: "free-3", code: "free", version: 3, name: "Free", price_rub: "0.00", billing_interval: "month", included_credit_rub: "0", entitlements: { max_projects: 1, team_seats: 1, static_publish_slots: 1, always_on_slots: 0, integrations: true, generation_messages_lifetime: 1 } };
+const plan = { id: "pro-1", code: "pro", design_edits: { limit: 10, period: "subscription" }, business_actions_lifetime: null, version: 1, name: "Pro", price_rub: "999", billing_interval: "month", included_credit_rub: "456", entitlements: { max_projects: 7, team_seats: 3, static_publish_slots: 5, always_on_slots: 2, integrations: false } };
+const freePlan = { id: "free-3", code: "free", design_edits: { limit: 1, period: "lifetime" }, business_actions_lifetime: 10 as number | null, version: 3, name: "Free", price_rub: "0.00", billing_interval: "month", included_credit_rub: "0", entitlements: { max_projects: 1, team_seats: 1, static_publish_slots: 1, always_on_slots: 0, integrations: true, generation_messages_lifetime: 1 } };
 let currentPlan = freePlan;
 const usage = {
   period: { start: "2026-09-01T00:00:00Z", end: "2026-09-23T12:00:00Z", source: "calendar_month" },
@@ -50,6 +50,7 @@ beforeEach(() => {
     if (path === "/api/payments") return payments instanceof Error ? Promise.reject(payments) : Response.json(payments);
     if (path === "/api/billing/plans") return Response.json(publicPlans);
     if (path === "/api/billing/purchase-offer") return Response.json(personalOffer);
+    if (path === "/api/billing/business-trial") return Response.json({ limit: 10, used: 7, remaining: 3 });
     if (path === "/api/billing/usage") return Response.json(usageResponse);
     if (path === "/api/billing/credits") return Response.json({ edit_only_units: 5, flexible_units: 15, available_units: 20, reserved_units: 1, initial_build_units: 5, edit_units: 1, included_generations_remaining: 2, included_edits_remaining: 24, included_generations_limit: 2, included_edits_limit: 25, period_end: "2026-11-24T00:00:00Z" });
     if (path === "/api/billing/subscription") return Response.json({ id: "sub", plan: currentPlan, status: "active", auto_renew: false, cancel_at_period_end: false });
@@ -251,7 +252,11 @@ it("shows generation and edit allowances from the plan and no monetary included 
     expect(entries).toContain("Правок за всё время1");
     expect(entries).toContain("Генераций в месяц2");
     expect(entries).toContain("Правок в месяц25");
-    expect(document.body.textContent).toContain("ИИ-дизайн использует отдельный рублёвый баланс");
+    expect(entries).toContain("ИИ-правок дизайна за всё время1");
+    expect(entries).toContain("ИИ-правок дизайна в месяц10");
+    expect(document.body.textContent).toContain("Осталось 3 из 10");
+    expect(entries).toContain("Заказов и записей суммарно10");
+    expect(document.body.textContent).toContain("ИИ-правки дизайна включены в тариф");
     expect(document.body.textContent).not.toContain("Включённый кредит");
     await click("Выбрать Pro");
     const dialog = document.querySelector('[role="dialog"]')!;

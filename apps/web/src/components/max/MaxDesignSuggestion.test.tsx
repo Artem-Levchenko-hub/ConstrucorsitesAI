@@ -1,0 +1,143 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api/client";
+import { designAllowanceQuery, type DesignAllowance } from "@/lib/api/design-allowance";
+import { moduleThemeQuery, suggestModuleTheme, type ModuleTheme } from "@/lib/api/max-module-projects";
+import { MaxModuleAppearance } from "./MaxModuleSettings";
+import { MaxDesignSuggestion, useDesignSuggestion } from "./MaxDesignSuggestion";
+
+vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
+  suggestModuleTheme: vi.fn(),
+}));
+
+const free: DesignAllowance = {
+  plan_code: "free", limit: 1, remaining: 1, used: 0, reserved: 0, period: "lifetime", resets_at: null,
+};
+const paid: DesignAllowance = {
+  plan_code: "pro", limit: 10, remaining: 8, used: 2, reserved: 0, period: "subscription", resets_at: "2027-01-15T10:00:00Z",
+};
+const brief = "Сделай кнопку синей";
+const send = vi.fn<(text: string, requestId: string) => Promise<string>>();
+const result = vi.fn();
+function Editor({ scope = "one" }: { scope?: string }) {
+  const editor = useDesignSuggestion(scope, send, result);
+  return <MaxDesignSuggestion editor={editor} busy={false} brief={brief} label="Предложить интерфейс" />;
+}
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+let close: (() => Promise<void>) | undefined;
+async function render(element: React.ReactNode, client = new QueryClient()) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  close = async () => { await act(async () => root.unmount()); client.clear(); host.remove(); };
+  await act(async () => root.render(<QueryClientProvider client={client}>{element}</QueryClientProvider>));
+  const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent === text);
+  async function click(text: string) {
+    const b = button(text);
+    expect(b?.disabled, text).toBe(false);
+    await act(async () => b!.click());
+  }
+  async function see(text: string) {
+    await vi.waitFor(() => expect(host.textContent).toContain(text));
+  }
+  return { host, button, click, see };
+}
+afterEach(async () => {
+  await close?.(); close = undefined;
+  sessionStorage.clear(); vi.restoreAllMocks(); vi.clearAllMocks(); send.mockReset();
+});
+
+it("refuses new AI requests while usage is unavailable, fetches the real balance on explicit retry", async () => {
+  const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockRejectedValueOnce(new Error("network")).mockResolvedValue(paid);
+  const ui = await render(<Editor />);
+  await ui.see("Не удалось загрузить остаток");
+  expect(ui.button("Предложить интерфейс")?.disabled).toBe(true);
+  expect(ui.host.textContent).not.toContain("ИИ-правок доступно 0");
+  await ui.click("Проверить остаток");
+  await ui.see("ИИ-правок доступно 8 из 10");
+  expect(ui.host.textContent).toContain("15 января");
+  expect(quota).toHaveBeenCalledTimes(2);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("replays the same request after a lost response and can reopen a delivered proposal after reload at zero", async () => {
+  const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue(free);
+  send.mockRejectedValueOnce(new ApiError(0, { code: "internal_error", message: "lost response" })).mockResolvedValue("предложение");
+  let ui = await render(<Editor />);
+  await ui.see("ИИ-правок доступно 1 из 1");
+  quota.mockResolvedValue({ ...free, reserved: 1, remaining: 0 });
+  await ui.click("Предложить интерфейс");
+  await ui.see("В обработке — 1");
+  const id = send.mock.calls[0][1];
+  await close!();
+  ui = await render(<Editor />);
+  await ui.see("ИИ-правок доступно 0 из 1");
+  expect(send).toHaveBeenCalledTimes(1);
+  quota.mockResolvedValue({ ...free, used: 1, remaining: 0 });
+  await ui.click("Повторить запрос");
+  await ui.see("Готовые варианты можно применять");
+  expect(send.mock.calls[1]).toEqual([brief, id]);
+  expect(ui.button("Предложить другой вариант")?.disabled).toBe(true);
+  await close!();
+  ui = await render(<Editor />);
+  await ui.see("ИИ-правок доступно 0 из 1");
+  await ui.click("Открыть последнее предложение");
+  expect(send.mock.calls[2]).toEqual([brief, id]);
+  expect(result).toHaveBeenCalledTimes(2);
+  await close!();
+  ui = await render(<Editor scope="other-project" />);
+  await ui.see("ИИ-правок доступно 0 из 1");
+  expect(ui.button("Открыть последнее предложение")).toBeUndefined();
+  expect(ui.button("Предложить интерфейс")?.disabled).toBe(true);
+});
+
+it("starts a genuinely new variation with a fresh ID only after another explicit click", async () => {
+  vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue(paid);
+  send.mockResolvedValue("предложение");
+  const ui = await render(<Editor />);
+  await ui.see("ИИ-правок доступно 8 из 10");
+  await ui.click("Предложить интерфейс");
+  await ui.see("Предложить другой вариант");
+  await ui.click("Предложить другой вариант");
+  expect(send.mock.calls[1][1]).not.toBe(send.mock.calls[0][1]);
+});
+
+it("keeps the previous delivered proposal when another tab spends the last available edit", async () => {
+  const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue(paid);
+  send.mockResolvedValueOnce("предложение").mockRejectedValueOnce(new ApiError(409, {
+    code: "design_allowance_exhausted", message: "ИИ-правки закончились",
+  })).mockResolvedValueOnce("предложение");
+  const ui = await render(<Editor />);
+  await ui.see("ИИ-правок доступно 8 из 10");
+  await ui.click("Предложить интерфейс");
+  await ui.see("Предложить другой вариант");
+  quota.mockResolvedValue({ ...paid, remaining: 0, used: 10 });
+  await ui.click("Предложить другой вариант");
+  await ui.see("ИИ-правок доступно 0 из 10");
+  expect(ui.button("Предложить другой вариант")?.disabled).toBe(true);
+  await ui.click("Открыть последнее предложение");
+  expect(send.mock.calls[2]).toEqual(send.mock.calls[0]);
+});
+
+it("the theme editor blocks a new AI style at zero and keeps manual styling available", async () => {
+  vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue({ ...free, used: 1, remaining: 0 });
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const theme: ModuleTheme = { accent: "#27272a", surface: "#ffffff", radius: 8, font: "system" };
+  client.setQueryData(moduleThemeQuery("cafe").queryKey, { theme, version: 1 });
+  const ui = await render(<MaxModuleAppearance id="cafe" updateHref="/modules" renderPreview={() => null} />, client);
+  await ui.see("ИИ-правок доступно 0 из 1");
+  const textarea = ui.host.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, brief);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(ui.button("Предложить стиль с ИИ")?.disabled).toBe(true);
+  const radius = [...ui.host.querySelectorAll<HTMLInputElement>("input[type=radio]")].find(el => el.parentElement?.textContent === "12 px")!;
+  await act(async () => radius.click());
+  expect(ui.button("Сохранить оформление")?.disabled).toBe(false);
+  expect(suggestModuleTheme).not.toHaveBeenCalled();
+});

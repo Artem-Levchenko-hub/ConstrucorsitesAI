@@ -3,10 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { getBillingPurchaseOffer, getSubscription, listBillingPlans, manageSubscription } from "@/lib/api/account";
+import { getBusinessTrial, getBillingPurchaseOffer, getSubscription, listBillingPlans, manageSubscription } from "@/lib/api/account";
 import type { PaymentJourney } from "./PaymentCheckout";
 import { date, money, planDisplayName, QueryError } from "./account-presentation";
-import { planAllowanceDescription, planAllowanceRows, planPeriodDescription } from "@/lib/billing-allowances";
+import { modulePlanRows, planAllowanceDescription, planAllowanceRows, planPeriodDescription } from "@/lib/billing-allowances";
 // Historical plans can store `null` for "no limit"; a missing key is unknown.
 const limit = (value: unknown) => value === null ? "Без ограничений" : value === undefined ? "—" : String(value);
 export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
@@ -18,6 +18,8 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
   const offer = useQuery({ queryKey: ["billing-purchase-offer", j.accountKey], queryFn: getBillingPurchaseOffer, staleTime: 0, gcTime: 0 });
   const manage = useMutation({ mutationFn: manageSubscription, onSuccess: updated => client.setQueryData(["billing-subscription"], updated) });
   const current = subscription.data;
+  const trial = useQuery({ queryKey: ["business-trial", j.accountKey], queryFn: getBusinessTrial,
+    enabled: current?.plan.code === "free", retry: false });
   const personal = !offer.isError ? offer.data : null;
   const requestedCode = params.get("payment") ? null : params.get("plan");
   const requestedId = plans.data?.find(plan => plan.code === requestedCode)?.id;
@@ -50,6 +52,12 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
     </section>}
     {current?.status === "past_due" && <p className="account-notice pending">Продление не прошло. Льготный период до {date(current.grace_period_ends_at)}.</p>}
     {current?.status === "paused" && <p className="account-notice pending">Подписка приостановлена.</p>}
+    {current?.plan.code === "free" && <section className="account-panel">
+      <h2>Пробный приём заказов и записей</h2>
+      {trial.data && <p>Осталось <strong>{trial.data.remaining} из {trial.data.limit}</strong> на аккаунт.</p>}
+      <p>Учитываются новые заказы и записи в новых модульных публикациях. Перенос и обработка принятых остаются доступны. На Pro и Business этого ограничения нет.</p>
+      <QueryError error={trial.error} retry={() => void trial.refetch()} />
+    </section>}
     <QueryError error={offer.error} retry={() => void offer.refetch()} />
     {personal && <section className="account-panel">
       <h2>Проверочная оплата</h2>
@@ -60,7 +68,7 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
     <section className="account-panel">
       <h2>Выберите подходящий тариф</h2>
       <p>Для сборки из модулей смотрите число проектов и публикаций. Сотрудников добавляют в самом приложении.</p>
-      <p>Лимиты генераций и правок относятся к генератору. ИИ-дизайн использует отдельный рублёвый баланс Yleum. Новые подписки его не пополняют.</p>
+      <p>ИИ-правки дизайна включены в тариф и общие для всех ваших проектов. Одна правка расходуется, когда готов вариант. Применение и ручное оформление бесплатны.</p>
       <QueryError error={plans.error} retry={() => void plans.refetch()} />
       <QueryError error={j.config.error} retry={() => void j.config.refetch()} />
       <div className="account-plans" oai-annotation-container="">{plans.data?.map(plan => {
@@ -84,7 +92,7 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
               <dt>Публикаций</dt>
               <dd>{limit(plan.entitlements.static_publish_slots)}</dd>
             </div>}
-            {planAllowanceRows(plan).map(row => <div key={row.key}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
+            {[...modulePlanRows(plan), ...planAllowanceRows(plan)].map(row => <div key={row.key}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
             {typeof plan.entitlements.integrations === "boolean" && <div>
               <dt>Интеграции</dt>
               <dd>{plan.entitlements.integrations ? "Да" : "Нет"}</dd>

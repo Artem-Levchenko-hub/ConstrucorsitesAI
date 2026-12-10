@@ -1,3 +1,4 @@
+import { newBusinessAction } from "@/lib/modular/business-trial";
 import { reservePickup } from "./pickup";
 import { fulfillmentFields, fulfillmentJoin, type Fulfillment } from "./fulfillment";
 import { sellingSql } from "../catalog/kind";
@@ -132,7 +133,7 @@ export async function placeOrder(actor: ModuleActor, form: FormData): Promise<"u
 // Orders approved from a request bypass the shopping cart, preserving all
 // existing cart contents. The same stock, pickup and snapshot writes apply.
 async function createOrder(client:PoolClient,customer:string,key:string,cart:Cart,
-  window:NonNullable<Awaited<ReturnType<typeof reservePickup>>>,pickup:{time:string;note:string}) {
+  window:NonNullable<Awaited<ReturnType<typeof reservePickup>>>,pickup:{time:string;note:string}, receipt = key) {
   const {id}=(await client.query<{id:string}>(`
     insert into module_orders(customer_id,checkout_id,total_minor) values($1,$2,$3) returning id
   `,[customer,key,cart.amount])).rows[0];
@@ -149,6 +150,7 @@ async function createOrder(client:PoolClient,customer:string,key:string,cart:Car
     as line(id uuid,name text,quantity int,price_minor int)`,[id,lines]);
   await client.query(`update module_catalog_items item set in_stock=item.in_stock-line.quantity,revision=item.revision+1
     from jsonb_to_recordset($1::jsonb) as line(id uuid,quantity int) where item.id=line.id`,[lines]);
+  newBusinessAction(client, customer, "cart", receipt);
   return {id};
 }
 
@@ -163,7 +165,7 @@ export async function orderFromRequest(client:PoolClient,actor:ModuleActor,reque
     from module_catalog_items item where id=$1 and name=$3 and price_minor=$4`,[item.id,item.quantity,item.name,item.price]);
   const cart=quoteCart(rows.rows);
   if(!cart.available) return null;
-  return createOrder(client,actor.id,randomUUID(),cart,window,{time:"",note:"По заявке № "+request.slice(0,8)});
+  return createOrder(client,actor.id,randomUUID(),cart,window,{time:"",note:"По заявке № "+request.slice(0,8)}, "form:"+request);
 }
 
 type OpenOrderStatus = "submitted" | "ready" | "collected";

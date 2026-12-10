@@ -7,6 +7,7 @@ import {
   type ModuleInterfaceDesign, type ModuleProject,
 } from "@/lib/api/max-module-projects";
 import { saveModuleInterfaceBrief } from "@/lib/max-composer";
+import { designAllowanceQuery } from "@/lib/api/design-allowance";
 import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
 
 vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
@@ -28,6 +29,9 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
     screens: { catalog: { title: "Завтраки", layout: "cards" } },
   } } };
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const allowance = { plan_code: "free", limit: 1, remaining: 1, used: 0, reserved: 0, period: "lifetime" as const, resets_at: null };
+  const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue(allowance);
+  client.setQueryData(designAllowanceQuery.queryKey, allowance);
   client.setQueryData(moduleInterfaceQuery(project).queryKey, {
     snapshot_id: project.snapshot_id, design: { roles: {} }, editable: true,
   });
@@ -51,6 +55,8 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
     expect(text.value).toBe(brief);
     expect(suggestModuleInterface).not.toHaveBeenCalled();
     expect(button("Предложить интерфейс")?.disabled).toBe(false);
+    expect(host.textContent).toContain("ИИ-правок доступно 1 из 1");
+    quota.mockResolvedValue({ ...allowance, remaining: 0, used: 1 });
     await act(async () => button("Предложить интерфейс")?.click());
     expect(suggestModuleInterface).toHaveBeenCalledExactlyOnceWith(project.id, {
       brief, expected_snapshot_id: project.snapshot_id, request_id: expect.any(String),
@@ -63,6 +69,8 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
       "Меню", "Корзина", "Столики",
     ]);
     expect(button("Применить интерфейс")).toBeUndefined();
+    expect(host.textContent).toContain("ИИ-правок доступно 0 из 1");
+    expect(button("Предложить другой вариант")?.disabled).toBe(true);
     expect(prepare).not.toHaveBeenCalled();
     await act(async () => button("Проверить сборку")?.click());
     await act(async () => {
@@ -77,5 +85,7 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
     host.remove();
     client.clear();
     saveModuleInterfaceBrief(project.id, "");
+    quota.mockRestore();
+    sessionStorage.clear();
   }
 });

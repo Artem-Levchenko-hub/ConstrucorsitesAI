@@ -39,6 +39,10 @@ export type Payment = {
   created_at: string;
 };
 
+export function getBusinessTrial({ signal }: { signal: AbortSignal }) {
+  return apiFetch<{ limit: number; used: number; remaining: number }>("/api/billing/business-trial", { cache: "no-store", signal });
+}
+
 export type BillingPlan = {
   id: string;
   code: "free" | "pro" | "business";
@@ -48,6 +52,8 @@ export type BillingPlan = {
   billing_interval: "month";
   included_credit_rub: string;
   entitlements: Record<string, unknown>;
+  design_edits: { limit: number; period: "lifetime" | "subscription" };
+  business_actions_lifetime: number | null;
 };
 
 export type GenerationCredits = {

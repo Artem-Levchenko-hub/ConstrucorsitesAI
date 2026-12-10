@@ -2,7 +2,8 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 
 import type { BillingPlan } from "@/lib/api/account";
-import { planAllowanceRows, planPeriodDescription } from "@/lib/billing-allowances";
+import { isPublicPlan } from "@/lib/billing-plan-contract";
+import { modulePlanRows, planAllowanceRows, planPeriodDescription } from "@/lib/billing-allowances";
 
 const PLAN_CODES = ["free", "pro", "business"] as const;
 const rubles = new Intl.NumberFormat("ru-RU", {
@@ -21,55 +22,10 @@ const LIMIT_ROWS = [
   ["static_publish_slots", "Опубликованных приложений"],
 ] as const;
 
-function isCount(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-function isAmount(value: unknown): value is string {
-  return typeof value === "string" && /^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value));
-}
-
-function isPlan(value: unknown): value is BillingPlan {
-  if (!value || typeof value !== "object") return false;
-  const plan = value as Partial<BillingPlan>;
-  const entitlements = plan.entitlements;
-  if (
-    typeof plan.id !== "string" ||
-    !plan.id.trim() ||
-    typeof plan.name !== "string" ||
-    !plan.name.trim() ||
-    !PLAN_CODES.some((code) => code === plan.code) ||
-    !Number.isSafeInteger(plan.version) ||
-    Number(plan.version) < 1 ||
-    plan.billing_interval !== "month" ||
-    !isAmount(plan.price_rub) ||
-    !isAmount(plan.included_credit_rub) ||
-    !entitlements ||
-    typeof entitlements !== "object" ||
-    Array.isArray(entitlements)
-  )
-    return false;
-  const limit = (value: unknown) => value === null || isCount(value);
-  return (
-    ["max_projects", "static_publish_slots"].every((key) => limit(entitlements[key])) &&
-    ["team_seats", "always_on_slots"].every(
-      (key) => entitlements[key] === undefined || limit(entitlements[key]),
-    ) &&
-    [
-      "initial_generations_lifetime",
-      "edits_lifetime",
-      "initial_generations_monthly",
-      "edits_monthly",
-      "generation_messages_lifetime",
-    ].every((key) => entitlements[key] === undefined || isCount(entitlements[key])) &&
-    (entitlements.integrations === undefined || typeof entitlements.integrations === "boolean")
-  );
-}
-
 function orderedCatalog(plans: BillingPlan[] | null): BillingPlan[] | null {
   if (!Array.isArray(plans) || plans.length !== PLAN_CODES.length) return null;
   const catalog = Array.from(plans);
-  if (!catalog.every(isPlan) || new Set(catalog.map((plan) => plan.code)).size !== PLAN_CODES.length)
+  if (!catalog.every(isPublicPlan) || new Set(catalog.map((plan) => plan.code)).size !== PLAN_CODES.length)
     return null;
   return catalog.sort((left, right) => PLAN_CODES.indexOf(left.code) - PLAN_CODES.indexOf(right.code));
 }
@@ -96,7 +52,7 @@ export function LandingPricing({
       <div className={standalone ? "sr-only" : "yl-wrap yl-head"}>
         <h2 id="landing-pricing-heading">Тарифы Yleum</h2>
         <p>
-          Выберите тариф по числу проектов и приложений, которые хотите опубликовать одновременно.
+          Выберите, сколько приложений вы будете вести и как часто хотите менять их оформление с ИИ.
         </p>
       </div>
       <div className="yl-wrap yl-plans" oai-annotation-container="">
@@ -123,12 +79,12 @@ export function LandingPricing({
                     },
                   ];
             };
-            const rows = LIMIT_ROWS.flatMap(([key, label]) => limitRow(key, label));
+            const rows = [...LIMIT_ROWS.flatMap(([key, label]) => limitRow(key, label)), ...modulePlanRows(plan)];
             const allowances = planAllowanceRows(plan);
             const description = {
-              free: "Для первого приложения",
+              free: "Чтобы попробовать на первых клиентах",
               pro: "Для нескольких проектов",
-              business: "Для сети и филиалов",
+              business: "Для нескольких точек или брендов",
             }[plan.code];
             return (
               <article key={plan.id} className="yl-plan" oai-annotatable={name}>
@@ -216,11 +172,12 @@ export function LandingPricing({
             оплачиваются по их условиям.
           </p>
           <p>
-            ИИ-дизайн оплачивается отдельно с рублёвого баланса владельца в Yleum. Новые тарифы и пакеты
-            правок генератора этот баланс не пополняют. Если баланса нет, уточните доступ к ИИ-дизайну в
-            поддержке до оплаты тарифа.
+            В ИИ-редакторе одна правка — один готовый вариант оформления. Просмотр и применение варианта,
+            ручные изменения и технические повторы бесплатны. Лимит общий для проектов владельца.
           </p>
           <p>
+            На бесплатном тарифе новые заказы и записи в новых модульных публикациях считаются вместе за всё время.
+            Когда проба закончится, принятые заказы и записи останутся доступны.
             Цены указаны для новых подключений. Если у вас уже есть подписка, её условия и сумму продления
             смотрите в аккаунте.
           </p>

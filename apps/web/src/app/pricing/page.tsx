@@ -19,7 +19,7 @@ export default async function PricingPage() {
     <PublicPageShell
       eyebrow="Подписка"
       title="Сколько стоит запуск в MAX"
-      lead="Первый проект можно собрать и опубликовать бесплатно. Для нескольких приложений выберите Pro или Business."
+      lead="Попробуйте на первых заказах и записях. В Pro и Business можно принимать больше клиентов и чаще менять оформление с ИИ."
     >
       <LandingPricing plans={plans} signedIn={signedIn} standalone />
       <Link

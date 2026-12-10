@@ -536,6 +536,8 @@ export type DesignPreview = {
 };
 
 export type ApiErrorCode =
+  | "design_allowance_exhausted"
+  | "design_request_in_progress"
   | "validation_failed"
   | "unauthorized"
   | "forbidden"

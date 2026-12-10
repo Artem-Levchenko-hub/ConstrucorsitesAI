@@ -514,6 +514,25 @@ async def test_foreign_run_owner_rejected_and_runtime_ai_still_debits(pool, data
         assert await conn.fetchval("SELECT count(*) FROM usage WHERE run_id=$1", r) == 0
 
 
+async def test_included_module_edit_logs_provider_expense_with_empty_owner_wallet(pool):
+    user, project, _ = await _owner(pool, balance="0")
+    await billing.charge(
+        user_id=user, project_id=project, message_id=None,
+        model_id="test-editor", tokens_in=5, tokens_out=7,
+        cost_rub=Decimal("3.2"), free=True, description="included edit", stage="module_design",
+        provider_request_id=f"module-edit-{project}",
+    )
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT balance_rub FROM wallets WHERE user_id=$1", user) == 0
+        assert not await conn.fetchval("SELECT count(*) FROM wallet_charges WHERE user_id=$1", user)
+        row = await conn.fetchrow(
+            "SELECT u.cost_rub,s.status,s.wallet_charge_id FROM usage u "
+            "JOIN usage_settlements s ON s.usage_id=u.id "
+            "WHERE u.project_id=$1 AND u.stage='module_design'", project,
+        )
+        assert tuple(row) == (Decimal("3.2"), "free", None)
+
+
 async def test_free_accepted_never_charges_and_legacy_success_not_retrocharged(pool, database_url):
     data = await _run(pool, database_url, free=True)
     u, p, m, r = data

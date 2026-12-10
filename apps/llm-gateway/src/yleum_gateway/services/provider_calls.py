@@ -16,7 +16,7 @@ from yleum_gateway.core.errors import BillingReconciliationRequiredError, Gatewa
 from yleum_gateway.services.pricing import validate_cost_provenance
 
 _ROUTES = {"/v1/chat/completions", "/v1/messages", "/v1/project-cell/messages"}
-_STAGES = {"build_plan", "native_agent", "verification", "source_repair", "runtime_ai",
+_STAGES = {"build_plan", "native_agent", "verification", "source_repair", "runtime_ai", "module_design",
            "product_advisor", "prompt_preparation", "unknown"}
 LLMGW_BALANCE_REFUSED = "LLMGWBalanceRefused"
 

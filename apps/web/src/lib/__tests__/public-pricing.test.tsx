@@ -8,9 +8,9 @@ vi.mock("@/components/marketing/PublicPageShell", () => ({ PublicPageShell: ({ c
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 const plans = [
-  { id: "free-v3", code: "free", version: 3, name: "Free", price_rub: "0.00", included_credit_rub: "0", billing_interval: "month", entitlements: { max_projects: 1, static_publish_slots: 1, generation_messages_lifetime: 1, integrations: true } },
-  { id: "pro-v2", code: "pro", version: 2, name: "Pro", price_rub: "2990.00", included_credit_rub: "500", billing_interval: "month", entitlements: { max_projects: 3, static_publish_slots: 3, integrations: true } },
-  { id: "business-v2", code: "business", version: 2, name: "Business", price_rub: "6990.00", included_credit_rub: "1500", billing_interval: "month", entitlements: { max_projects: 10, static_publish_slots: 10, integrations: true } },
+  { id: "free-v3", code: "free", design_edits: { limit: 1, period: "lifetime" }, business_actions_lifetime: 10, version: 3, name: "Free", price_rub: "0.00", included_credit_rub: "0", billing_interval: "month", entitlements: { max_projects: 1, static_publish_slots: 1, generation_messages_lifetime: 1, integrations: true } },
+  { id: "pro-v2", code: "pro", design_edits: { limit: 10, period: "subscription" }, business_actions_lifetime: null, version: 2, name: "Pro", price_rub: "2990.00", included_credit_rub: "500", billing_interval: "month", entitlements: { max_projects: 3, static_publish_slots: 3, integrations: true } },
+  { id: "business-v2", code: "business", design_edits: { limit: 50, period: "subscription" }, business_actions_lifetime: null, version: 2, name: "Business", price_rub: "6990.00", included_credit_rub: "1500", billing_interval: "month", entitlements: { max_projects: 10, static_publish_slots: 10, integrations: true } },
 ];
 
 it("renders anonymous server catalog, lifetime allowance and monthly credit without caching", async () => {

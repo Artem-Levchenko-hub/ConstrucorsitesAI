@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, NoReturn
 from uuid import UUID, uuid4, uuid5
 
@@ -15,6 +16,7 @@ from yleum_api.models.generation_run import GenerationRun
 from yleum_api.models.max_integration import MaxIntegration
 from yleum_api.models.max_module_project import MaxModuleProject
 from yleum_api.models.max_project_config import MaxProjectConfig
+from yleum_api.models.module_trial import PriorModulePublication
 from yleum_api.models.project import Project
 from yleum_api.models.project_cell import (
     ProjectCellCandidate,
@@ -28,7 +30,7 @@ from yleum_api.models.snapshot import Snapshot
 from yleum_api.schemas.max_module_apps import ModuleInstallBinding
 from yleum_api.schemas.max_studio import MaxProjectConfigPayload
 from yleum_api.schemas.restoration import RestoreReport, RuntimeRestoration
-from yleum_api.services import entitlements, orchestrator_client, project_cell_runtime
+from yleum_api.services import entitlements, orchestrator_client, project_cell_runtime, repo
 from yleum_api.services.max_content_delivery import public_business_config
 from yleum_api.services.max_finalization import preview_product_test_failed
 from yleum_api.services.project_cell_proofs import (
@@ -199,6 +201,8 @@ async def load_publication_evidence(
         if snapshot is not None
         else None
     )
+    if project.source == "modules" and snapshot is not None:
+        await require_trial_capable_draft(session, project.id, snapshot.commit_sha)
     if restoration is not None:
         assert snapshot is not None
         version = await session.get(ProjectVersion, restoration.applied_version_id)
@@ -254,6 +258,31 @@ async def load_publication_evidence(
         proof=proof,
         results=results,
     )
+
+
+async def require_trial_capable_draft(
+    session: AsyncSession, project_id: UUID, commit_sha: str,
+) -> None:
+    prior = await session.get(PriorModulePublication, project_id)
+    if prior is None or prior.draft_revision is None:
+        return
+    # Look at the exact snapshot, including restores. A design-only edit of
+    # a legacy draft may change its revision without updating its runtime.
+    prefix = "src/lib/modular/"
+    paths = {prefix + name for name in ("business-trial.ts", "transaction.ts", "cart/store.ts",
+                                        "booking/store.ts", "resources/store.ts")}
+    files = await asyncio.to_thread(
+        repo.read_files, project_id, commit_sha, include=paths.__contains__,
+    )
+    if (
+        not files.get(prefix + "business-trial.ts")
+        or "await admitBusinessAction(client)" not in files.get(prefix + "transaction.ts", "")
+        or any("newBusinessAction(" not in files[path]
+               for module in ("cart", "booking", "resources")
+               if (path := prefix + module + "/store.ts") in files)
+    ):
+        raise ApiError("source_changed", "Обновите сборку из модулей перед первой публикацией. "
+                       "Данные проекта сохранятся.", 409)
 
 
 async def load_module_install_evidence(

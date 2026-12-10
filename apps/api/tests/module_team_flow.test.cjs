@@ -31,6 +31,7 @@ test("upgrading preserves grants, new members start read-only and old administra
     return exports;
   }
   const access=deps["./access"]=deps["@/lib/modular/access"]=load("common/src/lib/modular/access");
+  deps["./business-trial"]=deps["@/lib/modular/business-trial"]=load("common/src/lib/modular/business-trial");
   deps["./transaction"]=deps["@/lib/modular/transaction"]=load("common/src/lib/modular/transaction");
   const team=load("common/src/lib/modular/team-actions");
   const query=(...args)=>pool.query(...args).then(r=>r.rows);

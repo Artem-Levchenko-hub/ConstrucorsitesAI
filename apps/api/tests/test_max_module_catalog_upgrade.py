@@ -87,6 +87,8 @@ async function test() {
     await migration("0180_module_catalog_display");
     await migration("0181_module_catalog_extras");
     modules["@/lib/db"] = { pool };
+    modules["./business-trial"] = modules["@/lib/modular/business-trial"] =
+      load("common/src/lib/modular/business-trial.ts");
     for (const name of ["transaction", "access"])
       modules["@/lib/modular/" + name] = load("common/src/lib/modular/" + name + ".ts");
     const kind = (modules["./kind"] = load(catalog + "kind.ts"));

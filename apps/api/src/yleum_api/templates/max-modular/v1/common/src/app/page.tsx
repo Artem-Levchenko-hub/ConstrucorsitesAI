@@ -222,6 +222,8 @@ export default async function ModuleAppPage({ searchParams }: Props) {
       </header>
       <AppNavigation entries={tabs} active={section === landing ? "home" : section} />
       <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>
+        {query.admission === "closed" && <p role="status">Приём новых заказов и записей временно закрыт. Уже оформленные остаются в приложении.</p>}
+        {query.admission === "unavailable" && <p role="status">Сейчас не удалось подтвердить оформление. Попробуйте ещё раз. Данные не изменились.</p>}
         {actor.role === "customer" && <IncomingInvite/>}
         {salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading}>
           <h1>{screen?.title || (sheet === "catalog" ? "Услуги" : "Запись")}</h1>

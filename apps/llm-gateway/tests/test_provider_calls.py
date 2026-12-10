@@ -325,11 +325,12 @@ async def test_platform_receipt_zero_and_unknown_cost_stay_distinct(connection):
     )
 
 
-async def test_included_prompt_preparation_retains_stage_and_owner_attribution(connection):
+@pytest.mark.parametrize("stage", ["prompt_preparation", "module_design"])
+async def test_included_inference_retains_stage_and_owner_attribution(connection, stage):
     owner, project = uuid4(), uuid4()
-    call_id = await start(stage="prompt_preparation", free=True, user_id=owner, project_id=project)
+    call_id = await start(stage=stage, free=True, user_id=owner, project_id=project)
     row = connection.rows[call_id]
-    assert row["stage"] == "prompt_preparation"
+    assert row["stage"] == stage
     assert row["user_id"] == owner and row["project_id"] == project
     assert row["free"] is True
     assert row["run_id"] is None and row["message_id"] is None

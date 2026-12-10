@@ -1,10 +1,10 @@
 """Signed runtime ingestion and owner-only aggregate access."""
 
-from typing import Any, Self
+from typing import Any, Literal, Self
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from yleum_api.core.deps import CurrentUserDep, SessionDep
 from yleum_api.core.errors import ApiError
@@ -12,6 +12,7 @@ from yleum_api.models.max_analytics import EVENT_TYPE_KINDS, AnalyticsEventType,
 from yleum_api.models.project import Project
 from yleum_api.routers.integration_runtime import _runtime_context
 from yleum_api.services.max_analytics import aggregate_events, list_events, record_event
+from yleum_api.services.module_business_trial import admit_trial_unit
 
 router = APIRouter(tags=["max-analytics"])
 
@@ -52,6 +53,29 @@ async def collect_event(
         pending_launch=context.pending_launch,
     )
     return Response(status_code=204)
+
+
+class BusinessAdmission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    receipt: str = Field(pattern=r"^[0-9a-f]{64}$", max_length=64)
+    attempt: UUID
+    action: Literal["admit", "abandon"]
+
+
+@router.post("/api/runtime/projects/{project_id}/business-admission", response_class=Response)
+async def business_admission(
+    project_id: UUID, payload: BusinessAdmission, session: SessionDep, request: Request,
+) -> Response:
+    core = request.headers.get("X-Omnia-Integration-Assertion")
+    business = request.headers.get("X-Yleum-Business-Assertion")
+    if core or not business:
+        raise ApiError("unauthorized", "Signed modular application required", 401)
+    await _runtime_context(session, project_id, "", request, business_analytics=True)
+    consumed = await admit_trial_unit(
+        session, project_id, payload.receipt, payload.attempt, abandon=payload.action == "abandon",
+    )
+    await session.commit()
+    return Response(status_code=204 if consumed else 200, headers={"Cache-Control": "no-store"})
 
 
 async def _require_max_owner(project_id: UUID, session: SessionDep, owner_id: UUID) -> None:

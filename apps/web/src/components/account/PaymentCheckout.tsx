@@ -77,6 +77,8 @@ export function usePaymentJourney(email: string) {
       } else {
         void client.invalidateQueries({ queryKey: ["wallet"] });
         void client.invalidateQueries({ queryKey: ["billing-subscription"] });
+        void client.invalidateQueries({ queryKey: ["billing-design-allowance"] });
+        void client.invalidateQueries({ queryKey: ["business-trial"] });
         refreshOwnerAllowances(client);
       }
     }

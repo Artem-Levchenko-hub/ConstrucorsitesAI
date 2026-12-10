@@ -1,3 +1,4 @@
+import { newBusinessAction } from "@/lib/modular/business-trial";
 import { z } from "zod";
 import { lockAdmin, staffCanWrite } from "@/lib/modular/access";
 import { pool } from "@/lib/db";
@@ -417,6 +418,13 @@ export async function insertReservation(db: Pick<typeof pool, "query">, customer
     )
     select id from reserved
   `, [slotId, customer, guests, ...moveValues(move)]);
+  if (!move && result.rowCount === 1 && process.env.OMNIA_PUBLIC_APP_ORIGIN) {
+    // All reservations for this slot take its row lock. A retry of a rolled
+    // back insert has the same occurrence; booking again after cancellation is new.
+    const { rows } = await db.query<{ occurrence: string }>(
+      "select count(*)::text as occurrence from module_bookings where customer_id=$1 and slot_id=$2", [customer, slotId]);
+    newBusinessAction(db, customer, "booking", slotId + ":" + rows[0].occurrence);
+  }
   return result.rowCount === 1;
 }
 

@@ -1,3 +1,4 @@
+import { newBusinessAction } from "@/lib/modular/business-trial";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { pool } from "@/lib/db";
@@ -272,6 +273,7 @@ export async function reserveResource(actor: ModuleActor, form: FormData): Promi
     if (!result.rows[0]) return { status: "invalid" };
     await client.query("insert into module_resource_handover(reservation_id,deposit_minor,prep_days) values ($1,$2,$3)",
       [result.rows[0].id,current.depositMinor,resource.prep_days]);
+    newBusinessAction(client, actor.id, "resources", requestId);
     return { status: "saved", id: result.rows[0].id };
   });
 }

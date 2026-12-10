@@ -444,8 +444,11 @@ async def _chat_completions_impl(req: ChatCompletionRequest, request: Request) -
         temperature=req.temperature,
         max_tokens=req.max_tokens,
     )
+    # Each new editor intent requests a new alternative. Replays of the same
+    # intent already return its persisted, validated proposal at the API boundary.
+    cacheable = identity is None and meta.stage != "module_design"
     try:
-        cached = await cache.get(cache_key) if identity is None else None
+        cached = await cache.get(cache_key) if cacheable else None
     except Exception:
         cached = None
         log.exception("cache.get_failed", key=cache_key)
@@ -603,7 +606,7 @@ async def _chat_completions_impl(req: ChatCompletionRequest, request: Request) -
         response["metadata"]["cache_hit"] = False
 
         try:
-            if identity is None:
+            if cacheable:
                 await cache.set(cache_key, response)
         except Exception:
             log.exception("cache.set_failed", key=cache_key)

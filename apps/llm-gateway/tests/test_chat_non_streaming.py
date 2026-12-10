@@ -256,6 +256,32 @@ def test_chat_cache_hit_returns_cached_without_calling_llm(client: TestClient) -
     llm_mock.assert_not_called()
 
 
+def test_module_editor_uses_only_its_durable_intent_cache(client: TestClient) -> None:
+    from yleum_gateway.routers import chat
+
+    respondent = AsyncMock(side_effect=lambda **kw: {
+        "model": kw["model"],
+        "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "new"}}],
+        "usage": {"prompt_tokens": 2, "completion_tokens": 3},
+    })
+    body = {
+        "model": "gemini-3.1-pro-preview-customtools",
+        "messages": [{"role": "user", "content": "new option"}],
+        "user": str(uuid4()), "metadata": {"stage": "module_design", "free": True},
+    }
+    with (
+        patch.object(chat.router_module, "acompletion", respondent),
+        patch.object(chat.cache, "get", AsyncMock()) as fetch_cached,
+        patch.object(chat.cache, "set", AsyncMock()) as write_cache,
+    ):
+        for _ in range(2):
+            result = client.post("/v1/chat/completions", json=body)
+            assert result.status_code == 200 and result.json()["metadata"]["cache_hit"] is False
+    assert respondent.await_count == 2
+    fetch_cached.assert_not_called()
+    write_cache.assert_not_called()
+
+
 def test_chat_cache_does_not_reuse_answer_for_different_history(client: TestClient) -> None:
     from yleum_gateway.routers import chat
 

@@ -8,6 +8,7 @@ const plans: BillingPlan[] = [
   {
     id: "free-v4",
     code: "free",
+    design_edits: { limit: 1, period: "lifetime" }, business_actions_lifetime: 10,
     version: 4,
     name: "Free",
     price_rub: "0.00",
@@ -26,6 +27,7 @@ const plans: BillingPlan[] = [
   {
     id: "pro-v5",
     code: "pro",
+    design_edits: { limit: 10, period: "subscription" }, business_actions_lifetime: null,
     version: 5,
     name: "Pro",
     price_rub: "1.00",
@@ -44,6 +46,7 @@ const plans: BillingPlan[] = [
   {
     id: "business-v3",
     code: "business",
+    design_edits: { limit: 50, period: "subscription" }, business_actions_lifetime: null,
     version: 3,
     name: "Business",
     price_rub: "6990.00",
@@ -106,6 +109,9 @@ it("shows all three supplied plans and their lifetime or monthly allowances with
     ["6 990 ₽", "Проектов 10", "Опубликованных приложений 10", "Генераций в месяц 5", "Правок в месяц 50"],
   ];
   cards.forEach((card, index) => {
+    const mainRows = Array.from(card.querySelectorAll("article > ul > li")).map(text);
+    expect(mainRows).toContain(index === 0 ? "ИИ-правок дизайна за всё время 1" : `ИИ-правок дизайна в месяц ${index === 1 ? 10 : 50}`);
+    expect(mainRows).toContain(`Заказов и записей суммарно ${index === 0 ? "10" : "Без лимита тарифа"}`);
     expected[index].forEach((value) => expect(text(card)).toContain(value));
     const rows = Array.from(card.querySelectorAll("li")).map(text);
     expect(rows).toContain("Интеграции Да");
@@ -123,6 +129,7 @@ it("keeps changed prices and allowances associated with the plan that supplied t
       ? {
           ...plan,
           price_rub: "4275.50",
+          design_edits: { limit: 14, period: "subscription" as const },
           entitlements: {
             ...plan.entitlements,
             max_projects: 7,
@@ -137,6 +144,7 @@ it("keeps changed prices and allowances associated with the plan that supplied t
   expect(cards).toHaveLength(3);
   expect(text(cards[1])).toContain("4 275,50 ₽");
   for (const value of [
+    "ИИ-правок дизайна в месяц 14",
     "Проектов 7",
     "Опубликованных приложений 6",
     "Генераций в месяц 4",
@@ -180,6 +188,8 @@ it("shows no invented prices when the complete unique catalog is unavailable", (
 
 it("rejects malformed price or entitlement data instead of publishing partial terms", () => {
   const malformed = [
+    { ...plans[1], design_edits: { limit: 10, period: "lifetime" } },
+    { ...plans[1], business_actions_lifetime: undefined },
     { ...plans[1], price_rub: "NaN" },
     { ...plans[1], price_rub: "-1.00" },
     { ...plans[1], entitlements: { ...plans[1].entitlements, max_projects: "three" } },

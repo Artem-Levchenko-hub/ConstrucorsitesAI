@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 from sqlalchemy import select
 
 from yleum_api.core.config import get_settings
@@ -13,12 +13,16 @@ from yleum_api.schemas.billing import (
     BillingPlanPublic,
     BillingPurchaseOfferPublic,
     BillingUsagePublic,
+    DesignAllowancePublic,
     SubscriptionAction,
     SubscriptionPublic,
 )
 from yleum_api.services.billing_accounts import resolve_billing_account
 from yleum_api.services.billing_offers import current_purchase_offer
 from yleum_api.services.billing_usage import build_usage_report
+from yleum_api.services.module_business_trial import used_trial_units
+from yleum_api.services.module_design_allowance import allowance_view
+from yleum_api.services.module_trial_limits import FREE_BUSINESS_ACTION_LIMIT
 
 router = APIRouter(prefix="/api/billing", tags=["billing"])
 
@@ -97,6 +101,24 @@ async def list_plans(session: SessionDep) -> list[BillingPlan]:
             )
         ).scalars()
     )
+
+
+@router.get("/business-trial")
+async def get_business_trial(
+    current_user: CurrentUserDep, session: SessionDep, response: Response,
+) -> dict[str, int]:
+    response.headers["Cache-Control"] = "private, no-store"
+    used = await used_trial_units(session, current_user.id)
+    return {"limit": FREE_BUSINESS_ACTION_LIMIT, "used": used,
+            "remaining": max(0, FREE_BUSINESS_ACTION_LIMIT - used)}
+
+
+@router.get("/design-allowance", response_model=DesignAllowancePublic)
+async def get_design_allowance(
+    current_user: CurrentUserDep, session: SessionDep, response: Response,
+) -> DesignAllowancePublic:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await allowance_view(session, current_user.id)
 
 
 @router.get("/usage", response_model=BillingUsagePublic)

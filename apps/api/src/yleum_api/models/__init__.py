@@ -65,6 +65,8 @@ from yleum_api.models.max_staff import (
 )
 from yleum_api.models.max_staff_checkout import MaxStaffPaymentAttempt
 from yleum_api.models.message import Message
+from yleum_api.models.module_design_edit import ModuleDesignEdit, ModuleDesignResult
+from yleum_api.models.module_trial import ModuleTrialUnit, PriorModulePublication
 from yleum_api.models.moysklad import MoyskladInstallation, MoyskladVendorReceipt
 from yleum_api.models.oauth_login import OAuthLoginState, UserIdentity
 from yleum_api.models.phone import PhoneChallenge
@@ -164,11 +166,15 @@ __all__ = [
     "MaxStaffSettings",
     "MaxStaffWork",
     "Message",
+    "ModuleDesignEdit",
+    "ModuleDesignResult",
+    "ModuleTrialUnit",
     "MoyskladInstallation",
     "MoyskladVendorReceipt",
     "OAuthLoginState",
     "Payment",
     "PhoneChallenge",
+    "PriorModulePublication",
     "Project",
     "ProjectCellActivityLease",
     "ProjectCellCandidate",

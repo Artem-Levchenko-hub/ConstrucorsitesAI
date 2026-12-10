@@ -12,6 +12,7 @@ import {
   type AssistantProfile, type AssistantSettings, type ModuleAppearanceCatalog, type ModuleTheme, type ModuleThemeState,
 } from "@/lib/api/max-module-projects";
 import { MaxModuleAppearanceLayout, MaxModuleAppearancePicker, useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
+import { MaxDesignSuggestion, useDesignSuggestion } from "./MaxDesignSuggestion";
 import { moduleLink } from "@/lib/max-module-navigation";
 import styles from "./max-module-composer.module.css";
 
@@ -44,10 +45,8 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
   const client = useQueryClient();
   const [draft, setDraft] = useState<Pick<ModuleThemeState, "theme" | "version">>();
   const [brief, setBrief] = useState("");
-  const [intent, setIntent] = useState<{ brief: string; id: string }>();
-  const [pending, setPending] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
-  useMaxWorkspaceDraftGuard(Boolean(draft), pending);
   const theme = draft?.theme ?? initial.theme;
   const catalogStatus = initial.catalog_status ?? (initial.supports_catalog ? "supported" : "legacy");
   const supported = catalogStatus === "supported";
@@ -58,6 +57,13 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
     (savedTheme.legacy !== undefined && savedTheme.legacy !== "both"));
   const locked = savedPresetStyle && (catalogStatus === "unavailable" || catalogStatus === "needs_update");
   const catalog = useModuleAppearanceCatalog(supported || hasSelection);
+  const editor = useDesignSuggestion(`theme:${id}`, (text, requestId) => suggestModuleTheme(id, text, requestId),
+    suggestion => {
+      change({ ...suggestion, palette_id: null, typography_id: null, legacy: "both" });
+      setStatus("Предложение готово. Сохраните его, чтобы применить.");
+    });
+  const pending = saving || editor.pending;
+  useMaxWorkspaceDraftGuard(Boolean(draft), pending);
 
   function change(patch: Partial<ModuleTheme>) {
     setDraft(current => {
@@ -75,7 +81,7 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || pending || locked) return;
-    setPending(true);
+    setSaving(true);
     try {
       const saved = await saveModuleTheme(id, supported ? draft : { ...draft, theme: legacyOnlyTheme(draft.theme) });
       const { queryKey } = moduleThemeQuery(id);
@@ -84,22 +90,7 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
       setDraft(undefined);
       setStatus("Оформление сохранено.");
     } catch (error) { setStatus(describeApiError(error)); }
-    finally { setPending(false); }
-  }
-
-  async function suggest() {
-    const text = brief.trim();
-    if (text.length < 3 || pending || locked) return;
-    const requestId = intent?.brief === text ? intent.id : crypto.randomUUID();
-    setIntent({ brief: text, id: requestId });
-    setPending(true);
-    try {
-      const suggestion = await suggestModuleTheme(id, text, requestId);
-      change({ ...suggestion, palette_id: null, typography_id: null, legacy: "both" });
-      setStatus("Предложение готово. Сохраните его, чтобы применить.");
-      setIntent(undefined);
-    } catch (error) { setStatus(describeApiError(error)); }
-    finally { setPending(false); }
+    finally { setSaving(false); }
   }
 
   const manualSettings = <fieldset className={styles.appearanceManualFields} disabled={pending}>
@@ -121,7 +112,7 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
       ]} onChange={font => changeManual("font", { font })} />
     </div>
     <label>Пожелания к оформлению<textarea value={brief} onChange={event => setBrief(event.target.value)} maxLength={600} placeholder="Сдержанная палитра, тёмно-зелёные кнопки, мягкие углы" /></label>
-    <Button type="button" variant="outline" disabled={pending || brief.trim().length < 3} onClick={() => void suggest()}>Предложить стиль с ИИ</Button>
+    <MaxDesignSuggestion editor={editor} brief={brief} busy={pending} label="Предложить стиль с ИИ" showPrevious={!draft} />
   </fieldset>;
 
   return <MaxModuleAppearanceLayout preview={renderPreview(theme, catalog.data)}>

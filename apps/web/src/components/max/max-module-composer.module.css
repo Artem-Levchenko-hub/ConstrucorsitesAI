@@ -822,6 +822,9 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .projectForm { display: grid; gap: .85rem; margin-top: .75rem; max-width: 46rem; }
 .workPanel .projectForm { margin-top: 0; width: 100%; }
 .projectForm label { display: grid; gap: .25rem; }
+.designAllowance { display: grid; gap: .65rem; }
+.designAllowance strong { font-size: .9rem; }
+.designAllowance [role="status"] p { margin: .2rem 0 0; font-size: .82rem; }
 .projectForm input:not([type="checkbox"],[type="radio"]), .projectForm select, .projectForm textarea { width: 100%; min-width: 0; min-height: 2.5rem; border: 1px solid var(--composer-line); border-radius: .45rem; background: var(--composer-paper); padding: .4rem .55rem; }
 .projectForm textarea { min-height: 5rem; }
 .projectForm .inlineCheck { display: flex; align-items: center; gap: .5rem; }

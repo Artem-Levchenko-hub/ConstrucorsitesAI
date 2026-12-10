@@ -92,6 +92,7 @@ class GuardPolicy:
 
 
 BUSINESS_RELAY_PATH = "/__yleum/business-analytics"
+BUSINESS_ADMISSION_PATH = "/__yleum/business-admission"
 NPM_RELAY_PREFIX = "/__yleum/npm/"
 NPM_HOST = "registry.npmjs.org"
 NPM_MAX_BYTES = 512 * 1024 * 1024
@@ -224,9 +225,16 @@ def pinned_https(
 
 
 def deliver_business_receipt(origin: str, project: str, body: bytes, assertion: str) -> int:
+    return _deliver_business(origin, project, body, assertion, admission=False)
+
+
+def _deliver_business(
+    origin: str, project: str, body: bytes, assertion: str, *, admission: bool,
+) -> int:
     """Send the signed receipt only to its configured and TLS-verified platform origin."""
     host, port = business_relay_origin(origin)
-    path = f"/api/runtime/projects/{UUID(project)}/analytics"
+    endpoint = "business-admission" if admission else "analytics"
+    path = f"/api/runtime/projects/{UUID(project)}/{endpoint}"
     with pinned_https(host, port, [], 2) as connection:
         connection.request("POST", path, body, {
             "Content-Type": "application/json", "X-Yleum-Business-Assertion": assertion,
@@ -234,6 +242,8 @@ def deliver_business_receipt(origin: str, project: str, body: bytes, assertion: 
         })
         # No response body or redirect is proxied into the product namespace.
         status = connection.getresponse().status
+        if admission:
+            return status if status in {200, 204, 401, 402, 403} else 503
         return status if status in {200, 201, 202, 204, 400, 401, 403, 409, 429} else 503
 
 
@@ -535,7 +545,7 @@ class _Handler(socketserver.BaseRequestHandler):
                 else:
                     self.request.sendall(data)
 
-    def business_receipt(self, lines: list[str], body: bytes) -> None:
+    def business_receipt(self, lines: list[str], body: bytes, *, admission: bool = False) -> None:
         server = cast(_Proxy, self.server)
         headers = self.relay_headers(lines[1:])
         length = headers.get("content-length", "")
@@ -553,16 +563,27 @@ class _Handler(socketserver.BaseRequestHandler):
         if len(body) != int(length):
             raise DestinationDenied("invalid receipt length")
         value = json.loads(body)
-        if (not isinstance(value, dict) or set(value) != {"event_id", "kind", "event_type"}
+        if admission:
+            if (not isinstance(value, dict) or set(value) != {"receipt", "attempt", "action"}
+                    or value["action"] not in ("admit", "abandon")
+                    or not isinstance(value["receipt"], str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", value["receipt"])
+                    or not isinstance(value["attempt"], str)):
+                raise DestinationDenied("invalid admission")
+            UUID(value["attempt"])
+        elif (not isinstance(value, dict) or set(value) != {"event_id", "kind", "event_type"}
                 or value["kind"] != "action" or not isinstance(value["event_type"], str)
                 or value["event_type"] not in {
                     "order_created", "lead_created", "booking_created"}
                 or not isinstance(value["event_id"], str)):
             raise DestinationDenied("invalid receipt")
-        UUID(value["event_id"])
+        else:
+            UUID(value["event_id"])
         try:
-            status = deliver_business_receipt(
-                server.analytics_origin, server.analytics_project, body, assertion,
+            args = (server.analytics_origin, server.analytics_project, body, assertion)
+            status = (
+                _deliver_business(*args, admission=True) if admission
+                else deliver_business_receipt(*args)
             )
         except (OSError, http.client.HTTPException):
             status = 503
@@ -585,8 +606,8 @@ class _Handler(socketserver.BaseRequestHandler):
             method, target, version = lines[0].split(" ")
             if version not in ("HTTP/1.0", "HTTP/1.1"):
                 raise DestinationDenied("invalid protocol")
-            if method == "POST" and target == BUSINESS_RELAY_PATH:
-                self.business_receipt(lines, body)
+            if method == "POST" and target in {BUSINESS_RELAY_PATH, BUSINESS_ADMISSION_PATH}:
+                self.business_receipt(lines, body, admission=target == BUSINESS_ADMISSION_PATH)
                 return
             if cast(_Proxy, self.server).relay_only:
                 raise DestinationDenied("only business receipts allowed")

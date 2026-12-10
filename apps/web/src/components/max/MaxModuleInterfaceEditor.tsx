@@ -8,11 +8,12 @@ import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import {
   moduleInterfaceQuery, prepareModuleInterface, suggestModuleInterface,
-  type InterfaceRole, type InterfaceRoleDesign, type InterfaceSection, type ModuleInterfaceState,
+  type InterfaceRole, type InterfaceRoleDesign, type InterfaceSection, type ModuleInterfaceDesign, type ModuleInterfaceState,
   type ModuleProject,
 } from "@/lib/api/max-module-projects";
 import { addonModuleIds, composerRoles, moduleInterfaceBriefLimit, modules, readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { ModuleUpdateProgress, useModuleUpdate } from "./MaxModuleUpdate";
+import { DesignAllowanceStatus, MaxDesignSuggestion, useDesignSuggestion } from "./MaxDesignSuggestion";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
 import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { moduleLink } from "@/lib/max-module-navigation";
@@ -102,27 +103,23 @@ function InterfaceSample({ title, project, role, design }: {
 function InterfaceForm({ project, current }: { project: ModuleProject; current: ModuleInterfaceState }) {
   const [brief, setBrief] = useState(() => readModuleInterfaceBrief(project.id));
   const [role, setRole] = useState<InterfaceRole>("customer");
-  const [showSuggestion, setShowSuggestion] = useState(false);
-  const lastRequest = useRef<{ brief: string; id: string }>(null);
+  const [proposal, setProposal] = useState<ModuleInterfaceDesign>();
   const preparationId = useRef<string>(null);
   const update = useModuleUpdate(project.id, "interface");
-  const suggestion = useMutation({
-    mutationFn: (text: string) => {
-      if (lastRequest.current?.brief !== text) lastRequest.current = { brief: text, id: crypto.randomUUID() };
-      return suggestModuleInterface(project.id, {
-        brief: text, expected_snapshot_id: current.snapshot_id, request_id: lastRequest.current.id,
-      });
-    },
-    onSuccess: design => {
+  const suggestion = useDesignSuggestion(`interface:${project.id}:${current.snapshot_id}`,
+    (text, requestId) => suggestModuleInterface(project.id, {
+      brief: text, expected_snapshot_id: current.snapshot_id, request_id: requestId,
+    }),
+    design => {
       preparationId.current = null;
       const changed = composerRoles.find(id =>
         JSON.stringify(design.roles[id]) !== JSON.stringify(current.design.roles[id]));
       if (changed) setRole(changed);
-      setShowSuggestion(true);
+      setProposal(design);
     },
-  });
+  );
   const preparation = useMutation({
-    mutationFn: (design: NonNullable<typeof suggestion.data>) => {
+    mutationFn: (design: ModuleInterfaceDesign) => {
       preparationId.current ??= crypto.randomUUID();
       return prepareModuleInterface(project.id, {
         design, expected_snapshot_id: current.snapshot_id, request_id: preparationId.current,
@@ -134,11 +131,10 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
     },
     onError: () => void update.current.refetch(),
   });
-  const busy = suggestion.isPending || preparation.isPending || update.finish.isPending;
-  useMaxWorkspaceDraftGuard(showSuggestion && !update.blocked, busy);
+  const busy = suggestion.pending || preparation.isPending || update.finish.isPending;
+  useMaxWorkspaceDraftGuard(Boolean(proposal) && !update.blocked, busy);
   const canEdit = current.editable && !update.blocked && !update.current.isPending && !update.current.isError;
-  const draft = (showSuggestion ? suggestion.data : undefined) ??
-    (update.blocked ? current.prepared_design : undefined);
+  const draft = proposal ?? (update.blocked ? current.prepared_design : undefined);
 
   return <>
     {current.requires_module_update ? <p>
@@ -146,10 +142,7 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
         обновите установленные модули
       </Link>, чтобы открыть редактор для этого черновика.
     </p> : !current.editable && <p>Откройте черновик, чтобы подготовить новую компоновку.</p>}
-    {canEdit && <form className={styles.projectForm} onSubmit={event => {
-      event.preventDefault();
-      if (brief.trim().length >= 3 && !busy) suggestion.mutate(brief.trim());
-    }}>
+    {canEdit ? <div className={styles.projectForm}>
       <label>Что изменить
         <textarea value={brief} onChange={event => {
           setBrief(event.target.value);
@@ -157,10 +150,9 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
         }} maxLength={moduleInterfaceBriefLimit}
           disabled={busy} placeholder="Поставь корзину рядом с главной и покажи блюда плиткой." />
       </label>
-      <Button type="submit" disabled={busy || brief.trim().length < 3}>
-        {suggestion.isPending ? "Готовим предложение…" : "Предложить интерфейс"}
-      </Button>
-    </form>}
+      <MaxDesignSuggestion editor={suggestion} brief={brief} busy={busy} label="Предложить интерфейс"
+        showPrevious={!proposal} />
+    </div> : <DesignAllowanceStatus editor={suggestion} />}
     {draft && <div className={styles.interfaceReview}>
       <div className={styles.workPanelTitle}>
         <h3>Схема экранов</h3>
@@ -177,10 +169,10 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
         <Button type="button" disabled={busy} onClick={() => preparation.mutate(draft)}>
           {preparation.isPending ? "Начинаем проверку…" : "Проверить сборку"}
         </Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => setShowSuggestion(false)}>Закрыть предложение</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setProposal(undefined)}>Закрыть предложение</Button>
       </div>}
     </div>}
-    <ModuleUpdateProgress update={update} busy={busy} error={suggestion.error ?? preparation.error} applyLabel="Применить интерфейс" />
+    <ModuleUpdateProgress update={update} busy={busy} error={preparation.error} applyLabel="Применить интерфейс" />
   </>;
 }
 

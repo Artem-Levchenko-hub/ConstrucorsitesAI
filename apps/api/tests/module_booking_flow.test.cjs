@@ -32,6 +32,8 @@ function loadStore(pool, payments = false, moduleName = "booking", preset = "caf
     new Function("exports", "require", source)(exports, name => dependencies[name]);
     return exports;
   }
+  dependencies["./business-trial"] = dependencies["@/lib/modular/business-trial"] =
+    load("common/src/lib/modular/business-trial.ts");
   for (const name of ["money", "transaction", "access"]) {
     dependencies["@/lib/modular/" + name] = load("common/src/lib/modular/" + name + ".ts");
   }

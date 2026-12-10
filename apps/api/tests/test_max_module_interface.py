@@ -9,11 +9,14 @@ from pydantic import ValidationError
 
 from yleum_api.core.errors import ApiError
 from yleum_api.routers import integration_runtime, max_module_projects
+from yleum_api.schemas.integration_runtime import RuntimeAIPublic
 from yleum_api.schemas.max_module_apps import (
     ModuleComposition,
     ModuleInterfaceDesign,
     ModuleInterfaceState,
+    ModuleTheme,
     SuggestModuleInterface,
+    SuggestModuleTheme,
 )
 from yleum_api.services.max_module_interface import (
     DESIGN_PATH,
@@ -95,6 +98,7 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(
 ):
     owner, project_id, snapshot = uuid4(), uuid4(), uuid4()
     session = AsyncMock()
+    session.scalar.return_value = snapshot
     current = design({"customer": {"home_title": "Старый заголовок"}})
     monkeypatch.setattr(max_module_projects, "_owned", AsyncMock(return_value=(
         SimpleNamespace(id=project_id, owner_id=owner), SimpleNamespace(composition=CAFE), None,
@@ -125,9 +129,7 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(
         **kwargs, transport=httpx.MockTransport(respond),
     ))
-    store = SimpleNamespace(record_outcome=AsyncMock())
-    reserve = AsyncMock(return_value=store)
-    monkeypatch.setattr(max_module_projects, "reserve_runtime_ai", reserve)
+    lease, reserve, finish, release = allowance(monkeypatch)
     request = SuggestModuleInterface(
         brief="Верни стандартный заголовок", expected_snapshot_id=snapshot, request_id=uuid4(),
     )
@@ -137,6 +139,10 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(
     assert len(requests) == expected_calls
     payload = json.loads(requests[0].content)
     assert payload["model"] == "openai/gpt-sol-latest"
+    assert payload["metadata"] == {
+        "project_id": str(project_id), "free": True, "require_billing": False,
+        "stage": "module_design",
+    }
     assert payload["max_tokens"] == 128_000
     assert requests[0].extensions["timeout"]["read"] == 250.0
     if interrupted:
@@ -144,10 +150,20 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(
         assert retry["messages"][0]["content"] != payload["messages"][0]["content"]
         assert retry["messages"][-1] == payload["messages"][-1]
         assert retry["model"] == payload["model"] and retry["max_tokens"] == payload["max_tokens"]
-    reserve.return_value = store.record_outcome.await_args.args[0]
-    assert reserve.return_value.answer == '{"roles":{}}'
+    assert finish.await_count == 1
+    finish.assert_awaited_once_with(session, lease, '{"roles":{}}')
+    reserve.return_value = finish.await_args.args[2]
     assert await max_module_projects.suggest_module_interface(*args) == ModuleInterfaceDesign()
+    assert finish.await_count == 1
+    release.assert_not_awaited()
     assert len(requests) == expected_calls
+    reserve.return_value = uuid4()
+    session.scalar.return_value = uuid4()  # A newer snapshot arrived during inference.
+    with pytest.raises(ApiError, match="Черновик изменился"):
+        await max_module_projects.suggest_module_interface(*args)
+    release.assert_awaited_once_with(session, reserve.return_value)
+    assert finish.await_count == 1
+    expected_calls += 1
     state.editable = False
     with pytest.raises(ApiError, match="актуальный черновик"):
         await max_module_projects.suggest_module_interface(*args)
@@ -155,6 +171,84 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(
     with pytest.raises(ApiError, match="обновите установленные модули"):
         await max_module_projects.suggest_module_interface(*args)
     assert len(requests) == expected_calls
+
+
+def allowance(monkeypatch):
+    lease = uuid4()
+    reserve, finish, release = AsyncMock(return_value=lease), AsyncMock(), AsyncMock()
+    for name, method in (("reserve", reserve), ("finish", finish), ("release", release)):
+        monkeypatch.setattr(max_module_projects.module_design_allowance, name, method)
+    return lease, reserve, finish, release
+
+
+@pytest.mark.parametrize("failure,expected", [
+    ("quota", "design_allowance_exhausted"), ("provider", "integration_provider_unavailable"),
+    ("invalid", "integration_response_invalid"), ("unchanged", "validation_failed"),
+    ("gateway_budget", "integration_provider_unavailable"), ("stale", "revision_conflict"),
+    ("catalog_no_change", "validation_failed"),
+    ("catalog_metadata", "integration_response_invalid"),
+])
+async def test_theme_failures_do_not_bill_or_expose_a_wallet_error(monkeypatch, failure, expected):
+    owner, project = uuid4(), uuid4()
+    session = AsyncMock()
+    lease, reserve, finish, release = allowance(monkeypatch)
+    monkeypatch.setattr(max_module_projects, "_owned", AsyncMock(return_value=(
+        SimpleNamespace(id=project, owner_id=owner), SimpleNamespace(composition=CAFE),
+        SimpleNamespace(state="ready"),
+    )))
+    config = SimpleNamespace(
+        config_version=2, config={"app_name": "Кафе", "app_type": "catalog", "summary": "Меню"},
+    )
+    monkeypatch.setattr(max_module_projects, "_style_config", AsyncMock(return_value=config))
+    monkeypatch.setattr(max_module_projects, "_appearance_catalog_state", AsyncMock(
+        return_value=("supported", None),
+    ))
+    current = ModuleTheme(accent="#000000", surface="#ffffff", radius=4, font="serif")
+    if failure == "catalog_no_change":
+        current = current.model_copy(update={"palette_id": "cobalt"})
+    monkeypatch.setattr(max_module_projects, "_current_theme", lambda *_, **__: current)
+    manual = {"accent", "surface", "radius", "font"}
+    answer = RuntimeAIPublic(answer=current.model_dump_json(include=manual), model="test")
+    provider = AsyncMock(return_value=answer)
+    if failure == "quota":
+        reserve.side_effect = ApiError("design_allowance_exhausted", "test quota", 409)
+    if failure == "provider":
+        provider.side_effect = ApiError("integration_provider_unavailable", "test failure", 503)
+    if failure == "invalid":
+        provider.return_value = RuntimeAIPublic(answer="invalid", model="test")
+    if failure == "catalog_metadata":
+        supplied = current.model_copy(update={"palette_id": "cobalt", "font": "sans"})
+        provider.return_value = RuntimeAIPublic(answer=supplied.model_dump_json(), model="test")
+    if failure == "stale":
+        session.scalar.return_value = config.config_version + 1
+        provider.return_value = RuntimeAIPublic(
+            answer=current.model_copy(update={"font": "sans"}).model_dump_json(include=manual),
+            model="test",
+        )
+    if failure == "gateway_budget":
+        client = httpx.AsyncClient
+        monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(
+            **kwargs, transport=httpx.MockTransport(lambda _: httpx.Response(402)),
+        ))
+        monkeypatch.setattr(integration_runtime, "get_settings", lambda: SimpleNamespace(
+            llm_gateway_url="http://gateway.test", max_runtime_ai_model="test",
+        ))
+    else:
+        monkeypatch.setattr(max_module_projects, "_request_gateway_ai", provider)
+    with pytest.raises(ApiError) as error:
+        await max_module_projects.suggest_module_theme(
+            project, SuggestModuleTheme(brief="Светлее", request_id=uuid4()),
+            session, SimpleNamespace(id=owner),
+        )
+    assert error.value.code == expected
+    finish.assert_not_awaited()
+    if failure == "quota":
+        provider.assert_not_awaited()
+        release.assert_not_awaited()
+    else:
+        release.assert_awaited_once_with(session, lease)
+        if failure != "gateway_budget":
+            assert provider.await_args.kwargs["included_module_edit"] is True
 
 
 @pytest.mark.parametrize("answer", (

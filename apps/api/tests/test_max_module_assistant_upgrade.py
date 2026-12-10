@@ -182,6 +182,8 @@ async function test() {
   ]) {
     await sql(read("modules/" + module + "/drizzle/" + name + ".sql"));
   }
+  modules["./business-trial"] = modules["@/lib/modular/business-trial"] =
+    load("common/src/lib/modular/business-trial.ts");
   for (const name of ["transaction", "access"])
     modules["@/lib/modular/" + name] = load("common/src/lib/modular/" + name + ".ts");
   const chat = (modules["@/lib/modular/assistant/store"] = load(

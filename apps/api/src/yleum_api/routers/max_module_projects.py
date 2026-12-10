@@ -1,8 +1,9 @@
 """Owner API for projects assembled from deterministic module source packages."""
 
 import asyncio
+import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from functools import lru_cache
 from uuid import UUID
@@ -17,7 +18,6 @@ from yleum_api.core.crypto import encrypt_strong
 from yleum_api.core.deps import CurrentUserDep, SessionDep
 from yleum_api.core.errors import ApiError
 from yleum_api.core.ratelimit import rate_limit_chat_question
-from yleum_api.core.redis import get_redis
 from yleum_api.models.max_module_project import MaxModuleProject
 from yleum_api.models.max_project_config import MaxProjectConfig
 from yleum_api.models.project import Project
@@ -26,7 +26,6 @@ from yleum_api.models.snapshot import Snapshot
 from yleum_api.routers.integration_runtime import _request_gateway_ai
 from yleum_api.routers.max_studio import _save_cell_business_config
 from yleum_api.routers.projects import attach_first_snapshot, prepare_new_project
-from yleum_api.schemas.integration_runtime import RuntimeAIPublic, RuntimeAIRequest
 from yleum_api.schemas.max_module_apps import (
     MODULE_CATALOG_THEME_PREFIX,
     MODULE_THEME_PREFIX,
@@ -60,6 +59,7 @@ from yleum_api.schemas.project import ProjectCreate
 from yleum_api.schemas.restoration import RestoreOperation
 from yleum_api.services import (
     max_module_update,
+    module_design_allowance,
     module_refunds,
     project_cell_runtime,
     repo,
@@ -100,7 +100,6 @@ from yleum_api.services.phone_verification import (
 from yleum_api.services.project_cells import get_or_create_workspace
 from yleum_api.services.promotion_permit import workspace_revision_digest
 from yleum_api.services.restoration_runtime import HttpRestorationRuntime
-from yleum_api.services.runtime_ai_idempotency import reserve_runtime_ai
 
 router = APIRouter(prefix="/api/max/module-projects", tags=["max-module-projects"])
 
@@ -144,53 +143,64 @@ async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
     session: SessionDep,
     project_id: UUID,
     owner: UUID,
-    request: RuntimeAIRequest,
+    request: SuggestModuleInterface | SuggestModuleTheme,
     prompt: str,
     parse: Callable[[str], Suggestion],
     invalid_message: str,
     *,
     parse_cached: Callable[[str], Suggestion] | None = None,
+    confirm_applicable: Callable[[], Awaitable[None]] | None = None,
     model: str | None = None,
     max_tokens: int | None = None,
     timeout_seconds: float | None = None,
     recovery_instructions: str | None = None,
 ) -> Suggestion:
+    # Bind this ID to the owner's actual request, independent of the current
+    # system prompt or model. A deployed prompt update must not break replay.
+    fingerprint = hashlib.sha256(json.dumps(
+        [str(project_id), type(request).__name__, request.model_dump(mode="json")],
+        ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode()).hexdigest()
     await session.rollback()
-    reservation = await reserve_runtime_ai(
-        get_redis, project_id=project_id, max_user_id=owner.int, payload=request,
+    reservation = await module_design_allowance.reserve(
+        session, owner, project_id, request.request_id, fingerprint,
     )
-    async def propose(instructions: str) -> tuple[RuntimeAIPublic, Suggestion]:
+    await session.commit()
+    if isinstance(reservation, str):
+        return (parse_cached or parse)(reservation)
+
+    async def propose(instructions: str) -> Suggestion:
         answer = await _request_gateway_ai(
             owner_id=owner, project_id=project_id, system_prompt=instructions,
-            user_message=request.message, model=model, max_tokens=max_tokens,
+            user_message=request.brief, model=model, max_tokens=max_tokens,
             timeout_seconds=timeout_seconds, require_complete=recovery_instructions is not None,
+            included_module_edit=True,
         )
-        return answer, parse(answer.answer)
+        return parse(answer.answer)
 
     try:
-        if isinstance(reservation, RuntimeAIPublic):
-            return (parse_cached or parse)(reservation.answer)
         try:
-            answer, result = await propose(prompt)
+            result = await propose(prompt)
         except (ValueError, ApiError) as exc:
             if recovery_instructions is None or (
                 isinstance(exc, ApiError) and exc.code != "integration_response_invalid"
             ):
                 raise
-            # Run a narrower correction only after a received, unusable answer.
-            answer, result = await propose(f"{prompt}\n\n{recovery_instructions}")
-    except ValueError as exc:
-        error = ApiError("integration_response_invalid", invalid_message, 502)
-        if not isinstance(reservation, RuntimeAIPublic):
-            await reservation.record_outcome(error)
-        raise error from exc
-    except ApiError as exc:
-        if not isinstance(reservation, RuntimeAIPublic):
-            await reservation.record_outcome(exc)
+            # A correction is part of the original proposal and shares its unit.
+            result = await propose(f"{prompt}\n\n{recovery_instructions}")
+        if confirm_applicable is not None:
+            await confirm_applicable()
+    except Exception as exc:
+        await session.rollback()
+        await module_design_allowance.release(session, reservation)
+        await session.commit()
+        if isinstance(exc, ValueError):
+            raise ApiError("integration_response_invalid", invalid_message, 502) from exc
         raise
-    await reservation.record_outcome(
-        RuntimeAIPublic(answer=result.model_dump_json(), model=answer.model)
-    )
+    # The same transaction stores the valid result and consumes the unit. When
+    # commit acknowledgement is lost, retry the same ID to recover its outcome.
+    await module_design_allowance.finish(session, reservation, result.model_dump_json())
+    await session.commit()
     return result
 
 
@@ -335,24 +345,50 @@ async def suggest_module_theme(
     session: SessionDep,
     current_user: CurrentUserDep,
 ) -> ModuleTheme:
-    project, _, _ = await _owned(session, project_id, current_user.id)
+    project, record, workspace = await _owned(session, project_id, current_user.id)
     owner = project.owner_id
-    request = RuntimeAIRequest(
-        message=payload.brief,
-        context={"task": "module_theme_v1"},
-        idempotency_key=str(payload.request_id),
-        json_mode=True,
+    if workspace.state not in {"ready", "stopped"}:
+        raise ApiError("conflict", "Сначала завершите установку модулей", 409)
+    config = await _style_config(session, project)
+    catalog_state, _ = await _appearance_catalog_state(session, project)
+    current = _current_theme(
+        MaxProjectConfigPayload.model_validate(config.config), record, catalog_state=catalog_state,
     )
+    version = config.config_version
+
+    async def confirm_theme_version() -> None:
+        # A concurrent manual save can change the current style while AI is working.
+        latest = await session.scalar(select(MaxProjectConfig.config_version).where(
+            MaxProjectConfig.project_id == project_id, MaxProjectConfig.owner_id == owner,
+        ).with_for_update(read=True))
+        if latest != version:
+            raise ApiError("revision_conflict", "Оформление изменилось. Обновите настройки", 409)
+
+    def axes(theme: ModuleTheme) -> tuple[str, str, int, str]:
+        return theme.accent.lower(), theme.surface.lower(), theme.radius, theme.font
+
+    def parse_theme(answer: str) -> ModuleTheme:
+        proposed = ModuleTheme.model_validate_json(answer)
+        if proposed.model_fields_set != {"accent", "surface", "radius", "font"}:
+            raise ValueError("A suggested palette can only specify the four manual style fields")
+        if axes(current) == axes(proposed):
+            raise ApiError("validation_failed", "Предложение совпало с текущим оформлением", 422)
+        return proposed
+
     return await _suggest_appearance(
-        session, project_id, owner, request,
+        session, project_id, owner, payload,
         (
             "Верни только JSON с четырьмя полями: accent и surface (цвета #RRGGBB), "
             "radius (4, 8, 12, 16 или 20), font (system, sans или serif). "
             "На accent должен читаться белый текст, на surface — текст #17201d. "
-            "Контраст обоих сочетаний не ниже 4.5:1. Учитывай только пожелания к оформлению."
+            "Контраст обоих сочетаний не ниже 4.5:1. Учитывай только пожелания к оформлению. "
+            "Текущая тема: "
+            + current.model_dump_json(include={"accent", "surface", "radius", "font"})
         ),
-        ModuleTheme.model_validate_json,
+        parse_theme,
         "Не удалось получить подходящую палитру",
+        parse_cached=ModuleTheme.model_validate_json,
+        confirm_applicable=confirm_theme_version,
     )
 
 
@@ -427,14 +463,17 @@ async def suggest_module_interface(
             raise ApiError("validation_failed", "Предложение совпало с текущим интерфейсом", 422)
         return design
 
+    async def confirm_snapshot() -> None:
+        latest = await session.scalar(select(Project.current_snapshot_id).where(
+            Project.id == project_id, Project.owner_id == owner,
+        ).with_for_update(read=True))
+        if latest != state.snapshot_id:
+            raise ApiError(
+                "revision_conflict", "Черновик изменился. Откройте актуальную версию", 409,
+            )
+
     return await _suggest_appearance(
-        session, project_id, owner,
-        RuntimeAIRequest(
-            message=payload.brief, context={
-                "task": "module_interface_v1", "snapshot": str(state.snapshot_id), **context,
-            },
-            idempotency_key=str(payload.request_id), json_mode=True,
-        ),
+        session, project_id, owner, payload,
         "Ты редактируешь компоновку существующего мобильного приложения. Верни только JSON "
         'вида {"roles":{"customer":{...},"staff":{...},"admin":{...}}}. '
         "Верни только те роли и поля, которые меняешь. Для каждой роли "
@@ -451,6 +490,7 @@ async def suggest_module_interface(
         parse_cached=lambda raw: validate_design(
             ModuleInterfaceDesign.model_validate_json(raw), composition,
         ),
+        confirm_applicable=confirm_snapshot,
         model=_INTERFACE_MODEL,
         max_tokens=_INTERFACE_MAX_TOKENS,
         timeout_seconds=_INTERFACE_GATEWAY_TIMEOUT_SECONDS,

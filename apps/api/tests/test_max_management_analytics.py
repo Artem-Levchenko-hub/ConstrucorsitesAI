@@ -18,9 +18,9 @@ from yleum_api.services.integration_auth import (
 )
 
 
-def assertion(project, body, *, purpose=b"yleum:business-analytics:v1"):
+def assertion(project, body, *, purpose=b"yleum:business-analytics:v1", endpoint="analytics"):
     now = int(time.time())
-    path = f"/api/runtime/projects/{project}/analytics"
+    path = f"/api/runtime/projects/{project}/{endpoint}"
     claims = {
         "project_id": str(project),
         "max_user_id": "42",
@@ -34,6 +34,19 @@ def assertion(project, body, *, purpose=b"yleum:business-analytics:v1"):
     signed = f"v1.{encoded}"
     key = hmac.digest(b"synthetic-token", purpose, "sha256")
     return f"{signed}.{hmac.new(key, signed.encode(), 'sha256').hexdigest()}", path
+
+
+def test_business_admission_is_signed_for_this_receipt_and_endpoint_only():
+    project, body = uuid4(), b'{"action":"admit"}'
+    signed, path = assertion(project, body, endpoint="business-admission")
+    args = dict(project_id=project, method="POST", path=path, body=body)
+    assert verify_business_analytics_assertion(signed, "synthetic-token", **args) == 42
+    for changed in (
+        {"body": b'{"action":"abandon"}'},
+        {"path": path.replace("business-admission", "analytics")},
+    ):
+        with pytest.raises(ValueError):
+            verify_business_analytics_assertion(signed, "synthetic-token", **(args | changed))
 
 
 def test_business_receipt_key_cannot_mint_integration_authority():

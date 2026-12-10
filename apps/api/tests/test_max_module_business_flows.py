@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize("suite", ["business", "team", "booking", "resources", "reminders"])
+@pytest.mark.parametrize(
+    "suite", ["business", "team", "booking", "resources", "reminders", "trial"],
+)
 def test_module_business_flows(suite: str) -> None:
     keys = ("QA_MAX_MODULE_NODE_MODULES", "QA_MAX_MODULE_TEST_DATABASE_URL")
     if not all(os.getenv(key) for key in keys):
