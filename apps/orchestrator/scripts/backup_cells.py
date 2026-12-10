@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any, Literal
-from uuid import UUID, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 SCHEMA_VERSION = 1
 
@@ -2465,6 +2465,138 @@ def _archived_json(
     return value, hashlib.sha256(raw).hexdigest()
 
 
+def _validate_kubernetes_inventory(
+    manifest: Mapping[str, Any], archive: tarfile.TarFile, members: Sequence[tarfile.TarInfo]
+) -> None:
+    """The runtime archive is its own authority; Docker journals cannot stand in for it."""
+    coverage = manifest["coverage"]
+    if (
+        manifest.get("provider") != "kubernetes"
+        or manifest["state_archive"].get("scope") != "runtime-census"
+        or len(members) != 1
+        or members[0].name != "runtime-inventory.json"
+        or manifest["orphans"]
+        or coverage["issues"]
+        or coverage["external_publications"]
+        or any(
+            coverage.get(key)
+            for key in (
+                "retired_no_local_storage",
+                "superseded_generation_leases",
+                "removed_restore_candidates",
+            )
+        )
+        or any(coverage.get(key) is not None for key in ("docker_inventory", "platform_census"))
+    ):
+        raise ValueError("inconsistent runtime inventory authority")
+    census, _ = _archived_json(archive, members, limit=32 * 1024**2)
+    if (
+        _json_digest(census) != _json_digest(manifest.get("runtime_census"))
+        or not isinstance(census.get("targets"), list)
+        or any(
+            not isinstance(census.get(key, []), list)
+            for key in ("retired", "cold_retained", "non_database_pvcs")
+        )
+    ):
+        raise ValueError("runtime census mismatch")
+    _validate_kubernetes_plans(
+        census,
+        manifest["workspaces"],
+        current=manifest.get("recovery_coverage_version", 1) == 2,
+    )
+
+
+def _validate_kubernetes_plans(
+    census: Mapping[str, Any], plans: Sequence[Mapping[str, Any]], *, current: bool
+) -> None:
+    kinds = {"core-postgres": "core", "project-postgres": "project"}
+    expected: dict[str, dict[str, str]] = {}
+    projects: dict[str, str] = {}
+    claims: set[tuple[str, str]] = set()
+    namespaces: set[str] = set()
+    namespace_uids: dict[str, str] = {}
+    bindings: set[tuple[str, str]] = set()
+    binding_fields = ("namespace_uid", "pod", "pod_uid", "container_id", "pvc_uid", "image")
+    for row in census["targets"]:
+        if not isinstance(row, dict):
+            raise ValueError("invalid runtime target")
+        project, wid, ns, component, volume = (
+            row[key] for key in ("project_id", "workspace_id", "namespace", "component", "volume")
+        )
+        if (
+            not _uuid(project)
+            or wid != str(uuid5(NAMESPACE_URL, "omnia:public-cell:" + project))
+            or ns != "app-" + project
+            or component not in kinds
+            or not isinstance(volume, str)
+            or not _VOLUME_NAME_RE.fullmatch(volume)
+            or (ns, volume) in claims
+        ):
+            raise ValueError("invalid runtime database identity")
+        # A v1 target can predate an identity field. If present it still binds
+        # the same namespace and distinct Pod, container and PVC for each DB.
+        for key in binding_fields:
+            if key not in row and not current:
+                continue
+            value = row.get(key)
+            if not isinstance(value, str) or not value:
+                raise ValueError("invalid runtime target binding")
+            if key == "namespace_uid" and namespace_uids.setdefault(ns, value) != value:
+                raise ValueError("inconsistent runtime namespace identity")
+            if key in {"pod_uid", "container_id", "pvc_uid"}:
+                if (key, value) in bindings:
+                    raise ValueError("duplicated runtime target binding")
+                bindings.add((key, value))
+        pair = expected.setdefault(wid, {})
+        kind = kinds[component]
+        if kind in pair:
+            raise ValueError("duplicate runtime database")
+        pair[kind] = volume
+        projects[wid] = project
+        namespaces.add(ns)
+        claims.add((ns, volume))
+
+    # These are separate recorded obligations. They must never stand in for an
+    # active DB or its PVC. Older censuses may not yet have cold-retained rows.
+    active_namespaces = frozenset(namespaces)
+    for key in ("retired", "cold_retained"):
+        for item in census.get(key, []):
+            ns = item["namespace"]
+            if (
+                not isinstance(ns, str)
+                or not ns.startswith("app-")
+                or not _uuid(ns[4:])
+                or ns in namespaces
+            ):
+                raise ValueError("invalid retired runtime namespace")
+            namespaces.add(ns)
+    for item in census.get("non_database_pvcs", []):
+        claim = item["namespace"], item["claim"]
+        if claim[0] not in active_namespaces or claim in claims:
+            raise ValueError("invalid non-database PVC")
+        claims.add(claim)
+
+    if {plan["workspace_id"] for plan in plans} != expected.keys():
+        raise ValueError("runtime workspace coverage mismatch")
+    for plan in plans:
+        wid = plan["workspace_id"]
+        dbs = plan["databases"]
+        if (
+            plan.get("role") != "production"
+            or plan.get("project_id") != projects[wid]
+            or plan["data_volumes"]
+            or len(dbs) != 2
+            or set(expected[wid]) != set(kinds.values())
+            or any(
+                db["status"] != "ok"
+                or db.get("method", None if current else "kubectl_exec") != "kubectl_exec"
+                for db in dbs
+            )
+            or {db["kind"]: db["volume"] for db in dbs} != expected[wid]
+        ):
+            raise ValueError("runtime database coverage mismatch")
+
+
 def _validate_terminal_receipts(backup_dir: Path, manifest: Mapping[str, Any]) -> None:
     coverage = manifest["coverage"]
     retired = coverage.get("retired_no_local_storage", [])
@@ -2494,6 +2626,13 @@ def _validate_terminal_receipts(backup_dir: Path, manifest: Mapping[str, Any]) -
         seen: set[str] = set()
         with tarfile.open(path, "r:gz") as archive:
             members = archive.getmembers()
+            if (
+                manifest.get("provider") == "kubernetes" or "runtime_census" in manifest
+                or state.get("scope") == "runtime-census"
+                or any(entry.name == "runtime-inventory.json" for entry in members)
+            ):
+                _validate_kubernetes_inventory(manifest, archive, members)
+                return
             # Derive the set from the archive even if a manifest section was
             # omitted. Older complete copies have plans or retirement receipts
             # for all these journals; they do not need the new receipt field.

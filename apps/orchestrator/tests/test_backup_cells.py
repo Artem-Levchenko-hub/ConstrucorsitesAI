@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 import pytest
 from scripts import backup_cells
@@ -1614,6 +1614,204 @@ def _verify(out: Path, runner: FakeRunner) -> int:
         ["verify", "--backup", str(out), "--postgres-image", POSTGRES_IMAGE],
         runner=runner,  # type: ignore[arg-type]
     )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "legacy",
+        "docker_provider",
+        "hidden_runtime",
+        "mixed_archive",
+        "missing_plan",
+        "missing_dump",
+        "wrong_kind",
+        "wrong_volume",
+        "wrong_role",
+        "wrong_workspace",
+        "missing_target",
+        "duplicated_target",
+        "missing_binding",
+        "shared_pvc",
+        "wrong_project",
+        "omitted_retirement",
+        "omitted_cold",
+        "omitted_other_pvc",
+        "archived_only_change",
+        "docker_exemption",
+    ],
+)
+def test_kubernetes_database_inventory_is_checked_against_archived_census(
+    tmp_path: Path, case: str
+) -> None:
+    wid = str(uuid5(NAMESPACE_URL, "omnia:public-cell:" + PROJECT))
+    ns = "app-" + PROJECT
+    workspace: dict[str, Any] = {
+        "workspace_id": wid,
+        "project_id": PROJECT,
+        "role": "production",
+        "data_volumes": [],
+        "databases": [],
+    }
+    census: dict[str, Any] = {
+        "targets": [],
+        "retired": [{"namespace": "app-" + EDITOR, "uid": OWNER, "reason": "retired_empty"}],
+        "cold_retained": [
+            {
+                "namespace": "app-" + RESTORED,
+                "namespace_uid": EDITOR,
+                "project_id": RESTORED,
+                "owner_id": OWNER,
+                "volumes": [
+                    {"name": "data-" + kind + "-postgres-0", "uid": uid, "kind": kind}
+                    for kind, uid in (("core", GENERATING), ("project", PRODUCTION))
+                ],
+            }
+        ],
+        "non_database_pvcs": [
+            {"namespace": ns, "claim": "non-database", "scope": "non-database-pvc-not-copied"}
+        ],
+    }
+    for kind, suffix in (("core", "-core.dump"), ("project", "-project.sql")):
+        component = kind + "-postgres"
+        volume = "data-" + component + "-0"
+        census["targets"].append(
+            {
+                "project_id": PROJECT,
+                "workspace_id": wid,
+                "component": component,
+                "volume": volume,
+                "namespace": ns,
+                "namespace_uid": OWNER,
+                "pod": component + "-0",
+                "image": POSTGRES_IMAGE,
+                "container_id": "containerd://" + kind,
+                "pod_uid": kind + "-pod-uid",
+                "pvc_uid": kind + "-pvc-uid",
+            }
+        )
+        path = tmp_path / (wid + suffix)
+        path.write_bytes(b"CREATE TABLE example (id integer);\n")
+        sha, size = backup_cells._file_digest(path)
+        workspace["databases"].append(
+            {
+                "kind": kind,
+                "volume": volume,
+                "file": path.name,
+                "status": "ok",
+                "method": "kubectl_exec",
+                "format": "plain",
+                "sha256": sha,
+                "bytes": size,
+                "tables": 7,
+            }
+        )
+    manifest: dict[str, Any] = {
+        "schema_version": 1,
+        "provider": "kubernetes",
+        "recovery_coverage_version": 2,
+        "orphans": [],
+        "workspaces": [workspace],
+        "coverage": {
+            "version": 1,
+            "scope": "local-docker",
+            "issues": [],
+            "external_publications": [],
+        },
+    }
+    if case == "legacy":
+        del manifest["recovery_coverage_version"]
+        del census["cold_retained"]
+        for target in census["targets"]:
+            target.pop("container_id")
+        for db in workspace["databases"]:
+            del db["method"]
+    elif case == "docker_provider":
+        manifest["provider"] = "docker"
+    elif case == "missing_plan":
+        manifest["workspaces"] = []
+    elif case == "missing_dump":
+        workspace["databases"].pop()
+    elif case == "wrong_kind":
+        workspace["databases"][0]["kind"] = "project"
+        workspace["databases"][0]["file"] = wid + "-project.sql"
+    elif case == "wrong_volume":
+        workspace["databases"][0]["volume"] = "unrelated-pvc"
+    elif case == "wrong_role":
+        workspace["role"] = "editor"
+    elif case == "wrong_project":
+        workspace["project_id"] = OWNER
+    elif case == "wrong_workspace":
+        for target in census["targets"]:
+            target["workspace_id"] = EDITOR
+    elif case == "missing_target":
+        census["targets"].pop()
+    elif case == "duplicated_target":
+        census["targets"].append(census["targets"][0])
+    elif case == "missing_binding":
+        del census["targets"][0]["pod_uid"]
+    elif case == "shared_pvc":
+        census["targets"][0]["volume"] = census["targets"][1]["volume"]
+    elif case == "docker_exemption":
+        manifest["coverage"]["removed_restore_candidates"] = [{"workspace_id": RESTORED}]
+    inventory = tmp_path / "runtime-inventory.json"
+    _write_json(inventory, census)
+    with tarfile.open(tmp_path / "state.tar.gz", "w:gz") as archive:
+        archive.add(inventory, arcname=inventory.name)
+        if case == "mixed_archive":
+            archive.add(inventory, arcname=f"state/project-cells/{wid}.json")
+    sha, size = backup_cells._file_digest(tmp_path / "state.tar.gz")
+    manifest["state_archive"] = {
+        "file": "state.tar.gz",
+        "scope": "runtime-census",
+        "bytes": size,
+        "sha256": sha,
+    }
+    if case == "archived_only_change":
+        census["targets"][0]["image"] = "another-image"
+    elif case in {"omitted_retirement", "omitted_cold", "omitted_other_pvc"}:
+        census[
+            {
+                "omitted_retirement": "retired",
+                "omitted_cold": "cold_retained",
+                "omitted_other_pvc": "non_database_pvcs",
+            }[case]
+        ] = []
+    manifest["runtime_census"] = census
+    if case == "hidden_runtime":
+        del manifest["provider"], manifest["runtime_census"], manifest["state_archive"]["scope"]
+        manifest["workspaces"] = []
+    manifest["coverage"]["expected"] = backup_cells._artifact_identities(manifest["workspaces"])
+    _write_json(tmp_path / "MANIFEST.json", manifest)
+    runner = FakeRunner()
+    if case in {"valid", "legacy"}:
+        report, status = backup_cells.run_verify(
+            backup_dir=tmp_path, postgres_image=POSTGRES_IMAGE, runner=runner
+        )
+        assert status == 0
+        assert {(r["kind"], r["status"]) for r in report["results"]} == {
+            ("state", "ok"),
+            ("core", "ok"),
+            ("project", "ok"),
+        }
+    else:
+        assert _verify(tmp_path, runner) == 1
+        assert not runner.calls
+
+
+def test_docker_state_archive_cannot_be_relabelled_as_kubernetes(
+    state_root: Path,
+    tmp_path: Path,
+) -> None:
+    out = tmp_path / "backup"
+    _backup(state_root, out, _runner())
+    manifest = _manifest(out)
+    manifest.update(provider="kubernetes", runtime_census={"targets": []})
+    manifest["state_archive"]["scope"] = "runtime-census"
+    _write_json(out / "MANIFEST.json", manifest)
+    runner = FakeRunner()
+    assert _verify(out, runner) == 1 and not runner.calls
 
 
 def test_verify_refuses_a_manifest_without_any_coverage_or_state_archive(tmp_path: Path) -> None:

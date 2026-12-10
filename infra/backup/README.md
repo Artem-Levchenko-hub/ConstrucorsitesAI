@@ -64,6 +64,11 @@ no resource or publication still uses it, and both databases of the retained
 source workspace are included. Offline verification accounts for every archived
 workspace journal and checks these receipts again.
 
+The Kubernetes runtime has a different state archive. Its
+`runtime-inventory.json` records the observed database targets. Verification
+compares that inventory with the saved manifest and the core and project
+database dumps for each published workspace.
+
 Retired namespaces with retained PVCs are separate `cold_retained` obligations,
 not exclusions or active logical databases. The collector holds the **existing**
 canonical Core publication lock inode and binds its disabled/deletion-completed
