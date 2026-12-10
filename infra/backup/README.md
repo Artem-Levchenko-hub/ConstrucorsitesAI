@@ -137,13 +137,20 @@ mounts or a changed source witness fail collection and offline verification.
 These bytes restore the boundary source, without certifying which bytes an
 already running Python process previously loaded into memory.
 
-The collector selects each active release's original source workspace and exact
-saved image and non-PostgreSQL seeds. It does not substitute the editor's latest
-environment. Every copied archive must match its seal, actual bytes and expected
-Docker config/layers/provenance. Trusted core, guard and Redis images are saved
-from verified local image IDs. A config ID and registry manifest digest remain
-separate identities, bound by Docker/CRI metadata. Official Docker Hub aliases
-are normalized without accepting a different repository or private registry.
+The collector selects each active release's original source workspace and its
+sealed non-PostgreSQL seeds. It prefers the matching sealed application image.
+If the source store no longer has that image, collection can export the exact
+running application image from the local Docker store by immutable registry
+digest. The receipt identifies which source was used. This requires agreement
+between the active release, the Kubernetes/CRI image and the local Docker
+image, including platform and workspace ownership. It never pulls an image,
+uses a mutable tag or rebuilds from the editor. Corrupt matching seals or
+ambiguous archives still fail collection. The backup and offline verifier
+check config bytes, layer hashes and application provenance. Trusted core,
+guard and Redis images are also saved from verified local images. A config ID
+and registry manifest digest remain separate identities, bound by Docker/CRI
+metadata. Official Docker Hub aliases are normalized without accepting a
+different repository or private registry.
 
 Existing publication lock inodes are held only for short initial/final reads;
 copying, hashing and image export run without those locks. Changed journal,

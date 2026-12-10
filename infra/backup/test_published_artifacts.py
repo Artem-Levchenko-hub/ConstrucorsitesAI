@@ -145,6 +145,7 @@ class PublishedTests(unittest.TestCase):
             images[identity] = ({"Id": identity, "RepoDigests": [], "Os": "linux", "Architecture": "amd64"}, raw)
         for record in records.values():
             images[record["config_id"]][0]["RepoDigests"].append(record["repo_digest"])
+        images[self.app_id][0]["Config"] = {"Labels": dict(self.labels)}
         self.witness = {"schema": 1, "publications": [{"project_id": P, "release_id": R, "epoch": 1,
                         "journal_sha256": sha(self.journal.read_bytes()), "source_image": {"artifact_ref": self.app.name},
                         "images": records}]}
@@ -286,14 +287,124 @@ class PublishedTests(unittest.TestCase):
         self.assertEqual(list(self.out.iterdir()), [])
         self.assertTrue(all(call[:2] == ["image", "inspect"] for call in self.runner.calls))
 
-    def test_resolve_missing_archive_and_unknown_runtime_config_fail(self):
+    def test_unknown_runtime_config_and_missing_local_image_fail(self):
         facts = self.runtime_facts()
         facts[0]["config_id"] = self.common_id
         with self.assertRaises(module.PublishedError):
             self.resolve(facts)
         self.app.unlink()
-        with self.assertRaises(module.PublishedError):
+        del self.runner.images[self.app_id]
+        with self.assertRaisesRegex(module.PublishedError, "local_image_missing"):
             self.resolve()
+        self.assertTrue(all(call[:2] == ["image", "inspect"] for call in self.runner.calls))
+
+    def test_missing_source_tar_exports_only_exact_local_runtime_image_and_verifies_offline(self):
+        self.app.unlink()
+        _, other = image_bytes({**self.labels, "other": "version"})
+        self.seal("c" * 32 + ".tar", other)
+        self.use_manifest_inspect_ids()
+        app = self.witness["publications"][0]["images"]["app"]
+        witness = self.resolve()
+        self.assertEqual(witness["publications"][0]["source_image"], {
+            "kind": "local_runtime_image", "config_id": self.app_id, "repo_digest": app["repo_digest"]})
+        result = self.collect(runtime_witness=witness)
+        record = result["publications"][0]
+        self.assertEqual(record["source_image_origin"], witness["publications"][0]["source_image"])
+        self.assertEqual(record["artifacts"][record["source_image"]], record["image_blobs"]["app"])
+        self.assertEqual(record["artifacts"][self.seed.name], "published-" + sha(self.seed.read_bytes()) + ".tar")
+        allowed = {image["repo_digest"] for image in record["images"].values()}
+        self.assertTrue(all(call[2] in allowed for call in self.runner.calls))
+        self.assertEqual(self.runner.calls.count(["image", "save", app["repo_digest"]]), 1)
+        self.assertEqual(module.validate(self.out, self.archive, runtime_witness=witness), result)
+        self.assertFalse(self.app.exists())
+        wrong_origin = copy.deepcopy(result)
+        wrong_origin["publications"][0]["source_image_origin"]["repo_digest"] = record["images"]["core"]["repo_digest"]
+        (self.out / "PUBLISHED.json").write_bytes(encoded(wrong_origin))
+        with self.assertRaisesRegex(module.PublishedError, "publication_plan_mismatch"):
+            module.validate(self.out, self.archive, runtime_witness=witness)
+
+        # Recompute the outer blob and sidecar hashes after damaging a layer;
+        # offline verification still has to check the app config's own diff_ids.
+        original_name = record["image_blobs"]["app"]
+        with tarfile.open(self.out / original_name) as archive:
+            bad = tar_bytes([(m.name, b"wrong layer" if m.name == "layer.tar" else archive.extractfile(m).read())
+                             for m in archive])
+        bad_name = "published-" + sha(bad) + ".tar"
+        del result["blobs"][original_name]
+        (self.out / original_name).unlink()
+        (self.out / bad_name).write_bytes(bad)
+        result["blobs"][bad_name] = {"size": len(bad), "sha256": sha(bad)}
+        record["image_blobs"]["app"] = record["artifacts"][record["source_image"]] = bad_name
+        (self.out / "PUBLISHED.json").write_bytes(encoded(result))
+        with self.assertRaisesRegex(module.PublishedError, "image_layer_mismatch"):
+            module.validate(self.out, self.archive, runtime_witness=witness)
+
+    def test_missing_source_cannot_export_foreign_or_configured_app(self):
+        self.app.unlink()
+        metadata, _ = self.runner.images[self.app_id]
+        for key in self.labels:
+            with self.subTest(key=key):
+                metadata["Config"] = {"Labels": {**self.labels, key: "foreign"}}
+                with self.assertRaisesRegex(module.PublishedError, "app_provenance_mismatch"):
+                    self.resolve()
+        metadata["Config"] = {"Labels": self.labels, "Env": ["FIXTURE_ONLY=1"]}
+        with self.assertRaisesRegex(module.PublishedError, "unsafe_app_config"):
+            self.resolve()
+        self.assertFalse(any(call[:2] == ["image", "save"] for call in self.runner.calls))
+
+    def test_exact_local_export_cannot_promote_corrupt_or_substituted_image(self):
+        self.app.unlink()
+        witness = self.resolve()
+        metadata, raw = self.runner.images[self.app_id]
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+            broken = tar_bytes([(m.name, b"wrong layer" if m.name == "layer.tar" else archive.extractfile(m).read())
+                                for m in archive])
+        for expected, exported in (("image_layer_mismatch", broken),
+                                   ("image_config_mismatch", image_bytes({"another": "owner"})[1])):
+            with self.subTest(expected=expected):
+                out = self.root / expected
+                out.mkdir()
+                self.runner.images[self.app_id] = (metadata, exported)
+                with self.assertRaisesRegex(module.PublishedError, expected):
+                    module.collect(self.cells, self.runner, self.state, self.archive, out, runtime_witness=witness)
+                self.assertFalse((out / "PUBLISHED.json").exists())
+                self.assertFalse((out / ("published-" + sha(exported) + ".tar")).exists())
+
+    def test_mutated_source_tar_never_falls_back_to_local_image(self):
+        self.app.write_bytes(b"damaged beyond recognition")
+        with self.assertRaisesRegex(module.PublishedError, "artifact_checksum_mismatch"):
+            self.resolve()
+        self.seal(self.app.name, image_bytes(self.labels)[1])
+        self.app.with_suffix(".tar.ok").write_text("{}")
+        with self.assertRaisesRegex(module.PublishedError, "invalid_seal"):
+            self.resolve()
+        self.seal(self.app.name, b"not a tar archive")
+        with self.assertRaisesRegex(module.PublishedError, "image_archive_invalid"):
+            self.resolve()
+        with tarfile.open(fileobj=io.BytesIO(image_bytes(self.labels)[1])) as archive:
+            data = [(m.name, archive.extractfile(m).read()) for m in archive]
+        ambiguous = tar_bytes([(name, encoded(json.loads(value) * 2) if name == "manifest.json" else value)
+                               for name, value in data])
+        self.seal(self.app.name, ambiguous)
+        with self.assertRaisesRegex(module.PublishedError, "source_image_ambiguous"):
+            self.resolve()
+        self.assertFalse(self.runner.calls)
+
+    def test_local_image_witness_cannot_override_available_seal_or_substitute_another_digest(self):
+        app = self.witness["publications"][0]["images"]["app"]
+        forged = copy.deepcopy(self.witness)
+        forged["publications"][0]["source_image"] = dict(module.local_source(app))
+        with self.assertRaisesRegex(module.PublishedError, "source_image_origin_changed"):
+            self.collect(runtime_witness=forged)
+        self.app.unlink()
+        for changes in ({"repo_digest": self.witness["publications"][0]["images"]["core"]["repo_digest"]},
+                        {"config_id": self.common_id}, {"artifact_ref": self.seed.name}):
+            with self.subTest(changes=changes):
+                forged["publications"][0]["source_image"] = {**module.local_source(app), **changes}
+                with self.assertRaisesRegex(module.PublishedError, "source_image_reference_invalid"):
+                    self.collect(runtime_witness=forged)
+        self.assertFalse(self.runner.calls)
+        self.assertFalse((self.out / "PUBLISHED.json").exists())
 
     def test_resolve_identical_archive_dedup_but_ambiguous_bytes_fail(self):
         self.seal("c" * 32 + ".tar", self.app.read_bytes())

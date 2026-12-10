@@ -1255,6 +1255,27 @@ def verify(cells, args) -> None:
     need(recorded.get("full_dr_verified", False) is False)
 
 
+def _failure_summary(error: Exception) -> dict:
+    # Never serialize raw exception text. Only these public diagnostic codes can
+    # leave the local image/closure verifier; a new exception is generic by default.
+    failure = {"coverage_complete": False, "error_class": type(error).__name__}
+    if isinstance(error, PeerCommandError):
+        failure["peer_error"] = error.diagnostic
+    else:
+        published = sys.modules.get("backup_published_peer")
+        known = {
+            "source_image_missing", "source_image_ambiguous", "local_image_missing",
+            "archive_request_mismatch", "archive_publication_mismatch", "active_image_mismatch",
+            "local_image_identity_mismatch", "image_layer_mismatch", "app_provenance_mismatch",
+            "artifact_checksum_mismatch", "stale_seal", "local_image_export_failed",
+            "source_image_origin_changed", "unsafe_app_config", "image_archive_invalid",
+        }
+        if (published is not None and type(error) is published.PublishedError
+                and len(error.args) == 1 and type(error.args[0]) is str and error.args[0] in known):
+            failure["guard_code"] = error.args[0]
+    return failure
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("collect", "verify"))
@@ -1284,11 +1305,8 @@ def main() -> int:
         return 0
     except Exception as error:  # noqa: BLE001 -- secret-safe outer command boundary
         # SQL, kubectl and peer stderr can contain retained secrets or row data.
-        failure = {"coverage_complete": False, "error_class": type(error).__name__}
-        if isinstance(error, PeerCommandError):
-            failure["peer_error"] = error.diagnostic
         print(
-            json.dumps(failure),
+            json.dumps(_failure_summary(error)),
             file=sys.stderr,
         )
         return 1

@@ -651,6 +651,19 @@ def test_peer_program_failure_never_emits_exception_text_or_traceback(
     }
 
 
+@pytest.mark.parametrize(("code", "visible"), [
+    ("source_image_missing", True), ("archive_request_mismatch", True),
+    ("local_image_missing", True), ("PRIVATE diagnostic", False), ({"PRIVATE": 42}, False),
+])
+def test_local_publication_failure_discloses_only_known_codes(code, visible):
+    module = runtime.published_module()
+    result = runtime._failure_summary(module.PublishedError(code))
+    expected = {"coverage_complete": False, "error_class": "PublishedError"}
+    if visible:
+        expected["guard_code"] = code
+    assert result == expected
+
+
 def _fetch_failure_cli(tmp_path, monkeypatch, capsys, stderr, *, exit_code=1):
     runner_type = cells.DockerRunner
 
