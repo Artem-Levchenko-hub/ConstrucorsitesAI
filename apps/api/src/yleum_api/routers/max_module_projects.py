@@ -55,11 +55,20 @@ from yleum_api.schemas.max_module_apps import (
     encode_module_theme,
 )
 from yleum_api.schemas.max_studio import MaxPreviewSessionPublic, MaxProjectConfigPayload
+from yleum_api.schemas.module_live_management import (
+    AdminAccessPage,
+    AdminAccessRevocation,
+    AdminLinkConfirmation,
+    AdminLinkResult,
+    AdminReference,
+    LiveManagement,
+)
 from yleum_api.schemas.project import ProjectCreate
 from yleum_api.schemas.restoration import RestoreOperation
 from yleum_api.services import (
     max_module_update,
     module_design_allowance,
+    module_live_management,
     module_refunds,
     project_cell_runtime,
     repo,
@@ -881,6 +890,46 @@ async def cancel_module_update(
     return await restorations.cancel_restoration(
         session, project_id, current_user.id, operation_id, HttpRestorationRuntime(),
     )
+
+
+def _live_owner(current_user: CurrentUserDep, response: Response) -> UUID:
+    if current_user.is_anon:
+        raise ApiError("unauthorized", "Войдите в аккаунт для управления приложением", 401)
+    response.headers["Cache-Control"] = "private, no-store"
+    return current_user.id
+
+
+@router.get("/{project_id}/live-management", response_model=LiveManagement)
+async def get_live_management(
+    project_id: UUID, session: SessionDep, owner: UUID = Depends(_live_owner),
+) -> LiveManagement:
+    return await module_live_management.status(session, project_id, owner)
+
+
+@router.post("/{project_id}/live-management/admin-link", response_model=AdminLinkResult)
+async def confirm_live_administrator(
+    project_id: UUID, payload: AdminLinkConfirmation, session: SessionDep,
+    owner: UUID = Depends(_live_owner),
+) -> AdminLinkResult:
+    return await module_live_management.confirm(session, project_id, owner, payload)
+
+
+@router.get("/{project_id}/live-management/admins", response_model=AdminAccessPage)
+async def list_live_administrators(
+    project_id: UUID, publication_id: UUID, session: SessionDep, owner: UUID = Depends(_live_owner),
+    cursor: AdminReference | None = None,
+) -> AdminAccessPage:
+    return await module_live_management.administrators(
+        session, project_id, owner, publication_id, cursor
+    )
+
+
+@router.post("/{project_id}/live-management/admins/revoke", response_model=AdminLinkResult)
+async def revoke_live_administrator(
+    project_id: UUID, payload: AdminAccessRevocation, session: SessionDep,
+    owner: UUID = Depends(_live_owner),
+) -> AdminLinkResult:
+    return await module_live_management.revoke(session, project_id, owner, payload)
 
 
 @router.post("/{project_id}/preview", response_model=MaxPreviewSessionPublic)

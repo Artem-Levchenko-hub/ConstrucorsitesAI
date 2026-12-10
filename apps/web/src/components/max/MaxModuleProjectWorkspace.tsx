@@ -19,6 +19,7 @@ import { installPreviewSessionRenewal } from "@/lib/max-preview-session-renewal"
 import { MaxLaunchPanel } from "./MaxLaunchPanel";
 import { useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
 import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
+import { MaxModuleManagement } from "./MaxModuleManagement";
 import { MaxModulePreview } from "./MaxModulePreview";
 import { MaxStudioHeader } from "./MaxStudioHeader";
 import { MaxModuleAppearance, MaxModuleIntegrationSettings } from "./MaxModuleSettings";
@@ -212,7 +213,7 @@ function ModuleCabinetFrame({ projectId, session, section, retry }: {
   </>;
 }
 
-function ModuleAdminCabinet({ record, section }: { record: ModuleProject; section: CabinetSection }) {
+function DraftAdminCabinet({ record, section }: { record: ModuleProject; section: CabinetSection }) {
   const session = useQuery({
     queryKey: ["max-module-live-preview", record.id, record.snapshot_id],
     queryFn: () => openModulePreview(record.id),
@@ -268,7 +269,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
   const cabinetChoices: [string, string][] = [["today", "Кабинет"]];
   if (record?.composition.modules.includes("catalog")) cabinetChoices.push(["catalog", "Каталог"]);
   cabinetChoices.push(["team", "Команда"]);
-  const refunds = record?.composition.integrations.includes("yookassa");
+  const refunds = record?.composition.integrations.includes("yookassa") === true;
   if (refunds) cabinetChoices.push(["refunds", "Возвраты"]);
   const cabinetSection = refunds && section === "refunds" ? "refunds"
     : section === "catalog" && record?.composition.modules.includes("catalog")
@@ -318,11 +319,13 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
                 appearanceCatalog={appearanceCatalog} appearanceStage />} />
           </div>}
           {step === "modules" && <ModuleSettings record={record} section={section} />}
-          {step === "operations" && <>
+          {step === "operations" && (cabinetSection === "refunds" ? <>
+            <Sections id={id} step={step} choices={[["today", "Кабинет"], ["refunds", "Возвраты"]]} selected="refunds" />
+            <div className={styles.flowBody}><MaxModuleRefunds key={record.id} project={record.id} /></div>
+          </> : <MaxModuleManagement key={record.id} id={record.id} refunds={refunds}>
             <Sections id={id} step={step} choices={cabinetChoices} selected={cabinetSection} />
-            {cabinetSection === "refunds" ? <div className={styles.flowBody}><MaxModuleRefunds key={record.id} project={record.id} /></div>
-              : <ModuleAdminCabinet key={record.snapshot_id} record={record} section={cabinetSection} />}
-          </>}
+            <DraftAdminCabinet key={record.snapshot_id} record={record} section={cabinetSection} />
+          </MaxModuleManagement>)}
           {step === "documents" && <MaxProjectSetupDialog projectId={id} display="module"
             initialSection={section === "details" || section === "owner" ? section : "policies"} />}
           {step === "bot" && <div className={styles.flowBody}>

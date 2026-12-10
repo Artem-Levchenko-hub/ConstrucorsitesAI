@@ -12,7 +12,8 @@ import interfaceSource from "@/lib/modular/interface.json";
 import { activeSection, appNavigation, sectionHref, type Destination, type Section } from "@/lib/modular/navigation";
 import installed from "@/lib/modular/composition.json";
 import { CafePlace } from "@/lib/modular/cafe-place";
-import { IncomingInvite, JoinForm } from "@/lib/modular/invitations";
+import { AdminLinkForm, IncomingInvite, JoinForm } from "@/lib/modular/invitations";
+import { linkableMaxId, publishedIdentity } from "@/lib/modular/live-management/store";
 import { ClientLink, Clients } from "@/lib/modular/clients";
 import { ModuleTeam } from "@/lib/modular/team";
 import { CafeTasks, ModuleViews } from "@/lib/modular/views";
@@ -218,7 +219,10 @@ export default async function ModuleAppPage({ searchParams }: Props) {
       <header className={styles.brand}>
         <a href="/">{cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{config.app_name}</a>
         {actor.id === "preview" ? <span>{roleLabel[actor.role]}</span> :
-          <MemberProfile id={actor.id} role={actor.role === "customer" ? "Клиент" : roleLabel[actor.role]}>{actor.role === "customer" && <JoinForm/>}</MemberProfile>}
+          <MemberProfile id={actor.id} role={actor.role === "customer" ? "Клиент" : roleLabel[actor.role]}>
+            {actor.role === "customer" && <JoinForm/>}
+            {linkableMaxId(actor.id) && publishedIdentity() !== null && <AdminLinkForm/>}
+          </MemberProfile>}
       </header>
       <AppNavigation entries={tabs} active={section === landing ? "home" : section} />
       <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>

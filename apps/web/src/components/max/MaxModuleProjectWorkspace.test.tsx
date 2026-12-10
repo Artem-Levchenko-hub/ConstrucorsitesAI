@@ -3,7 +3,7 @@ import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import {
-  getModuleCatalog, installModuleProject, moduleAppearanceCatalogQuery, moduleInterfaceQuery, moduleProjectQueryKey,
+  getLiveManagement, getModuleCatalog, installModuleProject, moduleAppearanceCatalogQuery, moduleInterfaceQuery, moduleProjectQueryKey,
   moduleThemeQuery, openModulePreview, saveModuleTheme,
   type ModuleInterfaceState, type ModuleProject, type ModuleThemeState,
 } from "@/lib/api/max-module-projects";
@@ -22,6 +22,7 @@ vi.mock("./MaxModuleUpdate", () => ({ MaxModuleUpdate: () => null }));
 vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
   installModuleProject: vi.fn(),
+  getLiveManagement: vi.fn(),
   openModulePreview: vi.fn(),
   getModuleCatalog: vi.fn(),
   saveModuleTheme: vi.fn(),
@@ -185,7 +186,7 @@ it("keeps installed appearance drafts separate until save and applies the saved 
   }
 });
 
-it("shows all three configured roles on the installed project and opens the live cabinet only in management", async () => {
+it("shows all three roles and opens a draft cabinet only after verifying that the project is unpublished", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const project: ModuleProject = {
     id: "live-cafe", name: "Кафе", state: "ready", snapshot_id: "existing",
@@ -205,6 +206,9 @@ it("shows all three configured roles on the installed project and opens the live
     version: 1, theme: { accent: "#345642", surface: "#eee5dc", radius: 8, font: "system" },
   });
   const request = vi.mocked(openModulePreview);
+  vi.mocked(getLiveManagement).mockResolvedValue({
+    state: "not_published", admin_count: null, max_url: null, publication_id: null, public_url: null,
+  });
   let connect: (value: Awaited<ReturnType<typeof openModulePreview>>) => void = () => {};
   request.mockRejectedValueOnce(new Error("Preview unavailable"))
     .mockReturnValueOnce(new Promise(resolve => { connect = resolve; }));
@@ -276,6 +280,7 @@ it("shows all three configured roles on the installed project and opens the live
       expect(host.querySelector("button")?.textContent).toBe("Повторить подключение");
     });
     expect(request).toHaveBeenCalledExactlyOnceWith(project.id);
+    expect(host.textContent).toContain("Черновик.");
     await act(async () => { host.querySelector("button")?.click(); });
     await vi.waitFor(async () => {
       await act(async () => {});

@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireModuleAdmin, resolveModuleActor } from "./actor";
 import { inProjectTransaction } from "./transaction";
-import { lockAdmin, logTeam, areas, installedAreas, lockTeam, type DB as TeamDB } from "./access";
+import { closeTeamInvites, lockAdmin, logTeam, areas, installedAreas, lockTeam, type DB as TeamDB } from "./access";
 import { sectionHref } from "./navigation";
 import installed from "./composition.json";
 
@@ -107,7 +107,7 @@ export async function decideInvite(form: FormData) {
         invite.label,
       ]);
       await startReadOnly(db, invite.applicant);
-      await closeInvites(db, invite.applicant);
+      await closeTeamInvites(db, invite.applicant);
     }
     if (!approve) await db.query("update module_team_invites set closed_at=now() where id=$1", [id]);
     await logTeam(
@@ -153,15 +153,6 @@ export async function saveLimits(form: FormData) {
     return true;
   });
   finish(changed ? "updated" : "stale");
-}
-
-// Joining, removal and role changes all touch memberships and outstanding invites.
-// Serialize these short transitions per project. Module writes still lock just their member row.
-async function closeInvites(db: TeamDB, id: string) {
-  await db.query(
-    "update module_team_invites set closed_at=now() where (issuer=$1 or applicant=$1) and closed_at is null",
-    [id],
-  );
 }
 
 async function startReadOnly(db: TeamDB, id: string) {
@@ -210,7 +201,7 @@ export async function updateMember(form: FormData) {
         [id, owner, membership, previous],
       );
       if (!result.rowCount) return false;
-      await closeInvites(db, id);
+      await closeTeamInvites(db, id);
       await logTeam(db, actor, id, "Доступ отозван");
       return true;
     }
@@ -229,7 +220,7 @@ export async function updateMember(form: FormData) {
             [id, requested, membership, previous],
           ));
     if (!updated || !updated.rowCount) return false;
-    await closeInvites(db, id);
+    await closeTeamInvites(db, id);
     if (installed.install_order.some((name) => name === "catalog")) {
       await db.query("delete from module_stock_access where max_user_id=$1", [id]);
     }

@@ -66,6 +66,12 @@ def database_state(backend: Any) -> RestorationDatabaseState:
 
 
 _MODULE_INDEX_DEFINITIONS = {
+    ("module_admin_links", "module_admin_link_expiry"):
+        "CREATE INDEX module_admin_link_expiry ON module_admin_links"
+        " USING btree (expires_at) WHERE (operation_id IS NULL)",
+    ("module_admin_links", "module_admin_link_pending_actor"):
+        "CREATE UNIQUE INDEX module_admin_link_pending_actor ON module_admin_links"
+        " USING btree (max_user_id) WHERE (operation_id IS NULL)",
     ("module_catalog_items", "module_catalog_visible_order"):
         "CREATE INDEX module_catalog_visible_order ON module_catalog_items USING btree (id)"
         " WHERE visible",

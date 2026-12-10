@@ -4,6 +4,7 @@ import { useFormStatus } from "react-dom";
 import { useActionState, useEffect, useState, type ReactNode } from "react";
 import { getMaxWebApp } from "@/lib/max/bridge";
 import { applyInvite, invite } from "./team-actions";
+import { requestAdminLink } from "./live-management/action";
 import styles from "@/app/module-app.module.css";
 
 function Submit({ children }: { children: ReactNode }) {
@@ -87,6 +88,19 @@ export function JoinForm({ token = "" }: { token?: string }) {
       {message && <p role="status">{message}</p>}
     </form>
   );
+}
+
+export function AdminLinkForm() {
+  const [state, submit, pending] = useActionState<{code?: string; notice: string}, FormData>(
+    () => requestAdminLink(), { notice: "" },
+  );
+  return <form className={styles.form} action={submit} data-inline-result>
+    <strong>Связать с кабинетом Yleum</strong>
+    <small>Для владельца бизнеса. Код позволит назначить этот аккаунт MAX администратором в рабочем приложении.</small>
+    <button type="submit" disabled={pending}>{pending ? "Получаем код…" : state.code ? "Получить новый код" : "Получить код"}</button>
+    {state.notice && <p role="status">{state.notice}</p>}
+    {state.code && <Copy key={state.code} label="Код для кабинета Yleum" value={state.code} />}
+  </form>;
 }
 
 export function IncomingInvite() {

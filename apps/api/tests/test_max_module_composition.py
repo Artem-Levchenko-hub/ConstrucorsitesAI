@@ -176,6 +176,8 @@ def test_module_package_combines_real_files_without_writing_unselected_modules()
     module_sql = {n for n in package.files if n.startswith("drizzle/") and "_module_" in n}
     assert module_sql == {
         "drizzle/0100_module_team.sql",
+        "drizzle/0202_module_admin_links.sql",
+        "drizzle/0203_module_admin_revocations.sql",
         "drizzle/0110_module_catalog.sql",
         "drizzle/0120_module_cart.sql",
         "drizzle/0121_module_order_cancellations.sql",
@@ -235,6 +237,25 @@ def test_source_package_matrix_has_no_imports_to_disabled_module_code():
             assert (f'case "{module}":' in views) == enabled
             assert (f"src/lib/modular/{module}/view.tsx" in package.files) == enabled
     assert len(canonical) == 15
+
+
+@pytest.mark.parametrize("preset", get_args(PresetId))
+def test_published_admin_link_is_in_common_package_behind_the_owner_assertion(preset):
+    files = assemble_module_sources(
+        UUID(int=1), MaxProjectConfigPayload.default_for("Пример"),
+        ModuleComposition(preset=preset, modules=["catalog"]),
+    ).files
+    rpc = files["src/app/api/omnia/owner/route.ts"]
+    assert 0 < rpc.index("verifyOwnerAssertion(request, raw, contract)") < rpc.index(
+        "handleModuleAdminLink(moduleRequest, identity)"
+    )
+    assert ".omnia/management.json" in files
+    assert "drizzle/0202_module_admin_links.sql" in files
+    profile = files["src/lib/modular/live-management/action.ts"]
+    assert "getMaxUser()" in profile and "issueLinkCode(signed.id)" in profile
+    assert "confirmLink" not in profile
+    assert '"use server"' not in files["src/lib/modular/live-management/rpc.ts"]
+    assert '"use server"' not in files["src/lib/modular/live-management/store.ts"]
 
 
 @pytest.mark.parametrize(

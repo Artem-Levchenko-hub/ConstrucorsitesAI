@@ -26,6 +26,7 @@ from yleum_api.services.max_project_kit import _template_file, render_max_starte
 COFFEE_ILLUSTRATION = "public/module-coffee.svg"
 MODULE_DOCUMENT_ROUTE = "src/app/api/modules/documents/route.ts"
 MODULE_OWNER_CONTRACT = ".omnia/management.json"
+MODULE_OWNER_ROUTE = "src/app/api/omnia/owner/route.ts"
 APPEARANCE_CATALOG_PATH = "src/lib/modular/appearance-catalog.json"
 INITIAL_APPEARANCE_PATH = ".omnia/initial-module-appearance.json"
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent / "templates" / "max-modular" / "v1"
@@ -44,6 +45,12 @@ _BASE_FILES = (
     "drizzle/0100_module_team.sql",
     "drizzle/0170_module_team_profiles.sql",
     "drizzle/0201_module_customer_notes.sql",
+    "drizzle/0202_module_admin_links.sql",
+    "drizzle/0203_module_admin_revocations.sql",
+    "src/lib/modular/live-management/admin-access.ts",
+    "src/lib/modular/live-management/store.ts",
+    "src/lib/modular/live-management/action.ts",
+    "src/lib/modular/live-management/rpc.ts",
     "src/lib/modular/business-trial.ts",
     "src/lib/modular/clients.tsx",
     "drizzle/0183_module_team_invites.sql",
@@ -241,10 +248,8 @@ def assemble_module_sources(
     if unavailable or unavailable_integrations:
         raise ApiError("unsupported", "Для этого набора ещё нет пакета установки", 409)
 
-    handlers = [
-        _OWNER_HANDLERS[module] for module in plan.install_order if module in _OWNER_HANDLERS
-    ]
-    if (handlers or installed_integrations) and config.management_modules is None:
+    # Every modular publication has an owner, including a project with no integrations.
+    if config.management_modules is None:
         config = config.model_copy(update={"management_modules": []})
     files = render_max_starter_files(config, project_id, portable=True)
     for path in ("tsconfig.json", "next-env.d.ts"):
@@ -261,14 +266,13 @@ def assemble_module_sources(
     integration_source = _PACKAGE_ROOT / "integrations" / "transactions"
     if installed_integrations:
         sources.append((integration_source, (_INTEGRATION_RPC,)))
-        handlers.append(("integration-rpc", "handleModuleIntegration"))
     if "yookassa" in installed_integrations:
         sources.append((integration_source, ("src/lib/modular/refund-rpc.ts",)))
-        handlers.append(("refund-rpc", "handleRefundSync"))
-    if handlers:
-        if MODULE_OWNER_CONTRACT not in files:
-            raise RuntimeError("Module owner handlers require a management contract")
-        _wire_owner_handlers(files, handlers)
+    if MODULE_OWNER_CONTRACT not in files:
+        raise RuntimeError("Module owner handlers require a management contract")
+    files[MODULE_OWNER_ROUTE] = render_module_owner_route(
+        files[MODULE_OWNER_ROUTE], owner_rpc_handlers(plan),
+    )
     if installed_integrations & _TRANSACTION_INTEGRATIONS:
         sources.append((_PACKAGE_ROOT / "integrations" / "transactions", (_INTEGRATION_CONTROLS,)))
     if "yookassa" in installed_integrations:
@@ -300,21 +304,39 @@ def _json_source(data: dict[str, object]) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
-def _wire_owner_handlers(files: dict[str, str], handlers: list[tuple[str, str]]) -> None:
-    route = "src/app/api/omnia/owner/route.ts"
+def owner_rpc_handlers(plan: ModuleInstallPlan) -> list[tuple[str, str]]:
+    handlers = [
+        _OWNER_HANDLERS[module] for module in plan.install_order if module in _OWNER_HANDLERS
+    ]
+    if plan.composition.integrations:
+        handlers.append(("integration-rpc", "handleModuleIntegration"))
+    if "yookassa" in plan.composition.integrations:
+        handlers.append(("refund-rpc", "handleRefundSync"))
+    return handlers
+
+
+def render_module_owner_route(source: str, handlers: list[tuple[str, str]]) -> str:
     anchor = "    const value = object(parseManagementBody(raw), ["
-    source = files[route]
-    if source.count(anchor) != 1:
+    auth = "    const identity = verifyOwnerAssertion(request, raw, contract);"
+    if (
+        source.count(anchor) != 1 or source.count(auth) != 1
+        or source.index(auth) >= source.index(anchor)
+    ):
         raise RuntimeError("Module owner bridge no longer matches platform route")
-    dispatch = "".join(
+    dispatch = (
+        "    const moduleRequest = parseManagementBody(raw);\n"
+        '    const { handleModuleAdminLink } = await import("@/lib/modular/live-management/rpc");\n'
+        "    const adminLink = await handleModuleAdminLink(moduleRequest, identity);\n"
+        "    if (adminLink) return adminLink;\n"
+    ) + "".join(
         "    {\n"
         f'      const {{ {handler} }} = await import("@/lib/modular/{path}");\n'
-        f"      const reply = await {handler}(parseManagementBody(raw));\n"
+        f"      const reply = await {handler}(moduleRequest);\n"
         "      if (reply) return reply;\n"
         "    }\n"
         for path, handler in handlers
     )
-    files[route] = source.replace(anchor, dispatch + anchor)
+    return source.replace(anchor, dispatch + "    const value = object(moduleRequest, [")
 
 
 def _render_views(plan: ModuleInstallPlan) -> str:

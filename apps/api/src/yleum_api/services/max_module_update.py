@@ -25,16 +25,21 @@ from yleum_api.schemas.max_studio import MaxProjectConfigPayload
 from yleum_api.schemas.restoration import RestoreApplyRequest, RestoreOperation, RestoreRequest
 from yleum_api.services import repo, restorations
 from yleum_api.services.generation_deployment_drain import require_generation_admission
+from yleum_api.services.max_management_contract import parse_management_contract
 from yleum_api.services.max_module_composition import compile_module_project
 from yleum_api.services.max_module_interface import DESIGN_PATH, design_overlay, read_design
 from yleum_api.services.max_module_package import (
     APP_VIEW_FILES,
     MODULE_DOCUMENT_ROUTE,
     MODULE_OWNER_CONTRACT,
+    MODULE_OWNER_ROUTE,
     assemble_module_sources,
+    owner_rpc_handlers,
+    render_module_owner_route,
 )
 from yleum_api.services.max_project_kit import (
     MAX_RETIRED_MANAGED_FILES,
+    _template_file,
     render_portable_max_managed_files,
 )
 from yleum_api.services.project_versions import record_manual_version
@@ -47,9 +52,12 @@ _UPDATE_PREFIX = "module-interface-v1:"
 _DESIGN_PREFIX = restorations.MODULE_UPDATE_PREFIX + "interface:"
 _MODULE_ROOT = "src/lib/modular/"
 _COMPOSITION = _MODULE_ROOT + "composition.json"
-_INTEGRATION_FILES = frozenset({
-    "src/app/api/modules/catalog/import/route.ts", "src/app/api/omnia/owner/route.ts",
-})
+_INTEGRATION_FILES = frozenset({"src/app/api/modules/catalog/import/route.ts", MODULE_OWNER_ROUTE})
+_ADMIN_LINK_MIGRATION = "drizzle/0202_module_admin_links.sql"
+# Direct and transitive platform SDK imports of the published owner HTTP boundary.
+_OWNER_SDK = tuple(f"src/lib/omnia/management-{name}.ts" for name in (
+    "config", "auth", "resources", "store",
+))
 
 
 def _read_composition(files: dict[str, str]) -> ModuleComposition:
@@ -86,6 +94,43 @@ def _module_migrations(files: dict[str, str]) -> dict[str, str]:
     return migrations
 
 
+def _previous_owner_route(starter: str, handlers: list[tuple[str, str]]) -> str:
+    # Released modular packages dispatched optional handlers before the stock parser.
+    # Compare complete original bytes; an unrecognized owner/auth route stays untouched.
+    anchor = "    const value = object(parseManagementBody(raw), ["
+    dispatch = "".join(
+        "    {\n"
+        f'      const {{ {handler} }} = await import("@/lib/modular/{path}");\n'
+        f"      const reply = await {handler}(parseManagementBody(raw));\n"
+        "      if (reply) return reply;\n"
+        "    }\n"
+        for path, handler in handlers
+    )
+    return starter.replace(anchor, dispatch + anchor)
+
+
+def _owner_upgrade_dependencies(installed: dict[str, str], packaged: dict[str, str]) -> set[str]:
+    if _ADMIN_LINK_MIGRATION not in packaged:
+        return set()
+    existing = installed.get(MODULE_OWNER_ROUTE)
+    if existing is not None and existing != packaged[MODULE_OWNER_ROUTE]:
+        starter = _template_file(MODULE_OWNER_ROUTE)
+        handlers = owner_rpc_handlers(compile_module_project(_read_composition(installed)))
+        supported = (
+            _previous_owner_route(starter, handlers), render_module_owner_route(starter, handlers),
+        )
+        if existing.replace("\r\n", "\n") not in supported:
+            raise ValueError("Маршрут управления изменён вручную. Исходный код сохранён.")
+
+    if MODULE_OWNER_CONTRACT in installed:
+        # Keep the existing contract and never silently grant new resource access.
+        parse_management_contract(json.loads(installed[MODULE_OWNER_CONTRACT]))
+    for path in _OWNER_SDK:
+        if path in installed and installed[path].replace("\r\n", "\n") != packaged[path]:
+            raise ValueError("Код проверки доступа изменён вручную. Исходный код сохранён.")
+    return {path for path in _OWNER_SDK if path not in installed}
+
+
 def _updated_sources(
     installed: dict[str, str], packaged: dict[str, str], *, composition: bool,
 ) -> dict[str, str]:
@@ -96,6 +141,7 @@ def _updated_sources(
             paths.add(path)
     if composition:
         paths.update(_INTEGRATION_FILES)
+        paths.update(_owner_upgrade_dependencies(installed, packaged))
         paths.update(_module_migrations(packaged))
         paths.add(MODULE_DOCUMENT_ROUTE)
         if MODULE_OWNER_CONTRACT not in installed:

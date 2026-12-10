@@ -140,6 +140,8 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
         "drizzle/0199_module_status_events.sql",
         "drizzle/0200_module_delivery_errors.sql",
         "drizzle/0201_module_customer_notes.sql",
+        "drizzle/0202_module_admin_links.sql",
+        "drizzle/0203_module_admin_revocations.sql",
     }
     initial = {path: sql for path, sql in files.items() if path not in upgrade_paths}
     async with (
@@ -157,6 +159,10 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
                     json.loads(await draft.fetchval(CATALOG_SQL)),
                 )
                 assert not blockers and not unsupported
+                links = next(t for t in contract.tables if t.name == "module_admin_links")
+                assert set(links.observed_guard_digests) == {
+                    "module_admin_link_pending_actor", "module_admin_link_expiry",
+                }
                 resources = next(
                     t for t in contract.tables if t.name == "module_resource_reservations"
                 )
@@ -189,6 +195,8 @@ async def test_module_upgrade_keeps_live_rows_and_records_pending_files_once():
             plan = plan_module_publication(binding(), pending, old, target)
             assert set(pending) == upgrade_paths
             assert plan.new_tables == (
+                "module_admin_links",
+                "module_admin_revocations",
                 "module_ai_task_runs",
                 "module_ai_task_settings",
                 "module_booking_absences",

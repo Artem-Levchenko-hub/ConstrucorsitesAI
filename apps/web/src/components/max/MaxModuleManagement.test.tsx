@@ -1,0 +1,103 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { confirmLiveAdmin, getLiveAdmins, getLiveManagement, revokeLiveAdmin, type LiveManagement } from "@/lib/api/max-module-projects";
+import { MaxModuleManagement } from "./MaxModuleManagement";
+
+vi.mock("@/lib/api/max-module-projects", () => ({
+  getLiveManagement: vi.fn(), confirmLiveAdmin: vi.fn(), getLiveAdmins: vi.fn(), revokeLiveAdmin: vi.fn(),
+}));
+const live: LiveManagement = { state: "ready", publication_id: "release-a", admin_count: 0,
+  max_url: "https://max.ru/example?startapp", public_url: "https://example.test" };
+const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+let root: ReturnType<typeof createRoot> | undefined;
+async function setup() {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  root = createRoot(host);
+  await act(async () => root!.render(<QueryClientProvider client={client}>
+    <MaxModuleManagement id="project" refunds><span>draft-only</span></MaxModuleManagement>
+  </QueryClientProvider>));
+  return host;
+}
+async function until(assertion: () => void) {
+  await vi.waitFor(async () => { await act(async () => {}); assertion(); });
+}
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  client.clear();
+  vi.resetAllMocks();
+});
+
+it.each(["requires_update", "unavailable", "network-error"] as const)("never opens a cached draft when %s", async state => {
+  client.setQueryData(["max-module-live-management", "project"], { ...live, state: "not_published" });
+  let settle!: () => void;
+  vi.mocked(getLiveManagement).mockImplementation(() => new Promise((ok, no) => {
+    settle = () => state === "network-error" ? no(new Error("network")) : ok({ ...live, state });
+  }));
+  const host = await setup();
+  expect(host.textContent).not.toContain("draft-only");
+  await act(async () => settle());
+  await until(() => expect(host.textContent).toContain(state === "requires_update" ? "Обновите модули" : "Рабочий кабинет недоступен"));
+  expect(host.textContent).not.toContain("draft-only");
+  expect(host.querySelector("input")).toBeNull();
+  if (state === "requires_update") expect(host.querySelector('a[href*="view=modules"]')).not.toBeNull();
+});
+
+it("offers the real app and requires explicit confirmation, reusing the operation after a lost response", async () => {
+  vi.mocked(getLiveManagement).mockResolvedValue(live);
+  vi.mocked(confirmLiveAdmin).mockRejectedValueOnce(new Error("timeout"))
+    .mockResolvedValueOnce({ publication_id: "release-a", admin_count: 1 });
+  const host = await setup();
+  await until(() => expect(host.querySelector("input")).not.toBeNull());
+  expect(host.textContent).not.toContain("draft-only");
+  expect(host.querySelector("a")?.href).toBe(live.max_url);
+  const field = host.querySelector("input")!;
+  const button = host.querySelector<HTMLButtonElement>('[type="submit"]')!;
+  expect(button.disabled).toBe(true);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "ab12".repeat(4));
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(confirmLiveAdmin).not.toHaveBeenCalled();
+  expect(button.disabled).toBe(false);
+  const post = () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await act(async () => { post(); });
+  expect(host.querySelector("[role=alert]")).not.toBeNull();
+  await act(async () => { post(); });
+  await until(() => expect(host.textContent).toContain("Доступ подтверждён"));
+  const calls = vi.mocked(confirmLiveAdmin).mock.calls;
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toEqual(calls[1]);
+  expect(calls[0][1].publication_id).toBe("release-a");
+  expect(host.querySelector("input")).toBeNull();
+});
+
+it("reads live admin assignments on demand and revokes only the one the owner confirmed", async () => {
+  vi.mocked(getLiveManagement).mockResolvedValue({ ...live, admin_count: 2 });
+  const first = { reference: "a".repeat(64), display_name: "Анна", id_suffix: "0123" };
+  const second = { reference: "b".repeat(64), display_name: null, id_suffix: "9224" };
+  vi.mocked(getLiveAdmins).mockImplementation(async (_project, publication, cursor) =>
+    ({ publication_id: publication, admins: cursor ? [second] : [first], next_cursor: cursor ? null : "cursor" }));
+  vi.mocked(revokeLiveAdmin).mockResolvedValue({ publication_id: "release-a", admin_count: 1 });
+  const host = await setup();
+  const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent === text);
+  await until(() => expect(button("Администраторы (2)")).toBeDefined());
+  expect(getLiveAdmins).not.toHaveBeenCalled();
+  await act(async () => button("Администраторы (2)")!.click());
+  await until(() => expect(button("Показать ещё")).toBeDefined());
+  await act(async () => button("Показать ещё")!.click());
+  const select = () => host.querySelector<HTMLButtonElement>('[aria-label="Снять доступ у MAX ··· 9224"]');
+  await until(() => expect(select()).not.toBeNull());
+  await act(async () => select()!.click());
+  expect(revokeLiveAdmin).not.toHaveBeenCalled();
+  await act(async () => button("Отмена")!.click());
+  expect(button("Подтвердить отзыв")).toBeUndefined();
+  await act(async () => select()!.click());
+  await act(async () => button("Подтвердить отзыв")!.click());
+  expect(revokeLiveAdmin).toHaveBeenCalledExactlyOnceWith("project", {
+    publication_id: "release-a", reference: second.reference, operation_id: expect.any(String),
+  });
+  await until(() => expect(host.textContent).toContain("Доступ администратора отозван"));
+});

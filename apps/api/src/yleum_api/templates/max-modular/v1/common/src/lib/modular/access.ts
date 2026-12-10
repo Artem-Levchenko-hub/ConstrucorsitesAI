@@ -21,6 +21,14 @@ export async function lockTeam(db: DB) {
   await db.query("select pg_advisory_xact_lock(hashtextextended(current_schema() || ':module-team',0))");
 }
 
+// A changed membership must not leave the member's old invitations actionable.
+export async function closeTeamInvites(db: DB, id: string) {
+  await db.query(
+    "update module_team_invites set closed_at=now() where (issuer=$1 or applicant=$1) and closed_at is null",
+    [id],
+  );
+}
+
 // Check the current membership under the same lock used to change access.
 // Existing customer and administrator policies remain with each caller.
 export async function staffCanWrite(db: DB, actor: ModuleActor, area: Area) {

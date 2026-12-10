@@ -13,6 +13,36 @@ export type ModuleProject = {
 
 const root = "/api/max/module-projects";
 const path = (id: string) => `${root}/${encodeURIComponent(id)}`;
+export type LiveManagement = {
+  state: "not_published" | "ready" | "requires_update" | "unavailable";
+  publication_id: string | null;
+  public_url: string | null;
+  max_url: string | null;
+  admin_count: number | null;
+};
+
+export function getLiveManagement(id: string, signal?: AbortSignal) {
+  return apiFetch<LiveManagement>(`${path(id)}/live-management`, { signal, cache: "no-store" });
+}
+
+export function confirmLiveAdmin(id: string, input: { publication_id: string; code: string; operation_id: string }) {
+  return apiFetch<{ publication_id: string; admin_count: number }>(`${path(id)}/live-management/admin-link`, {
+    method: "POST", json: input, timeoutMs: 55_000,
+  });
+}
+
+export type LiveAdmin = { reference: string; display_name: string | null; id_suffix: string };
+export type LiveAdmins = { publication_id: string; admins: LiveAdmin[]; next_cursor: string | null };
+export function getLiveAdmins(id: string, publication: string, cursor: string | null, signal?: AbortSignal) {
+  const params = new URLSearchParams({ publication_id: publication });
+  if (cursor) params.set("cursor", cursor);
+  return apiFetch<LiveAdmins>(`${path(id)}/live-management/admins?${params}`, { signal, cache: "no-store" });
+}
+export function revokeLiveAdmin(id: string, input: { publication_id: string; operation_id: string; reference: string }) {
+  return apiFetch<{ publication_id: string; admin_count: number }>(`${path(id)}/live-management/admins/revoke`, {
+    method: "POST", json: input, timeoutMs: 55_000,
+  });
+}
 export const moduleAppearanceFontsPath = `${root}/appearance/fonts/appearance.css`;
 
 export const moduleProjectQueryKey = (id: string) => ["max-module-project", id] as const;

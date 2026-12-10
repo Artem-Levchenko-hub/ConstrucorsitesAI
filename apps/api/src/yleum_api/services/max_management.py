@@ -143,13 +143,20 @@ def _destination(value: object, slug: str) -> str:
     return f"https://{expected}{OWNER_PATH}"
 
 
-async def _target(project: Project, *, require_idle: bool = False) -> _Target:
+async def _target(
+    project: Project, *, require_idle: bool = False, require_observed: bool = False,
+) -> _Target:
     try:
         async with asyncio.timeout(RPC_TIMEOUT_SECONDS):
             deployment = await orchestrator_client.get_deploy(project.id)
     except Exception:
         raise _error() from None
     if not isinstance(deployment, dict) or deployment.get("project_id") != str(project.id):
+        raise _error()
+    if require_observed and deployment.get("phase") not in (
+        "idle", "queued", "building", "pushing", "swapping", "cancelling", "cancelled",
+        "done", "failed",
+    ):
         raise _error()
     if require_idle and deployment.get("phase") in {
         "queued", "building", "pushing", "swapping", "cancelling",
@@ -161,6 +168,8 @@ async def _target(project: Project, *, require_idle: bool = False) -> _Target:
         # A legacy successful attempt does not supply a runtime assertion identity.
         if deployment.get("prod_url"):
             raise _State("unsupported")
+        if require_observed:
+            raise _error()
         raise _State("not_published")
     active = deployment["active_publication"]
     if active is None:
@@ -209,6 +218,17 @@ async def _prepare(
     module_operations: bool = False, contract_cache: _ContractCache | None = None,
 ) -> _Context:
     target = await _target(project, require_idle=True) if require_idle else await _target(project)
+    return await _prepare_target(
+        session, project, owner_id, target, module_operations=module_operations,
+        contract_cache=contract_cache,
+    )
+
+
+async def _prepare_target(
+    session: AsyncSession, project: Project, owner_id: UUID, target: _Target, *,
+    module_operations: bool = False, contract_cache: _ContractCache | None = None,
+) -> _Context:
+    """Prepare a broker-observed publication. The RPC rechecks it before and after sending."""
     snapshot = await session.get(Snapshot, target.snapshot_id)
     if (
         snapshot is None

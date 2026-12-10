@@ -187,4 +187,12 @@ MODULE_PACKAGES = {
         "f4185c18358b785792f5ab5cb01c3726f94da655c6264a5483a418f75786a3d1",
         ("module_customer_notes",),
     ),
+    "drizzle/0202_module_admin_links.sql": (
+        "5ff67e26f5bdd9a6b1cf61990f8020ba9aab9870298dcdb34cb6146282e64906",
+        ("module_admin_links",),
+    ),
+    "drizzle/0203_module_admin_revocations.sql": (
+        "cfde8704116fef20e7fd904b308a393caf194ed0083028594e093e9a963874c3",
+        ("module_admin_revocations",),
+    ),
 }
