@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HeroStage } from "@/components/marketing/landing/HeroStage";
 import { ScreenCollage } from "@/components/marketing/landing/AppScreens";
-import { MarketingEvents } from "@/components/marketing/MarketingEvents";
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 
 describe("Standalone interactive examples", () => {
   let host: HTMLDivElement;
@@ -38,7 +38,7 @@ describe("Standalone interactive examples", () => {
     await act(async () =>
       root.render(
         <>
-          <MarketingEvents page="landing" />
+          <ProductMetricsScreen route="landing" />
           <HeroStage initialNow={now} />
           <section id="examples">
             <ScreenCollage
@@ -68,7 +68,7 @@ describe("Standalone interactive examples", () => {
     const pressed = Array.from(host.querySelectorAll("button")).find((el) => el.textContent === "Услуги");
     expect(pressed?.getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelector('[data-position="active"]')?.textContent).toContain("Студия красоты «Линия»");
-    expect(events).toContainEqual({ event: "max_scenario_select", page: "landing", placement: "services" });
+    expect(events).toEqual([]);
   });
   it("preserves independent cafe and shop carts while the coverflow loops", async () => {
     const example = host.querySelector('[data-testid="landing-example"]')!;
@@ -240,7 +240,7 @@ describe("Standalone interactive examples", () => {
     expect(slide?.textContent).not.toContain("Капучино");
     expect(example.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Приложение моей пекарни");
   });
-  it("tracks the destination scenario for arrow and side-phone selection with legacy event names", async () => {
+  it("keeps arrow and side-phone navigation functional without pre-consent analytics", async () => {
     const example = host.querySelector('[data-testid="landing-example"]')!;
     const click = async (name: string) => {
       const control = [...example.querySelectorAll<HTMLButtonElement>("button")].find(
@@ -253,14 +253,9 @@ describe("Standalone interactive examples", () => {
     await click("Показать: Клуб");
     await click("Магазин");
     await click("Следующий экран");
-    expect(events.filter((value) => (value as { event?: string }).event === "max_scenario_select")).toEqual([
-      { event: "max_scenario_select", page: "landing", placement: "services" },
-      { event: "max_scenario_select", page: "landing", placement: "community" },
-      { event: "max_scenario_select", page: "landing", placement: "shop" },
-      { event: "max_scenario_select", page: "landing", placement: "coffee" },
-    ]);
+    expect(events).toEqual([]);
   });
-  it("captures the requested scenario before a click handler updates the next destination", async () => {
+  it("does not emit the updated destination or an old marketing event", async () => {
     const next = host.querySelector<HTMLButtonElement>(
       '.ys-coverflow-navigation [aria-label="Следующий экран"]',
     )!;
@@ -273,8 +268,6 @@ describe("Standalone interactive examples", () => {
       { once: true },
     );
     await act(async () => next.click());
-    expect(events.filter((value) => (value as { event?: string }).event === "max_scenario_select")).toEqual([
-      { event: "max_scenario_select", page: "landing", placement: "services" },
-    ]);
+    expect(events).toEqual([]);
   });
 });

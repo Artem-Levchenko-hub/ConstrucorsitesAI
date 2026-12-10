@@ -1,0 +1,19 @@
+.notice {
+  position: fixed; z-index: 80; inset-inline-start: max(1rem,env(safe-area-inset-left));
+  bottom: max(1rem,env(safe-area-inset-bottom)); width: min(26rem,calc(100% - 2rem));
+  padding: 1rem 1.15rem; color: #172433; background: white; border: 1px solid #d6dde4;
+  border-radius: .9rem; box-shadow: 0 4px 24px #17243318; font: 400 .875rem/1.45 system-ui,sans-serif;
+}
+.notice strong { font-weight: 650; font-size: 1rem; }
+.notice p { margin: .25rem 0 .75rem; }
+.notice a { text-decoration: underline; text-underline-offset: .15em; color: #234f89; }
+.actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.actions button, .settings button {
+  min-height: 44px; padding: .45rem .8rem; border: 1px solid #bac8d4; color: #173c66;
+  background: #f9fbfd; border-radius: .45rem; font: 600 .85rem/1.2 system-ui,sans-serif; cursor: pointer;
+}
+.actions button:focus-visible, .settings button:focus-visible, .notice a:focus-visible { outline: 2px solid #1852a0; outline-offset: 3px; }
+.settings p { margin-bottom: .65rem; }
+@media (max-width: 450px) {
+  .notice { inset-inline: .5rem; bottom: max(.5rem,env(safe-area-inset-bottom)); width: auto; padding: .75rem; }
+}

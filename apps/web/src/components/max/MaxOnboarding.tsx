@@ -180,7 +180,7 @@ export function MaxOnboarding({ email, next = "/max" }: { email: string; next?: 
             <div className="mt-6 flex flex-wrap gap-3">
               <Button
                 type="button"
-                onClick={() => router.replace(next)}
+                data-product-action="start_builder" onClick={() => router.replace(next)}
                 className="h-12 rounded-lg bg-accent px-6 text-fg-on-accent hover:bg-accent-hover"
               >
                 <ArrowRight className="mr-2 size-4" />

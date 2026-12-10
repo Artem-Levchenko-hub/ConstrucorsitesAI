@@ -1,5 +1,6 @@
 "use client";
 
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -54,6 +55,7 @@ export function MaxTemplateGallery({ email, ownerKey }: { email: string; ownerKe
   });
 
   return <div data-max-studio className="max-studio-workspace">
+    <ProductMetricsScreen route="builder" />
     <MaxStudioHeader email={email} showLearning={false} />
     <main className="max-projects-main">
       <div className="max-projects-content">
@@ -71,7 +73,7 @@ export function MaxTemplateGallery({ email, ownerKey }: { email: string; ownerKe
               <li><CalendarDays aria-hidden="true" /> Расписание, перенос и отмена визитов</li>
               <li><UsersRound aria-hidden="true" /> Кабинет владельца и доступ для специалистов</li>
             </ul>
-            <Button size="lg" type="button" onClick={() => { install.reset(); setOpen(true); }}>
+            <Button size="lg" type="button" data-product-action="select_preset" onClick={() => { install.reset(); setOpen(true); }}>
               Установить шаблон <ArrowUpRight aria-hidden="true" />
             </Button>
             <span className={styles.meta}>Создаётся без запроса к ИИ.</span>
@@ -95,7 +97,7 @@ export function MaxTemplateGallery({ email, ownerKey }: { email: string; ownerKe
     <Dialog open={open} onOpenChange={value => { if (!install.isPending) setOpen(value); }}>
       <DialogContent>
         <DialogHeader><DialogTitle>Установить онлайн-запись</DialogTitle><DialogDescription>В кабинете вы сможете добавить услуги, время приёма и сотрудников.</DialogDescription></DialogHeader>
-        <form className={styles.form} onSubmit={event => { event.preventDefault(); if (name.trim().length >= 2 && !install.isPending) install.mutate(); }}>
+        <form data-product-action="create_project" className={styles.form} onSubmit={event => { event.preventDefault(); if (name.trim().length >= 2 && !install.isPending) install.mutate(); }}>
           <label>Название приложения<Input required minLength={2} maxLength={100} value={name} placeholder="Например, Студия «Линия»" onChange={event => setName(event.target.value)} disabled={install.isPending} /></label>
           <label>Часовой пояс расписания<select value={zone} onChange={event => setZone(event.target.value)} disabled={install.isPending}>
             {zones.map(([key, label]) => <option key={key} value={key}>{label}</option>)}

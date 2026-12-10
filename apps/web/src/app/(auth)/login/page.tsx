@@ -25,13 +25,13 @@ export default async function LoginPage({
   const oauthMessage = oauthErrorMessage(oauthError);
 
   return (
-    <AuthCard
+    <AuthCard metricRoute="login"
       title={maxFlow ? "Вход в Yleum" : t("login.title")}
       footer={
         <>
           {t("login.noAccount")}{" "}
           <Link
-            href={registerHref}
+            data-product-action="open_signup" href={registerHref}
             className="text-accent hover:text-accent-hover transition"
           >
             {t("login.registerLink")}

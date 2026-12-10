@@ -10,7 +10,7 @@ const releases = [
 
 export default function ChangelogPage() {
   return (
-    <PublicPageShell
+    <PublicPageShell metricRoute="company"
       eyebrow="Changelog"
       title="Что изменилось в продукте"
       lead="Короткая история значимых обновлений MaxStudio и сценария публикации MAX Mini Apps."

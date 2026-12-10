@@ -166,13 +166,13 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
         <InterfaceSample title="Предложение" project={project} role={role} design={draft.roles[role]} />
       </div>
       {canEdit && <div className={styles.projectActions}>
-        <Button type="button" disabled={busy} onClick={() => preparation.mutate(draft)}>
+        <Button type="button" disabled={busy} data-product-action="prepare_design" onClick={() => preparation.mutate(draft)}>
           {preparation.isPending ? "Начинаем проверку…" : "Проверить сборку"}
         </Button>
         <Button type="button" variant="outline" disabled={busy} onClick={() => setProposal(undefined)}>Закрыть предложение</Button>
       </div>}
     </div>}
-    <ModuleUpdateProgress update={update} busy={busy} error={preparation.error} applyLabel="Применить интерфейс" />
+    <ModuleUpdateProgress update={update} busy={busy} error={preparation.error} applyAction="apply_design" applyLabel="Применить интерфейс" />
   </>;
 }
 

@@ -130,7 +130,7 @@ export function BusinessExamples() {
             key={id}
             type="button"
             aria-pressed={i === index}
-            data-marketing="scenario_select"
+            data-product-action="view_example" data-marketing="scenario_select"
             data-placement={id}
             onClick={() => setIndex(i)}
           >

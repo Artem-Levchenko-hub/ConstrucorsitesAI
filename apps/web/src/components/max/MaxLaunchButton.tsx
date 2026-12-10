@@ -91,7 +91,7 @@ export function MaxLaunchButton({ projectId }: { projectId: string }) {
       <Button
         className="h-11 w-full gap-2 rounded-xl"
         disabled={!canCheck || blockers.length > 0 || launch.isPending}
-        onClick={startLaunch}
+        data-product-action="publish_project" onClick={startLaunch}
         title={
           blockers.length
             ? `Сначала: ${blockers.map((item) => item.label).join(", ")}`

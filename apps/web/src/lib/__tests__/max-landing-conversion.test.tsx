@@ -19,13 +19,14 @@ describe("Yleum landing conversion", () => {
     await act(async () => root.render(<YleumLanding />));
   });
   afterEach(() => { act(() => root.unmount()); host.remove(); window.removeEventListener("omnia:marketing", capture); vi.restoreAllMocks(); });
-  it("sends the signup placement without user data and keeps a real registration link", () => {
+  it("offers a real registration link without emitting an event before consent", () => {
     const cta = host.querySelector<HTMLAnchorElement>('[data-marketing="signup_click"][data-placement="hero"]');
     expect(cta).not.toBeNull();
     expect(cta?.getAttribute("href")).toBe("/max/register?next=%2Fmax%2Fmodules");
     cta?.addEventListener("click", event => event.preventDefault(), { once: true });
     cta?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    expect(events).toContainEqual({ event: "max_signup_click", page: "landing", placement: "hero" });
+    expect(cta?.dataset.productAction).toBe("open_signup");
+    expect(events).toEqual([]);
   });
   it("switches real examples for the same booking without creating an appointment", async () => {
     for (const screen of ["mine-reload","staff-reload","admin-reload","model"]) {

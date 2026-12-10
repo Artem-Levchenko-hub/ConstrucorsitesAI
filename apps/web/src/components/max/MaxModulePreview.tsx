@@ -202,7 +202,7 @@ export function MaxModulePreview(props: Props) {
           {project && <p>{roleDescription[role]}</p>}
         </div>}
         {draft && <h3 id="preview-role-customer" className="sr-only">Клиент</h3>}
-        <div className={fitted ? styles.deviceSlot : styles.deviceContents}>
+        <div data-metrics-ignore className={fitted ? styles.deviceSlot : styles.deviceContents}>
           <DemoScreen {...props} phoneDevice={fitted ? "iphone-15-pro" : props.phoneDevice}
             role={role} business={business} scene={project ? scene : "app"} restoreScene={() => setScene("app")} />
         </div>

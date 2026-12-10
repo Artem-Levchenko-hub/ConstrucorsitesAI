@@ -101,7 +101,8 @@ export function MaxStudioHeader({
               <DropdownMenuItem asChild key={href}><Link href={href}><Icon className="h-4 w-4" />{label}</Link></DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
-            <form action={logoutAction} className="w-full">
+            <DropdownMenuItem asChild><Link data-metrics-ignore href="/legal/cookies#analytics">Настройки аналитики</Link></DropdownMenuItem>
+            <form action={logoutAction} className="w-full" data-metrics-ignore>
               <DropdownMenuItem asChild onSelect={(event) => event.preventDefault()}>
                 <button type="submit">
                   <LogOut className="h-4 w-4" />

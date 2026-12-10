@@ -125,7 +125,7 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
         <p>Обновите модули, чтобы открыть каталог палитр и шрифтов.</p>
         <Button type="button" variant="outline" asChild><Link href={updateHref}>К обновлению модулей</Link></Button>
       </section>}
-    {!locked && <form className={styles.projectForm} onSubmit={save}>
+    {!locked && <form className={styles.projectForm} data-product-action="save_settings" onSubmit={save}>
       {supported ? <details className={styles.appearanceManual}>
         <summary>Ручные настройки и ИИ</summary>
         {manualSettings}
@@ -161,7 +161,7 @@ function AssistantForm({ id, initial }: { id: string; initial: AssistantSettings
     finally { setPending(false); }
   }
 
-  return <form className={styles.projectForm} onSubmit={save}>
+  return <form className={styles.projectForm} data-product-action="save_settings" onSubmit={save}>
     <div className={styles.formGrid}>
       <SettingOptions<AssistantProfile["provider"]> label="Провайдер" value={profile.provider}
         choices={[{ value: "aitunnel", label: "AITunnel" }, { value: "llmgw", label: "LLMGW" }]}
@@ -222,7 +222,7 @@ function ReceiptSettings({ id }: { id: string }) {
       <Link href={moduleLink(id, "modules", "services")}>
         {connection ? "Проверить подключение" : "Подключить магазин"}
       </Link>
-    </Button> : <form className={styles.projectForm} onSubmit={save}>
+    </Button> : <form className={styles.projectForm} data-product-action="save_settings" onSubmit={save}>
       {shopMode === "test" && <p>Магазин принимает только тестовые платежи.</p>}
       <SettingOptions<number> label="Ставка НДС для позиций чека" value={rate ?? undefined}
         choices={vatRates.slice(1).map((label, index) => ({ value: index + 1, label }))} onChange={setVat} />

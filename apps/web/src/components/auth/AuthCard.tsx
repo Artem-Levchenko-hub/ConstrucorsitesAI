@@ -1,3 +1,5 @@
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
+import type { MetricRoute } from "@/lib/product-metrics";
 import { BrandMark } from "@/components/marketing/BrandMark";
 import "@/components/max/max-studio.css";
 import "@/components/marketing/max-public.css";
@@ -12,17 +14,19 @@ import "@/components/marketing/max-public.css";
  */
 export function AuthCard({
   title,
-  subtitle,
+  subtitle, metricRoute,
   children,
   footer,
 }: {
   title: string;
   subtitle?: string;
+  metricRoute?: MetricRoute;
   children: React.ReactNode;
   footer: React.ReactNode;
 }) {
   return (
     <main data-max-studio className="max-auth-shell">
+      {metricRoute && <ProductMetricsScreen route={metricRoute} />}
       <header>
         <BrandMark />
       </header>

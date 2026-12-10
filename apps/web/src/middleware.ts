@@ -38,6 +38,13 @@ function canonicalAuthNavigation(req: NextRequest): NextResponse | null {
 
 export function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
+  // The page contains its own password form. Its API authenticates every data read.
+  if (path === "/admin/product-metrics") {
+    const response = NextResponse.next();
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    return response;
+  }
   if (!maxStaffEnabled && (path === MAX_STAFF_PATH || path.startsWith(`${MAX_STAFF_PATH}/`))) {
     const status = req.method === "GET" || req.method === "HEAD" ? 307 : 303;
     const response = NextResponse.redirect(new URL(MAX_STAFF_DISABLED_REDIRECT, canonicalPublicUrl() ?? req.url), status);

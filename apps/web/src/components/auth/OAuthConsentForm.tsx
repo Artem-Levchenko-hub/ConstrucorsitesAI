@@ -36,7 +36,7 @@ export function OAuthConsentForm({
   });
 
   return (
-    <form action={action} className="space-y-5">
+    <form data-product-action="submit_signup" action={action} className="space-y-5">
       <input type="hidden" name="ticket" value={ticket} />
       <input type="hidden" name="next" value={next} />
       <input type="hidden" name="document_version" value={documentVersion} />

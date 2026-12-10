@@ -1,5 +1,6 @@
 "use client";
 
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, FolderKanban, Plus, Search } from "lucide-react";
@@ -287,6 +288,7 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
 
   return (
     <div data-max-studio className="max-studio-workspace">
+      <ProductMetricsScreen route="projects" />
       <MaxStudioHeader email={email} showLearning={false} />
       <main className="max-projects-main">
         <div className="max-projects-content">
@@ -296,7 +298,7 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
               <h1><span className="max-projects-title-prefix">Мои </span>приложения</h1>
             </div>
             <Button asChild size="lg" className="shrink-0 max-[600px]:h-12 max-[600px]:gap-1.5 max-[600px]:rounded-2xl max-[600px]:px-3.5">
-              <Link href="/max/modules" data-learning="create-project" aria-label="Создать приложение">
+              <Link data-product-action="start_builder" href="/max/modules" data-learning="create-project" aria-label="Создать приложение">
                 <Plus aria-hidden="true" className="size-4" /><span>Создать<span className="max-projects-action-suffix"> приложение</span></span>
               </Link>
             </Button>
@@ -328,7 +330,7 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
               <FolderKanban className="mx-auto size-7 text-accent" />
               <h2>Первого приложения ещё нет</h2>
               <p>Соберите приложение из готовых блоков.</p>
-              <Button asChild className="max-[600px]:h-12"><Link href="/max/modules">Создать первое приложение</Link></Button>
+              <Button asChild className="max-[600px]:h-12"><Link data-product-action="start_builder" href="/max/modules">Создать первое приложение</Link></Button>
             </section>
           ) : (
             <section className="max-projects-list" aria-label="Приложения" oai-annotation-container="">

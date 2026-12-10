@@ -45,9 +45,14 @@ function useSupportViewport() {
   return { style: { "--support-vh": height + "px", "--support-top": top + "px", "--support-bottom": keyboard || compact ? "16px" : "84px", "--support-gap": keyboard || compact ? "32px" : "112px" } as CSSProperties, compact };
 }
 
-/** Global owner of identity checks, the support socket, and private cache cleanup. */
 export function SupportWidget() {
   const pathname = usePathname();
+  // The aggregate dashboard has its own identity and never opens account support.
+  return pathname === "/admin/product-metrics" ? null : <AccountSupportWidget pathname={pathname}/>;
+}
+
+/** Global owner of identity checks, the support socket, and private cache cleanup. */
+function AccountSupportWidget({ pathname }: { pathname: ReturnType<typeof usePathname> }) {
   const client = useQueryClient();
   const context = useQuery(supportContextOptions);
   const adminCount = useQuery({ queryKey: ["support", context.data?.user_id, "new-count"], queryFn: ({ signal }) => listSupport("status=new&archived=false&limit=1", true, signal), enabled: !!context.data?.is_admin && !context.isError, retry: false, refetchInterval: 30_000 });
@@ -113,9 +118,9 @@ export function SupportWidget() {
     return () => { mounted = false; window.removeEventListener("focus", verify); };
   }, [pathname, client]);
   return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger asChild><button type="button" className="support-launcher" data-max-studio aria-label="Открыть поддержку" title="Поддержка Yleum"><MessageCircleQuestion size={24} aria-hidden="true" />{context.data?.is_admin && !context.isError && !context.isFetching && !!adminCount.data?.new_count && <span className="support-badge" aria-label={`${adminCount.data.new_count} новых обращений`}>{adminCount.data.new_count}</span>}</button></DialogTrigger>
+    <DialogTrigger asChild><button type="button" className="support-launcher" data-metrics-ignore data-max-studio aria-label="Открыть поддержку" title="Поддержка Yleum"><MessageCircleQuestion size={24} aria-hidden="true" />{context.data?.is_admin && !context.isError && !context.isFetching && !!adminCount.data?.new_count && <span className="support-badge" aria-label={`${adminCount.data.new_count} новых обращений`}>{adminCount.data.new_count}</span>}</button></DialogTrigger>
     {context.data && <SupportSession key={`${identity}:${recovery?.id ?? requested ?? ""}`} context={context.data} recovery={recovery} requested={requested} available={!context.isError} open={open} checking={checking} newCount={adminCount.data?.new_count ?? 0} />}
-    {open && (context.isError || !context.data) && <DialogContent data-max-studio className={supportDialogClass} overlayClassName="support-overlay"><SupportHeader />{context.isError ? <p role="alert">Не удалось подключиться. <button onClick={() => void context.refetch()}>Повторить</button></p> : <p role="status">Подключаем поддержку…</p>}</DialogContent>}
+    {open && (context.isError || !context.data) && <DialogContent data-metrics-ignore data-max-studio className={supportDialogClass} overlayClassName="support-overlay"><SupportHeader />{context.isError ? <p role="alert">Не удалось подключиться. <button onClick={() => void context.refetch()}>Повторить</button></p> : <p role="status">Подключаем поддержку…</p>}</DialogContent>}
   </Dialog>;
 }
 
@@ -176,7 +181,7 @@ function SupportSession({ context, available, open, checking, newCount, recovery
     finally { busy.current = false; setPending(false); }
   }
   if (!open || !available) return null;
-  return <DialogContent data-max-studio className={supportDialogClass} overlayClassName="support-overlay" style={viewport.style} data-compact={viewport.compact || undefined} onEscapeKeyDown={preserveSuggestionEscape}>
+  return <DialogContent data-metrics-ignore data-max-studio className={supportDialogClass} overlayClassName="support-overlay" style={viewport.style} data-compact={viewport.compact || undefined} onEscapeKeyDown={preserveSuggestionEscape}>
     <SupportHeader />
     {context.is_admin && <a className="support-admin-link" href="/admin/max?tab=support">Обращения пользователей{newCount ? " · " + newCount + " новых" : ""}</a>}
     {checking && <p className="support-checking" role="status">Проверяем доступ…</p>}

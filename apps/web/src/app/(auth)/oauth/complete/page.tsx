@@ -20,7 +20,7 @@ export default async function OAuthCompletePage({
 
   if (!pending || !ticket) {
     return (
-      <AuthCard
+      <AuthCard metricRoute="oauth_complete"
         title="Ссылка устарела"
         subtitle="Подтверждение входа действует 15 минут и срабатывает один раз. Нажмите кнопку провайдера ещё раз."
         footer={
@@ -40,7 +40,7 @@ export default async function OAuthCompletePage({
   }
 
   return (
-    <AuthCard
+    <AuthCard metricRoute="oauth_complete"
       title="Почти готово"
       subtitle={`Создаём аккаунт по ${pending.label}. Осталось принять документы — как при обычной регистрации.`}
       footer={

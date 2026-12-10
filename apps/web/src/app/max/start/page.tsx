@@ -1,3 +1,4 @@
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import type { Metadata } from "next";
 import {
   ArrowRight,
@@ -71,6 +72,7 @@ export default async function MaxQuickStartPage() {
   const brand = await getMaxHelpBrandProps("/max/product");
   return (
     <main data-max-studio className="max-docs max-help-page max-quick-start min-h-screen">
+      <ProductMetricsScreen route="help" />
       <MaxHelpHeader brand={brand} />
 
       <section className="border-b border-[#2b2d32] bg-[#121519] text-white">

@@ -1,0 +1,47 @@
+.shell{--ink:#17263d;--sub:#4c5c71;--line:#cdd8e4;--blue:#174ed7;--pale:#eaf1ff;background:#f6f8fb;color:var(--ink);min-height:100dvh;font-variant-numeric:tabular-nums}
+.wrap{max-width:1184px;margin:0 auto;padding:0 clamp(16px,4vw,48px) 48px;box-sizing:border-box}
+.top,.heading,.sectionHead,.controls,.brand,.out,.axis,.regTotal,.sources li,.funnel li>div:first-child{display:flex;align-items:center}
+.top{min-height:64px;justify-content:space-between;border-bottom:1px solid var(--line);gap:12px}
+.brand{gap:7px;font-size:19px;font-weight:720;letter-spacing:-.04em}.brand svg{width:26px;height:26px}
+.shell button,.shell input,.dataDetails summary{font-family:inherit}
+.shell button{cursor:pointer}.shell button:disabled{opacity:.62;cursor:wait}.shell :is(button,input,summary):focus-visible{outline:3px solid #215acc;outline-offset:3px}
+.out,.reload,.secondary,.primary,.periods button{border-radius:8px;min-height:42px}
+.out,.secondary,.reload{border:1px solid var(--line);background:#fff;color:var(--ink)}
+.out,.secondary{padding:0 12px}.out{gap:6px}.reload{width:42px;display:grid;place-items:center}
+.heading{justify-content:space-between;align-items:flex-end;gap:18px;margin:36px 0 24px}
+.shell h1,.shell h2,.shell p,.shell figure,.shell ol,.shell ul{margin:0}
+.shell h1{font-size:clamp(28px,3.8vw,48px);line-height:1.04;font-weight:690;letter-spacing:-.045em;text-wrap:balance}
+.heading p,.entry p,.panel>p,.note{color:var(--sub);line-height:1.5}.heading p{margin-top:9px}
+.controls{gap:8px;flex-shrink:0}.periods{display:inline-flex;background:#e6ecf2;padding:3px;border-radius:11px}
+.periods button{min-height:39px;background:transparent;border:0;color:var(--sub);font-weight:550;padding:0 12px}
+.periods button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px #1e385f29}
+.chart,.panel,.entry{border:1px solid var(--line);background:#fff;border-radius:14px;padding:clamp(17px,2.4vw,30px);min-width:0}
+.shell h2{font-size:clamp(19px,2.2vw,24px);line-height:1.25;letter-spacing:-.029em;font-weight:650}
+.sectionHead{justify-content:space-between;gap:10px}.sectionHead span,.axis,.scale,.panel>p,.note,.table th,.chartTable th,.entry form label,.regTotal span{font-size:13px;color:var(--sub)}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line);margin:18px 0 26px;gap:2px}
+.metrics button{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:4px;padding:9px 10px 12px;background:transparent;border:0;border-bottom:3px solid transparent;min-width:0;text-align:left;color:var(--sub)}
+.metrics button:hover{background:#f4f7fb}.metrics button[aria-pressed=true]{color:var(--blue);border-bottom-color:var(--blue);background:#f4f7ff}
+.metrics button span{font-size:14px}.metrics strong,.regTotal strong{font-size:clamp(24px,3.1vw,38px);font-weight:630;line-height:1;letter-spacing:-.04em;overflow-wrap:anywhere}
+.plotArea{display:grid;grid-template-columns:auto minmax(0,1fr);height:150px;gap:8px}
+.scale{display:flex;flex-direction:column;justify-content:space-between;font-size:11px;line-height:1;min-width:1em;text-align:right}
+.bars{display:flex;align-items:stretch;gap:clamp(1px,.9vw,13px);padding-inline:3%;box-sizing:border-box;border-block:1px solid var(--line);background:repeating-linear-gradient(to top,transparent 0 calc(25% - 1px),#e6ecf2 calc(25% - 1px) 25%)}
+.column{display:flex;flex:1;min-width:0;align-items:flex-end;justify-content:center}.bar{width:100%;max-width:72px;background:#3769db;border-radius:3px 3px 0 0}
+.axis{justify-content:space-between;margin-top:6px;padding-left:28px;font-size:12px}.dataDetails{margin-top:10px;color:var(--sub);font-size:13px}
+.dataDetails summary{width:fit-content;cursor:pointer;min-height:40px;padding-block:10px}.chartTable{max-height:270px;overflow:auto}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}.panel>p{margin-top:8px;max-width:62ch}
+.funnel,.sources{list-style:none;padding:0}.panel .funnel{margin-top:20px}.funnel li+li{margin-top:13px}
+.journeys{display:flex;gap:4px;flex-wrap:wrap;margin-top:12px}.journeys button{background:transparent;color:var(--sub);border:0;border-bottom:2px solid transparent;padding:8px 10px;min-height:40px}.journeys button[aria-pressed=true]{color:var(--blue);border-color:var(--blue);font-weight:600}
+.funnel li>div:first-child{gap:9px}.step{color:var(--sub);font-size:12px}.funnel strong,.sources strong{margin-inline-start:auto}
+.track{background:#eef2f6;height:5px;border-radius:4px;overflow:hidden;margin:6px 0 0 16px}.track i{display:block;height:100%;border-radius:inherit;background:#327885}
+.regTotal{gap:12px;margin:20px 0 12px;flex-wrap:wrap}.sources li{padding:7px 0;border-top:1px solid #e6ecf2}
+.shell table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.35}.table{margin-top:14px}
+.shell th,.shell td{text-align:left;padding:9px 0;overflow-wrap:anywhere}.shell th{font-weight:550}.shell :is(th,td):not(:first-child){padding-left:8px}
+.shell tbody tr{border-top:1px solid #e3eaf1}.shell [data-numeric],.shell :is(th,td):last-child{text-align:right}
+.shell .empty{color:var(--sub);margin:16px 0;font-size:14px}.note{margin-top:22px;max-width:82ch}
+.notice,.entry{margin:clamp(42px,8vh,82px) auto 0}.notice{color:var(--sub)}.notice button{margin-top:12px}
+.entry{max-width:450px}.entry svg{color:var(--blue);margin-bottom:20px}.entry h1{font-size:31px}.entry p{margin:10px 0 0}
+.entry form{margin-top:25px;display:grid;gap:8px}.entry input{width:100%;min-height:46px;box-sizing:border-box;border:1px solid #8596a9;border-radius:7px;padding:0 10px;font-size:16px;background:#fff;color:var(--ink)}
+.entry form p{font-size:14px}.primary{background:var(--blue);color:#fff;border:0;font-weight:600;margin-top:9px}
+.srOnly{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+@media(max-width:780px){.heading{align-items:flex-start;flex-direction:column}.columns{grid-template-columns:1fr}.wrap{max-width:680px}.plotArea{height:130px}}
+@media(max-width:520px){.wrap{padding-inline:14px}.top{min-height:52px}.heading{margin:24px 0 16px;gap:14px}.chart,.panel{padding:15px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr));margin:15px 0 18px}.metrics button{padding:7px 9px}.columns{margin-top:12px;gap:12px}.bars{padding-inline:1.5%}.shell table{font-size:13px}.note{font-size:12px}.plotArea{height:105px}}

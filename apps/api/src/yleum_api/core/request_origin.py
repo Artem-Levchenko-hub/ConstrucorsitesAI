@@ -53,6 +53,18 @@ def request_origin_allowed(headers: Headers) -> bool:
     return len(origins) == 1 and allowed_origin(origins[0])
 
 
+def request_origin_matches(headers: Headers, configured: str) -> bool:
+    """Require exactly one canonical Origin and match a single configured first-party site."""
+    origin = _normalized_origin(configured.strip().removesuffix("/"))
+    return origin is not None and headers.getlist("origin") == [origin]
+
+
+def require_web_origin(request: Request) -> None:
+    """Same-site product metrics never need other hosts from the general CORS list."""
+    if not request_origin_matches(request.headers, get_settings().web_base_url):
+        raise ApiError("forbidden", _FORBIDDEN_MESSAGE, 403)
+
+
 def require_origin(request: Request) -> None:
     if not request_origin_allowed(request.headers):
         raise ApiError("forbidden", _FORBIDDEN_MESSAGE, 403)

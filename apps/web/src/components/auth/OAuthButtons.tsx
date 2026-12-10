@@ -79,7 +79,7 @@ export function OAuthButtons({
           className="w-full rounded-[8px]"
           disabled={pending !== null}
           data-oauth-provider={option.provider}
-          onClick={() => begin(option.provider)}
+          data-product-action={option.provider === "vk" ? "start_vk" : "start_yandex"} onClick={() => begin(option.provider)}
         >
           {pending === option.provider ? (
             <Loader2 className="animate-spin" />
