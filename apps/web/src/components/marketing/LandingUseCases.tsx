@@ -12,8 +12,8 @@ export function LandingUseCases() {
       <h2>Какое приложение<br/>можно создать?</h2>
       <p className="yl-lead">Вот три примера того, что ваши клиенты смогут делать прямо внутри MAX.</p>
     </div>
-    <div className="ml-scenarios-grid">
-      <article className="ml-scenario">
+    <div className="ml-scenarios-grid" oai-annotation-container="">
+      <article className="ml-scenario" oai-annotatable="Кофейня">
         <div className="ml-scenario-copy"><h3>Кофейня</h3><p>Клиент выбирает напиток и заказывает его к нужному времени.</p></div>
         <figure className="ml-example-screen" role="img" aria-label="Пример приложения кофейни: капучино 250 мл за 240 рублей, самовывоз в 10:30 и кнопка оформления заказа.">
           <div aria-hidden="true" className="ml-example-screen-inner">
@@ -31,7 +31,7 @@ export function LandingUseCases() {
         </figure>
         <p className="ml-scenario-result"><Check size={18}/><span>Гость оформляет заказ без переписки.</span></p>
       </article>
-      <article className="ml-scenario ml-scenario--salon">
+      <article className="ml-scenario ml-scenario--salon" oai-annotatable="Салон красоты">
         <div className="ml-scenario-copy"><h3>Салон красоты</h3><p>Клиент выбирает услугу, мастера и свободное время для записи.</p></div>
         <figure className="ml-example-screen" role="img" aria-label="Пример приложения салона: стрижка у мастера Анны, 60 минут за 1800 рублей, выбор времени и кнопка записи на 12:30.">
           <div aria-hidden="true" className="ml-example-screen-inner">
@@ -50,7 +50,7 @@ export function LandingUseCases() {
         </figure>
         <p className="ml-scenario-result"><Check size={18}/><span>Мастер получает запись, а не вопросы о времени.</span></p>
       </article>
-      <article className="ml-scenario ml-scenario--club">
+      <article className="ml-scenario ml-scenario--club" oai-annotatable="Клуб по интересам">
         <div className="ml-scenario-copy"><h3>Клуб по интересам</h3><p>Участник находит встречу, смотрит программу и записывается.</p></div>
         <figure className="ml-example-screen" role="img" aria-label="Пример приложения книжного клуба: встреча 20 сентября в 19:00, программа обсуждения и кнопка участия.">
           <div aria-hidden="true" className="ml-example-screen-inner">

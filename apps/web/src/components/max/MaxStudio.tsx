@@ -331,7 +331,7 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
               <Button asChild className="max-[600px]:h-12"><Link href="/max/modules">Создать первое приложение</Link></Button>
             </section>
           ) : (
-            <section className="max-projects-list" aria-label="Приложения">
+            <section className="max-projects-list" aria-label="Приложения" oai-annotation-container="">
               <div className="max-projects-list-heading" aria-hidden="true">
                 <span>Приложение</span><span>Состояние</span><span>Следующее действие</span>
               </div>

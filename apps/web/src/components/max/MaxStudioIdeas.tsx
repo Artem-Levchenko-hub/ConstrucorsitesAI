@@ -15,8 +15,8 @@ export function MaxStudioIdeas() {
       <h2 id="max-ideas-heading">Готовые решения</h2>
       <p>Выберите набор модулей для своего бизнеса</p>
     </header>
-    <div className="max-studio-ideas-grid">
-      {presets.map(preset => <Link key={preset.id} href={`/max/modules?preset=${preset.id}`} className="max-studio-idea">
+    <div className="max-studio-ideas-grid" oai-annotation-container="">
+      {presets.map(preset => <Link key={preset.id} href={`/max/modules?preset=${preset.id}`} className="max-studio-idea" oai-annotatable={preset.name}>
         <span className="max-studio-idea-icon"><ModulePresetIcon preset={preset.id} className="size-4" /></span>
         <span className="max-studio-idea-copy">
           <span className="max-studio-idea-title">{preset.name}</span>

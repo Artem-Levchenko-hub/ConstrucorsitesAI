@@ -728,7 +728,7 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
               </div>
             </div>
           ) : (
-            <div className="divide-y divide-border-subtle">
+            <div className="divide-y divide-border-subtle" oai-annotation-container="">
               {visible.length === 0 && <div className="px-6 py-12 text-center"><h3 className="font-semibold">Ничего не найдено</h3><p className="mt-2 text-sm text-fg-secondary">Попробуйте другое название или категорию.</p><Button variant="outline" className="mt-4" onClick={() => { setSearch(""); setCategory("all"); }}>Сбросить фильтры</Button></div>}
               {visible.map((provider) => {
                 const connection = connections.get(provider.key);
@@ -748,7 +748,7 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
                   return !key || !descriptionKey.includes(` ${key} `);
                 });
                 return (
-                  <article key={provider.key} className="max-integration-provider">
+                  <article key={provider.key} className="max-integration-provider" oai-annotatable={provider.name}>
                     <div className="max-integration-provider-identity">
                       <span className="max-integration-provider-icon"><Icon className="size-5" aria-hidden="true" /></span>
                       <div className="max-integration-provider-copy">

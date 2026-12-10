@@ -16,7 +16,7 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <article className="yl-cap">
+    <article className="yl-cap" oai-annotatable={title}>
       <div className="yl-cap-demo">{children}</div>
       <h3>{title}</h3>
       <p>{note}</p>
@@ -26,7 +26,7 @@ function Card({
 
 export function Capabilities() {
   return (
-    <div className="yl-wrap yl-caps">
+    <div className="yl-wrap yl-caps" oai-annotation-container="">
       <Card title="Каталог и заказы" note="Позиции, цены и остаток — клиент выбирает и оплачивает не выходя из MAX.">
         {[
           ["Капучино", "в наличии", "240 ₽"],
@@ -136,8 +136,8 @@ export function Integrations() {
   const [name, , file] = INTEGRATIONS[0];
 
   return (
-    <div className="yl-wrap">
-      <article className="yp-payment" aria-label={`Подключение магазина ${name}`}>
+    <div className="yl-wrap" oai-annotation-container="">
+      <article className="yp-payment" aria-label={`Подключение магазина ${name}`} oai-annotatable={name}>
         <div className="yp-payment-intro">
           {/* Локальный декоративный знак: название сервиса есть в тексте. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}

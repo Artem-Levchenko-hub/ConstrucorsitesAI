@@ -61,10 +61,10 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
       <h2>Выберите подходящий тариф</h2>
       <QueryError error={plans.error} retry={() => void plans.refetch()} />
       <QueryError error={j.config.error} retry={() => void j.config.refetch()} />
-      <div className="account-plans">{plans.data?.map(plan => {
+      <div className="account-plans" oai-annotation-container="">{plans.data?.map(plan => {
         const active = current?.plan.id === plan.id;
         const requested = requestedId === plan.id;
-        return <article key={plan.id} className={active ? "current" : ""}
+        return <article key={plan.id} className={active ? "current" : ""} oai-annotatable={planDisplayName(plan)}
           data-requested={requested || undefined} tabIndex={requested ? -1 : undefined}
           aria-label={requested ? `Тариф «${planDisplayName(plan)}»` : undefined}
           ref={requested ? requestedCard : undefined}>

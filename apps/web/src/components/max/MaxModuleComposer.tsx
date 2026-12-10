@@ -269,8 +269,8 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
               {stage === "basics" && <div className={`${styles.builderFields} ${styles.basicsFields}`}>
                 <section aria-labelledby="preset-title" className={styles.presets}>
                   <h2 id="preset-title">Начните с готового решения</h2>
-                  <div className={styles.presetList} role="group" aria-label="Пресет приложения">
-                    {presets.map(preset => <button key={preset.id} type="button" aria-pressed={preset.id === selection.preset}
+                  <div className={styles.presetList} role="group" aria-label="Пресет приложения" oai-annotation-container="">
+                    {presets.map(preset => <button key={preset.id} type="button" aria-pressed={preset.id === selection.preset} oai-annotatable={preset.name}
                         onClick={() => { if (preset.id !== selection.preset) apply(selectionForPreset(preset)); }}>
                         <ModulePresetIcon preset={preset.id} /><strong>{preset.name}</strong><small>{preset.summary}</small>
                       </button>)}

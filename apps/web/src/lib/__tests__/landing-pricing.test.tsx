@@ -35,6 +35,12 @@ it("shows all three supplied plans and their lifetime or monthly allowances with
   const cards = Array.from(host.querySelectorAll("article"));
   expect(cards).toHaveLength(3);
   expect(cards.map(card => card.querySelector("h3")?.textContent)).toEqual(["Бесплатный", "Pro", "Business"]);
+  expect(cards.map(card => card.getAttribute("oai-annotatable"))).toEqual(["Бесплатный", "Pro", "Business"]);
+  for (const card of cards) {
+    const price = card.querySelector(".yl-price")!;
+    expect(price.closest("[oai-annotatable]")).toBe(card);
+    expect(card.closest("[oai-annotation-container]")).toBe(card.parentElement);
+  }
   const expected = [
     ["0,00 ₽", "Проектов: 1", "Публикаций: 1", "Генераций за всё время: 1", "Правок за всё время: 1"],
     ["1,00 ₽", "Проектов: 3", "Публикаций: 3", "Генераций в месяц: 2", "Правок в месяц: 25"],

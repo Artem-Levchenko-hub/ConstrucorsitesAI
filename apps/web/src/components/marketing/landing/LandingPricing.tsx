@@ -63,7 +63,7 @@ export function LandingPricing({ plans, signedIn = false }: { plans: BillingPlan
       <div className="yl-wrap yl-head yl-head--center">
         <h2 id="landing-pricing-heading">Тарифы для вашего приложения</h2>
       </div>
-      <div className="yl-wrap yl-plans">
+      <div className="yl-wrap yl-plans" oai-annotation-container="">
         {catalog ? catalog.map(plan => {
           const isFree = plan.code === "free";
           const name = isFree ? "Бесплатный" : plan.name;
@@ -85,7 +85,7 @@ export function LandingPricing({ plans, signedIn = false }: { plans: BillingPlan
             ...limitRow("always_on_slots", "Постоянно работающих приложений"),
           ];
           return (
-            <article key={plan.id} className="yl-plan">
+            <article key={plan.id} className="yl-plan" oai-annotatable={name}>
               <h3 className="yl-plan-top">{name}</h3>
               <p className="yl-price">{money.format(Number(plan.price_rub))}<span>/ месяц</span></p>
               <ul role="list">

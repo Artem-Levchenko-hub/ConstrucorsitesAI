@@ -46,7 +46,7 @@ export function MaxStudioDraftCard({ name, done, total, next, action }: {
   const label = name.trim() || "Без названия";
   const openLabel = `Открыть черновик «${label}»`;
   const open = <>Открыть черновик <ArrowRight className="size-4 shrink-0" aria-hidden="true" /></>;
-  return <article className="max-project-row" data-project-draft>
+  return <article className="max-project-row" data-project-draft oai-annotatable={label}>
     <div className="max-project-identity">
       <span className="max-project-monogram" aria-hidden="true"><FileText className="size-5" /></span>
       <div className="min-w-0"><h2>{label}</h2><p>Черновик</p></div>
@@ -133,7 +133,7 @@ export function MaxStudioProjectCard({ project, fallbackFocus }: {
   const changed = relativeDateLabel(project.updated_at);
 
   return (
-    <article ref={row} className="max-project-row">
+    <article ref={row} className="max-project-row" oai-annotatable={project.name}>
       <div className="max-project-identity">
         <MaxProjectArtwork key={safeProjectPreviewUrl(project.preview_url) ?? "fallback"} project={project} />
         <div className="min-w-0">
