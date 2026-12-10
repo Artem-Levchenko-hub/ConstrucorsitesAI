@@ -19,13 +19,13 @@ export default async function RegisterPage({
   const [t, providers] = await Promise.all([getTranslations("auth"), listOAuthProviders()]);
 
   return (
-    <AuthCard
+    <AuthCard metricRoute="register"
       title={t("register.title")}
       footer={
         <>
           {t("register.hasAccount")}{" "}
           <Link
-            href={loginHref}
+            data-product-action="open_login" href={loginHref}
             className="text-accent hover:text-accent-hover transition"
           >
             {t("register.loginLink")}

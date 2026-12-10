@@ -4,7 +4,7 @@ import { InfoGrid, PublicPageShell } from "@/components/marketing/PublicPageShel
 
 export default function AboutPage() {
   return (
-    <PublicPageShell
+    <PublicPageShell metricRoute="company"
       eyebrow="О продукте"
       title="Yleum помогает бизнесу запустить мини-приложение в MAX"
       lead="Владелец выбирает модули, настраивает работу команды и публикует приложение. Клиент открывает его из бота MAX."

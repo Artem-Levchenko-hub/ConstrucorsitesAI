@@ -13,7 +13,7 @@ import { YleumMark } from "@/components/brand/YleumMark";
 import type { BillingPlan } from "@/lib/api/account";
 import { BusinessExamples, BookingTour } from "./landing/ModuleTour";
 import { LandingPricing } from "./landing/LandingPricing";
-import { MarketingEvents } from "./MarketingEvents";
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import "./landing.css";
 import "./module-landing.css";
 
@@ -123,6 +123,7 @@ export function YleumLanding({
     <Link
       className="yl-cta ym-primary"
       href={destination}
+      data-product-action={signedIn ? "start_builder" : "open_signup"}
       data-marketing={signedIn ? undefined : "signup_click"}
       data-placement={placement}
     >
@@ -131,7 +132,7 @@ export function YleumLanding({
   );
   return (
     <main data-max-studio className="yl ym">
-      <MarketingEvents page="landing" />
+      <ProductMetricsScreen route="landing" />
       <a className="yl-skip" href="#main-content">
         К содержимому
       </a>
@@ -143,14 +144,14 @@ export function YleumLanding({
             <a href="#stack">Модули</a>
             <a href="#design">ИИ-дизайн</a>
             <a href="#process">Запуск</a>
-            <a href="#pricing">Тарифы</a>
+            <a data-product-action="open_pricing" href="#pricing">Тарифы</a>
             <a href="#faq">Вопросы</a>
           </nav>
-          <a className="ym-mobile-price" href="#pricing">
+          <a className="ym-mobile-price" data-product-action="open_pricing" href="#pricing">
             Тарифы
           </a>
           <Link
-            className="yl-login"
+            data-product-action={signedIn ? undefined : "open_login"} className="yl-login"
             href={signedIn ? "/max" : "/login?next=%2Fmax"}
             data-marketing={signedIn ? undefined : "login_click"}
             data-placement="header"
@@ -266,7 +267,7 @@ export function YleumLanding({
             <h2>Как запустить приложение</h2>
             <Link
               className="yl-quiet"
-              href="/max/start"
+              data-product-action="open_help" href="/max/start"
               data-marketing="guide_click"
               data-placement="process"
             >
@@ -316,16 +317,16 @@ export function YleumLanding({
             <div>
               <h3>Продукт</h3>
               <nav aria-label="Продукт">
-                <Link href="/max/guide#modules">Руководство</Link>
-                <Link href="/max/start">Быстрый старт</Link>
-                <Link href="/pricing">Тарифы</Link>
+                <Link data-product-action="open_help" href="/max/guide#modules">Руководство</Link>
+                <Link data-product-action="open_help" href="/max/start">Быстрый старт</Link>
+                <Link data-product-action="open_pricing" href="/pricing">Тарифы</Link>
                 <Link href="/changelog">Что нового</Link>
               </nav>
             </div>
             <div>
               <h3>Компания</h3>
               <nav aria-label="Компания">
-                <Link href="/about">О нас</Link>
+                <Link data-product-action="open_company" href="/about">О нас</Link>
                 <Link href="/contact">Контакты</Link>
                 <Link href="/requisites">Реквизиты</Link>
                 <Link href="/security">Безопасность</Link>
@@ -337,6 +338,7 @@ export function YleumLanding({
                 <Link href="/legal/terms">Условия</Link>
                 <Link href="/legal/offer">Оферта</Link>
                 <Link href="/legal/privacy">Конфиденциальность</Link>
+                <Link href="/legal/cookies#analytics">Настройки аналитики</Link>
                 <Link href="/legal/refunds">Оплата и возвраты</Link>
               </nav>
             </div>

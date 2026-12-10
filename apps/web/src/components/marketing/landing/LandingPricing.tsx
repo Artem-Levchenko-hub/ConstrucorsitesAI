@@ -142,7 +142,7 @@ export function LandingPricing({
                     : "Автопродление можно подключить отдельно при оплате."}
                 </p>
                 <Link
-                  href={href}
+                  data-product-action="choose_plan" href={href}
                   className="yl-cta yl-cta--outline yl-plan-cta"
                   aria-label={`Выбрать тариф «${name}»`}
                 >

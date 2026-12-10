@@ -19,8 +19,18 @@ let identity: { user_id: string | null; email: string | null; is_admin: boolean 
 let posts: Record<string, unknown>[], failPost: boolean, paths: string[];
 let patches: Record<string, unknown>[], conflict: boolean, newCount: number, failContext: boolean;
 
+it("keeps the dedicated product analytics page separate from support identities and requests", async () => {
+  window.history.replaceState({}, "", "/admin/product-metrics");
+  await mount();
+  expect(host.querySelector(".support-launcher")).toBeNull();
+  expect(globalThis.fetch).not.toHaveBeenCalled();
+  expect(TestSocket.instances).toHaveLength(0);
+});
+
 it("shows operator hours and promises a first human response before sending", async () => {
   await open();
+  expect(host.querySelector(".support-launcher")?.hasAttribute("data-metrics-ignore")).toBe(true);
+  expect(document.querySelector('[role="dialog"]')?.hasAttribute("data-metrics-ignore")).toBe(true);
   expect(document.body.textContent).toContain("Пн–пт, 10:00–19:00 МСК");
   expect(document.body.textContent).toContain("Первый ответ оператора — в течение одного рабочего дня");
   expect(document.body.textContent).toContain("ссылке из письма");

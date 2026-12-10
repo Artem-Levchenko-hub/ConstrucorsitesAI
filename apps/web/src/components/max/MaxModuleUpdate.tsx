@@ -56,8 +56,8 @@ export function useModuleUpdate(projectId: string, target: "composition" | "inte
   return { current, operation, blocked, finish, remember, projectId };
 }
 
-export function ModuleUpdateProgress({ update, busy, error, applyLabel = "Применить обновление" }: {
-  update: ReturnType<typeof useModuleUpdate>; busy: boolean; error?: unknown; applyLabel?: string;
+export function ModuleUpdateProgress({ update, busy, error, applyAction = "apply_update", applyLabel = "Применить обновление" }: {
+  update: ReturnType<typeof useModuleUpdate>; busy: boolean; error?: unknown; applyAction?: "apply_design" | "apply_update"; applyLabel?: string;
 }) {
   const { current, operation, blocked, finish, projectId } = update;
   const state = operation?.state;
@@ -82,8 +82,8 @@ export function ModuleUpdateProgress({ update, busy, error, applyLabel = "При
     {Boolean(failure) && <p role="alert">{describeApiError(failure)}</p>}
     {current.isError && <Button variant="outline" type="button" onClick={() => void current.refetch()}>Проверить состояние</Button>}
     {blocked && <div className={styles.projectActions}>
-      {operation?.can_apply && report && <Button type="button" disabled={busy} onClick={() => finish.mutate("apply")}>{applyLabel}</Button>}
-      {operation?.can_cancel && <Button type="button" variant="outline" disabled={busy} onClick={() => finish.mutate("cancel")}>
+      {operation?.can_apply && report && <Button type="button" disabled={busy} data-product-action={applyAction} onClick={() => finish.mutate("apply")}>{applyLabel}</Button>}
+      {operation?.can_cancel && <Button type="button" variant="outline" disabled={busy} data-product-action="cancel_update" onClick={() => finish.mutate("cancel")}>
         {needsChanges ? "Закрыть проверку" : "Отменить подготовку"}
       </Button>}
     </div>}

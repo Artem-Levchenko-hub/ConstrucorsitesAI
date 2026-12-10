@@ -3,7 +3,7 @@ import Link from "next/link";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { BrandMark } from "@/components/marketing/BrandMark";
 import { MaxRegisterForm } from "@/components/max/MaxRegisterForm";
-import { MarketingEvents } from "@/components/marketing/MarketingEvents";
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import { getSession } from "@/lib/auth-mock";
 import { listOAuthProviders } from "@/lib/oauth-login-server";
 import { safeReturnPath } from "@/lib/auth-return";
@@ -21,14 +21,14 @@ export default async function MaxRegisterPage({ searchParams }: { searchParams?:
 
   return (
     <main data-max-studio className="max-auth-shell">
-      <MarketingEvents page="registration" />
+      <ProductMetricsScreen route="register" />
       <header>
         <div className="flex items-center gap-3">
           <BrandMark />
           <span className="h-5 w-px bg-border-default" />
           <span className="text-sm text-fg-secondary">Yleum</span>
         </div>
-        <Link href={staffReturn ? `/login?next=${encodeURIComponent(staffReturn)}` : "/login?next=/max"} className="max-public-link">
+        <Link data-product-action="open_login" href={staffReturn ? `/login?next=${encodeURIComponent(staffReturn)}` : "/login?next=/max"} className="max-public-link">
           Уже есть аккаунт
         </Link>
       </header>

@@ -178,7 +178,7 @@ export function HeroStage({ initialNow }: { initialNow: number }) {
               type="button"
               aria-pressed={scenario === key}
               aria-controls={slideId(key)}
-              data-marketing="scenario_select"
+              data-product-action="view_example" data-marketing="scenario_select"
               data-placement={scenarios[key].event}
               onClick={() => showScenario(key)}
             >
@@ -201,14 +201,14 @@ export function HeroStage({ initialNow }: { initialNow: number }) {
             </div>;
           })}
           <button type="button" className="ys-coverflow-select ys-coverflow-select--previous" aria-label={`Показать: ${scenarios[previous].tab}`}
-            aria-controls={slideId(previous)} data-marketing="scenario_select" data-placement={scenarios[previous].event} onClick={() => showScenario(previous)} />
+            aria-controls={slideId(previous)} data-product-action="view_example" data-marketing="scenario_select" data-placement={scenarios[previous].event} onClick={() => showScenario(previous)} />
           <button type="button" className="ys-coverflow-select ys-coverflow-select--next" aria-label={`Показать: ${scenarios[next].tab}`}
-            aria-controls={slideId(next)} data-marketing="scenario_select" data-placement={scenarios[next].event} onClick={() => showScenario(next)} />
+            aria-controls={slideId(next)} data-product-action="view_example" data-marketing="scenario_select" data-placement={scenarios[next].event} onClick={() => showScenario(next)} />
         </div>
         <div className="ys-coverflow-navigation">
-          <button type="button" aria-label="Предыдущий экран" aria-controls={slideId(previous)} data-marketing="scenario_select" data-placement={scenarios[previous].event} onClick={() => showScenario(previous)}><ChevronLeft size={18} aria-hidden="true" /></button>
+          <button type="button" aria-label="Предыдущий экран" aria-controls={slideId(previous)} data-product-action="view_example" data-marketing="scenario_select" data-placement={scenarios[previous].event} onClick={() => showScenario(previous)}><ChevronLeft size={18} aria-hidden="true" /></button>
           <span aria-hidden="true">0{activeIndex + 1}<i> / </i>04</span>
-          <button type="button" aria-label="Следующий экран" aria-controls={slideId(next)} data-marketing="scenario_select" data-placement={scenarios[next].event} onClick={() => showScenario(next)}><ChevronRight size={18} aria-hidden="true" /></button>
+          <button type="button" aria-label="Следующий экран" aria-controls={slideId(next)} data-product-action="view_example" data-marketing="scenario_select" data-placement={scenarios[next].event} onClick={() => showScenario(next)}><ChevronRight size={18} aria-hidden="true" /></button>
         </div>
         <p className="sr-only" aria-live="polite" aria-atomic="true">{activeIndex + 1} из {order.length}: {scenarios[scenario].tab}</p>
       </section>

@@ -1,3 +1,4 @@
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import { BookOpen, MessageCircle, UserRound } from "lucide-react";
 import Link from "next/link";
 import { MaxMobileNav } from "./MaxMobileNav";
@@ -22,6 +23,7 @@ export function MaxSectionShell({ projectId, projectName, active, title, lead, c
   const projectHref = `/max/${projectId}`;
   return (
     <div data-product-shell data-max-studio className={`max-project-workspace ${className}`}>
+      <ProductMetricsScreen route={active === "publish" ? "publish" : ["manage","catalog","dashboard"].includes(active) ? "management" : "project"} />
       <header className="max-project-header max-shared-project-header">
         <MaxProjectHeader projectId={projectId} projectName={projectName} active={active} />
         <div className="max-project-header-actions" data-learning-context={learningContext}>

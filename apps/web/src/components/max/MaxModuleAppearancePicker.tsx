@@ -115,7 +115,7 @@ function CatalogField<T extends { id: string }>({ label, kind, options, selected
     {options.length === 0 ? <p>В этом разделе пока нет вариантов.</p> :
       <div id={name} className={styles.cards} data-kind={kind} oai-annotation-container="">
         {pageOptions.map(item => <label key={item.id} className={styles.choice} oai-annotatable="">
-          <input type="radio" name={name} value={item.id} checked={selected === item.id} onChange={() => choose(item.id)} />
+          <input data-product-action={kind === "palette" ? "choose_palette" : "choose_typography"} type="radio" name={name} value={item.id} checked={selected === item.id} onChange={() => choose(item.id)} />
           <span className={styles.choiceFace}>{render(item)}<span className={styles.check} aria-hidden="true"><Check /></span></span>
         </label>)}
       </div>}

@@ -46,7 +46,7 @@ export function MaxRegisterForm({ next = "/max", children, existingSession = fal
   if (existingSession) return <p role="status">Открываем аккаунт…</p>;
 
   return (<>
-    <form onSubmit={event => {
+    <form data-product-action="submit_signup" onSubmit={event => {
       event.preventDefault();
       if (pending) return;
       const error = newPasswordError(fields.password);

@@ -129,7 +129,7 @@ export function MaxDesignSuggestion({ editor, brief, busy, label, showPrevious =
     <div className={styles.projectActions}>
       <Button type="button" aria-describedby={hint}
         disabled={pending || brief.trim().length < 3 || (!editor.canStart && !retrySame)}
-        onClick={() => editor.submit(brief, retrySame)}>
+        data-product-action="edit_design" onClick={() => editor.submit(brief, retrySame)}>
         {editor.pending ? "Готовим предложение…" : retrySame ? "Повторить запрос" :
           previous?.delivered && previous.brief === brief.trim() ? "Предложить другой вариант" : label}
       </Button>

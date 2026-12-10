@@ -4,7 +4,7 @@ import { InfoGrid, PublicPageShell } from "@/components/marketing/PublicPageShel
 
 export default function SecurityPage() {
   return (
-    <PublicPageShell
+    <PublicPageShell metricRoute="company"
       eyebrow="Безопасность"
       title="Данные, ключи и публикация защищены по умолчанию"
       lead="Безопасность встроена в пользовательский сценарий: от регистрации владельца до хранения секретов и постоянной production-версии."

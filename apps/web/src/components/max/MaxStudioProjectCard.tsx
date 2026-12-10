@@ -57,7 +57,7 @@ export function MaxStudioDraftCard({ name, done, total, next, action }: {
       <small>{next}</small>
     </div>
     <div className="max-project-actions">
-      {"href" in action ? <Link className="max-project-next" aria-label={openLabel} href={action.href}>{open}</Link>
+      {"href" in action ? <Link className="max-project-next" aria-label={openLabel} data-product-action="open_project" href={action.href}>{open}</Link>
         : <button className="max-project-next" aria-label={openLabel} type="button" onClick={action.open}>{open}</button>}
     </div>
   </article>;
@@ -137,7 +137,7 @@ export function MaxStudioProjectCard({ project, fallbackFocus }: {
       <div className="max-project-identity">
         <MaxProjectArtwork key={safeProjectPreviewUrl(project.preview_url) ?? "fallback"} project={project} />
         <div className="min-w-0">
-          <h2><Link href={`/max/${project.id}`} className="max-project-editor-link" aria-label={`Открыть редактор приложения ${project.name}`}>{project.name}</Link></h2>
+          <h2><Link data-product-action="open_project" href={`/max/${project.id}`} className="max-project-editor-link" aria-label={`Открыть редактор приложения ${project.name}`}>{project.name}</Link></h2>
           {changed && <p>Изменён {changed}</p>}
           {appUrl && (
             <button
@@ -161,7 +161,7 @@ export function MaxStudioProjectCard({ project, fallbackFocus }: {
         <small>{state.hint}</small>
       </div>
       <div className="max-project-actions">
-        <Link href={nextHref} className="max-project-next">{nextStage?.actionLabel ?? (publishedCurrent ? "Статистика" : "Открыть проект")}<ArrowRight className="size-4 shrink-0" /></Link>
+        <Link data-product-action="open_project" href={nextHref} className="max-project-next">{nextStage?.actionLabel ?? (publishedCurrent ? "Статистика" : "Открыть проект")}<ArrowRight className="size-4 shrink-0" /></Link>
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button ref={menuTrigger} type="button" variant="ghost" size="icon" aria-label={`Действия с проектом ${project.name}`} className="size-11 shrink-0"><MoreVertical className="size-4" /></Button></DropdownMenuTrigger>
           <DropdownMenuContent data-max-studio align="end">

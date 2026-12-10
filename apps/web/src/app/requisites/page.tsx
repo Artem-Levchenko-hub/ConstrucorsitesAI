@@ -1,3 +1,4 @@
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -12,6 +13,7 @@ export const metadata: Metadata = {
 export default function RequisitesPage() {
   return (
     <LegalPage title="Реквизиты исполнителя" updated="20 октября 2026">
+      <ProductMetricsScreen route="company" />
       <LegalSection title="Статус">
         <p>
           Исполнитель сервиса Yleum — ООО «Кортэл».

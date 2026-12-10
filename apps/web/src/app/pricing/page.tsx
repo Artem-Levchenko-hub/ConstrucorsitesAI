@@ -16,14 +16,14 @@ export default async function PricingPage() {
   const [session, plans] = await Promise.all([getSession(), getPublicBillingPlans()]);
   const signedIn = !!session && !session.isAnon;
   return (
-    <PublicPageShell
+    <PublicPageShell metricRoute="pricing"
       eyebrow="Подписка"
       title="Сколько стоит запуск в MAX"
       lead="Попробуйте на первых заказах и записях. В Pro и Business можно принимать больше клиентов и чаще менять оформление с ИИ."
     >
       <LandingPricing plans={plans} signedIn={signedIn} standalone />
       <Link
-        href={signedIn ? "/billing/plan" : "/login?next=/billing/plan"}
+        data-product-action={signedIn ? "choose_plan" : "open_login"} href={signedIn ? "/billing/plan" : "/login?next=/billing/plan"}
         className="max-public-button max-public-button--primary"
       >
         Тарифы в аккаунте <ArrowRight size={18} aria-hidden="true" />

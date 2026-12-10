@@ -1,3 +1,4 @@
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
@@ -133,6 +134,7 @@ export default async function MaxGuidePage() {
   const brand = await getMaxHelpBrandProps("/");
   return (
     <main data-max-studio className="max-docs max-help-page max-guide-page min-h-screen">
+      <ProductMetricsScreen route="help" />
       <MaxHelpHeader brand={brand} guide />
 
       <section data-graphite-shell className="bg-[#121519] px-4 py-14 sm:px-7 sm:py-20 lg:py-24">
@@ -189,7 +191,7 @@ export default async function MaxGuidePage() {
             <p className="mt-2 leading-7">Откройте приложение из бота как клиент. Сделайте пробную запись или заказ без списания денег. Проверьте, что сотрудник видит обращение и может изменить статус, а клиент видит результат. Только после этого приглашайте клиентов.</p>
           </li>
         </ol>
-        <Link href="/max/modules" className="mt-6 inline-block underline">Открыть конструктор</Link>
+        <Link data-product-action="start_builder" href="/max/modules" className="mt-6 inline-block underline">Открыть конструктор</Link>
         <h2 className="mt-16 text-3xl font-semibold">Руководство для проектов с генератором ИИ</h2>
         <p className="mt-2">Дальше показан редактор с чатом. В модульных проектах состав приложения и публикация настраиваются в отдельных разделах.</p>
       </section>

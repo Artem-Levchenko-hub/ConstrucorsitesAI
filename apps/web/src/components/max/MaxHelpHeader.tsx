@@ -22,7 +22,7 @@ export function MaxHelpHeader({ brand, guide = false }: {
               <Link href="/max/product"><ArrowLeft aria-hidden="true" />О продукте</Link>
             </Button>
             <Button asChild variant="secondary" size="nav" className="max-[380px]:w-11 max-[380px]:px-0">
-              <Link href="/max/register"><Rocket aria-hidden="true" /><span className="max-[380px]:sr-only">Начать</span></Link>
+              <Link data-product-action="open_signup" href="/max/register"><Rocket aria-hidden="true" /><span className="max-[380px]:sr-only">Начать</span></Link>
             </Button>
           </>
         ) : (

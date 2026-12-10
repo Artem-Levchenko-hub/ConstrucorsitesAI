@@ -1,3 +1,4 @@
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import { redirect } from "next/navigation";
 
 import { MaxOnboarding } from "@/components/max/MaxOnboarding";
@@ -12,6 +13,7 @@ export default async function MaxOnboardingPage({ searchParams }: { searchParams
 
   return (
     <div data-product-shell className="flex h-full min-h-0 flex-col overflow-hidden bg-[#121519]">
+      <ProductMetricsScreen route="onboarding" />
       <MaxStudioHeader email={session.email} />
       <MaxOnboarding email={session.email} next={next} />
     </div>

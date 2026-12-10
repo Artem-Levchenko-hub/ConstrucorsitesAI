@@ -170,6 +170,14 @@ async def rate_limit_studio_activity(request: Request) -> None:
         raise _auth_rate_error()
 
 
+async def rate_limit_product_metrics(request: Request) -> None:
+    """Bound anonymous batches before parsing. The temporary bucket is never an event field."""
+    if get_settings().rate_limit_enabled and not _limiter.hit(
+        parse("90/minute"), f"product-metrics:{_client_ip(request)}"
+    ):
+        raise _auth_rate_error()
+
+
 async def rate_limit_task_board(request: Request) -> None:
     """Keep the intentionally public team board usable under abusive traffic."""
     settings = get_settings()

@@ -1,3 +1,4 @@
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
@@ -52,11 +53,11 @@ export default async function MaxWorkspacePage({
   if (destination) redirect(destination);
 
   return (
-    <MaxWorkspaceShell
+    <><ProductMetricsScreen route="project" /><MaxWorkspaceShell
       initialPreview={query.preview === "1"}
       project={project}
       email={session.email}
       release={normalizeReleaseSha(process.env.OMNIA_RELEASE_SHA)}
-    />
+    /></>
   );
 }

@@ -23,6 +23,7 @@ from yleum_api.services.restoration_reconciliation import run_restoration_reconc
 from yleum_api.services.subscription_lifecycle import run_subscription_lifecycle_forever
 from yleum_api.services.support_email import run_support_email_forever
 from yleum_api.services.task_board_attachment_cleanup import run_attachment_cleanup_forever
+from yleum_api.workers.product_metrics_retention import run_product_metrics_retention
 
 
 def _run_worker_heartbeat() -> None:
@@ -35,6 +36,10 @@ def _run_billing_lifecycle() -> None:
 
 def _run_attachment_cleanup() -> None:
     asyncio.run(run_attachment_cleanup_forever())
+
+
+def _run_product_metrics_retention() -> None:
+    asyncio.run(run_product_metrics_retention())
 
 
 def _run_support_email() -> None:
@@ -60,6 +65,7 @@ def _run_project_deletion() -> None:
 def _start_workers() -> None:
     workers = [
         ("task-board-attachment-cleanup", _run_attachment_cleanup),
+        ("product-metrics-retention", _run_product_metrics_retention),
         # AV19.1: restoration cancel/apply/prepare finish without a client GET.
         ("restoration-reconciliation", _run_restoration_reconciliation),
         ("project-deletion", _run_project_deletion),

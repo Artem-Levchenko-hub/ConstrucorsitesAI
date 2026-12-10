@@ -1,3 +1,4 @@
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import type { Metadata } from "next";
 import {
   ArrowLeft,
@@ -57,6 +58,7 @@ export default function MvpChecklistPage() {
 
   return (
     <main data-max-studio className="max-docs min-h-screen">
+      <ProductMetricsScreen route="help" />
       <header className="border-b border-[#2b2d32] bg-[#191b20]">
         <div className="mx-auto flex h-18 max-w-[1200px] items-center justify-between px-5 sm:px-8">
           <div className="[&>a]:min-h-11">

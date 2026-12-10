@@ -1,5 +1,6 @@
 "use client";
 
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -234,6 +235,8 @@ function ModuleAdminCabinet({ record, section }: { record: ModuleProject; sectio
   </section>;
 }
 
+const stepAction = { app:"open_preview", appearance:"open_appearance", modules:"open_modules", operations:"open_management", documents:"open_documents", bot:"open_bot", publish:"open_publish" } as const;
+
 export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: string }) {
   const client = useQueryClient();
   const searchParams = useSearchParams();
@@ -279,6 +282,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
     : state === "preparing" ? null : install.error;
 
   return <div data-max-studio data-module-flow className="max-studio-workspace">
+    <ProductMetricsScreen key={step} route={step === "operations" ? "management" : step === "publish" ? "publish" : "project"} />
     <MaxStudioHeader email={email} showLearning={false} />
     <main className={`max-projects-main ${styles.flowGround}`}>
       <div className={`max-projects-content ${styles.workspace} ${styles.flow}`}>
@@ -286,7 +290,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
         <Link href="/max" aria-label="К списку проектов"><ArrowLeft aria-hidden="true" /></Link>
         <h1 title={record?.name}>{record?.name ?? "Модульное приложение"}</h1>
         {state === "ready" && <nav ref={navigation} aria-label="Этапы настройки приложения">
-          {moduleSteps.map(([key, label], i) => <Link key={key} href={moduleLink(id, key)}
+          {moduleSteps.map(([key, label], i) => <Link key={key} data-product-action={stepAction[key]} href={moduleLink(id, key)}
             aria-current={step === key ? "step" : undefined}>
             <span aria-hidden="true">0{i + 1}</span>{label}
           </Link>)}
@@ -336,7 +340,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
           <Button asChild variant="outline"><Link href={previous ? moduleLink(id, previous[0]) : "/max"}>
             <ArrowLeft aria-hidden="true" />{previous ? "Назад" : "К проектам"}
           </Link></Button>
-          {next && <Button asChild><Link href={moduleLink(id, next[0])}>{next[1]} <ArrowRight aria-hidden="true" /></Link></Button>}
+          {next && <Button asChild><Link data-product-action={stepAction[next[0]]} href={moduleLink(id, next[0])}>{next[1]} <ArrowRight aria-hidden="true" /></Link></Button>}
         </footer>
       </>}
     </div></main>

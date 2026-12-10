@@ -5,7 +5,7 @@ import { PublicPageShell } from "@/components/marketing/PublicPageShell";
 
 export default function ContactPage() {
   return (
-    <PublicPageShell
+    <PublicPageShell metricRoute="company"
       eyebrow="Контакты"
       title="Обсудим запуск вашего MAX-приложения"
       lead="Выберите подходящий канал: продуктовый вопрос, корпоративное внедрение или помощь с уже созданным проектом."

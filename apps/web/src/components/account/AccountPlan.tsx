@@ -101,7 +101,7 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
           <p className="account-hint">{planPeriodDescription(plan)}</p>
           {requested && plan.code === "free" && current && current.plan.code !== "free" &&
             <a href="#current-plan" className="text-accent underline">Управление текущей подпиской</a>}
-          {plan.code !== "free" && <Button variant={active ? "outline" : "primary"} disabled={active || !current || !j.config.data?.enabled || j.locked} onClick={() => j.choose({ kind: "plan", code: plan.code, title: plan.name, price: plan.price_rub, credit: plan.included_credit_rub, allowance: planAllowanceDescription(plan) })}>{active ? "Текущий тариф" : `Выбрать ${plan.name}`}</Button>}</article>;
+          {plan.code !== "free" && <Button variant={active ? "outline" : "primary"} disabled={active || !current || !j.config.data?.enabled || j.locked} data-product-action="choose_plan" onClick={() => j.choose({ kind: "plan", code: plan.code, title: plan.name, price: plan.price_rub, credit: plan.included_credit_rub, allowance: planAllowanceDescription(plan) })}>{active ? "Текущий тариф" : `Выбрать ${plan.name}`}</Button>}</article>;
       })}</div>
       {j.config.data && !j.config.data.enabled && <p className="account-notice pending">{j.config.data.reason ?? "Платёжный сервис недоступен"}</p>}
       <p className="account-hint">Тариф и его лимиты активируются после подтверждения оплаты. Автопродление подключается только с отдельного согласия при проверке заказа.</p>

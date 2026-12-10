@@ -30,7 +30,7 @@ export function RegisterForm({
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   return (
-    <form action={formAction} onSubmit={event => {
+    <form data-product-action="submit_signup" action={formAction} onSubmit={event => {
       const error = newPasswordError(String(new FormData(event.currentTarget).get("password") ?? ""));
       setPasswordError(error);
       if (error) {

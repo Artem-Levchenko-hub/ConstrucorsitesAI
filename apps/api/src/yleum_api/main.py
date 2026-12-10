@@ -54,6 +54,8 @@ from yleum_api.routers import monitoring_ingress as monitoring_ingress_router
 from yleum_api.routers import moysklad_vendor as moysklad_vendor_router
 from yleum_api.routers import payments as payments_router
 from yleum_api.routers import product_advice as product_advice_router
+from yleum_api.routers import product_metrics as product_metrics_router
+from yleum_api.routers import product_metrics_access as product_metrics_access_router
 from yleum_api.routers import project_versions as project_versions_router
 from yleum_api.routers import projects as projects_router
 from yleum_api.routers import public as public_router
@@ -301,6 +303,8 @@ def create_app() -> FastAPI:
     app.include_router(account_router.legal_router)
     app.include_router(projects_router.router)
     app.include_router(product_advice_router.router)
+    app.include_router(product_metrics_router.router)
+    app.include_router(product_metrics_access_router.router)
     app.include_router(snapshots_router.router)
     app.include_router(project_versions_router.router)
     app.include_router(restorations_router.router)

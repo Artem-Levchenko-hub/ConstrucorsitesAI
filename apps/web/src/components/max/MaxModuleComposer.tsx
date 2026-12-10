@@ -1,5 +1,6 @@
 "use client";
 
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -50,10 +51,11 @@ function toggled<T>(items: T[], id: T, enabled: boolean) {
   return enabled ? [...items, id] : items.filter(item => item !== id);
 }
 
-function ComposerChoice({ icon, name, summary, checked, requiredBy, onChange }: {
+function ComposerChoice({ icon, name, summary, checked, requiredBy, onChange, action }: {
   icon: ReactNode;
   name: string;
   summary: string;
+  action: string;
   checked: boolean;
   requiredBy?: Set<string>;
   onChange: (enabled: boolean) => void;
@@ -61,7 +63,7 @@ function ComposerChoice({ icon, name, summary, checked, requiredBy, onChange }: 
   const descriptionId = useId();
   const Indicator = requiredBy ? LockKeyhole : checked ? Check : Plus;
   return <label className={styles.choice} oai-annotatable={name}>
-    <input className={styles.choiceControl} type="checkbox" aria-label={name} aria-describedby={descriptionId}
+    <input data-product-action={action} className={styles.choiceControl} type="checkbox" aria-label={name} aria-describedby={descriptionId}
       checked={checked} disabled={Boolean(requiredBy)} onChange={event => onChange(event.target.checked)} />
     <span className={styles.choiceMark} aria-hidden="true"><Indicator /></span>
     <span className={styles.choiceArt} aria-hidden="true">{icon}</span>
@@ -247,20 +249,21 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
     appearance={appearance} appearanceCatalog={catalog.data} appearanceStage={stage === "appearance"} />;
 
   return <div data-max-studio className="max-studio-workspace">
+    <ProductMetricsScreen key={stage} route="builder" />
     <MaxStudioHeader email={email} showLearning={false} />
     <main ref={workspaceScroll} className={`max-projects-main ${styles.studioGround} ${styles.composerGround}`}>
       <div className={`max-projects-content ${styles.workspace} ${styles.composerWorkspace}`}>
         <nav className={styles.builderNav} aria-label="Этапы создания приложения">
           {stages.map(({ id, title }, index) => <button key={id} type="button"
             aria-label={title} aria-current={id === stage ? "step" : undefined}
-            onClick={() => showStage(id)} disabled={creating}>
+            data-product-action={`stage_${id}`} onClick={() => showStage(id)} disabled={creating}>
             <span className={styles.stepNumber} aria-hidden="true">{`0${index + 1}`}</span>{title}
           </button>)}
         </nav>
         <MaxModuleAppearanceLayout className={styles.layout} mobileSwitch={stage === "appearance"} previewLabel="Живое превью"
           mobilePane={{ value: appearancePane, change: setAppearancePane }}
           preview={<aside className={styles.builderAside} aria-label="Просмотр черновика">{phone}</aside>}>
-          <form className={styles.builderContent} aria-labelledby="composer-stage-title" onSubmit={create}>
+          <form className={styles.builderContent} aria-labelledby="composer-stage-title" data-product-action={stage === "preview" && readyToCreate && !creating ? "create_project" : "ignore"} onSubmit={create}>
             <header className={styles.builderHeading}>
               <h1 ref={stageHeading} id="composer-stage-title" tabIndex={-1}>{currentStage.heading}</h1>
               <p>{currentStage.lead}</p>
@@ -271,7 +274,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
                   <h2 id="preset-title">Начните с готового решения</h2>
                   <div className={styles.presetList} role="group" aria-label="Пресет приложения" oai-annotation-container="">
                     {presets.map(preset => <button key={preset.id} type="button" aria-pressed={preset.id === selection.preset} oai-annotatable={preset.name}
-                        onClick={() => { if (preset.id !== selection.preset) apply(selectionForPreset(preset)); }}>
+                        data-product-action={`preset_${preset.id}`} onClick={() => { if (preset.id !== selection.preset) apply(selectionForPreset(preset)); }}>
                         <ModulePresetIcon preset={preset.id} /><strong>{preset.name}</strong><small>{preset.summary}</small>
                       </button>)}
                   </div>
@@ -345,7 +348,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
                       setAddonEdges(current => current.start === start && current.end === end ? current : { start, end });
                     } : undefined}>{moduleGroup.items.map(module => {
                     const requiredBy = composition.requiredBy.get(module.id);
-                    return <ComposerChoice key={module.id} icon={<SheetTile id={module.id} />} name={module.name}
+                    return <ComposerChoice action={`module_${module.id}`} key={module.id} icon={<SheetTile id={module.id} />} name={module.name}
                       summary={module.summary} checked={Boolean(requiredBy) || selection.modules.includes(module.id)}
                       requiredBy={requiredBy} onChange={enabled => updateModule(module.id, enabled)} />;
                   })}</div>
@@ -354,7 +357,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
                   <section key={id} aria-labelledby={id} className={styles.settings}>
                     <header><h2 id={id}>{heading}</h2></header>
                     <div className={`${styles.choiceGrid} ${styles.integrationChoices}`} oai-annotation-container="">
-                      {availableIntegrations.filter(item => item.id === key).map(item => <ComposerChoice key={item.id}
+                      {availableIntegrations.filter(item => item.id === key).map(item => <ComposerChoice action={`integration_${item.id.replace("-", "_")}`} key={item.id}
                         icon={<Icon />} name={item.name} summary={item.summary} checked={selection.integrations.includes(item.id)}
                         onChange={enabled => updateIntegration(item.id, enabled)} />)}
                     </div>
@@ -365,7 +368,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
                     <header><h2 id="composer-saved-connections">Ранее выбранные подключения</h2></header>
                     <div className={`${styles.choiceGrid} ${styles.integrationChoices}`} oai-annotation-container="">
                       {savedConnections.map(item => (
-                        <ComposerChoice key={item.id} icon={<Link2 />} name={item.name} summary={item.summary}
+                        <ComposerChoice action={`integration_${item.id.replace("-", "_")}`} key={item.id} icon={<Link2 />} name={item.name} summary={item.summary}
                           checked onChange={enabled => updateIntegration(item.id, enabled)} />
                       ))}
                     </div>
@@ -393,10 +396,10 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
               )}
             </div>
             <div className={styles.stepActions}>
-              {previousStage && <Button type="button" variant="outline" disabled={creating} onClick={() => showStage(previousStage.id)}>
+              {previousStage && <Button type="button" variant="outline" disabled={creating} data-product-action="previous_step" onClick={() => showStage(previousStage.id)}>
                 <ArrowLeft aria-hidden="true" /> Назад
               </Button>}
-              {nextStage ? <Button type="button" onClick={() => showStage(nextStage.id)}>{nextStage.action} <ArrowRight aria-hidden="true" /></Button> :
+              {nextStage ? <Button type="button" data-product-action={nextStage.id === "preview" ? "stage_preview" : "next_step"} onClick={() => showStage(nextStage.id)}>{nextStage.action} <ArrowRight aria-hidden="true" /></Button> :
                 <Button type="submit" disabled={creating || !readyToCreate}>
                   {creating ? "Создаём…" : brief ? "Собрать и открыть ИИ-редактор" : "Собрать приложение"}
                 </Button>}

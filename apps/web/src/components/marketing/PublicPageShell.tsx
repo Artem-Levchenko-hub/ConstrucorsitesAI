@@ -1,3 +1,5 @@
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
+import type { MetricRoute } from "@/lib/product-metrics";
 import type { LucideIcon } from "lucide-react";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
@@ -7,23 +9,25 @@ import "@/components/max/max-studio.css";
 import "./max-public.css";
 
 export function PublicPageShell({
-  eyebrow,
+  eyebrow, metricRoute,
   title,
   lead,
   children,
 }: {
   eyebrow: string;
+  metricRoute?: MetricRoute;
   title: string;
   lead: string;
   children: React.ReactNode;
 }) {
   return (
     <div data-max-studio className="max-public">
+      {metricRoute && <ProductMetricsScreen route={metricRoute} />}
       <header className="max-public-header">
         <div className="max-public-header__inner">
           <div className="max-public-header__brand"><BrandMark /></div>
           <div className="max-public-header__actions">
-            <Link href="/max/register" className="max-public-button max-public-button--primary">Создать приложение</Link>
+            <Link data-product-action="open_signup" href="/max/register" className="max-public-button max-public-button--primary">Создать приложение</Link>
           </div>
         </div>
       </header>
@@ -38,7 +42,7 @@ export function PublicPageShell({
         <div className="max-public-content">{children}</div>
       </main>
       <footer className="max-public-footer">
-        <div><span>© 2026 Yleum</span><nav><Link href="/requisites">Реквизиты</Link><Link href="/legal/offer">Оферта</Link><Link href="/legal/refunds">Оплата и возвраты</Link><Link href="/legal/privacy">Конфиденциальность</Link><Link href="/security">Безопасность</Link></nav></div>
+        <div><span>© 2026 Yleum</span><nav><Link href="/requisites">Реквизиты</Link><Link href="/legal/offer">Оферта</Link><Link href="/legal/refunds">Оплата и возвраты</Link><Link href="/legal/cookies#analytics">Настройки аналитики</Link><Link href="/legal/privacy">Конфиденциальность</Link><Link href="/security">Безопасность</Link></nav></div>
       </footer>
     </div>
   );

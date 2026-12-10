@@ -70,6 +70,12 @@ from yleum_api.models.module_trial import ModuleTrialUnit, PriorModulePublicatio
 from yleum_api.models.moysklad import MoyskladInstallation, MoyskladVendorReceipt
 from yleum_api.models.oauth_login import OAuthLoginState, UserIdentity
 from yleum_api.models.phone import PhoneChallenge
+from yleum_api.models.product_metrics import (
+    ProductMetricEpoch,
+    ProductMetricEvent,
+    ProductRegistrationDay,
+)
+from yleum_api.models.product_metrics_access import ProductMetricsCredential
 from yleum_api.models.project import Project
 from yleum_api.models.project_cell import (
     ProjectCellActivityLease,
@@ -175,6 +181,10 @@ __all__ = [
     "Payment",
     "PhoneChallenge",
     "PriorModulePublication",
+    "ProductMetricEpoch",
+    "ProductMetricEvent",
+    "ProductMetricsCredential",
+    "ProductRegistrationDay",
     "Project",
     "ProjectCellActivityLease",
     "ProjectCellCandidate",

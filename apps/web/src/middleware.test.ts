@@ -145,6 +145,15 @@ describe("auth middleware", () => {
     expect(middleware(request("/monitoring/login")).headers.get("location")).toBeNull();
   });
 
+  it("allows only the exact product metrics entry without the ordinary account cookie", () => {
+    const entry = middleware(request("/admin/product-metrics"));
+    expect(entry.headers.get("location")).toBeNull();
+    expect(entry.headers.get("cache-control")).toBe("private, no-store");
+    for (const route of ["/admin/product-metrics/private", "/admin/product-metrics-other", "/admin/max"]) {
+      expect(new URL(middleware(request(route)).headers.get("location")!).pathname).toBe("/login");
+    }
+  });
+
   it("accepts the monitoring cookie at the dashboard boundary only", () => {
     const withViewer = (path: string) => new NextRequest(
       `https://constructor.lead-generator.ru${path}`,

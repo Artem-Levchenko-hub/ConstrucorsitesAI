@@ -20,7 +20,7 @@ export function LoginForm({ next }: { next?: string }) {
   const t = useTranslations("auth.form");
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form data-product-action="submit_login" action={formAction} className="space-y-4">
       {next && <input type="hidden" name="next" value={next} />}
 
       <div className="space-y-2">
