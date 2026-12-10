@@ -2,7 +2,18 @@
 
 import Image from "next/image";
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Coffee, Scissors, ShoppingBag } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BatteryFull,
+  Coffee,
+  Scissors,
+  ShoppingBag,
+  Signal,
+  Wifi,
+} from "lucide-react";
+
+import { MaxPhoneFrame } from "@/components/max/MaxPhoneFrame";
 
 const screens = [
   ["model", "Выбор времени", "Клиент выбирает стрижку и свободный час."],
@@ -16,17 +27,31 @@ export function BookingTour() {
   const [file, title, caption] = screens[index];
   return (
     <figure className="ym-tour" aria-label="Пример записи в салон">
-      <div className="ym-device">
-        <Image
-          key={file}
-          src={`/product/booking/${file}.png`}
-          width={393}
-          height={727}
-          unoptimized
-          priority
-          alt={title + ". " + caption}
-        />
-      </div>
+      <MaxPhoneFrame device="iphone-15-pro" className="ym-device">
+        <div className="ym-display">
+          <div className="ym-status" aria-hidden="true">
+            <span>9:41</span>
+            <i />
+            <span className="ym-indicators">
+              <Signal />
+              <Wifi />
+              <BatteryFull />
+            </span>
+          </div>
+          <Image
+            key={file}
+            src={`/product/booking/${file}.png`}
+            width={1081}
+            height={1999}
+            unoptimized
+            priority
+            alt={title + ". " + caption}
+          />
+          <div className="ym-home-indicator" aria-hidden="true">
+            <i />
+          </div>
+        </div>
+      </MaxPhoneFrame>
       <figcaption>
         <button
           type="button"

@@ -115,41 +115,70 @@
 }
 .ym-device {
   position: relative;
-  width: min(100%, clamp(235px, 31svh, 310px));
-  border-radius: 34px;
-  background: #101319;
-  border: 2px solid #525865;
-  padding: 27px 6px 12px;
-  box-shadow:
-    0 22px 40px -10px #02185870,
-    inset 0 0 0 1px #050713;
+  inline-size: min(100%, clamp(224px, 30svh, 298px));
+  aspect-ratio: var(--phone-proportions);
+  container-type: inline-size;
 }
-.ym-device:before,
-.ym-device:after {
-  content: "";
+.ym-display {
+  position: absolute;
+  inset: 1.75% 3.64%;
+  overflow: hidden;
+  border-radius: 12.6% / 5.85%;
+  background: #e4f1f1;
+  display: grid;
+  grid-template-rows: minmax(0, 2fr) auto minmax(0, 0.95fr);
+}
+.ym-status {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 8.5%;
+  color: #14181e;
+  font:
+    650 3.65cqw/1 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.ym-status > i {
   position: absolute;
   left: 50%;
-  transform: translateX(-50%);
-  border-radius: 12px;
+  top: 50%;
+  translate: -50% -50%;
+  width: 25%;
+  aspect-ratio: 3.4;
+  border-radius: 99px;
+  background: #0a0c10;
 }
-.ym-device:before {
-  width: 26%;
-  height: 12px;
-  top: 8px;
-  background: #020305;
+.ym-indicators {
+  display: flex;
+  align-items: center;
+  gap: 0.75cqw;
 }
-.ym-device:after {
-  width: 36%;
-  height: 3px;
-  bottom: 4px;
-  background: #fff;
+.ym-indicators svg {
+  width: 3.65cqw;
+  height: 3.65cqw;
+  stroke-width: 2.4;
+}
+.ym-indicators svg:last-child {
+  width: 5cqw;
 }
 .ym-device img {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 6px 6px 23px 23px;
   animation: ym-in 0.22s ease-out;
+}
+.ym-home-indicator {
+  display: grid;
+  place-items: center;
+  background: #f8fbfb;
+}
+.ym-home-indicator i {
+  width: 31%;
+  height: 1cqw;
+  border-radius: 99px;
+  background: #1b2024;
 }
 @keyframes ym-in {
   from {
@@ -512,8 +541,11 @@
   .ym-stage {
     border-radius: 18px;
   }
+  .ym-tour figcaption {
+    width: min(calc(100% - 84px), 250px);
+  }
   .ym-device {
-    width: min(100%, 260px);
+    inline-size: min(100%, 254px);
   }
   .ym-pair {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr));
