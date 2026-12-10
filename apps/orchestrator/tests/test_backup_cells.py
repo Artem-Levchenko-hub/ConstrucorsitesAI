@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
 
 import pytest
 from scripts import backup_cells
@@ -560,6 +560,109 @@ def test_retired_storage_absence_requires_census_and_has_verifiable_separate_rec
     receipts[0]["fencing_epoch"] = 9
     _write_json(tmp_path / "out" / "MANIFEST.json", manifest)
     assert _verify(tmp_path / "out", FakeRunner()) == 1
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        None,
+        "not_applied",
+        "wrong_source",
+        "wrong_cleanup",
+        "live_candidate",
+        "referenced",
+        "remaining_volume",
+        "source_missing",
+        "owner_mismatch",
+        "foreign_bind",
+        "unassigned_project_container",
+    ],
+)
+def test_completed_restore_scratch_does_not_hide_live_project_data(
+    state_root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str | None,
+) -> None:
+    op = UUID("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
+    _write_json(state_root / "project-cells" / f"{GENERATING}.json", _workspace_payload(GENERATING))
+    wid = str(uuid5(op, "candidate"))
+    journal = _terminal_destroy(state_root, wid)
+    payload = json.loads(journal.read_text())
+    workspace = payload["workspace"]
+    workspace["project_id"] = PROJECT
+    latest = workspace["operations"][0]
+    latest["operation_id"] = str(uuid5(op, "wrong" if fault == "wrong_cleanup" else "cleanup"))
+    workspace["last_operation_id"] = latest["operation_id"]
+    workspace["operations"].insert(
+        0,
+        {**latest, "operation_id": str(uuid5(op, "reserve")), "kind": "ensure", "fencing_epoch": 1},
+    )
+    _write_json(journal, payload)
+    restoration = {
+        "operation_id": str(op),
+        "owner_id": OWNER,
+        "project_id": PROJECT,
+        "workspace_id": PRODUCTION if fault == "wrong_source" else EDITOR,
+        "candidate_id": wid,
+        "state": "completed",
+        "phase": "completed",
+        "observed": {"candidate_id": wid, "applied": fault != "not_applied"},
+    }
+    _write_json(state_root / "code-restorations" / EDITOR / f"{op}.json", restoration)
+    census = json.loads(_census())
+    census["workspaces"] = [{"id": EDITOR, "project_id": PROJECT}]
+    if fault == "live_candidate":
+        census["workspaces"].append({"id": wid, "project_id": PROJECT})
+    if fault == "referenced":
+        p = state_root / "cell-publications" / PROJECT / "publication.json"
+        _write_json(p, {**json.loads(p.read_bytes()), "history": [{"workspace_id": wid}]})
+    runner = _runner()
+    if fault == "owner_mismatch":
+        name = project_volume(EDITOR)
+        runner.volume_records[name] = {
+            "name": name,
+            "mountpoint": str(tmp_path),
+            "labels": {
+                "omnia.project_id": PROJECT,
+                "omnia.workspace_id": EDITOR,
+                "omnia.owner_id": RETIRED_PROJECT,
+            },
+        }
+    if fault == "foreign_bind":
+        target = tmp_path / wid
+        target.mkdir()
+        row = _docker_container(mounts=[{"Type": "bind", "Source": str(target)}])
+        runner.container_records[row["id"]] = row
+    if fault == "unassigned_project_container":
+        row = _docker_container(labels={"omnia.project_id": PROJECT})
+        runner.container_records[row["id"]] = row
+    if fault == "remaining_volume":
+        runner.volumes.append(project_volume(wid))
+    if fault == "source_missing":
+        runner.volumes.remove(project_volume(EDITOR))
+    monkeypatch.setenv("BACKUP_PLATFORM_CENSUS_JSON", json.dumps(census))
+    out = tmp_path / "out"
+    rc = _backup(state_root, out, runner)
+    if fault:
+        assert rc == 2
+        assert _manifest(out)["coverage"]["issues"]
+        return
+    assert rc == 0
+    manifest = _manifest(out)
+    assert len(manifest["coverage"]["removed_restore_candidates"]) == 1
+    assert _database(manifest, EDITOR, "project")["status"] == "ok"
+    assert _verify(out, FakeRunner()) == 0
+    receipts = manifest["coverage"].pop("removed_restore_candidates")
+    _write_json(out / "MANIFEST.json", manifest)
+    assert _verify(out, FakeRunner()) == 1
+    manifest["coverage"]["removed_restore_candidates"] = []
+    _write_json(out / "MANIFEST.json", manifest)
+    assert _verify(out, FakeRunner()) == 1
+    receipts[0]["restoration_sha256"] = "0" * 64
+    manifest["coverage"]["removed_restore_candidates"] = receipts
+    _write_json(out / "MANIFEST.json", manifest)
+    assert _verify(out, FakeRunner()) == 1
 
 
 @pytest.mark.parametrize("problem", ["missing", "current_project", "stale", "malformed"])

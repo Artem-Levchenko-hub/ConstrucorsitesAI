@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 SCHEMA_VERSION = 1
 
@@ -583,6 +583,7 @@ class Inventory:
     plans: list[WorkspacePlan] = field(default_factory=list)
     orphans: list[dict[str, str]] = field(default_factory=list)
     retired: list[dict[str, Any]] = field(default_factory=list)
+    restored_candidates: list[dict[str, Any]] = field(default_factory=list)
     superseded_leases: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -990,6 +991,108 @@ def _terminal_receipt(
     }
 
 
+def _restoration_paths(root: Path, census: Mapping[str, Any] | None) -> dict[str, Path]:
+    """Index the immutable operation identifiers, without reading source files or SQL."""
+    index: dict[str, Path] = {}
+    base = root / "code-restorations"
+    if not census or base.is_symlink() or not base.is_dir():
+        return index
+    for row in census["workspaces"]:
+        directory = base / row["id"]
+        if directory.is_symlink() or not directory.is_dir():
+            continue
+        for path in directory.glob("*.json"):
+            if not _uuid(path.stem):
+                continue
+            candidate = str(uuid5(UUID(path.stem), "candidate"))
+            if candidate in index:
+                raise BackupError("ambiguous restoration candidate journal")
+            index[candidate] = path
+    return index
+
+
+def _restore_candidate_receipt(
+    workspace: Mapping[str, Any],
+    source: str,
+    op: str,
+    restoration: Mapping[str, Any],
+    archive_hash: str,
+    census: Mapping[str, Any],
+    observation: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """A terminal scratch DB is distinct from its live editor. Never relax project retirement."""
+    wid, pid, owner = (workspace.get(k) for k in ("workspace_id", "project_id", "owner_id"))
+    terminal = _terminal_destroy(workspace)
+    if not (_uuid(op) and _uuid(source) and _uuid(wid) and terminal):
+        return None
+    operation = UUID(op)
+    ops = workspace["operations"]
+    observed = restoration.get("observed")
+    if (
+        source == wid
+        or str(uuid5(operation, "candidate")) != wid
+        or terminal["operation_id"] != str(uuid5(operation, "cleanup"))
+        or len(ops) != 2
+        or not any(
+            row.get("operation_id") == str(uuid5(operation, "reserve"))
+            and row.get("kind") == "ensure"
+            and row.get("status") == "completed"
+            and row.get("fencing_epoch") < terminal["fencing_epoch"]
+            for row in ops
+        )
+        or workspace.get("active_generation_run_id") is not None
+        or pid not in census["projects"]
+        or {"project_id": pid, "id": source} not in census["workspaces"]
+        or any(row["id"] == wid for row in census["workspaces"])
+        or any(
+            restoration.get(k) != v
+            for k, v in {
+                "operation_id": op,
+                "workspace_id": source,
+                "candidate_id": wid,
+                "project_id": pid,
+                "owner_id": owner,
+                "state": "completed",
+                "phase": "completed",
+            }.items()
+        )
+        or not isinstance(observed, dict)
+        or observed.get("applied") is not True
+        or observed.get("candidate_id") != wid
+    ):
+        return None
+    # All project-scoped resources must positively identify the retained source,
+    # including their physical names. Unknown labels, other siblings and mounts
+    # of the retired candidate keep the ordinary missing-storage failure.
+    scoped = scoped_docker_observation(observation, workspace)
+    stem = UUID(source).hex
+    for obj in [*scoped["volumes"], *scoped["containers"]]:
+        labels = obj["labels"]
+        if not obj["name"].startswith((f"omnia-cell-{stem}-", f"omnia-machine-{stem}-")):
+            return None
+        if any(
+            labels.get(f"omnia.{k}_id") != v or labels.get(f"omnia.{k}-id", v) != v
+            for k, v in (("workspace", source), ("project", pid), ("owner", owner))
+        ):
+            return None
+    needles = (wid, UUID(wid).hex)
+    for obj in observation["containers"]:
+        for mount in obj["mounts"]:
+            if any(n in str(mount.get(key, "")) for n in needles for key in ("name", "source")):
+                return None
+    return {
+        "workspace_id": wid,
+        "project_id": pid,
+        "source_workspace_id": source,
+        "restoration_id": op,
+        "restoration_sha256": archive_hash,
+        "cleanup_id": terminal["operation_id"],
+        "fencing_epoch": terminal["fencing_epoch"],
+        "platform_census_sha256": _json_digest(census),
+        "docker_observation_sha256": _json_digest(scoped),
+    }
+
+
 def _publication_obligation(state_root: Path, workspace: Mapping[str, Any]) -> bool:
     for project, payload in _publication_records(state_root):
         if payload.get("disabled") is True and payload.get("deletion_completed") is True:
@@ -1246,6 +1349,7 @@ def build_inventory(
     inventory = Inventory()
     published = production_workspaces(state_root)
     records = _state_records(state_root)
+    restores = _restoration_paths(state_root, platform_census)
     external = {item["workspace_id"] for item in external_publications(state_root)}
     for missing in sorted(published.keys() - records.keys() - external):
         inventory.orphans.append(
@@ -1254,6 +1358,26 @@ def build_inventory(
     for workspace_id, workspace in sorted(records.items()):
         stem = UUID(workspace_id).hex
         terminal = _terminal_destroy(workspace)
+        path = restores.get(workspace_id)
+        if terminal and path and platform_census is not None and docker_observation is not None:
+            receipt = _restore_candidate_receipt(
+                workspace,
+                path.parent.name,
+                path.stem,
+                _read_json(path) or {},
+                _file_digest(path)[0] if not path.is_symlink() and path.is_file() else "",
+                platform_census,
+                docker_observation,
+            )
+            if (
+                receipt
+                and _terminal_metadata_valid(state_root, workspace_id)
+                and not any(
+                    workspace_id in json.dumps(pub) for _, pub in _publication_records(state_root)
+                )
+            ):
+                inventory.restored_candidates.append(receipt)
+                continue
         scoped = (
             scoped_docker_observation(docker_observation, workspace)
             if terminal is not None and docker_observation is not None
@@ -1382,6 +1506,16 @@ def build_inventory(
     leftover += [name for names in data.values() for name in names]
     for name in sorted(leftover):
         inventory.orphans.append({"volume": name, "reason": "volume_without_state"})
+    backed_sources = {
+        (p.project_id, p.workspace_id)
+        for p in inventory.plans
+        if not p.deferred and {"core", "project"} <= {t.kind for t in p.databases}
+    }
+    for row in inventory.restored_candidates:
+        if (row["project_id"], row["source_workspace_id"]) not in backed_sources:
+            inventory.orphans.append(
+                {"workspace_id": row["workspace_id"], "reason": "restore_source_missing"}
+            )
     inventory.orphans.sort(key=lambda item: sorted(item.items()))
     return inventory
 
@@ -2087,6 +2221,7 @@ def run_backup(
         "started_at": started_at,
         "platform_census": census,
         "retired_no_local_storage": inventory.retired,
+        "removed_restore_candidates": inventory.restored_candidates,
         "superseded_generation_leases": inventory.superseded_leases,
         "docker_inventory": observation,
     }
@@ -2314,22 +2449,43 @@ def _validate_recorded_docker(observation: Any) -> dict[str, Any]:
     return observation
 
 
+def _archived_json(
+    archive: tarfile.TarFile, entries: Sequence[tarfile.TarInfo], *, limit: int = 4 * 1024**2
+) -> tuple[dict[str, Any], str]:
+    if len(entries) != 1 or not entries[0].isfile() or entries[0].size > limit:
+        raise ValueError("ambiguous or oversized backup authority")
+    stream = archive.extractfile(entries[0])
+    if stream is None:
+        raise ValueError("missing backup authority")
+    with stream:
+        raw = stream.read()
+    value = json.loads(raw, object_pairs_hook=_unique_project_metadata)
+    if not isinstance(value, dict):
+        raise ValueError("invalid backup authority")
+    return value, hashlib.sha256(raw).hexdigest()
+
+
 def _validate_terminal_receipts(backup_dir: Path, manifest: Mapping[str, Any]) -> None:
     coverage = manifest["coverage"]
     retired = coverage.get("retired_no_local_storage", [])
     leases = coverage.get("superseded_generation_leases", [])
-    if not isinstance(retired, list) or not isinstance(leases, list):
+    candidates = coverage.get("removed_restore_candidates", [])
+    if not all(isinstance(group, list) for group in (retired, leases, candidates)):
         raise BackupError("terminal inventory receipts are invalid")
-    if not retired and not leases:
-        return
     try:
-        started = datetime.fromisoformat(coverage["started_at"].replace("Z", "+00:00"))
         census = (
-            parse_platform_census(json.dumps(coverage["platform_census"]), now=started)
-            if retired
+            parse_platform_census(
+                json.dumps(coverage["platform_census"]),
+                now=datetime.fromisoformat(coverage["started_at"].replace("Z", "+00:00")),
+            )
+            if retired or candidates
             else None
         )
-        observation = _validate_recorded_docker(coverage.get("docker_inventory"))
+        observation = (
+            _validate_recorded_docker(coverage.get("docker_inventory"))
+            if retired or leases or candidates
+            else {}
+        )
         state = manifest["state_archive"]
         path = backup_dir / "state.tar.gz"
         if path.is_symlink() or _file_digest(path) != (state["sha256"], state["bytes"]):
@@ -2338,7 +2494,47 @@ def _validate_terminal_receipts(backup_dir: Path, manifest: Mapping[str, Any]) -
         seen: set[str] = set()
         with tarfile.open(path, "r:gz") as archive:
             members = archive.getmembers()
-            for receipt in [*retired, *leases]:
+            # Derive the set from the archive even if a manifest section was
+            # omitted. Older complete copies have plans or retirement receipts
+            # for all these journals; they do not need the new receipt field.
+            archived = []
+            for entry in members:
+                parts = entry.name.split("/")
+                if (
+                    len(parts) == 3
+                    and parts[:2] == ["state", "project-cells"]
+                    and parts[2].endswith(".json")
+                ):
+                    wid = parts[2][:-5]
+                    if not _uuid(wid) or not entry.isfile():
+                        raise ValueError
+                    archived.append(wid)
+            claimed = [row["workspace_id"] for row in [*retired, *candidates]]
+            # A reported gap stays incomplete (verify returns 2); it must not
+            # be mistaken for an undeclared exclusion or a recoverable DB.
+            gaps = {
+                row["workspace_id"]
+                for row in coverage["issues"]
+                if row.get("reason") == "state_without_volume"
+            }
+            if (
+                len(archived) != len(set(archived))
+                or len(claimed) != len(set(claimed))
+                or planned.intersection(claimed)
+                or set(archived) != planned.union(claimed, gaps)
+            ):
+                raise ValueError
+            archived_publications = (
+                [
+                    _archived_json(archive, [entry])[0]
+                    for entry in members
+                    if entry.name.startswith("state/cell-publications/")
+                    and entry.name.endswith("/publication.json")
+                ]
+                if candidates
+                else []
+            )
+            for receipt in [*retired, *leases, *candidates]:
                 if not isinstance(receipt, dict) or not _uuid(receipt.get("workspace_id")):
                     raise ValueError
                 wid = receipt["workspace_id"]
@@ -2346,23 +2542,56 @@ def _validate_terminal_receipts(backup_dir: Path, manifest: Mapping[str, Any]) -
                     raise ValueError
                 seen.add(wid)
                 matched = [row for row in members if row.name == f"state/project-cells/{wid}.json"]
-                if (
-                    len(matched) != 1
-                    or not matched[0].isfile()
-                    or matched[0].size > 4 * 1024 * 1024
-                ):
-                    raise ValueError
-                stream = archive.extractfile(matched[0])
-                if stream is None:
-                    raise ValueError
-                with stream:
-                    raw = stream.read()
-                payload = json.loads(raw, object_pairs_hook=_unique_project_metadata)
+                payload, journal_hash = _archived_json(archive, matched)
                 if type(payload.get("version")) is not int or payload["version"] != 1:
                     raise ValueError
                 workspace = payload["workspace"]
                 if not isinstance(workspace, dict):
                     raise ValueError
+                if receipt in candidates:
+                    source, op = receipt["source_workspace_id"], receipt["restoration_id"]
+                    if census is None or not _uuid(source) or not _uuid(op) or wid in planned:
+                        raise ValueError
+                    file = f"state/code-restorations/{source}/{op}.json"
+                    restoration, digest = _archived_json(
+                        archive, [row for row in members if row.name == file], limit=32 * 1024**2
+                    )
+                    meta = [
+                        row
+                        for row in members
+                        if row.name == f"state/project-machines/{wid}/docker.json"
+                    ]
+                    source_plans = [
+                        row
+                        for row in manifest["workspaces"]
+                        if row["workspace_id"] == source
+                        and row["project_id"] == receipt["project_id"]
+                    ]
+                    if (
+                        workspace.get("workspace_id") != wid
+                        or not (
+                            len(source_plans) == 1
+                            and {"core", "project"}
+                            <= {
+                                db["kind"]
+                                for db in source_plans[0]["databases"]
+                                if db["status"] == "ok"
+                            }
+                        )
+                        or (
+                            meta
+                            and not _terminal_metadata_payload_valid(
+                                _archived_json(archive, meta)[0], wid
+                            )
+                        )
+                        or any(wid in json.dumps(pub) for pub in archived_publications)
+                        or receipt
+                        != _restore_candidate_receipt(
+                            workspace, source, op, restoration, digest, census, observation
+                        )
+                    ):
+                        raise ValueError
+                    continue
                 terminal = _terminal_destroy(workspace)
                 scoped = scoped_docker_observation(observation, workspace)
                 if (
@@ -2372,7 +2601,7 @@ def _validate_terminal_receipts(backup_dir: Path, manifest: Mapping[str, Any]) -
                     or receipt.get("operation_id") != terminal["operation_id"]
                     or type(receipt.get("fencing_epoch")) is not int
                     or receipt["fencing_epoch"] != terminal["fencing_epoch"]
-                    or receipt.get("journal_sha256") != hashlib.sha256(raw).hexdigest()
+                    or receipt.get("journal_sha256") != journal_hash
                     or receipt.get("docker_observation") != scoped
                     or receipt.get("docker_observation_sha256") != _json_digest(scoped)
                 ):

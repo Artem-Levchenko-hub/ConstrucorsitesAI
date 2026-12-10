@@ -57,6 +57,13 @@ on each host. Offline verification evaluates the captured census relative to
 `retired_no_local_storage` records verified storage absence rather than claiming
 that a historical database was successfully dumped.
 
+A completed code restoration can also leave a journal for a temporary workspace
+whose databases were removed after the restored code was applied. The collector
+records it separately only when the restoration and cleanup journals agree,
+no resource or publication still uses it, and both databases of the retained
+source workspace are included. Offline verification accounts for every archived
+workspace journal and checks these receipts again.
+
 Retired namespaces with retained PVCs are separate `cold_retained` obligations,
 not exclusions or active logical databases. The collector holds the **existing**
 canonical Core publication lock inode and binds its disabled/deletion-completed
@@ -163,10 +170,17 @@ database export and again at final closure. Unknown components and durable or
 mutable relay storage still fail closed. Earlier guard-only v2 bundles remain
 verifiable.
 
-The 2026-10-30 security repair rotates the recipient for future copies only.
-The matching private key stays offline; all previous keys and ciphertext remain
-preserved. Recipient SPKI SHA-256:
+Starting with the 2026-12-10 recipient rotation, new backups use the RSA-4096
+public key with SPKI SHA-256
+`fea04416252a51ee3b886a3e7543fcf61630ba935e693c27ba3cdff39ac5cfd0`.
+The matching private key stays on the recovery workstation, outside synced
+folders. Before deployment the holder encrypted and decrypted a test payload
+using the backup tools and compared every recovered byte.
+
+Existing encrypted archives keep their original recipients. The certificate
+introduced on 2026-10-30 has SPKI SHA-256
 `8aec853dd33161c823548c4d80f988087c2ebf2a02dc045641348e74e190a115`.
+Keep all earlier keys and archives for recovery.
 
 After the exact pushed revision has passed CI, update the canonical `/opt/omnia`
 checkout and install its backup hooks on Core. This delivers backup tooling only;
