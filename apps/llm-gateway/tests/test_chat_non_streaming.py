@@ -63,6 +63,7 @@ def test_models_endpoint_lists_all_supported(client: TestClient) -> None:
         "claude-sonnet-5.5",
         "~anthropic/claude-sonnet-latest",
         "gpt-6.2-sol",
+        "openai/gpt-sol-latest",
     }
     # No keys configured in test → all unavailable.
     assert all(m["available"] is False for m in body["data"])
@@ -107,6 +108,32 @@ def test_chat_completion_non_streaming_happy_path(client: TestClient) -> None:
     assert data["metadata"]["actual_model_used"] == "gemini-3.1-pro-preview-customtools"
     assert data["metadata"]["fallback_used"] is False
     assert data["metadata"]["cache_hit"] is False
+
+
+@pytest.mark.parametrize(("reported", "actual"), [
+    ("openai/gpt-sol-latest", "openai/gpt-sol-latest"),
+    ("openai/gpt-6.2-sol", "gpt-6.2-sol"),
+])
+def test_chat_sol_latest_accepts_the_resolved_model(client, reported, actual):
+    result = {
+        "model": reported,
+        "_provider_headers": {"x-llmgw-cost-rub": "0.1234"},
+        "choices": [{"message": {"content": "hi"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+    }
+    with patch("yleum_gateway.routers.chat.llmgw.acompletion", new=AsyncMock(return_value=result)):
+        response = client.post("/v1/chat/completions", json={
+            "model": "openai/gpt-sol-latest",
+            "messages": [{"role": "user", "content": "hello"}],
+            "max_tokens": 128_000,
+            "user": str(uuid4()),
+            "metadata": {"require_billing": True},
+        })
+    assert response.status_code == 200, response.text
+    metadata = response.json()["metadata"]
+    assert metadata["actual_model_used"] == actual
+    assert metadata["cost_rub"] == "0.1234"
+    assert metadata["fallback_used"] is False
 
 
 @pytest.mark.parametrize("reported,expected_read,expected_write,expected_cost", [

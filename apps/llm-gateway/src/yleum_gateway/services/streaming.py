@@ -40,7 +40,7 @@ from yleum_gateway.services import (
 from yleum_gateway.services import model_router as router_module
 from yleum_gateway.services.cache_pricing import anthropic_cache_write_factor
 from yleum_gateway.services.generation_identity import GenerationProviderIdentity
-from yleum_gateway.services.output_budget import is_sol_model
+from yleum_gateway.services.output_budget import is_sol_model, same_model_selection
 from yleum_gateway.services.output_stop import output_stop_error
 from yleum_gateway.services.pricing import read_reported_cost, resolve_request_cost
 from yleum_gateway.services.provider_receipt_cleanup import await_provider_receipt
@@ -179,7 +179,7 @@ async def stream_completion(
         actual_model = llmgw.resolve_response_model(
             receipt.get("model", ""), actual_model, provider_request_id,
         )
-        if actual_model != model and (is_sol_model(model) or is_sol_model(actual_model)):
+        if not same_model_selection(model, actual_model) and (is_sol_model(model) or is_sol_model(actual_model)):
             raise BillingReconciliationRequiredError("Provider returned a different selected model")
         if provider_scope == "aitunnel" and actual_model != model:
             raise BillingReconciliationRequiredError("Backup returned an unexpected model")
@@ -388,7 +388,8 @@ async def stream_completion(
             "choices": [{"index": 0, "delta": {}, "finish_reason": receipt["finish_reason"]}],
             "usage": usage,
             "metadata": {
-                "actual_model_used": actual_model, "fallback_used": (actual_model != model or provider_scope == "aitunnel"),
+                "actual_model_used": actual_model,
+                "fallback_used": (not same_model_selection(model, actual_model) or provider_scope == "aitunnel"),
                 "cost_rub": str(cost_rub), "provider_request_id": provider_request_id,
                 "cost_provenance": provenance,
             },
@@ -419,7 +420,8 @@ async def stream_completion(
                 "user_id": user_id, "project_id": project_id, "message_id": message_id,
                 "model": actual_model, "tokens_in": usage.get("prompt_tokens", 0),
                 "tokens_out": usage.get("completion_tokens", 0), "cost_rub": cost_rub,
-                "cache_hit": False, "fallback_used": (actual_model != model or provider_scope == "aitunnel"),
+                "cache_hit": False,
+                "fallback_used": (not same_model_selection(model, actual_model) or provider_scope == "aitunnel"),
                 "stream": True, "cancelled": cancelled,
                 "error": logged_error.code if logged_error else None,
                 "provider_request_id": provider_request_id,

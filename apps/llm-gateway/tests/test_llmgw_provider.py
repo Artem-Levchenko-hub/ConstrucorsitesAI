@@ -92,6 +92,15 @@ def test_is_vision() -> None:
     assert llmgw._is_vision("some-text-only-model") is False
 
 
+def test_sol_latest_sends_the_catalog_alias_and_openai_output_limit() -> None:
+    model = "openai/gpt-sol-latest"
+    slug = llmgw._chat_slug(model, "llmgw")
+    payload = llmgw._chat_payload(model, slug, [], temperature=0.35, max_tokens=128_000, stream=False)
+    assert payload["model"] == model
+    assert payload["max_completion_tokens"] == 128_000
+    assert "temperature" not in payload
+
+
 def test_to_messages_vision_keeps_blocks_text_flattens() -> None:
     msgs = [
         {

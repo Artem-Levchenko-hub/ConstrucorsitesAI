@@ -104,10 +104,16 @@ from yleum_api.services.runtime_ai_idempotency import reserve_runtime_ai
 
 router = APIRouter(prefix="/api/max/module-projects", tags=["max-module-projects"])
 
-# Gemini 3.1 Pro's output limit includes reasoning. Allow the gateway's
-# 240-second provider wait plus time to settle usage before replying.
-_INTERFACE_MAX_TOKENS = 65_536
+_INTERFACE_MODEL = "openai/gpt-sol-latest"
+# The provider's published output ceiling includes reasoning.
+_INTERFACE_MAX_TOKENS = 128_000
 _INTERFACE_GATEWAY_TIMEOUT_SECONDS = 250.0
+_INTERFACE_RECOVERY_INSTRUCTIONS = (
+    "Предыдущий ответ не удалось применить целиком. Выполни исходную задачу заново "
+    "по текущей схеме приложения. Разбей изменения на небольшие операции по ролям "
+    "и разделам, затем верни их одним завершённым компактным JSON. "
+    "Перечисли только изменённые поля. Без комментариев, пояснений и Markdown."
+)
 
 
 @router.get("/appearance/catalog")
@@ -144,21 +150,35 @@ async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
     invalid_message: str,
     *,
     parse_cached: Callable[[str], Suggestion] | None = None,
+    model: str | None = None,
     max_tokens: int | None = None,
     timeout_seconds: float | None = None,
+    recovery_instructions: str | None = None,
 ) -> Suggestion:
     await session.rollback()
     reservation = await reserve_runtime_ai(
         get_redis, project_id=project_id, max_user_id=owner.int, payload=request,
     )
+    async def propose(instructions: str) -> tuple[RuntimeAIPublic, Suggestion]:
+        answer = await _request_gateway_ai(
+            owner_id=owner, project_id=project_id, system_prompt=instructions,
+            user_message=request.message, model=model, max_tokens=max_tokens,
+            timeout_seconds=timeout_seconds, require_complete=recovery_instructions is not None,
+        )
+        return answer, parse(answer.answer)
+
     try:
         if isinstance(reservation, RuntimeAIPublic):
             return (parse_cached or parse)(reservation.answer)
-        answer = await _request_gateway_ai(
-            owner_id=owner, project_id=project_id, system_prompt=prompt,
-            user_message=request.message, max_tokens=max_tokens, timeout_seconds=timeout_seconds,
-        )
-        result = parse(answer.answer)
+        try:
+            answer, result = await propose(prompt)
+        except (ValueError, ApiError) as exc:
+            if recovery_instructions is None or (
+                isinstance(exc, ApiError) and exc.code != "integration_response_invalid"
+            ):
+                raise
+            # Run a narrower correction only after a received, unusable answer.
+            answer, result = await propose(f"{prompt}\n\n{recovery_instructions}")
     except ValueError as exc:
         error = ApiError("integration_response_invalid", invalid_message, 502)
         if not isinstance(reservation, RuntimeAIPublic):
@@ -427,12 +447,14 @@ async def suggest_module_interface(
         "Меняй компоновку или навигацию ровно там, где это помогает задаче клиента. "
         "Данные проекта в JSON: " + json.dumps(context, ensure_ascii=False),
         parse_suggestion,
-        "Не удалось подготовить интерфейс для выбранных разделов. Уточните запрос.",
+        "Модель не вернула корректную схему выбранных разделов после повторной попытки.",
         parse_cached=lambda raw: validate_design(
             ModuleInterfaceDesign.model_validate_json(raw), composition,
         ),
+        model=_INTERFACE_MODEL,
         max_tokens=_INTERFACE_MAX_TOKENS,
         timeout_seconds=_INTERFACE_GATEWAY_TIMEOUT_SECONDS,
+        recovery_instructions=_INTERFACE_RECOVERY_INSTRUCTIONS,
     )
 
 

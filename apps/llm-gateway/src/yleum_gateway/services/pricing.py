@@ -18,7 +18,7 @@ import httpx
 
 from yleum_gateway.core.errors import ModelNotFoundError
 from yleum_gateway.services.kimi_native import KIMI_MODEL
-from yleum_gateway.services.output_budget import SOL_MODEL
+from yleum_gateway.services.output_budget import SOL_LATEST_MODEL, SOL_MODEL
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +43,8 @@ PRICE_TABLE: Mapping[str, ModelPrice] = {
     "gpt-6.2-sol": ModelPrice(
         Decimal("0.33971"), Decimal("1.69853"), Decimal("16.99") / Decimal("339.71"),
     ),
+    # Public LLMGW alias quote, 2026-12-10. Catalog and receipts take precedence.
+    SOL_LATEST_MODEL: ModelPrice(Decimal("0.34"), Decimal("1.70"), Decimal("0.05")),
 }
 
 _PER_1K = Decimal("1000")
@@ -285,6 +287,7 @@ _CATALOG_MODEL_IDS = {
     "anthropic/claude-sonnet-5.5": "claude-sonnet-5.5",
     "~anthropic/claude-sonnet-latest": "~anthropic/claude-sonnet-latest",
     "openai/gpt-6.2-sol": "gpt-6.2-sol",
+    SOL_LATEST_MODEL: SOL_LATEST_MODEL,
 }
 _CATALOG_TTL = 15.0
 _catalog_cache: tuple[float, dict[str, tuple[Decimal, Decimal, Decimal]]] | None = None
@@ -581,6 +584,9 @@ _MODEL_META: Mapping[str, _ModelMeta] = {
     "gpt-6.2-sol": _ModelMeta(
         "GPT-6.2 Sol", "openai", 1_050_000,
         ("agentic", "coding", "multimodal"),
+    ),
+    SOL_LATEST_MODEL: _ModelMeta(
+        "GPT Sol Latest", "openai", 1_050_000, ("coding", "multimodal"),
     ),
 }
 

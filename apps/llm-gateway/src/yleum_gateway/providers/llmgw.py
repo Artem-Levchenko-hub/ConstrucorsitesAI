@@ -49,6 +49,7 @@ from yleum_gateway.core.errors import (
 from yleum_gateway.providers import inflight_budget, native_stream
 from yleum_gateway.providers.rate_limit import bounded_error_body, refusal_retry_candidate
 from yleum_gateway.services.output_budget import (
+    SOL_LATEST_MODEL,
     is_sol_model,
     output_tokens,
     uses_provider_output_default,
@@ -93,6 +94,7 @@ _MODEL_SLUG: dict[str, str] = {
     "claude-sonnet-5.5": "anthropic/claude-sonnet-5.5",
     "~anthropic/claude-sonnet-latest": "~anthropic/claude-sonnet-latest",
     "gpt-6.2-sol": "openai/gpt-6.2-sol",
+    SOL_LATEST_MODEL: SOL_LATEST_MODEL,
 }
 
 # The native Messages response may add the provider prefix; accept both forms.
@@ -106,13 +108,15 @@ _SLUG_TO_OMNIA: dict[str, str] = {
     "~anthropic/claude-sonnet-latest": "~anthropic/claude-sonnet-latest",
     "gpt-6.2-sol": "gpt-6.2-sol",
     "openai/gpt-6.2-sol": "gpt-6.2-sol",
+    "gpt-sol-latest": SOL_LATEST_MODEL,
+    SOL_LATEST_MODEL: SOL_LATEST_MODEL,
 }
 
 # Natively multimodal models — keep OpenAI image_url blocks instead of flattening
 # them (the acceptance/vision judge + the agent `see` tool send screenshots).
 _MULTIMODAL: frozenset[str] = frozenset(
     {"gemini-3.1-pro-preview-customtools", "claude-sonnet-5", "claude-sonnet-5.5",
-     "~anthropic/claude-sonnet-latest", "gpt-6.2-sol"}
+     "~anthropic/claude-sonnet-latest", "gpt-6.2-sol", SOL_LATEST_MODEL}
 )
 
 _DEFAULT_MAX_TOKENS = 32768
@@ -805,7 +809,8 @@ async def acompletion(
         raise last  # type: ignore[misc]  # unreachable — loop returns or raises
 
     try:
-        if provider_scope == "aitunnel" or uses_provider_output_default(model, max_tokens):
+        if (provider_scope == "aitunnel" or model == SOL_LATEST_MODEL
+                or uses_provider_output_default(model, max_tokens)):
             stream_options: dict[str, Any] = {}
             if provider_scope == "aitunnel" or deadline is not None:
                 stream_options.update(provider_scope=provider_scope, deadline=deadline)
