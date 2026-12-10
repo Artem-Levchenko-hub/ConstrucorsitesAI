@@ -280,6 +280,20 @@ class NextTypeSourceClosureTests(unittest.TestCase):
                 ):
                     self.checker._require_reviewed_portable_sources(mixed)
 
+    def test_fixed_business_admission_relay_preserves_exact_source_bundles(self):
+        previous = self.checker._PORTABLE_QUIESCENCE_BUSINESS_MODULE_SOURCES
+        current = self.checker._PORTABLE_QUIESCENCE_MODULE_TRIAL_SOURCES
+        self.assertEqual(set(current), set(previous))
+        changed = {key for key in current if current[key] != previous[key]}
+        self.assertEqual(changed, {"services.machine_egress"})
+        for bundle in (previous, current):
+            self.checker._require_reviewed_portable_sources(bundle)
+            self.assertIn(bundle, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        mixed = {**self.checker._PORTABLE_QUIESCENCE_TEAM_SCHEDULE_SOURCES,
+                 "services.machine_egress": current["services.machine_egress"]}
+        with self.assertRaisesRegex(self.checker.PhysicalDrainError, "quiescence_unsupported_source"):
+            self.checker._require_reviewed_portable_sources(mixed)
+
     def test_business_module_registry_preserves_the_previous_complete_bundle(self):
         previous = self.checker._PORTABLE_QUIESCENCE_TEAM_SCHEDULE_SOURCES
         current = self.checker._PORTABLE_QUIESCENCE_BUSINESS_MODULE_SOURCES
