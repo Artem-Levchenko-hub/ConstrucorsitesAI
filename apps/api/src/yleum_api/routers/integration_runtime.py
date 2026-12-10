@@ -443,23 +443,29 @@ async def _request_gateway_ai(
     project_id: UUID,
     system_prompt: str,
     user_message: str,
+    model: str | None = None,
     max_tokens: int | None = None,
     timeout_seconds: float | None = None,
+    require_complete: bool = False,
 ) -> RuntimeAIPublic:
     """Request billed inference through Yleum's internal LLM gateway."""
     settings = get_settings()
     timeout = httpx.Timeout(35.0 if timeout_seconds is None else timeout_seconds, connect=5.0)
+    selected_model = settings.max_runtime_ai_model if model is None else model
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": "Omnia-MAX-Runtime/1.0",
+    }
+    if timeout_seconds is not None:
+        headers["x-yleum-provider-timeout-seconds"] = str(timeout_seconds)
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(
                 f"{settings.llm_gateway_url.rstrip('/')}/v1/chat/completions",
-                headers={
-                    "Accept": "application/json",
-                    "Content-Type": "application/json",
-                    "User-Agent": "Omnia-MAX-Runtime/1.0",
-                },
+                headers=headers,
                 json={
-                    "model": settings.max_runtime_ai_model,
+                    "model": selected_model,
                     "messages": [
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_message},
@@ -519,12 +525,20 @@ async def _request_gateway_ai(
     first = choices[0] if isinstance(choices, list) and choices else None
     message = first.get("message") if isinstance(first, dict) else None
     answer = message.get("content") if isinstance(message, dict) else None
-    model = body.get("model", settings.max_runtime_ai_model)
-    if not isinstance(answer, str) or not answer.strip() or not isinstance(model, str):
+    actual_model = body.get("model", selected_model)
+    if require_complete and (
+        not isinstance(first, dict) or first.get("finish_reason") != "stop"
+        or not isinstance(answer, str) or not answer.strip()
+    ):
+        raise ApiError(
+            "integration_response_invalid", "Модель не завершила ответ для интерфейса.", 502,
+        )
+    if not isinstance(answer, str) or not answer.strip() or not isinstance(actual_model, str):
         raise invalid_response()
+    answer = redact_provider_secrets(answer).strip()
     return RuntimeAIPublic(
-        answer=redact_provider_secrets(answer).strip()[:16_000],
-        model=redact_provider_secrets(model)[:200],
+        answer=answer if require_complete else answer[:16_000],
+        model=redact_provider_secrets(actual_model)[:200],
     )
 
 

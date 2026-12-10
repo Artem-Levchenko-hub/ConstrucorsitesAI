@@ -47,7 +47,12 @@ from yleum_gateway.services import (
 from yleum_gateway.services import model_router as router_module
 from yleum_gateway.services import provider_calls as provider_calls
 from yleum_gateway.services.cache_pricing import anthropic_cache_write_factor
-from yleum_gateway.services.output_budget import is_sol_model, uses_provider_output_default
+from yleum_gateway.services.output_budget import (
+    SOL_LATEST_MODEL,
+    is_sol_model,
+    same_model_selection,
+    uses_provider_output_default,
+)
 from yleum_gateway.services.output_stop import completion_finish_reason, output_stop_error
 from yleum_gateway.services.pricing import (
     calculate_cost_rub,
@@ -228,7 +233,7 @@ async def _dispatch_chat_provider(
                     "retry_preconnect": False, "provider_deadline": deadline,
                     "evidence": transport_evidence,
                 }
-            elif provider_default:
+            elif provider_default or req.model == SOL_LATEST_MODEL:
                 remaining = _remaining_provider_budget(request, received_at, reserve=RECEIPT_RESERVE_SECONDS)
                 completion = llmgw.acompletion
                 completion_options = {"response_budget": remaining, "evidence": transport_evidence}
@@ -504,11 +509,12 @@ async def _chat_completions_impl(req: ChatCompletionRequest, request: Request) -
             actual_model = llmgw.resolve_response_model(
                 response.get("model", ""), req.model, known_receipt["provider_request_id"],
             )
-            if actual_model != req.model and (is_sol_model(req.model) or is_sol_model(actual_model)):
+            same_selection = same_model_selection(req.model, actual_model)
+            if not same_selection and (is_sol_model(req.model) or is_sol_model(actual_model)):
                 raise BillingReconciliationRequiredError("Provider returned a different selected model")
             if provider_scope == "aitunnel" and actual_model != req.model:
                 raise BillingReconciliationRequiredError("Backup returned an unexpected model")
-            fallback_used = actual_model != req.model or provider_scope == "aitunnel"
+            fallback_used = not same_selection or provider_scope == "aitunnel"
 
             cache_read, cache_write = _cache_token_counts(usage, tokens_in)
             reported = read_reported_cost(response, response.pop("_provider_headers", {}), **text_failover.scope_options(provider_scope))

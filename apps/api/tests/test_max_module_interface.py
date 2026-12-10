@@ -89,7 +89,10 @@ def test_module_interface_overlay_only_changes_saved_layout_for_an_older_package
 @pytest.mark.parametrize("template", (
     "{}", "```json\n{}\n```", " \n~~~JSON\r\n{}\r\n~~~\n ", "```\n{}\n```",
 ))
-async def test_module_interface_repeat_uses_cached_full_design_after_reset(monkeypatch, template):
+@pytest.mark.parametrize("interrupted", [False, True])
+async def test_module_interface_repeat_uses_cached_full_design_after_reset(
+    monkeypatch, template, interrupted,
+):
     owner, project_id, snapshot = uuid4(), uuid4(), uuid4()
     session = AsyncMock()
     current = design({"customer": {"home_title": "Старый заголовок"}})
@@ -107,10 +110,15 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(monke
 
     def respond(request: httpx.Request) -> httpx.Response:
         requests.append(request)
+        if interrupted and len(requests) == 1:
+            return httpx.Response(200, json={"choices": [{
+                "message": {"content": '{"roles":{"customer":{"home_title":"Неполный ответ"}}}'},
+                "finish_reason": "length",
+            }]})
         return httpx.Response(200, json={
             "choices": [{"message": {
                 "content": template.format('{"roles":{"customer":{"home_title":null}}}'),
-            }}],
+            }, "finish_reason": "stop"}],
         })
 
     client = httpx.AsyncClient
@@ -125,20 +133,28 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(monke
     )
     args = (project_id, request, session, SimpleNamespace(id=owner))
     assert await max_module_projects.suggest_module_interface(*args) == ModuleInterfaceDesign()
-    assert len(requests) == 1
-    assert json.loads(requests[0].content)["max_tokens"] == 65_536
+    expected_calls = 2 if interrupted else 1
+    assert len(requests) == expected_calls
+    payload = json.loads(requests[0].content)
+    assert payload["model"] == "openai/gpt-sol-latest"
+    assert payload["max_tokens"] == 128_000
     assert requests[0].extensions["timeout"]["read"] == 250.0
+    if interrupted:
+        retry = json.loads(requests[1].content)
+        assert retry["messages"][0]["content"] != payload["messages"][0]["content"]
+        assert retry["messages"][-1] == payload["messages"][-1]
+        assert retry["model"] == payload["model"] and retry["max_tokens"] == payload["max_tokens"]
     reserve.return_value = store.record_outcome.await_args.args[0]
     assert reserve.return_value.answer == '{"roles":{}}'
     assert await max_module_projects.suggest_module_interface(*args) == ModuleInterfaceDesign()
-    assert len(requests) == 1
+    assert len(requests) == expected_calls
     state.editable = False
     with pytest.raises(ApiError, match="актуальный черновик"):
         await max_module_projects.suggest_module_interface(*args)
     state.requires_module_update = True
     with pytest.raises(ApiError, match="обновите установленные модули"):
         await max_module_projects.suggest_module_interface(*args)
-    assert len(requests) == 1
+    assert len(requests) == expected_calls
 
 
 @pytest.mark.parametrize("answer", (

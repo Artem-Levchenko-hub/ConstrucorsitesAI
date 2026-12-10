@@ -1,10 +1,15 @@
 """Omission delegates output policy; it does not claim an unlimited response."""
 
 SOL_MODEL = "gpt-6.2-sol"
+SOL_LATEST_MODEL = "openai/gpt-sol-latest"
 
 
 def is_sol_model(model: str) -> bool:
-    return model.removeprefix("openai/") == SOL_MODEL
+    return model == SOL_LATEST_MODEL or model.removeprefix("openai/") == SOL_MODEL
+
+
+def same_model_selection(requested: str, actual: str) -> bool:
+    return requested == actual or (requested == SOL_LATEST_MODEL and actual == SOL_MODEL)
 
 
 def uses_provider_output_default(model: str, max_tokens: int | None) -> bool:

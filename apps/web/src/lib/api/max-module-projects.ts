@@ -166,8 +166,8 @@ export function moduleInterfaceQuery(project: ModuleProject) {
 }
 
 export function suggestModuleInterface(id: string, input: { brief: string; expected_snapshot_id: string; request_id: string }) {
-  // The API can wait 250 seconds for the model and its usage receipt.
-  return apiFetch<ModuleInterfaceDesign>(`${path(id)}/interface/suggest`, { method: "POST", json: input, timeoutMs: 270_000 });
+  // Leave time for the initial model call and one corrective call at 250 seconds each.
+  return apiFetch<ModuleInterfaceDesign>(`${path(id)}/interface/suggest`, { method: "POST", json: input, timeoutMs: 540_000 });
 }
 
 export function prepareModuleInterface(id: string, input: { design: ModuleInterfaceDesign; expected_snapshot_id: string; request_id: string }) {
