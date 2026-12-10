@@ -515,6 +515,14 @@ _PORTABLE_QUIESCENCE_MODULE_TRIAL_SOURCES = {
     **_PORTABLE_QUIESCENCE_BUSINESS_MODULE_SOURCES,
     "services.machine_egress": "2d4bc39e93def76a6947a40036bf39fdeb1128e19076377b787035a9a3e44bb9",
 }
+# Admin-link support adds two DDL packages and two read-only index definitions.
+# The writer, workspace lock, and retirement paths are unchanged. Keep both
+# exact bundles for a rolling upgrade without accepting mixed modules.
+_PORTABLE_QUIESCENCE_ADMIN_LINK_SOURCES = {
+    **_PORTABLE_QUIESCENCE_MODULE_TRIAL_SOURCES,
+    "services.restoration_catalog": "e3c17c41623ec5127dfb382d68203dfef30e41297d63870e8cea869ee6f938b0",
+    "services.module_packages": "71912dce9c0c7bf64b244bcc95b9587d0ac2c14b658cf32e132a6aa4788fe2bc",
+}
 _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_SHELL_DISPATCH_EVIDENCE_SOURCES,
     _PORTABLE_QUIESCENCE_SHELL_TIMEOUT_OBSERVER_SOURCES,
@@ -539,6 +547,7 @@ _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_TEAM_SCHEDULE_SOURCES,
     _PORTABLE_QUIESCENCE_BUSINESS_MODULE_SOURCES,
     _PORTABLE_QUIESCENCE_MODULE_TRIAL_SOURCES,
+    _PORTABLE_QUIESCENCE_ADMIN_LINK_SOURCES,
 )
 _PORTABLE_QUIESCENCE_SOURCE_BUNDLES = tuple(
     {

@@ -361,8 +361,11 @@ it("includes current legal consent only after explicit renewal opt-in", async ()
   vi.stubEnv("NEXT_PUBLIC_LEGAL_DOCUMENT_VERSION", "");
   const app = await mount("plan");
   try {
-    await wait(() => expect(button("Выбрать Pro")).toBeDefined()); await click("Выбрать Pro");
-    await act(async () => document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')!.click());
+    await wait(() => expect(button("Выбрать Pro")?.disabled).toBe(false));
+    await click("Выбрать Pro");
+    const consent = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]');
+    expect(consent?.checked).toBe(false);
+    await act(async () => consent!.click());
     await click("Перейти к оплате в ЮKassa"); await wait(() => expect(requests).toHaveLength(1));
     expect(requests[0]).toMatchObject({ plan_code: "pro", auto_renew: true, consent_version: "2026-10-27" });
   } finally { await app.close(); }

@@ -280,6 +280,21 @@ class NextTypeSourceClosureTests(unittest.TestCase):
                 ):
                     self.checker._require_reviewed_portable_sources(mixed)
 
+    def test_admin_link_migrations_and_index_projection_upgrade_together(self):
+        previous = self.checker._PORTABLE_QUIESCENCE_MODULE_TRIAL_SOURCES
+        current = self.checker._PORTABLE_QUIESCENCE_ADMIN_LINK_SOURCES
+        changed = {"services.module_packages", "services.restoration_catalog"}
+        self.assertEqual(set(current), set(previous))
+        self.assertEqual({name for name in current if current[name] != previous[name]}, changed)
+        for bundle in (previous, current):
+            self.checker._require_reviewed_portable_sources(bundle)
+            self.assertIn(bundle, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        for name in changed:
+            with self.subTest(name=name), self.assertRaisesRegex(
+                self.checker.PhysicalDrainError, "quiescence_unsupported_source",
+            ):
+                self.checker._require_reviewed_portable_sources({**current, name: previous[name]})
+
     def test_fixed_business_admission_relay_preserves_exact_source_bundles(self):
         previous = self.checker._PORTABLE_QUIESCENCE_BUSINESS_MODULE_SOURCES
         current = self.checker._PORTABLE_QUIESCENCE_MODULE_TRIAL_SOURCES
