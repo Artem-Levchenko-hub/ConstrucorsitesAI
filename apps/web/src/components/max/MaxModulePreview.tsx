@@ -16,6 +16,7 @@ import {
   type DemoBooking, type DemoItem, type DemoOrder,
 } from "@/lib/max-composer-demo";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
+import { Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/max-module-visual/interface-visual";
 import { MaxPhoneFrame } from "./MaxPhoneFrame";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
 import { BookingList, CafeOverview, PreviewReservation, OrderList, Quantity } from "./MaxModulePreviewFlows";
@@ -283,8 +284,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   </>;
   const visible = composition.selectedModules.filter(module => isCustomer || module.id !== "cart" || !has("orders"));
   const salon = preset === "beauty";
+  const visualHome = hasVisualHome(roleDesign);
   const direct = salon && !roleDesign?.primary && !roleDesign?.primary_label && !roleDesign?.home_title &&
-    !roleDesign?.home_description && roleDesign?.home_layout !== "sections-first";
+    !roleDesign?.home_description && !visualHome && roleDesign?.home_layout !== "sections-first";
   const salonOverview = direct && isAdmin && has("booking");
   const start = direct && !isAdmin ? visible.find(module => module.id === (isCustomer ? "catalog" : "booking"))?.id : undefined;
   const landing = start ?? (guided && !isAdmin
@@ -491,6 +493,34 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     <OrderList orders={focusedOrder === null ? filteredOrders : orders.filter(order => order.id === focusedOrder)}
       advance={isCustomer ? undefined : advanceOrder} pay={payOrder} cancel={cafe ? cancelOrder : undefined} />
   </>;
+  const homeHeader = <header className={`${styles.screenHeadline} ${cafeHome ? styles.cafeHeadline : layout === "draft" && isCustomer ? styles.previewIntro : ""}`}>
+    <h4>{roleDesign?.home_title ?? (isCustomer && intro?.title ? intro.title : isCustomer
+      ? (cafeHome && has("catalog") ? "Загляните в меню"
+        : primary?.id === "catalog" ? viewLabel(primary) : primary?.id === "booking" ? "Запись онлайн" : roleTitle[role])
+      : isAdmin ? "Сводка" : "Моя смена")}</h4>
+    {homeDescription && <p>{homeDescription}</p>}
+  </header>;
+  const primaryAction = primary ? <button className={styles.previewPrimary} type="button" onClick={() => navigate(primary.id)}>
+    {primaryLabel}<ArrowRight aria-hidden="true" />
+  </button> : <p>Выберите модули для этого приложения.</p>;
+  const homeSections = nav.length > 0 && <div className={styles.homeSections}>
+    <h5>{isCustomer ? "Разделы приложения" : "Рабочие разделы"}</h5>
+    <ul className={styles.moreSections}>{nav.filter(module => !salonOverview || module !== primary).map(module => {
+      const Icon = sectionIcons[module.id];
+      return <li key={module.id}><button type="button" onClick={() => navigate(module.id)}>
+        <Icon aria-hidden="true" /><span>{viewLabel(module)}</span><ChevronRight aria-hidden="true" />
+      </button></li>;
+    })}</ul>
+  </div>;
+  const homeCards = (roleDesign?.home_cards ?? []).filter(card => card.section !== "team" && has(card.section));
+  const homeBlocks = {
+    intro: <>{homeHeader}{primaryAction}</>,
+    artwork: roleDesign?.home_artwork && <Artwork art={roleDesign.home_artwork} />,
+    cards: homeCards.length > 0 && <VisualCards cards={homeCards}
+      render={({ section }, content) => section !== "team" &&
+        <button type="button" onClick={() => navigate(section)}>{content}</button>} />,
+    sections: homeSections,
+  };
   return <PreviewPhone device={phoneDevice}><div className={styles.miniApp} data-role={role} data-sheet={sheet} data-salon={salon}>
     <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>
       {logo ? <span className={styles.previewLogo} aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }} />
@@ -555,18 +585,13 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             </button>}
           </>}
         </>}
-      </> : <>
+      </> : visualHome ? orderedHomeBlocks(roleDesign?.home_blocks).map(id =>
+        homeBlocks[id] && <div key={id} data-home-block={id}>{homeBlocks[id]}</div>) : <>
         {roleDesign?.home_layout === "sections-first" && nav.length > 0 && <div className={styles.previewShortcuts}
           role="group" aria-label="Разделы на главной">
           {nav.map(module => <ModuleButton key={module.id} label={viewLabel(module)} active={false} open={() => navigate(module.id)} />)}
         </div>}
-        <header className={`${styles.screenHeadline} ${cafeHome ? styles.cafeHeadline : layout === "draft" && isCustomer ? styles.previewIntro : ""}`}>
-          <h4>{roleDesign?.home_title ?? (isCustomer && intro?.title ? intro.title : isCustomer
-            ? (cafeHome && has("catalog") ? "Загляните в меню"
-              : primary?.id === "catalog" ? viewLabel(primary) : primary?.id === "booking" ? "Запись онлайн" : roleTitle[role])
-            : isAdmin ? "Сводка" : "Моя смена")}</h4>
-          {homeDescription && <p>{homeDescription}</p>}
-        </header>
+        {homeHeader}
         {!cafeHome && primary?.id === "catalog" && productSamples.length > 0 && <MenuSample items={productSamples} />}
         {isCustomer && primary?.id === "catalog" && project && showEmptyCatalog && <p>{emptyCatalog}</p>}
         {!isCustomer && <dl className={styles.homeFacts}>
@@ -582,10 +607,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         {role === "staff" && has("cart") && (openOrders.length > 0
           ? <OrderList orders={openOrders.slice(0, 1)} advance={advanceOrder} pay={payOrder} cancel={cafe ? cancelOrder : undefined} />
           : <p>Новые заказы появятся здесь.</p>)}
-        {primary ? <button className={styles.previewPrimary} type="button" onClick={() => navigate(primary.id)}>
-          {primaryLabel}
-          <ArrowRight aria-hidden="true" />
-        </button> : <p>Выберите модули для этого приложения.</p>}
+        {primaryAction}
         {isCustomer && primary?.id !== "booking" && has("booking") &&
           <button className={styles.previewSecondary} type="button" onClick={() => navigate("booking")}>
             {preset === "cafe" ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
@@ -594,16 +616,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           <span className={styles.coffeeArt} aria-hidden="true" />
           <MenuSample items={productSamples} />
         </div>}
-        {roleDesign?.home_layout !== "sections-first" && nav.length > 0 && <div className={styles.homeSections}>
-          <h5>{isCustomer ? "Разделы приложения" : "Рабочие разделы"}</h5>
-          <ul className={styles.moreSections}>{nav.filter(module => !salonOverview || module !== primary).map(module => {
-            const Icon = sectionIcons[module.id];
-            return <li key={module.id}><button type="button" onClick={() => navigate(module.id)}>
-              <Icon aria-hidden="true" /><span>{viewLabel(module)}</span><ChevronRight aria-hidden="true" />
-            </button></li>;
-          })}</ul>
-        </div>}
+        {roleDesign?.home_layout !== "sections-first" && homeSections}
       </>}
+      {screen?.artwork && !detail && <Artwork art={screen.artwork} />}
       {detail ? <div className={styles.productDetail}>
         {cafe || salon ? <ProductPhoto key={detail.photo} url={detail.photo} /> :
           <div className={styles.detailArt} aria-hidden="true"><Package /></div>}
@@ -741,7 +756,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           onChange={event => setAssistantRole(event.target.value)} maxLength={180} /></label>
         <p>После установки владелец выбирает провайдера, добавляет ключ и задаёт инструкцию для ответов.</p>
       </> : <PreviewChat role={assistantRole} />)}
-      {active?.addon && <AddonPreview id={active.id} role={role} demo={business.addons} has={has} navigate={navigate} />}
+      {active?.addon && <AddonPreview id={active.id} role={role} demo={business.addons}
+        has={has} navigate={navigate} formSteps={screen?.form_steps} />}
       {notice && <p className={styles.demoNotice} role="status"><Check aria-hidden="true" />{notice}</p>}
     </div>}
     <footer>

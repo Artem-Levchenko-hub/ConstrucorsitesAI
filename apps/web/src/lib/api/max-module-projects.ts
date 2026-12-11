@@ -1,4 +1,5 @@
 import type { ComposerSelection, ModuleId } from "@/lib/max-composer";
+import type { HomeBlock, VisualArtwork, VisualCard, VisualFormStep } from "@/lib/max-module-visual/interface-visual";
 import { apiFetch } from "./client";
 import type { RestoreOperation } from "./restorations";
 import type { MaxPreviewSession } from "./types";
@@ -181,7 +182,10 @@ export function getModuleDesignProgress(id: string, requestId: string, signal: A
 
 export type InterfaceRole = "customer" | "staff" | "admin";
 export type InterfaceSection = ModuleId | "team";
-export type InterfaceScreen = { title?: string | null; description?: string | null; layout?: "list" | "cards" | null };
+export type InterfaceScreen = {
+  title?: string | null; description?: string | null; layout?: "list" | "cards" | null;
+  artwork?: VisualArtwork | null; form_steps?: VisualFormStep[] | null;
+};
 export type InterfaceRoleDesign = {
   navigation?: InterfaceSection[];
   home_title?: string | null;
@@ -189,12 +193,16 @@ export type InterfaceRoleDesign = {
   home_layout?: "standard" | "compact" | "sections-first";
   primary?: InterfaceSection | null;
   primary_label?: string | null;
+  home_blocks?: HomeBlock[] | null;
+  home_artwork?: VisualArtwork | null;
+  home_cards?: VisualCard<InterfaceSection>[] | null;
   screens?: Partial<Record<InterfaceSection, InterfaceScreen>>;
 };
 export type ModuleInterfaceDesign = { roles: Partial<Record<InterfaceRole, InterfaceRoleDesign>> };
 export type ModuleInterfaceState = {
   snapshot_id: string; design: ModuleInterfaceDesign; editable: boolean;
   requires_module_update?: boolean;
+  supports_visual_design?: boolean;
   prepared_design?: ModuleInterfaceDesign | null;
 };
 

@@ -98,7 +98,9 @@ from yleum_api.services.max_module_interface import (
     has_design_renderer,
     parse_design_suggestion,
     read_design,
+    uses_visual_design,
     validate_design,
+    visual_renderer_overlay,
 )
 from yleum_api.services.max_module_package import (
     APPEARANCE_CATALOG_PATH,
@@ -131,6 +133,25 @@ _INTERFACE_RECOVERY_INSTRUCTIONS = (
     "по текущей схеме приложения. Разбей изменения на небольшие операции по ролям "
     "и разделам, затем верни их одним завершённым компактным JSON. "
     "Перечисли только изменённые поля. Без комментариев, пояснений и Markdown."
+)
+_VISUAL_DESIGN_INSTRUCTIONS = (
+    'Для выразительного дизайна используй home_blocks: порядок блоков "intro", "artwork", '
+    '"cards", "sections". home_cards: до четырёх карточек '
+    '{"section":"forms","title":"Оформить доставку","description":"Короткая анкета",'
+    '"tone":"accent"} с разными доступными разделами; tone также может быть plain. '
+    'В home_artwork или screens.<раздел>.artwork создай собственную декоративную иллюстрацию '
+    'на холсте 320×160. Формат: {"background":"#101820","shapes":['
+    '{"kind":"rect","x":18,"y":16,"width":284,"height":128,"radius":14,"color":"#173447"},'
+    '{"kind":"line","points":[[40,115],[95,52],[186,83],[272,40]],"width":4,"color":"#b8ff6e"},'
+    '{"kind":"circle","x":272,"y":40,"radius":10,"color":"#f6fafc"}]}. '
+    'Используй до 28 фигур, координаты от 0 до 320, ширина линии от 1 до 18, '
+    'в линии от 2 до 16 точек. Держи композицию в границах холста. '
+    'Если просят шаги, добавь screens.forms.form_steps или screens.calculator.form_steps '
+    'только для customer. Каждый шаг содержит title, необязательное description и fields '
+    '(сколько следующих полей в исходном порядке показать, от 1 до 16). '
+    'Последний шаг показывает оставшиеся поля. Не выдумывай вопросы и не меняй их смысл. '
+    'Чтобы убрать графику или шаги, передай null. Для нового дизайна по краткому запросу '
+    'используй расстановку блоков, выразительную графику или карточки там, где это уместно. '
 )
 
 
@@ -429,6 +450,7 @@ async def suggest_module_theme(
 
 async def _interface_state(
     session: SessionDep, project: Project, workspace: ProjectCellWorkspace,
+    composition: ModuleComposition,
 ) -> ModuleInterfaceState:
     snapshot_id = project.current_snapshot_id
     snapshot = await session.get(Snapshot, snapshot_id) if snapshot_id else None
@@ -440,10 +462,14 @@ async def _interface_state(
     except ValueError as exc:
         raise ApiError("conflict", "Не удалось прочитать текущие настройки экранов", 409) from exc
     requires_update = not has_design_renderer(files)
+    supports_visuals = (
+        not requires_update and visual_renderer_overlay(files, composition) is not None
+    )
     return ModuleInterfaceState(
         snapshot_id=snapshot.id, design=design,
         editable=not requires_update and workspace.state in {"ready", "stopped"},
         requires_module_update=requires_update,
+        supports_visual_design=supports_visuals,
     )
 
 
@@ -451,9 +477,10 @@ async def _interface_state(
 async def get_module_interface(
     project_id: UUID, session: SessionDep, current_user: CurrentUserDep, response: Response,
 ) -> ModuleInterfaceState:
-    project, _, workspace = await _owned(session, project_id, current_user.id)
+    project, record, workspace = await _owned(session, project_id, current_user.id)
     response.headers["Cache-Control"] = "no-store"
-    state = await _interface_state(session, project, workspace)
+    composition = ModuleComposition.model_validate(record.composition)
+    state = await _interface_state(session, project, workspace, composition)
     latest = await max_module_update.latest_module_update(
         session, project_id, current_user.id, interface=True,
     )
@@ -478,12 +505,12 @@ async def suggest_module_interface(
 ) -> ModuleInterfaceDesign:
     project, record, workspace = await _owned(session, project_id, current_user.id)
     owner = project.owner_id
-    state = await _interface_state(session, project, workspace)
+    composition = ModuleComposition.model_validate(record.composition)
+    state = await _interface_state(session, project, workspace, composition)
     if state.requires_module_update:
         raise ApiError("conflict", "Сначала обновите установленные модули приложения", 409)
     if not state.editable or state.snapshot_id != payload.expected_snapshot_id:
         raise ApiError("conflict", "Откройте актуальный черновик приложения", 409)
-    composition = ModuleComposition.model_validate(record.composition)
     allowed = available_sections(composition)
     context = {
         "preset": composition.preset,
@@ -491,9 +518,14 @@ async def suggest_module_interface(
         "current": state.design.model_dump(mode="json", exclude_defaults=True),
     }
 
+    def validate_capability(design: ModuleInterfaceDesign) -> ModuleInterfaceDesign:
+        if uses_visual_design(design) and not state.supports_visual_design:
+            raise ValueError("Этот черновик поддерживает только стандартную компоновку")
+        return design
+
     def parse_suggestion(answer: str) -> ModuleInterfaceDesign:
         patch = parse_design_suggestion(answer)
-        design = apply_design_patch(state.design, patch, composition)
+        design = validate_capability(apply_design_patch(state.design, patch, composition))
         if design == state.design:
             raise ApiError("validation_failed", "Предложение совпало с текущим интерфейсом", 422)
         return design
@@ -507,8 +539,7 @@ async def suggest_module_interface(
                 "revision_conflict", "Черновик изменился. Откройте актуальную версию", 409,
             )
 
-    return await _suggest_appearance(
-        session, project_id, owner, payload,
+    instructions = (
         "Ты редактируешь компоновку существующего мобильного приложения. Верни только JSON "
         'вида {"roles":{"customer":{...},"staff":{...},"admin":{...}}}. '
         "Верни только те роли и поля, которые меняешь. Для каждой роли "
@@ -519,12 +550,18 @@ async def suggest_module_interface(
         "Пиши заголовки и кнопки до 60 символов, описания до 160. Используй только "
         "разделы выбранной роли. Если роль не названа, меняй customer. "
         "Меняй компоновку или навигацию ровно там, где это помогает задаче клиента. "
-        "Данные проекта в JSON: " + json.dumps(context, ensure_ascii=False),
+    )
+    if state.supports_visual_design:
+        instructions += _VISUAL_DESIGN_INSTRUCTIONS
+
+    return await _suggest_appearance(
+        session, project_id, owner, payload,
+        instructions + "Данные проекта в JSON: " + json.dumps(context, ensure_ascii=False),
         parse_suggestion,
         "Модель не вернула корректную схему выбранных разделов после повторной попытки.",
-        parse_cached=lambda raw: validate_design(
+        parse_cached=lambda raw: validate_capability(validate_design(
             ModuleInterfaceDesign.model_validate_json(raw), composition,
-        ),
+        )),
         confirm_applicable=confirm_snapshot,
         recovery_instructions=_INTERFACE_RECOVERY_INSTRUCTIONS,
     )

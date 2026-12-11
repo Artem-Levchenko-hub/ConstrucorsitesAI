@@ -1,0 +1,48 @@
+.artwork {
+  display: block;
+  inline-size: 100%;
+  max-block-size: 280px;
+  aspect-ratio: 2;
+  border-radius: var(--module-radius, var(--preview-radius, 12px));
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cards li {
+  min-width: 0;
+  background: var(--paper, var(--preview-paper, white));
+  color: var(--ink, var(--preview-ink, inherit));
+  border: 1px solid var(--line, var(--preview-line, #dcded4));
+  border-radius: var(--module-radius, var(--preview-radius, 12px));
+  overflow-wrap: anywhere;
+}
+.cards li[data-tone="accent"] {
+  background: var(--module-accent, var(--preview-accent, #244e9a));
+  color: var(--module-on-accent, var(--preview-on-accent, white));
+}
+.cards li > :is(a, button, div) {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px;
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+  font: inherit;
+}
+.cards li > :is(a, button):hover strong { text-decoration: underline; }
+.cards li span { font-size: .82em; }
+.formStep {
+  padding: 14px;
+  border: 1px solid var(--line, #dcded4);
+  border-radius: var(--module-radius, 12px);
+  background: var(--wash, #f6f6ef);
+}
+.formStep h3 { font-family: var(--module-heading, inherit); }
+.formStep p { margin: 4px 0 0; }

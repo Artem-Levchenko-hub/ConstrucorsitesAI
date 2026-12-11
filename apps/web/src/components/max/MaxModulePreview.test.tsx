@@ -2,6 +2,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { compileComposition } from "@/lib/max-composer";
+import { formPages } from "@/lib/max-module-visual/interface-visual";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
 import { MaxModulePreview } from "./MaxModulePreview";
 
@@ -290,6 +291,34 @@ it("keeps the proposed theme on the home screen and the form opened from it", as
     expect(form?.querySelector("textarea")).toBeTruthy();
     expect(form?.textContent).toContain("Сохранить ответы");
   });
+});
+
+it("moves the graphic and action cards around the same installed form", async () => {
+  const plan = compileComposition({ preset: "retail", modules: ["forms", "calculator", "requests"], integrations: [] });
+  await preview(<MaxModulePreview preset="retail" composition={plan} layout="draft" design={{ roles: { customer: {
+    home_blocks: ["artwork", "cards", "intro"], home_title: "Доставка",
+    home_artwork: { background: "#12334b", shapes: [{ kind: "circle", x: 45, y: 55, radius: 10, color: "#ffffff" }] },
+    home_cards: [{ section: "forms", title: "Заполнить маршрут" }],
+    screens: { forms: { form_steps: [{ title: "Адреса", fields: 1 }, { title: "Детали", fields: 2 }] } },
+  } } }} />, async ({ customer }) => {
+    expect(Array.from(customer.querySelectorAll("[data-home-block]"), node => node.getAttribute("data-home-block")))
+      .toEqual(["artwork", "cards", "intro", "sections"]);
+    expect(customer.querySelector("[data-home-block=artwork] circle")?.getAttribute("cx")).toBe("45");
+    await press(customer, "Заполнить маршрут");
+    expect(customer.textContent).toContain("Адреса");
+    expect(customer.querySelector("textarea")).toBeTruthy();
+    expect(customer.textContent).not.toContain("Детали задачи");
+  });
+});
+
+it("keeps conditional and newly added fields inside the same form as step groups change", () => {
+  const fields = ["address", "optional", "weight", "notes", "new"].map(id => ({ id }));
+  const steps = [{ title: "Адрес", fields: 1 }, { title: "Дополнительно", fields: 1 }, { title: "Груз", fields: 1 }];
+  expect(formPages(fields, fields.filter(field => field.id !== "optional"), steps)).toEqual([
+    { title: "Адрес", fields: [fields[0]] },
+    { title: "Груз", fields: fields.slice(2) },
+  ]);
+  expect(formPages(fields, fields).map(page => page.fields)).toEqual([fields.slice(0, 3), fields.slice(3)]);
 });
 
 it("keeps private drafts and calculations separate and shares only submitted requests", async () => {

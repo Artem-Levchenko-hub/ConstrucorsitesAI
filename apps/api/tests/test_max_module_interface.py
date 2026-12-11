@@ -1,4 +1,6 @@
+import hashlib
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -18,6 +20,8 @@ from yleum_api.schemas.max_module_apps import (
     SuggestModuleInterface,
     SuggestModuleTheme,
 )
+from yleum_api.schemas.max_studio import MaxProjectConfigPayload
+from yleum_api.services import max_module_interface
 from yleum_api.services.max_module_interface import (
     DESIGN_PATH,
     RENDERER_FILES,
@@ -26,6 +30,7 @@ from yleum_api.services.max_module_interface import (
     parse_design_suggestion,
     read_design,
 )
+from yleum_api.services.max_module_package import assemble_module_sources
 
 CAFE = ModuleComposition(preset="cafe", modules=["catalog", "cart", "orders", "booking"])
 
@@ -49,8 +54,10 @@ def test_module_interface_preserves_untouched_roles_and_screen_fields():
     assert result.roles["staff"] == current.roles["staff"]
     assert result.roles["customer"].home_title == "Кафе"
     assert result.roles["customer"].primary == "cart"
-    assert result.roles["customer"].screens["catalog"].model_dump() == {
-        "title": None, "description": "Сезонные блюда", "layout": "cards",
+    screen = result.roles["customer"].screens["catalog"]
+    assert screen.title is None
+    assert screen.model_dump(exclude_none=True) == {
+        "description": "Сезонные блюда", "layout": "cards",
     }
 
 
@@ -87,6 +94,63 @@ def test_module_interface_overlay_only_changes_saved_layout_for_an_older_package
     del installed["src/lib/modular/interface.ts"]
     with pytest.raises(ValueError, match="обновите установленные модули"):
         design_overlay(installed, proposed, CAFE)
+
+
+def test_visual_design_updates_only_the_renderer_and_keeps_form_actions(monkeypatch):
+    composition = ModuleComposition(preset="retail", modules=["forms", "calculator", "requests"])
+    package = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Маршрут 24"), composition,
+    ).files
+    preview = Path(__file__).resolve().parents[2] / "web/src/lib/max-module-visual"
+    for name in ("interface-visual.tsx", "interface-visual.module.css"):
+        assert package[f"src/lib/modular/{name}"] == (preview / name).read_text(encoding="utf-8")
+    legacy = package.copy()
+    old_sources = {
+        path: f"stock v1 source: {path}" for path in max_module_interface._COMPATIBLE_SOURCES
+    }
+    legacy.update(old_sources)
+    monkeypatch.setattr(max_module_interface, "_COMPATIBLE_SOURCES", {
+        path: hashlib.sha256(source.encode()).hexdigest() for path, source in old_sources.items()
+    })
+    for path in max_module_interface._VISUAL_FILES:
+        legacy.pop(path)
+    proposal = design({"customer": {
+        "home_blocks": ["artwork", "intro", "cards", "sections"],
+        "home_artwork": {
+            "background": "#15263b",
+            "shapes": [{
+                "kind": "line", "points": [[40, 95], [100, 66], [267, 32]],
+                "width": 4, "color": "#86f3bd",
+            }],
+        },
+        "home_cards": [{"section": "calculator", "title": "Рассчитать маршрут", "tone": "accent"}],
+        "screens": {"forms": {"form_steps": [
+            {"title": "Маршрут", "fields": 2}, {"title": "Детали", "fields": 1},
+        ]}},
+    }})
+    update = design_overlay(legacy, proposal, composition)
+    assert set(update) == {DESIGN_PATH, *old_sources, *max_module_interface._VISUAL_FILES}
+    assert read_design(update) == proposal
+    assert design_overlay(legacy | update, proposal, composition) == {}
+    legacy["src/app/page.tsx"] = "custom source"
+    with pytest.raises(ValueError, match="обновите редактор экранов"):
+        design_overlay(legacy, proposal, composition)
+
+
+def test_visual_design_rejects_new_routes_raw_graphics_and_non_customer_form_steps():
+    with pytest.raises(ValueError, match="доступные выбранной роли"):
+        apply_design_patch(ModuleInterfaceDesign(), design({
+            "customer": {"home_cards": [{"section": "team", "title": "Управление"}]},
+        }), CAFE)
+    forms = ModuleComposition(preset="retail", modules=["forms"])
+    with pytest.raises(ValueError, match="только в анкете"):
+        apply_design_patch(ModuleInterfaceDesign(), design({
+            "admin": {"screens": {"forms": {"form_steps": [{"title": "Шаг", "fields": 2}]}}},
+        }), forms)
+    with pytest.raises(ValidationError, match="color"):
+        design({"customer": {"home_artwork": {"background": "#15263b", "shapes": [
+            {"kind": "circle", "x": 12, "y": 12, "radius": 5, "color": "url(https://example.org/art)"},
+        ]}}})
 
 
 @pytest.mark.parametrize("template", (

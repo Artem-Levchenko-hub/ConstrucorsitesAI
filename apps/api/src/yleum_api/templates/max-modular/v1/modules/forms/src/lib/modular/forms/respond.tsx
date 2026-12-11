@@ -1,7 +1,10 @@
 "use client";
 
 import type { Draft } from "./policy";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
+import { FormDesignContext } from "@/lib/modular/form-design-context";
+import { formPages } from "@/lib/modular/interface-visual";
+import visual from "@/lib/modular/interface-visual.module.css";
 import { rubles } from "@/lib/modular/money";
 import {
   evaluateForm,
@@ -224,11 +227,13 @@ export function RespondForm({
   const heading = useRef<HTMLHeadingElement>(null);
   const latest = useRef(initial.sequence);
   const { answers } = draft;
+  const plan = useContext(FormDesignContext);
   const visible = visibleFormFields(definition.fields, (id) => answers[id]);
-  const pages = Math.max(1, Math.ceil(visible.length / 3));
+  const groups = formPages(definition.fields, visible, plan);
+  const pages = groups.length;
   const step = Math.min(draft.step, pages - 1);
   const last = step === pages - 1;
-  const page = visible.slice(step * 3, step * 3 + 3);
+  const { fields: page, title, description } = groups[step];
 
   useEffect(() => {
     if (!draft.sequence || draft.sequence === initial.sequence) return;
@@ -266,11 +271,12 @@ export function RespondForm({
     if (next !== step) requestAnimationFrame(() => heading.current?.focus());
   }
   function showErrors(problems: Record<string, string>, text: string) {
-    const index = visible.findIndex((q) => problems[q.id]);
-    if (index >= 0 && Math.floor(index / 3) !== step) update(answers, Math.floor(index / 3));
+    const group = groups.findIndex(entry => entry.fields.some(field => problems[field.id]));
+    const first = group >= 0 ? groups[group].fields.find(field => problems[field.id]) : undefined;
+    if (group >= 0 && group !== step) update(answers, group);
     setErrors(problems);
     setMessage(text);
-    if (index >= 0) requestAnimationFrame(() => document.getElementsByName(visible[index].id)[0]?.focus());
+    if (first) requestAnimationFrame(() => document.getElementsByName(first.id)[0]?.focus());
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -314,9 +320,13 @@ export function RespondForm({
   }
   return (
     <form className={styles.form} noValidate aria-busy={busy} onSubmit={submit} method="post">
-      <h3 ref={heading} tabIndex={-1}>
-        {pages > 1 ? "Шаг " + (step + 1) + " из " + pages : "Ваши ответы"}
-      </h3>
+      <header className={title ? visual.formStep : undefined}>
+        {title && pages > 1 && <small>Шаг {step + 1} из {pages}</small>}
+        <h3 ref={heading} tabIndex={-1}>
+          {title ?? (pages > 1 ? "Шаг " + (step + 1) + " из " + pages : "Ваши ответы")}
+        </h3>
+        {description && <p>{description}</p>}
+      </header>
       {pages > 1 && <progress className={ui.progress} aria-label="Заполнение анкеты" value={step + 1} max={pages} />}
       <small>
         Черновик хранится 7 дней после последнего изменения. В очередь команды попадёт только отправленная заявка.

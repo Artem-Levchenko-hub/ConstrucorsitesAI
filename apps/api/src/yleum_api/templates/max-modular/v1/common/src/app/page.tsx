@@ -8,6 +8,8 @@ import {
 import { getYleumServerAppConfig } from "@/lib/omnia/catalog-server";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { arrangeNavigation, readRoleDesign, type RoleDesign } from "@/lib/modular/interface";
+import { Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/modular/interface-visual";
+import { FormDesignProvider } from "@/lib/modular/form-design-context";
 import interfaceSource from "@/lib/modular/interface.json";
 import { activeSection, appNavigation, sectionHref, type Destination, type Section } from "@/lib/modular/navigation";
 import installed from "@/lib/modular/composition.json";
@@ -167,6 +169,23 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
       })}</div>
     </section>;
 
+  if (hasVisualHome(design)) {
+    const cards = (design.home_cards ?? []).filter(card => available.some(entry => entry.id === card.section));
+    const blocks = {
+      intro,
+      artwork: design.home_artwork && <Artwork art={design.home_artwork} />,
+      cards: cards.length > 0 && <VisualCards cards={cards}
+        render={(card, content) => <a href={sectionHref(card.section)}>{content}</a>} />,
+      sections: links,
+    };
+    return <div className={styles.homeLayout} data-home-layout={design.home_layout}>
+      {orderedHomeBlocks(design.home_blocks).map(id => blocks[id] &&
+        <div key={id} data-home-block={id}>{blocks[id]}</div>)}
+      {!customer && featured && featured !== "team" &&
+        <ModuleViews actor={actor} query={query} section={featured} />}
+    </div>;
+  }
+
   return <div className={styles.homeLayout} data-home-layout={design.home_layout}>
     {sectionsFirst && links}
     {intro}
@@ -186,7 +205,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const cafe = installed.composition.preset === "cafe";
   const design = readRoleDesign(interfaceSource, actor.role);
   // Explicit owner layouts keep their chosen landing action and section order.
-  const taskHome = cafe && !design.primary && design.home_layout !== "sections-first";
+  const taskHome = cafe && !design.primary && !hasVisualHome(design) && design.home_layout !== "sections-first";
 
   const preferred: RoleDesign["navigation"] = actor.role === "staff" ? ["orders", "booking", "catalog"]
     : actor.role === "customer" ? ["booking", "cart", "orders"] : ["orders", "booking", "catalog"];
@@ -195,7 +214,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const landing = taskHome && actor.role === "customer" ? cafeLanding(entries) : undefined;
   const salon = installed.composition.preset === "beauty";
   const direct = salon && !design.primary && !design.primary_label && !design.home_title &&
-    !design.home_description && design.home_layout !== "sections-first";
+    !design.home_description && !hasVisualHome(design) && design.home_layout !== "sections-first";
   const start = direct && actor.role !== "admin" ? entries.find(item => item.id === (actor.role === "customer" ? "catalog" : "booking")) : undefined;
   const tabs = start ? [start, ...entries.filter(item => item !== start && item.id !== "home")]
     .map(item => item.id === "catalog" ? { ...item, label: "Услуги" } : item)
@@ -235,6 +254,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
         </div> : sheet && <ModuleSheet id={sheet}
           title={screen?.title} description={screen?.description}
           label={cafe && sheet === "catalog" ? "Меню" : cafe && sheet === "booking" ? "Бронь столика" : entry?.label} />}
+        {screen?.artwork && <Artwork art={screen.artwork} />}
         {cafe && actor.role === "customer" && <CafePlace edit={false} />}
         {cafe && actor.role === "admin" && !taskHome && section === "home" && <CafePlace edit status={query.place} />}
         {section === "home" && salonOverview ? <div className={styles.homeLayout}>
@@ -251,7 +271,9 @@ export default async function ModuleAppPage({ searchParams }: Props) {
             </header> : <h1 className={styles.srOnly}>{entry?.label}</h1>}
             {section === "team" && actor.role==="admin" && query.clients!=="1" && <ClientLink />}
             {section === "team" && query.clients==="1" ? <Clients actor={actor} query={query}/> : section === "team" ? <ModuleTeam actor={actor} status={query.team} page={query.page} />
-              : <ModuleViews actor={actor} query={query} section={section} />}
+              : <FormDesignProvider steps={screen?.form_steps ?? null}>
+                <ModuleViews actor={actor} query={query} section={section} />
+              </FormDesignProvider>}
           </>}
       </main>
     </div>

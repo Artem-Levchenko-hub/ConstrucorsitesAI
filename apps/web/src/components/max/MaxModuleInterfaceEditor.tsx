@@ -11,12 +11,14 @@ import {
   type InterfaceRole, type InterfaceRoleDesign, type InterfaceSection, type ModuleInterfaceDesign, type ModuleInterfaceState,
   type ModuleProject,
 } from "@/lib/api/max-module-projects";
-import { addonModuleIds, composerRoles, moduleInterfaceBriefLimit, modules, readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
+import { addonModuleIds, compileComposition, composerRoles, moduleInterfaceBriefLimit, modules, readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { ModuleUpdateProgress, useModuleUpdate } from "./MaxModuleUpdate";
 import { DesignAllowanceStatus, DesignPrompt, MaxDesignSuggestion, useDesignSuggestion } from "./MaxDesignSuggestion";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
 import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { moduleLink } from "@/lib/max-module-navigation";
+import { Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/max-module-visual/interface-visual";
+import { MaxModulePreview } from "./MaxModulePreview";
 import styles from "./max-module-composer.module.css";
 
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Администратор" };
@@ -69,7 +71,8 @@ function InterfaceSample({ title, project, role, design }: {
     project.composition.preset === "cafe" ? "Посмотрите меню и выберите, что хочется сегодня." : undefined);
   const screens = entries.flatMap(id => {
     const screen = design?.screens?.[id];
-    return screen && (screen.title || screen.description || screen.layout) ? [{ id, screen }] : [];
+    return screen && (screen.title || screen.description || screen.layout || screen.artwork || screen.form_steps)
+      ? [{ id, screen }] : [];
   });
   const navigation = <ul className={styles.interfaceNav} aria-label="Нижнее меню">
     {[home, ...dock.slice(0, dock.length > 3 ? 2 : 3).map(id =>
@@ -77,24 +80,41 @@ function InterfaceSample({ title, project, role, design }: {
       ...(dock.length > 3 ? ["Ещё"] : [])].map((name, index) => <li key={index}>{name}</li>)}
   </ul>;
 
-  return <section className={styles.interfaceSample} aria-label={title}>
-    <h3>{title}</h3>
-    <div className={styles.interfaceCanvas} data-layout={design?.home_layout ?? "standard"}>
-      <div className={styles.interfaceIntro}>
+  const intro = <div className={styles.interfaceIntro}>
         <strong>{heading}</strong>
         {description && <p>{description}</p>}
         {!guided && primaryLabel && <span className={styles.interfaceAction}>{primaryLabel}</span>}
-      </div>
-      {design?.home_layout === "sections-first" && <ul className={styles.interfaceSections}>
-        {entries.slice(0, 4).map(id => <li key={id}>{sectionName(id, project, role)}</li>)}
-      </ul>}
+  </div>;
+  const sections = <ul className={styles.interfaceSections}>
+    {entries.slice(0, 4).map(id => <li key={id}>{sectionName(id, project, role)}</li>)}
+  </ul>;
+  const blocks = {
+    intro, sections,
+    artwork: design?.home_artwork && <Artwork art={design.home_artwork} />,
+    cards: design?.home_cards?.length ? <VisualCards cards={design.home_cards}
+      render={(_, content) => <div>{content}</div>} /> : null,
+  };
+  return <section className={styles.interfaceSample} aria-label={title}>
+    <h3>{title}</h3>
+    <div className={styles.interfaceCanvas} data-layout={design?.home_layout ?? "standard"}>
+      {hasVisualHome(design) ? orderedHomeBlocks(design?.home_blocks).map(id =>
+        blocks[id] && <div key={id}>{blocks[id]}</div>)
+        : <>{intro}{design?.home_layout === "sections-first" && sections}</>}
       {navigation}
     </div>
     {screens.length > 0 && <dl className={styles.interfaceScreens}>
       {screens.map(({id, screen}) => <div key={id}>
           <dt>{sectionName(id, project, role)}</dt>
           <dd>{screen.title}{screen.layout && <small>{screen.layout === "cards" ? "Плитка" : "Список"}</small>}
-            {screen.description && <p>{screen.description}</p>}</dd>
+            {screen.description && <p>{screen.description}</p>}
+            {screen.artwork && <Artwork art={screen.artwork} />}
+            {screen.form_steps && <ol aria-label="Шаги анкеты">
+              {screen.form_steps.map((step, index) => <li key={index}>
+                <strong>{step.title}</strong>
+                {step.description && <p>{step.description}</p>}
+              </li>)}
+            </ol>}
+          </dd>
         </div>)}
     </dl>}
   </section>;
@@ -135,6 +155,9 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
   useMaxWorkspaceDraftGuard(Boolean(proposal) && !update.blocked, busy);
   const canEdit = current.editable && !update.blocked && !update.current.isPending && !update.current.isError;
   const draft = proposal ?? (update.blocked ? current.prepared_design : undefined);
+  const customer = draft?.roles.customer;
+  const visualProposal = hasVisualHome(customer) || Object.values(customer?.screens ?? {})
+    .some(screen => screen?.artwork || screen?.form_steps);
 
   return <>
     {current.requires_module_update ? <p>
@@ -142,12 +165,19 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
         обновите установленные модули
       </Link>, чтобы открыть редактор для этого черновика.
     </p> : !current.editable && <p>Откройте черновик, чтобы подготовить новую компоновку.</p>}
+    {canEdit && current.supports_visual_design === false && <p>
+      Для графики и шагов анкеты <Link className={styles.inlineLink} href={moduleLink(project.id, "modules")}>
+        обновите установленные модули
+      </Link>.
+    </p>}
     {canEdit ? <div className={styles.projectForm}>
       <DesignPrompt label="Что изменить" value={brief} onChange={value => {
           setBrief(value);
           saveModuleInterfaceBrief(project.id, value);
         }} maxLength={moduleInterfaceBriefLimit}
-        disabled={busy} placeholder="Поставь корзину рядом с главной и покажи блюда плиткой." />
+        disabled={busy} placeholder={current.supports_visual_design
+          ? "Добавь графику на главную и разбей анкету на короткие шаги."
+          : "Поставь корзину рядом с главной и покажи блюда плиткой."} />
       <MaxDesignSuggestion editor={suggestion} brief={brief} busy={busy} label="Предложить интерфейс"
         showPrevious={!proposal} />
     </div> : <DesignAllowanceStatus editor={suggestion} />}
@@ -163,6 +193,11 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
         <InterfaceSample title="Сейчас" project={project} role={role} design={current.design.roles[role]} />
         <InterfaceSample title="Предложение" project={project} role={role} design={draft.roles[role]} />
       </div>
+      {visualProposal && <details className={styles.appearanceManual}>
+        <summary>Открыть интерактивное превью клиента</summary>
+        <MaxModulePreview preset={project.composition.preset} composition={compileComposition(project.composition)}
+          layout="draft" projectName={project.name} design={draft} />
+      </details>}
       {canEdit && <div className={styles.projectActions}>
         <Button type="button" disabled={busy} data-product-action="prepare_design" onClick={() => preparation.mutate(draft)}>
           {preparation.isPending ? "Начинаем проверку…" : "Проверить сборку"}
@@ -187,7 +222,9 @@ export function MaxModuleInterfaceEditor({ project }: { project: ModuleProject }
     <h2 id="module-interface-title" ref={heading} tabIndex={-1} className={styles.interfaceEditorHeading}>
       <Sparkles aria-hidden="true" />ИИ-фронтенд
     </h2>
-    <p>Опишите, как расположить разделы, блоки и основные действия.</p>
+    <p>{current.data?.supports_visual_design
+      ? "Опишите компоновку экранов, графику и шаги анкеты."
+      : "Опишите, как расположить разделы, блоки и основные действия."}</p>
     {current.data ? <InterfaceForm project={project} current={current.data} />
       : current.error ? <p role="alert">{describeApiError(current.error)}</p>
         : <p role="status">Загружаем настройки экранов…</p>}

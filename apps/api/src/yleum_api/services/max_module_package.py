@@ -39,6 +39,9 @@ APP_VIEW_FILES = (
     "src/app/module-app.module.css",
     "src/app/module-fonts/[file]/route.ts",
     "src/lib/modular/appearance.ts",
+    "src/lib/modular/interface-visual.tsx",
+    "src/lib/modular/interface-visual.module.css",
+    "src/lib/modular/form-design-context.tsx",
 )
 _BASE_FILES = (
     ".omnia/cell.json",

@@ -3,12 +3,33 @@ import { moduleSectionIds, type Destination } from "./navigation";
 
 const sections = ["team", ...moduleSectionIds] as const;
 const section = z.enum(sections);
-const title = z.string().trim().min(1).max(60).nullable().optional();
+const requiredTitle = z.string().trim().min(1).max(60);
+const title = requiredTitle.nullish();
 const description = z.string().trim().min(1).max(160).nullable().optional();
+const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
+const coordinate = z.number().int().min(0).max(320);
+const size = coordinate.min(1);
+const shape = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("rect"), x: coordinate, y: coordinate, width: size, height: size,
+    radius: coordinate.optional(), color: hex,
+  }).strict(),
+  z.object({ kind: z.literal("circle"), x: coordinate, y: coordinate, radius: size, color: hex }).strict(),
+  z.object({
+    kind: z.literal("line"), points: z.array(z.tuple([coordinate, coordinate])).min(2).max(16),
+    width: size.max(18), color: hex,
+  }).strict(),
+]);
+const artwork = z.object({ background: hex, shapes: z.array(shape).min(1).max(28) }).strict().nullish();
+const formStep = z.object({
+  title: requiredTitle, description, fields: z.number().int().min(1).max(16),
+}).strict();
 const screen = z.object({
   title,
   description,
   layout: z.enum(["list", "cards"]).nullable().optional(),
+  artwork,
+  form_steps: z.array(formStep).min(1).max(8).nullish(),
 }).strict();
 const role = z.object({
   navigation: z.array(section).max(sections.length).default([]),
@@ -17,6 +38,11 @@ const role = z.object({
   home_layout: z.enum(["standard", "compact", "sections-first"]).default("standard"),
   primary: section.nullable().optional(),
   primary_label: title,
+  home_blocks: z.array(z.enum(["intro", "artwork", "cards", "sections"])).max(4).nullish(),
+  home_artwork: artwork,
+  home_cards: z.array(z.object({
+    section, title: requiredTitle, description, tone: z.enum(["plain", "accent"]).optional(),
+  }).strict()).max(4).nullish(),
   screens: z.record(z.string().refine(value => section.safeParse(value).success), screen).default({}),
 }).strict();
 const design = z.object({

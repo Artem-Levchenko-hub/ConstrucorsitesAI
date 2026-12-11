@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { ComposerRole, ModuleId } from "@/lib/max-composer";
+import { formPages, type VisualFormStep } from "@/lib/max-module-visual/interface-visual";
+import visual from "@/lib/max-module-visual/interface-visual.module.css";
 import styles from "./max-module-composer.module.css";
 
 type Rental = { start: string; end: string; total: number; cancelled?: boolean };
@@ -68,9 +70,49 @@ export function useAddonDemo() {
     reserved, setReserved, daily, setDaily, enabled, setEnabled, lead, setLead, subscribed, setSubscribed, example, setExample };
 }
 
-export function AddonPreview({ id, role, demo: d, has, navigate }: {
+const previewQuestions = [
+  { id: "description", label: "Что вам нужно?" },
+  { id: "details", label: "Детали задачи" },
+  { id: "timing", label: "Удобное время" },
+  { id: "contact", label: "Как с вами связаться?" },
+];
+
+function DesignedFormExample({ steps, action, onSave }: {
+  steps: VisualFormStep[]; action: string; onSave: (answer: string) => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const groups = formPages(previewQuestions, previewQuestions, steps);
+  const step = Math.min(index, groups.length - 1);
+  const group = groups[step];
+  const last = step === groups.length - 1;
+  return <>
+    <header className={visual.formStep}>
+      {groups.length > 1 && <small>Шаг {step + 1} из {groups.length}</small>}
+      <h4>{group.title}</h4>{group.description && <p>{group.description}</p>}
+    </header>
+    {group.fields.map(field => <label key={field.id}>{field.label}
+      <textarea value={answers[field.id] ?? ""} onChange={event => {
+        const value = event.target.value;
+        setAnswers(current => ({ ...current, [field.id]: value }));
+      }} />
+    </label>)}
+    {step > 0 && <button type="button" onClick={() => setIndex(step - 1)}>Назад</button>}
+    <button type="button" className={styles.previewPrimary}
+      disabled={group.fields.some(field => !answers[field.id]?.trim())}
+      onClick={() => {
+        if (!last) { setIndex(step + 1); return; }
+        onSave(previewQuestions.map(field => answers[field.id]?.trim()).filter(Boolean).join(" · "));
+        setAnswers({});
+        setIndex(0);
+      }}>{last ? action : "Дальше"}</button>
+  </>;
+}
+
+export function AddonPreview({ id, role, demo: d, has, navigate, formSteps }: {
   id: ModuleId; role: ComposerRole; demo: ReturnType<typeof useAddonDemo>;
   has: (id: ModuleId) => boolean; navigate: (id: ModuleId) => void;
+  formSteps?: VisualFormStep[] | null;
 }) {
   const customer = role === "customer";
   const admin = role === "admin";
@@ -80,23 +122,29 @@ export function AddonPreview({ id, role, demo: d, has, navigate }: {
   const units = customer ? d.units : consultation;
   const setUnits = customer ? d.setUnits : setConsultation;
   const amount = units * d.rate;
+  const formAction = "Сохранить ответы" + (has("calculator") ? ` · ${amount} ₽` : "");
   const link = (target: ModuleId, label: string) => has(target) &&
     <button type="button" onClick={() => navigate(target)}>{label}</button>;
   function advance(entry: Response, status: Response["status"]) {
     d.setEntries(rows => rows.map(row => row.id === entry.id && row.status === entry.status ? { ...row, status } : row));
   }
+  function saveResponse(answer: string) {
+    d.setEntries(rows => [...rows, { id: rows.length + 1, answer, total: has("calculator") ? amount : undefined,
+      status: "Черновик" }]);
+    d.setAnswer("");
+    d.setExample("");
+  }
   function content() {
     switch (id) {
       case "forms":
         return customer ? <>
-          <label>Что вам нужно?<textarea value={d.answer} placeholder="Опишите задачу"
+          {formSteps?.length ? <DesignedFormExample steps={formSteps} action={formAction} onSave={saveResponse} /> : <>
+            <label>Что вам нужно?<textarea value={d.answer} placeholder="Опишите задачу"
             onChange={e => d.setAnswer(e.target.value)} /></label>
+            <button type="button" className={styles.previewPrimary} disabled={!d.answer.trim()}
+              onClick={() => saveResponse(d.answer.trim())}>{formAction}</button>
+          </>}
           {link("calculator", "Рассчитать стоимость")}
-          <button type="button" className={styles.previewPrimary} disabled={!d.answer.trim()} onClick={() => {
-            d.setEntries(rows => [...rows, { id: rows.length + 1, answer: d.answer.trim(),
-              total: has("calculator") ? amount : undefined, status: "Черновик" }]);
-            d.setAnswer(""); d.setExample("");
-          }}>Сохранить ответы{has("calculator") && ` · ${amount} ₽`}</button>
           {latest && <><p role="status">Анкета №{latest.id} сохранена в примере.</p>
             {link("requests", "Перейти к заявке")}{link("documents", "Открыть документ")}{link("ai_tasks", "Задача по анкете")}</>}
         </> : <>

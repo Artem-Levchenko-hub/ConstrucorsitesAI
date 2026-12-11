@@ -260,12 +260,63 @@ InterfaceTitle = Annotated[
 InterfaceText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)
 ]
+HomeBlock = Literal["intro", "artwork", "cards", "sections"]
+ArtCoordinate = Annotated[int, Field(strict=True, ge=0, le=320)]
+ArtSize = Annotated[int, Field(strict=True, ge=1, le=320)]
+
+
+class ArtRectangle(StrictInput):
+    kind: Literal["rect"]
+    x: ArtCoordinate
+    y: ArtCoordinate
+    width: ArtSize
+    height: ArtSize
+    radius: ArtCoordinate = 0
+    color: Color
+
+
+class ArtCircle(StrictInput):
+    kind: Literal["circle"]
+    x: ArtCoordinate
+    y: ArtCoordinate
+    radius: ArtSize
+    color: Color
+
+
+class ArtLine(StrictInput):
+    kind: Literal["line"]
+    points: list[tuple[ArtCoordinate, ArtCoordinate]] = Field(min_length=2, max_length=16)
+    width: Annotated[int, Field(strict=True, ge=1, le=18)]
+    color: Color
+
+
+ArtShape = Annotated[ArtRectangle | ArtCircle | ArtLine, Field(discriminator="kind")]
+
+
+class InterfaceArtwork(StrictInput):
+    background: Color
+    shapes: list[ArtShape] = Field(min_length=1, max_length=28)
+
+
+class InterfaceCard(StrictInput):
+    section: InterfaceSection
+    title: InterfaceTitle
+    description: InterfaceText | None = None
+    tone: Literal["plain", "accent"] = "plain"
+
+
+class InterfaceFormStep(StrictInput):
+    title: InterfaceTitle
+    description: InterfaceText | None = None
+    fields: Annotated[int, Field(strict=True, ge=1, le=16)]
 
 
 class ModuleScreenDesign(StrictInput):
     title: InterfaceTitle | None = None
     description: InterfaceText | None = None
     layout: Literal["list", "cards"] | None = None
+    artwork: InterfaceArtwork | None = None
+    form_steps: list[InterfaceFormStep] | None = Field(default=None, min_length=1, max_length=8)
 
 
 class ModuleRoleDesign(StrictInput):
@@ -277,6 +328,9 @@ class ModuleRoleDesign(StrictInput):
     home_layout: Literal["standard", "compact", "sections-first"] = "standard"
     primary: InterfaceSection | None = None
     primary_label: InterfaceTitle | None = None
+    home_blocks: list[HomeBlock] | None = Field(default=None, max_length=4)
+    home_artwork: InterfaceArtwork | None = None
+    home_cards: list[InterfaceCard] | None = Field(default=None, max_length=4)
     screens: dict[InterfaceSection, ModuleScreenDesign] = Field(default_factory=dict)
 
     @field_validator("navigation")
@@ -284,6 +338,13 @@ class ModuleRoleDesign(StrictInput):
     def unique_navigation(cls, value: list[InterfaceSection]) -> list[InterfaceSection]:
         if len(set(value)) != len(value):
             raise ValueError("Разделы в навигации не должны повторяться")
+        return value
+
+    @field_validator("home_blocks")
+    @classmethod
+    def unique_home_blocks(cls, value: list[HomeBlock] | None) -> list[HomeBlock] | None:
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("Блоки главного экрана не должны повторяться")
         return value
 
 
@@ -296,6 +357,7 @@ class ModuleInterfaceState(StrictInput):
     design: ModuleInterfaceDesign
     editable: bool
     requires_module_update: bool = False
+    supports_visual_design: bool = False
     prepared_design: ModuleInterfaceDesign | None = None
 
 
