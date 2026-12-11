@@ -1241,6 +1241,7 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   main.flowGround { overflow: auto; }
   .workspace.flow { height: auto; min-height: 100%; }
   .flowStage { min-height: 430px; }
+  .flowStage[data-step="app"] { flex: none; block-size: 430px; }
   .flow .frameStage { height: 410px; }
 }
 
@@ -1269,27 +1270,16 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   .deviceSlot .phoneStatus { font-size: .78rem; }
 }
 @media (min-width: 880px) and (min-height: 541px) {
-  .workspace.flow:has(.preview[data-preview-layout="project"]) {
+  .flow .preview[data-preview-layout="project"]:not(:fullscreen) {
     display: grid;
     grid-template-columns: 190px minmax(0, 1fr);
-    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr);
     column-gap: 14px;
-  }
-  .workspace.flow:has(.preview[data-preview-layout="project"]) > :is(.flowHead, .warning) { grid-column: 1 / -1; }
-  .flowStage:has(.preview[data-preview-layout="project"]) { display: contents; }
-  .flowStage:has(.preview[data-preview-layout="project"]) > .sections {
-    grid-area: 3 / 1; z-index: 1; flex-direction: column; align-items: stretch;
-  }
-  .flowStage:has(.preview[data-preview-layout="project"]) > .flowBody,
-  .flow .preview[data-preview-layout="project"]:not(:fullscreen) {
-    grid-area: 3 / 1 / 6 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; container-type: normal;
-    padding: 0; border: 0; background: transparent;
-  }
-  .flow .preview[data-preview-layout="project"]:not(:fullscreen) {
-    grid-area: 1 / 1 / -1 / -1;
+    border: 0;
+    background: transparent;
   }
   .flow .preview[data-preview-layout="project"]:not(:fullscreen) .previewHeader {
-    grid-area: 2 / 1; flex-direction: column; align-items: stretch; justify-content: start;
+    grid-column: 1; flex-direction: column; align-items: stretch; justify-content: start;
     overflow: auto; padding: 10px 5px; gap: 10px; border-top: 1px solid var(--composer-line);
   }
   .flow .preview[data-preview-layout="project"]:not(:fullscreen) .sceneOptions {
@@ -1301,10 +1291,7 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   }
   .flow .preview:not(:fullscreen) .expandPhones span { display: inline; }
   .flow .preview[data-preview-layout="project"]:not(:fullscreen) .canvas {
-    grid-area: 1 / 2 / -1 / -1; border-radius: 16px;
-  }
-  .flowStage:has(.preview[data-preview-layout="project"]) + .flowFooter {
-    grid-area: 5 / 1; z-index: 1; flex-direction: column; align-items: stretch; padding: 10px 0;
+    grid-column: 2; border-radius: 16px;
   }
 }
 @media (max-width: 700px) {
