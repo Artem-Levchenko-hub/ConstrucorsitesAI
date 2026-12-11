@@ -1053,6 +1053,22 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .preview .miniApp[data-sheet] { background: var(--preview-surface, #f6f6ef); --preview-brand: var(--preview-accent, #20362e); }
 .preview .miniApp[data-sheet] .appBody { grid-template-columns: minmax(0,1fr); padding: 14px 12px 22px; gap: 12px; }
 .preview .miniApp[data-sheet] .appBody > header { margin-bottom: 4px; }
+.preview .miniApp[data-sheet] .appBody > header > span:has(> svg) {
+  position: relative;
+  border-radius: var(--preview-radius, 14px);
+}
+/* The shared sheet sets its preset swatch inline. Tint it only inside the preview. */
+.preview .miniApp[data-sheet] .appBody > header > span:has(> svg)::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--sheet-art-background, transparent);
+  content: "";
+}
+.preview .miniApp[data-sheet] .appBody > header > span > svg {
+  position: relative;
+  color: var(--sheet-art-color, inherit);
+}
 .preview .miniApp[data-role] .demoList { gap: 12px; }
 .preview .miniApp[data-role] .demoList > li {
   padding: 16px; border: 1px solid var(--preview-line, #dcded4); border-radius: var(--preview-radius, 16px);
