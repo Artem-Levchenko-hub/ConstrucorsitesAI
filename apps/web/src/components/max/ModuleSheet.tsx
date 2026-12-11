@@ -41,7 +41,9 @@ export function SheetIcon({ id }: { id: string }) {
 
 export function SheetTile({ id }: { id: string }) {
   const sheet = Object.hasOwn(addonTiles, id) ? addonTiles[id as keyof typeof addonTiles] : moduleSheet(id);
-  return <span className={styles.tile} style={{ color: sheet.ink, background: sheet.tint }}>
+  return <span className={styles.tile} style={{
+    color: `var(--sheet-art-color, ${sheet.ink})`, background: `var(--sheet-art-background, ${sheet.tint})`,
+  }}>
     {"icon" in sheet ? <sheet.icon aria-hidden="true" strokeWidth={1.6} /> : <SheetIcon id={id} />}
   </span>;
 }

@@ -273,6 +273,25 @@ function AddonRoles() {
     </section>)}</>;
 }
 
+it("keeps the proposed theme on the home screen and the form opened from it", async () => {
+  const plan = compileComposition({ preset: "retail", modules: ["forms", "requests"], integrations: [] });
+  await preview(<MaxModulePreview preset="retail" composition={plan} layout="draft" appearanceStage
+    theme={{ accent: "#6b21a8", surface: "#f5e8fa", radius: 20, font: "serif", legacy: "both" }}
+    design={{ roles: { customer: { primary: "forms", primary_label: "Отправить заявку" } } }} />,
+  async ({ customer, host }) => {
+    const panel = host.querySelector<HTMLElement>('[data-appearance-preview="true"]')!;
+    expect(panel.style.getPropertyValue("--preview-paper")).toBe("#f5e8fa");
+    expect(panel.style.getPropertyValue("--preview-radius")).toBe("20px");
+    expect(panel.style.getPropertyValue("--preview-heading-font")).toBe("Georgia, serif");
+    expect(panel.style.getPropertyValue("--sheet-art-background")).toBe("var(--preview-accent)");
+    await press(customer, "Отправить заявку");
+    const form = panel.querySelector('[data-sheet="forms"]');
+    expect(form?.querySelector("header span:has(svg)")).toBeTruthy();
+    expect(form?.querySelector("textarea")).toBeTruthy();
+    expect(form?.textContent).toContain("Сохранить ответы");
+  });
+});
+
 it("keeps private drafts and calculations separate and shares only submitted requests", async () => {
   await preview(<AddonRoles />, async ({ customer, staff, admin }) => {
     const input = customer.querySelector("textarea")!;

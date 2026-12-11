@@ -113,6 +113,7 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
     </div>
     <DesignPrompt label="Пожелания к оформлению" value={brief} onChange={setBrief} maxLength={600}
       placeholder="Сдержанная палитра, тёмно-зелёные кнопки, мягкие углы" />
+    <p>ИИ меняет цвета, скругление и шрифт заголовков. Откройте нужный экран в превью, чтобы увидеть изменения.</p>
     <MaxDesignSuggestion editor={editor} brief={brief} busy={pending} label="Предложить стиль с ИИ" showPrevious={!draft} />
   </fieldset>;
 

@@ -12,7 +12,7 @@
   width: 44px;
   min-height: 44px;
   align-self: start;
-  border-radius: 14px;
+  border-radius: var(--preview-radius, 14px);
 }
 .banner.banner > span svg { width: 32px; height: 32px; }
 .banner.banner > span svg:not([viewBox="0 0 128 106"]) { width: 23px; height: 23px; }

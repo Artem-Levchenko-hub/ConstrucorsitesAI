@@ -337,7 +337,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
 .preview[data-appearance-preview="true"] .previewPhone { --phone-case: #202630; aspect-ratio: 1 / 2.04; }
 .appearancePreviewBadge { display: inline-flex; align-items: center; gap: 5px; font-size: .75rem; color: #295148; }
 .appearancePreviewBadge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #2b815f; }
-.previewIntro { padding: 14px 12px; border-radius: 12px; background: var(--preview-tonal); }
+.previewIntro { padding: 14px 12px; border-radius: var(--preview-radius, 12px); background: var(--preview-tonal); color: var(--preview-on-tonal, inherit); }
 .previewHeader { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; padding: 16px; }
 .previewHeader p { color: var(--composer-muted); font-size: .85rem; line-height: 1.5; }
 .sceneOptions { display: flex; flex-wrap: wrap; gap: 3px; }
@@ -615,7 +615,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
   cursor: pointer;
 }
 .moreSections button:hover { color: var(--preview-brand); }
-.moreSections svg { width: 100%; color: var(--preview-brand); }
+.moreSections svg { width: 100%; color: var(--preview-accent, var(--preview-brand)); }
 .timeOptions button {
   min-height: 44px;
   padding: 4px 8px;
@@ -1055,9 +1055,10 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .preview .miniApp[data-sheet] .appBody > header { margin-bottom: 4px; }
 .preview .miniApp[data-role] .demoList { gap: 12px; }
 .preview .miniApp[data-role] .demoList > li {
-  padding: 16px; border: 1px solid #dcded4; border-radius: 16px; background: white; color: #20362e;
+  padding: 16px; border: 1px solid var(--preview-line, #dcded4); border-radius: var(--preview-radius, 16px);
+  background: var(--preview-paper, white); color: var(--preview-ink, #20362e);
 }
-.preview .miniApp[data-sheet] .demoList > li { border-radius: 22px; }
+.preview .miniApp[data-sheet] .demoList > li { border-radius: var(--preview-radius, 22px); }
 .preview .miniApp[data-sheet] .catalogDemoList > li {
   display: grid; grid-template-columns: minmax(0,1fr) min(34%,72px); align-items: start; gap: 12px;
 }
@@ -1068,7 +1069,7 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
   grid-column: 1/-1; display: flex; flex-direction: row; align-items: center; justify-content: space-between;
   flex-wrap: wrap; border-top: 1px solid #eaeae4; padding-top: 10px;
 }
-.preview .miniApp[data-sheet] .previewPrimary { border-radius: 999px; }
+.preview .miniApp[data-sheet] .previewPrimary { border-radius: var(--preview-radius, 999px); }
 .preview .miniApp[data-sheet="payments"] .demoList > li { border-inline-start: 4px solid #254a76; }
 .preview .miniApp[data-sheet="analytics"] dl > div:first-child { background: #f1ead7; color: #604822; }
 .preview .miniApp[data-sheet="catalog"] .demoSetting, .slotList {
@@ -1109,7 +1110,7 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
   color: var(--preview-on-banner);
 }
 .preview[data-preview-palette] .miniApp :is(.previewIntro p, .cafeFeature span) { color: inherit; }
-.preview[data-preview-palette] .miniApp :is(.demoList > li, .demoSetting, .slotList, .slotList button, .previewChat, .previewChat textarea) {
+.preview[data-preview-palette] .miniApp :is(.demoSetting, .slotList, .slotList button, .previewChat, .previewChat textarea) {
   border-color: var(--preview-line);
   background: var(--preview-paper);
   color: var(--preview-ink);
@@ -1269,10 +1270,18 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
 .preview .miniApp[data-role] .catalogDemoList > li:not(:has(> img, > svg)) { display: grid; grid-template-columns: minmax(0, 1fr); }
 .preview .miniApp[data-role] .catalogDemoList .demoActions { grid-column: 1/-1; grid-row: 2; display: flex; flex-flow: row wrap; gap: 8px; justify-content: space-between; }
 .serviceChoices, .addonDemo, .addonDemo label, .addonDemo article { display: grid; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
-.addonDemo article { padding-block: 12px; border-top: 1px solid var(--composer-line); }
-.miniApp .serviceChoices button, .miniApp .addonDemo :is(button,input,textarea) {
-  width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--composer-line); border-radius: 12px;
+.addonDemo article { padding-block: 12px; border-top: 1px solid var(--preview-line, var(--composer-line)); }
+.miniApp .serviceChoices button, .miniApp .addonDemo :where(button, textarea, input:not([type="checkbox"])) {
+  width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--preview-line, var(--composer-line)); border-radius: var(--preview-radius, 12px);
 }
+.addonDemo :is(button:not(.previewPrimary), textarea, input:not([type="checkbox"])) {
+  background: var(--preview-paper, var(--composer-paper)); color: var(--preview-ink, inherit);
+}
+.addonDemo .previewPrimary { border-color: transparent; }
+.addonDemo textarea { min-height: 76px; }
+.addonDemo input[type="checkbox"] { inline-size: 20px; block-size: 20px; accent-color: var(--preview-accent, var(--composer-accent)); }
+.addonDemo :is(button, textarea, input):focus-visible { outline: 2px solid var(--preview-accent, var(--composer-accent)); }
 .miniApp .serviceChoices button { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; text-align: left; }
 .miniApp :is(.serviceChoices,.addonDemo) button[aria-pressed="true"] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
 .frameStage { position: relative; }

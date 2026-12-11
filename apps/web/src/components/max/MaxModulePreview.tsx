@@ -73,33 +73,24 @@ type Props = {
   catalogHref?: string;
 };
 
-function legacyPreviewColors({ accent, surface }: ModuleCustomColors) {
-  return {
-    "--preview-accent": accent,
-    "--preview-on-accent": "#fff",
-    "--preview-surface": surface,
-  };
-}
-
-function legacyPreviewTheme(theme?: ModuleTheme) {
-  if (!theme) return undefined;
-  const legacy = legacyThemeAxes(theme);
-  const font = { system: "system-ui, sans-serif", sans: "Arial, sans-serif", serif: "Georgia, serif" }[theme.font];
-  return {
-    "--preview-radius": `${theme.radius}px`,
-    ...(legacy.colors && legacyPreviewColors(theme)),
-    ...(legacy.font && {
-      "--preview-heading-font": font,
-      "--sheet-font": font,
-    }),
-  };
-}
+const previewFonts = { system: "system-ui, sans-serif", sans: "Arial, sans-serif", serif: "Georgia, serif" };
 
 function previewTheme(theme?: ModuleTheme, palette?: ModulePalette, typography?: ModuleTypography, custom?: ModuleCustomColors | null): CSSProperties {
+  const legacy = theme && legacyThemeAxes(theme);
+  const legacyColors = custom ?? (legacy?.colors ? theme : undefined);
+  const font = theme && legacy?.font ? previewFonts[theme.font] : undefined;
   const colors = palette?.tokens;
   return {
-    ...legacyPreviewTheme(theme),
-    ...(custom && legacyPreviewColors(custom)),
+    ...(theme && { "--preview-radius": `${theme.radius}px` }),
+    ...(font && { "--preview-heading-font": font, "--sheet-font": font }),
+    ...(legacyColors && {
+      "--preview-accent": legacyColors.accent,
+      "--preview-on-accent": "#fff",
+      "--preview-surface": legacyColors.surface,
+      "--preview-paper": legacyColors.surface,
+      "--preview-tonal": "color-mix(in srgb, var(--preview-accent) 14%, var(--preview-surface))",
+      "--preview-on-tonal": "#17201d",
+    }),
     ...(colors && {
       "--preview-accent": colors.primary,
       "--preview-on-accent": colors.on_primary,
@@ -114,6 +105,10 @@ function previewTheme(theme?: ModuleTheme, palette?: ModulePalette, typography?:
       "--preview-on-banner": colors.on_banner,
       "--preview-tonal": colors.selection,
       "--preview-on-tonal": colors.on_selection,
+    }),
+    ...((colors || legacyColors) && {
+      "--sheet-art-background": "var(--preview-accent)",
+      "--sheet-art-color": "var(--preview-on-accent)",
     }),
     ...(typography && {
       "--preview-heading-font": typography.heading_stack,
