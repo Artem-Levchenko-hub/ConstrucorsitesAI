@@ -10,8 +10,15 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from tests.account_fixture import register_verified_account
+from yleum_api.core.config import get_settings
 from yleum_api.core.errors import ApiError
-from yleum_api.models.billing import BUSINESS_PLAN_V3_ID, FREE_PLAN_ID, PRO_PLAN_V1_ID, Subscription
+from yleum_api.models.billing import (
+    BUSINESS_PLAN_V3_ID,
+    FREE_PLAN_ID,
+    PRO_PLAN_V1_ID,
+    BillingPlan,
+    Subscription,
+)
 from yleum_api.models.module_design_edit import ModuleDesignEdit as Edit
 from yleum_api.models.module_design_edit import ModuleDesignResult
 from yleum_api.models.project import Project
@@ -171,3 +178,56 @@ async def test_unverified_free_cannot_reserve_and_plans_match_public_api(client,
         ("pro", 10, "subscription"),
         ("business", 50, "subscription"),
     ]
+
+
+async def test_internal_qa_design_edit_requires_configured_account(client, db_session, monkeypatch):
+    owner, project = await seed(client, db_session)
+    user = await db_session.get(User, owner)
+    user.role = "admin"
+    sub = await db_session.scalar(select(Subscription).where(Subscription.user_id == owner))
+    qa = BillingPlan(
+        id=uuid4(), code="qa_internal", version=1, name="Internal QA", price_rub=0,
+        billing_interval="month", included_credit_rub=0,
+        entitlements={"qa_unlimited_generations": True}, sort_order=999, is_active=False,
+    )
+    db_session.add(qa)
+    await db_session.flush()
+    sub.plan_id = qa.id
+    sub.current_period_start = sub.current_period_end = None
+    await db_session.commit()
+
+    get_settings.cache_clear()
+    with monkeypatch.context() as config:
+        try:
+            config.setenv("MODULE_DESIGN_QA_ACCOUNT_ID", str(uuid4()))
+            assert (await quota.allowance_view(db_session, owner)).limit == 0
+
+            config.setenv("MODULE_DESIGN_QA_ACCOUNT_ID", str(sub.billing_account_id))
+            get_settings.cache_clear()
+            response = await client.get("/api/billing/design-allowance")
+            assert response.status_code == 200
+            assert response.json()["remaining"] == 1
+
+            sub.status = "paused"
+            await db_session.commit()
+            assert (await quota.allowance_view(db_session, owner)).limit == 0
+            sub.status = "active"
+            await db_session.commit()
+
+            key = uuid4()
+            token = await quota.reserve(db_session, owner, project, key, _FP)
+            assert isinstance(token, UUID)
+            await quota.release(db_session, token)
+            assert (await quota.allowance_view(db_session, owner)).remaining == 1
+            token = await quota.reserve(db_session, owner, project, key, _FP)
+            assert isinstance(token, UUID)
+            await quota.finish(db_session, token, '{"qa":true}')
+            await db_session.commit()
+
+            after = await quota.allowance_view(db_session, owner)
+            assert (after.limit, after.used, after.remaining) == (1, 1, 0)
+            with pytest.raises(ApiError) as exhausted:
+                await quota.reserve(db_session, owner, project, uuid4(), _FP)
+            assert exhausted.value.code == "design_allowance_exhausted"
+        finally:
+            get_settings.cache_clear()

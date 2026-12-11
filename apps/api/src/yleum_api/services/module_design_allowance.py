@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yleum_api.core.config import get_settings
 from yleum_api.core.errors import ApiError
 from yleum_api.models.billing import BillingAccount
 from yleum_api.models.module_design_edit import ModuleDesignEdit as Edit
@@ -19,7 +20,11 @@ from yleum_api.models.module_design_edit import ModuleDesignResult
 from yleum_api.models.project import Project
 from yleum_api.models.user import User
 from yleum_api.schemas.billing import DesignAllowancePublic, DesignEditTerms, design_edit_terms
-from yleum_api.services.entitlements import PlanContext, load_plan_context
+from yleum_api.services.entitlements import (
+    PlanContext,
+    has_qa_unlimited_generations,
+    load_plan_context,
+)
 from yleum_api.services.registration_verification import require_registration_verification
 
 # Allows two 250s attempts and the intervening validation. A dead worker cannot
@@ -35,8 +40,17 @@ class _Period:
     resets_at: datetime | None
 
 
-def _period(ctx: PlanContext, now: datetime) -> _Period:
+async def _period(
+    session: AsyncSession, ctx: PlanContext, owner_id: UUID, now: datetime,
+) -> _Period:
     code = ctx.plan.code if ctx.plan else "none"
+    if ctx.account and str(ctx.account.id) == get_settings().module_design_qa_account_id:
+        owner = await session.get(User, owner_id)
+        if owner is not None and has_qa_unlimited_generations(owner, ctx, now=now):
+            return _Period(
+                code, DesignEditTerms(limit=1, period="lifetime"), "qa:design:lifetime", None,
+            )
+
     terms = design_edit_terms(code)
     sub = ctx.subscription
     if sub and sub.status == "active":
@@ -84,7 +98,8 @@ async def _view(
 async def allowance_view(session: AsyncSession, owner_id: UUID) -> DesignAllowancePublic:
     ctx = await load_plan_context(session, owner_id)
     now = datetime.now(UTC)
-    return await _view(session, ctx.account.id if ctx.account else None, _period(ctx, now), now)
+    period = await _period(session, ctx, owner_id, now)
+    return await _view(session, ctx.account.id if ctx.account else None, period, now)
 
 
 async def reserve(
@@ -128,7 +143,7 @@ async def reserve(
         if prior.state == "reserved" and prior.expires_at is not None and prior.expires_at > now:
             raise ApiError("design_request_in_progress", "Эта правка уже готовится", 409)
     ctx = await load_plan_context(session, owner_id)
-    period = _period(ctx, now)
+    period = await _period(session, ctx, owner_id, now)
     allowance = await _view(session, account_id, period, now)
     if allowance.remaining == 0:
         raise ApiError(
