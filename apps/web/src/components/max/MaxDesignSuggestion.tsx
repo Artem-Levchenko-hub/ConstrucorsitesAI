@@ -2,14 +2,34 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/client";
 import { designAllowanceQuery } from "@/lib/api/design-allowance";
 import { describeApiError } from "@/lib/api/errors";
+import { getModuleDesignProgress, type ModuleDesignStage } from "@/lib/api/max-module-projects";
 import styles from "./max-module-composer.module.css";
 
 type Request = { id: string; brief: string; delivered: boolean };
+
+const workingStageText: Partial<Record<ModuleDesignStage, string>> = {
+  accepted: "Сервер принял запрос.",
+  generating: "Модель изучает пожелания и готовит дизайн…",
+  checking: "Проверяем, можно ли применить предложенный дизайн…",
+  retrying: "Уточняем запрос. Модель готовит исправленный вариант…",
+};
+
+export function DesignPrompt({ label, value, onChange, maxLength, disabled, placeholder }: {
+  label: string; value: string; onChange: (value: string) => void;
+  maxLength: number; disabled?: boolean; placeholder: string;
+}) {
+  return <label>{label}
+    <span className={styles.designPrompt} data-value={value}>
+      <textarea rows={2} value={value} maxLength={maxLength} disabled={disabled}
+        placeholder={placeholder} onChange={event => onChange(event.target.value)} />
+    </span>
+  </label>;
+}
 
 function readRequest(key: string): Request | null {
   try {
@@ -32,7 +52,8 @@ function outcomeUnknown(error: unknown) {
 }
 
 export function useDesignSuggestion<T>(
-  scope: string, send: (text: string, requestId: string) => Promise<T>, onResult: (value: T) => void,
+  scope: string, projectId: string,
+  send: (text: string, requestId: string) => Promise<T>, onResult: (value: T) => void,
 ) {
   const key = `yleum:design-request:${scope}`;
   const [delivered, setDelivered] = useState(() => readRequest(key));
@@ -81,6 +102,22 @@ export function useDesignSuggestion<T>(
     },
     retry: false,
   });
+  const activeId = pendingIntent?.id;
+  const progress = useQuery({
+    queryKey: ["max-design-progress", projectId, activeId],
+    queryFn: activeId ? ({ signal }) => getModuleDesignProgress(projectId, activeId, signal) : skipToken,
+    retry: false,
+    gcTime: 0,
+    refetchInterval(query) {
+      const stage = query.state.data?.stage;
+      return request.isPending || (stage && workingStageText[stage]) ? 2500 : false;
+    },
+  });
+  const stage = progress.data?.stage;
+  const activity = (stage && workingStageText[stage]) ||
+    (request.isPending ? (request.variables?.delivered ? "Открываем сохранённое предложение…" :
+      "Отправляем пожелания к дизайну…") :
+      stage === "ready" ? "Предложение готово. Повторите запрос, чтобы открыть его." : undefined);
   const previous = pendingIntent ?? delivered;
   function submit(brief: string, replay: boolean) {
     if (running.current || request.isPending || (!replay && (!canStart || brief.trim().length < 3))) return;
@@ -90,7 +127,7 @@ export function useDesignSuggestion<T>(
     if (!intent.delivered) rememberPending(intent);
     request.mutate(intent);
   }
-  return { allowance, canStart, previous, submit, pending: request.isPending, error: request.error };
+  return { allowance, canStart, previous, submit, pending: request.isPending, error: request.error, activity };
 }
 
 const resetDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" });
@@ -130,6 +167,7 @@ export function MaxDesignSuggestion({ editor, brief, busy, label, showPrevious =
   const retrySame = Boolean(uncertain && brief.trim() === previous.brief);
   return <div className={styles.designAllowance}>
     <DesignAllowanceStatus editor={editor} id={hint} />
+    {editor.activity && <p className={styles.designProgress} role="status">{editor.activity}</p>}
     <div className={styles.projectActions}>
       <Button type="button" aria-describedby={hint}
         disabled={pending || brief.trim().length < 3 || (!editor.canStart && !retrySame)}

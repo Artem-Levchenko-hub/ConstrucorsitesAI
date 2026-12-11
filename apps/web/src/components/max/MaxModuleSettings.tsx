@@ -12,7 +12,7 @@ import {
   type AssistantProfile, type AssistantSettings, type ModuleAppearanceCatalog, type ModuleTheme, type ModuleThemeState,
 } from "@/lib/api/max-module-projects";
 import { MaxModuleAppearanceLayout, MaxModuleAppearancePicker, useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
-import { MaxDesignSuggestion, useDesignSuggestion } from "./MaxDesignSuggestion";
+import { DesignPrompt, MaxDesignSuggestion, useDesignSuggestion } from "./MaxDesignSuggestion";
 import { moduleLink } from "@/lib/max-module-navigation";
 import styles from "./max-module-composer.module.css";
 
@@ -57,7 +57,7 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
     (savedTheme.legacy !== undefined && savedTheme.legacy !== "both"));
   const locked = savedPresetStyle && (catalogStatus === "unavailable" || catalogStatus === "needs_update");
   const catalog = useModuleAppearanceCatalog(supported || hasSelection);
-  const editor = useDesignSuggestion(`theme:${id}`, (text, requestId) => suggestModuleTheme(id, text, requestId),
+  const editor = useDesignSuggestion(`theme:${id}`, id, (text, requestId) => suggestModuleTheme(id, text, requestId),
     suggestion => {
       change({ ...suggestion, palette_id: null, typography_id: null, legacy: "both" });
       setStatus("Предложение готово. Сохраните его, чтобы применить.");
@@ -111,7 +111,8 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
         { value: "serif", label: "С засечками", style: { fontFamily: "serif" } },
       ]} onChange={font => changeManual("font", { font })} />
     </div>
-    <label>Пожелания к оформлению<textarea value={brief} onChange={event => setBrief(event.target.value)} maxLength={600} placeholder="Сдержанная палитра, тёмно-зелёные кнопки, мягкие углы" /></label>
+    <DesignPrompt label="Пожелания к оформлению" value={brief} onChange={setBrief} maxLength={600}
+      placeholder="Сдержанная палитра, тёмно-зелёные кнопки, мягкие углы" />
     <MaxDesignSuggestion editor={editor} brief={brief} busy={pending} label="Предложить стиль с ИИ" showPrevious={!draft} />
   </fieldset>;
 

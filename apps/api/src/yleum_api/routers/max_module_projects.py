@@ -39,6 +39,8 @@ from yleum_api.schemas.max_module_apps import (
     ModuleCatalogPage,
     ModuleCatalogStatus,
     ModuleComposition,
+    ModuleDesignProgress,
+    ModuleDesignWorkStage,
     ModuleInstallBinding,
     ModuleInstallState,
     ModuleInterfaceDesign,
@@ -183,18 +185,20 @@ async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
     if isinstance(reservation, str):
         return parse_cached(reservation)
 
-    async def propose(instructions: str) -> Suggestion:
+    async def propose(instructions: str, stage: ModuleDesignWorkStage) -> Suggestion:
+        await module_design_allowance.record_progress(reservation, stage)
         answer = await _request_gateway_ai(
             owner_id=owner, project_id=project_id, system_prompt=instructions,
             user_message=request.brief, model=_DESIGN_MODEL, max_tokens=_DESIGN_MAX_TOKENS,
             timeout_seconds=_DESIGN_GATEWAY_TIMEOUT_SECONDS, require_complete=True,
             included_module_edit=True,
         )
+        await module_design_allowance.record_progress(reservation, "checking")
         return parse(answer.answer)
 
     try:
         try:
-            result = await propose(prompt)
+            result = await propose(prompt, "generating")
         except (ValueError, ApiError) as exc:
             if isinstance(exc, ApiError) and exc.code not in (
                 "integration_response_invalid", "validation_failed",
@@ -207,7 +211,7 @@ async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
                 reason=exc.code if isinstance(exc, ApiError) else type(exc).__name__,
             )
             # A correction is part of the original proposal and shares its unit.
-            result = await propose(f"{prompt}\n\n{recovery_instructions}")
+            result = await propose(f"{prompt}\n\n{recovery_instructions}", "retrying")
         await confirm_applicable()
     except Exception as exc:
         await session.rollback()
@@ -221,6 +225,17 @@ async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
     await module_design_allowance.finish(session, reservation, result.model_dump_json())
     await session.commit()
     return result
+
+
+@router.get("/{project_id}/design-progress/{request_id}", response_model=ModuleDesignProgress)
+async def get_module_design_progress(
+    project_id: UUID, request_id: UUID, response: Response,
+    session: SessionDep, current_user: CurrentUserDep,
+) -> ModuleDesignProgress:
+    response.headers["Cache-Control"] = "no-store"
+    return await module_design_allowance.progress_view(
+        session, current_user.id, project_id, request_id,
+    )
 
 
 def _preset_theme(record: MaxModuleProject) -> ModuleTheme:

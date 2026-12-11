@@ -5,21 +5,26 @@ no DB lock is held during the provider call. Cached suggestions belong to the
 project, while lifetime consumption belongs to the account.
 """
 
+import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import cast, get_args
 from uuid import UUID, uuid4
 
+from redis.exceptions import RedisError
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yleum_api.core.config import get_settings
 from yleum_api.core.errors import ApiError
+from yleum_api.core.redis import get_redis
 from yleum_api.models.billing import BillingAccount
 from yleum_api.models.module_design_edit import ModuleDesignEdit as Edit
 from yleum_api.models.module_design_edit import ModuleDesignResult
 from yleum_api.models.project import Project
 from yleum_api.models.user import User
 from yleum_api.schemas.billing import DesignAllowancePublic, DesignEditTerms, design_edit_terms
+from yleum_api.schemas.max_module_apps import ModuleDesignProgress, ModuleDesignWorkStage
 from yleum_api.services.entitlements import (
     PlanContext,
     has_qa_unlimited_generations,
@@ -30,6 +35,7 @@ from yleum_api.services.registration_verification import require_registration_ve
 # Allows two 250s attempts and the intervening validation. A dead worker cannot
 # permanently consume an allowance; its old token can never commit a late result.
 _LEASE = timedelta(minutes=20)
+_PROGRESS_TIMEOUT_SECONDS = 0.5
 
 
 @dataclass(frozen=True)
@@ -106,6 +112,54 @@ async def allowance_view(session: AsyncSession, owner_id: UUID) -> DesignAllowan
     now = datetime.now(UTC)
     period = await _period(session, ctx, owner_id, now)
     return await _view(session, ctx.account.id if ctx.account else None, period, now)
+
+
+def _progress_key(token: UUID) -> str:
+    return f"yleum:max:design:progress:{token}"
+
+
+async def record_progress(token: UUID, stage: ModuleDesignWorkStage) -> None:
+    # The lease token isolates a correction from a different attempt after lease expiry.
+    try:
+        await asyncio.wait_for(
+            get_redis().set(_progress_key(token), stage, ex=int(_LEASE.total_seconds())),
+            timeout=_PROGRESS_TIMEOUT_SECONDS,
+        )
+    except (RedisError, TimeoutError):
+        # Progress is optional. A cache outage must never interrupt delivery.
+        pass
+
+
+async def progress_view(
+    session: AsyncSession, owner_id: UUID, project_id: UUID, request_id: UUID,
+) -> ModuleDesignProgress:
+    row = (await session.execute(
+        select(Edit.state, Edit.token, Edit.expires_at)
+        .join(BillingAccount, Edit.billing_account_id == BillingAccount.id)
+        .join(Project, Edit.project_id == Project.id)
+        .where(
+            BillingAccount.personal_user_id == owner_id,
+            Project.owner_id == owner_id,
+            Project.id == project_id,
+            Edit.request_id == request_id,
+        )
+    )).one_or_none()
+    if row is None:
+        return ModuleDesignProgress(stage=None)
+    if row.state == "completed":
+        return ModuleDesignProgress(stage="ready")
+    if row.state != "reserved" or row.expires_at is None or row.expires_at <= datetime.now(UTC):
+        return ModuleDesignProgress(stage="ended")
+    if row.token is not None:
+        try:
+            value = await asyncio.wait_for(
+                get_redis().get(_progress_key(row.token)), timeout=_PROGRESS_TIMEOUT_SECONDS,
+            )
+            if value in get_args(ModuleDesignWorkStage):
+                return ModuleDesignProgress(stage=cast(ModuleDesignWorkStage, value))
+        except (RedisError, TimeoutError):
+            pass
+    return ModuleDesignProgress(stage="accepted")
 
 
 async def reserve(

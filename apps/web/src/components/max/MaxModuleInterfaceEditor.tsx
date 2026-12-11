@@ -13,7 +13,7 @@ import {
 } from "@/lib/api/max-module-projects";
 import { addonModuleIds, composerRoles, moduleInterfaceBriefLimit, modules, readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { ModuleUpdateProgress, useModuleUpdate } from "./MaxModuleUpdate";
-import { DesignAllowanceStatus, MaxDesignSuggestion, useDesignSuggestion } from "./MaxDesignSuggestion";
+import { DesignAllowanceStatus, DesignPrompt, MaxDesignSuggestion, useDesignSuggestion } from "./MaxDesignSuggestion";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
 import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { moduleLink } from "@/lib/max-module-navigation";
@@ -106,7 +106,7 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
   const [proposal, setProposal] = useState<ModuleInterfaceDesign>();
   const preparationId = useRef<string>(null);
   const update = useModuleUpdate(project.id, "interface");
-  const suggestion = useDesignSuggestion(`interface:${project.id}:${current.snapshot_id}`,
+  const suggestion = useDesignSuggestion(`interface:${project.id}:${current.snapshot_id}`, project.id,
     (text, requestId) => suggestModuleInterface(project.id, {
       brief: text, expected_snapshot_id: current.snapshot_id, request_id: requestId,
     }),
@@ -143,13 +143,11 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
       </Link>, чтобы открыть редактор для этого черновика.
     </p> : !current.editable && <p>Откройте черновик, чтобы подготовить новую компоновку.</p>}
     {canEdit ? <div className={styles.projectForm}>
-      <label>Что изменить
-        <textarea value={brief} onChange={event => {
-          setBrief(event.target.value);
-          saveModuleInterfaceBrief(project.id, event.target.value);
+      <DesignPrompt label="Что изменить" value={brief} onChange={value => {
+          setBrief(value);
+          saveModuleInterfaceBrief(project.id, value);
         }} maxLength={moduleInterfaceBriefLimit}
-          disabled={busy} placeholder="Поставь корзину рядом с главной и покажи блюда плиткой." />
-      </label>
+        disabled={busy} placeholder="Поставь корзину рядом с главной и покажи блюда плиткой." />
       <MaxDesignSuggestion editor={suggestion} brief={brief} busy={busy} label="Предложить интерфейс"
         showPrevious={!proposal} />
     </div> : <DesignAllowanceStatus editor={suggestion} />}

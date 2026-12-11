@@ -245,6 +245,13 @@ class SuggestModuleTheme(StrictInput):
     request_id: UUID
 
 
+ModuleDesignWorkStage = Literal["generating", "checking", "retrying"]
+
+
+class ModuleDesignProgress(StrictInput):
+    stage: ModuleDesignWorkStage | Literal["accepted", "ready", "ended"] | None
+
+
 InterfaceRole = Literal["customer", "staff", "admin"]
 InterfaceSection = ModuleId | Literal["team"]
 InterfaceTitle = Annotated[

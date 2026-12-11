@@ -160,11 +160,25 @@ export function moduleThemeQuery(id: string) {
 export function saveModuleTheme(id: string, state: Pick<ModuleThemeState, "theme" | "version">) {
   return apiFetch<Pick<ModuleThemeState, "theme" | "version">>(`${path(id)}/theme`, { method: "PUT", json: state });
 }
+
+// Both editors allow one corrective call after the first 250-second model call.
+const designTimeoutMs = 540_000;
+
 export function suggestModuleTheme(id: string, brief: string, requestId: string) {
   return apiFetch<ModuleTheme>(`${path(id)}/theme/suggest`, {
-    method: "POST", json: { brief, request_id: requestId }, timeoutMs: 55_000,
+    method: "POST", json: { brief, request_id: requestId }, timeoutMs: designTimeoutMs,
   });
 }
+
+export type ModuleDesignStage = "accepted" | "generating" | "checking" | "retrying" | "ready" | "ended";
+
+export function getModuleDesignProgress(id: string, requestId: string, signal: AbortSignal) {
+  return apiFetch<{ stage: ModuleDesignStage | null }>(
+    `${path(id)}/design-progress/${encodeURIComponent(requestId)}`,
+    { signal, cache: "no-store", timeoutMs: 5000 },
+  );
+}
+
 export type InterfaceRole = "customer" | "staff" | "admin";
 export type InterfaceSection = ModuleId | "team";
 export type InterfaceScreen = { title?: string | null; description?: string | null; layout?: "list" | "cards" | null };
@@ -196,8 +210,7 @@ export function moduleInterfaceQuery(project: ModuleProject) {
 }
 
 export function suggestModuleInterface(id: string, input: { brief: string; expected_snapshot_id: string; request_id: string }) {
-  // Leave time for the initial model call and one corrective call at 250 seconds each.
-  return apiFetch<ModuleInterfaceDesign>(`${path(id)}/interface/suggest`, { method: "POST", json: input, timeoutMs: 540_000 });
+  return apiFetch<ModuleInterfaceDesign>(`${path(id)}/interface/suggest`, { method: "POST", json: input, timeoutMs: designTimeoutMs });
 }
 
 export function prepareModuleInterface(id: string, input: { design: ModuleInterfaceDesign; expected_snapshot_id: string; request_id: string }) {

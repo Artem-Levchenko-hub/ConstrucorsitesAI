@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import httpx
@@ -38,6 +39,29 @@ async def seed(client: httpx.AsyncClient, session: AsyncSession) -> tuple[UUID, 
     session.add(project)
     await session.commit()
     return owner, project.id
+
+
+async def test_design_progress_is_scoped_to_the_owner_request(client, db_session, monkeypatch):
+    owner, project = await seed(client, db_session)
+    request_id = uuid4()
+    url = f"/api/max/module-projects/{project}/design-progress/{request_id}"
+    gateway = AsyncMock()
+    gateway.get.return_value = "retrying"
+    monkeypatch.setattr(quota, "get_redis", lambda: gateway)
+
+    assert (await client.get(url)).json() == {"stage": None}
+    token = await quota.reserve(db_session, owner, project, request_id, _FP)
+    assert isinstance(token, UUID)
+    await db_session.commit()
+    await quota.record_progress(token, "retrying")
+    assert (await client.get(url)).json() == {"stage": "retrying"}
+    assert (await quota.progress_view(db_session, uuid4(), project, request_id)).stage is None
+    assert (await quota.progress_view(db_session, owner, uuid4(), request_id)).stage is None
+    assert gateway.get.await_count == 1
+
+    await quota.finish(db_session, token, "{}")
+    await db_session.commit()
+    assert (await client.get(url)).json() == {"stage": "ready"}
 
 
 async def test_free_spends_once_across_projects_even_after_delete(client, db_session):

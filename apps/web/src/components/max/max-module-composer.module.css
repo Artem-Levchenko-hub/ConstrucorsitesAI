@@ -843,6 +843,25 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .designAllowance { display: grid; gap: .65rem; }
 .designAllowance strong { font-size: .9rem; }
 .designAllowance [role="status"] p { margin: .2rem 0 0; font-size: .82rem; }
+.designProgress { color: var(--composer-muted); font-size: .85rem; line-height: 1.45; }
+.designPrompt { display: grid; min-inline-size: 0; }
+.designPrompt::after, .projectForm .designPrompt textarea {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 4.25rem;
+  padding: .4rem .55rem;
+  border: 1px solid transparent;
+  font: inherit;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.designPrompt::after { content: attr(data-value) " "; visibility: hidden; pointer-events: none; }
+.projectForm .designPrompt textarea {
+  margin: 0; overflow: hidden; resize: none; border-color: var(--composer-line);
+}
 .projectForm input:not([type="checkbox"],[type="radio"]), .projectForm select, .projectForm textarea { width: 100%; min-width: 0; min-height: 2.5rem; border: 1px solid var(--composer-line); border-radius: .45rem; background: var(--composer-paper); padding: .4rem .55rem; }
 .projectForm textarea { min-height: 5rem; }
 .projectForm .inlineCheck { display: flex; align-items: center; gap: .5rem; }

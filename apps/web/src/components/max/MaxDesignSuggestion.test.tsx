@@ -4,12 +4,13 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import { designAllowanceQuery, type DesignAllowance } from "@/lib/api/design-allowance";
-import { moduleThemeQuery, suggestModuleTheme, type ModuleTheme } from "@/lib/api/max-module-projects";
+import { getModuleDesignProgress, moduleThemeQuery, suggestModuleTheme, type ModuleTheme } from "@/lib/api/max-module-projects";
 import { MaxModuleAppearance } from "./MaxModuleSettings";
 import { MaxDesignSuggestion, useDesignSuggestion } from "./MaxDesignSuggestion";
 
 vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
+  getModuleDesignProgress: vi.fn().mockResolvedValue({ stage: null }),
   suggestModuleTheme: vi.fn(),
 }));
 
@@ -23,7 +24,7 @@ const brief = "Сделай кнопку синей";
 const send = vi.fn<(text: string, requestId: string) => Promise<string>>();
 const result = vi.fn();
 function Editor({ scope = "one" }: { scope?: string }) {
-  const editor = useDesignSuggestion(scope, send, result);
+  const editor = useDesignSuggestion(scope, "demo", send, result);
   return <MaxDesignSuggestion editor={editor} busy={false} brief={brief} label="Предложить интерфейс" />;
 }
 
@@ -75,6 +76,21 @@ it("allows successive new requests on an unlimited QA account", async () => {
   await ui.click("Предложить другой вариант");
   expect(send).toHaveBeenCalledTimes(2);
   expect(send.mock.calls[0][1]).not.toBe(send.mock.calls[1][1]);
+});
+
+it("shows the reported design stage for the active request and clears it on delivery", async () => {
+  vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue(paid);
+  vi.mocked(getModuleDesignProgress).mockResolvedValueOnce({ stage: "retrying" });
+  let deliver!: (value: string) => void;
+  send.mockImplementation(() => new Promise(resolve => { deliver = resolve; }));
+  const ui = await render(<Editor />);
+  await ui.see("ИИ-правок доступно 8 из 10");
+  await ui.click("Предложить интерфейс");
+  await ui.see("Уточняем запрос. Модель готовит исправленный вариант…");
+  expect(getModuleDesignProgress).toHaveBeenCalledWith("demo", send.mock.calls[0][1], expect.any(AbortSignal));
+  await act(async () => deliver("предложение"));
+  await ui.see("Предложить другой вариант");
+  expect(ui.host.textContent).not.toContain("Модель готовит исправленный вариант");
 });
 
 it("replays the same request after a lost response and can reopen a delivered proposal after reload at zero", async () => {
@@ -148,6 +164,7 @@ it("the theme editor blocks a new AI style at zero and keeps manual styling avai
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, brief);
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  expect(textarea.parentElement?.getAttribute("data-value")).toBe(brief);
   expect(ui.button("Предложить стиль с ИИ")?.disabled).toBe(true);
   const radius = [...ui.host.querySelectorAll<HTMLInputElement>("input[type=radio]")].find(el => el.parentElement?.textContent === "12 px")!;
   await act(async () => radius.click());

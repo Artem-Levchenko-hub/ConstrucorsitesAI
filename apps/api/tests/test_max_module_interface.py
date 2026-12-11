@@ -178,6 +178,7 @@ def allowance(monkeypatch):
     reserve, finish, release = AsyncMock(return_value=lease), AsyncMock(), AsyncMock()
     for name, method in (("reserve", reserve), ("finish", finish), ("release", release)):
         monkeypatch.setattr(max_module_projects.module_design_allowance, name, method)
+    monkeypatch.setattr(max_module_projects.module_design_allowance, "record_progress", AsyncMock())
     return lease, reserve, finish, release
 
 
@@ -262,6 +263,10 @@ async def test_theme_validates_and_repairs_before_settlement(monkeypatch, failur
             assert request["require_complete"] is True
             assert request["user_message"] == "Светлее"
         assert retry["system_prompt"] != first["system_prompt"]
+        stages = max_module_projects.module_design_allowance.record_progress.await_args_list
+        assert [entry.args for entry in stages] == [
+            (lease, "generating"), (lease, "checking"), (lease, "retrying"), (lease, "checking"),
+        ]
         finish.assert_awaited_once_with(session, lease, improved.model_dump_json())
         release.assert_not_awaited()
         return
