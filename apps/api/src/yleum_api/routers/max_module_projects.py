@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from uuid import UUID
 
+import structlog
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import FileResponse
 from minio.error import S3Error
@@ -91,6 +92,7 @@ from yleum_api.services.max_module_composition import THEMES, compile_module_pro
 from yleum_api.services.max_module_interface import (
     apply_design_patch,
     available_sections,
+    design_json_text,
     has_design_renderer,
     parse_design_suggestion,
     read_design,
@@ -111,11 +113,17 @@ from yleum_api.services.promotion_permit import workspace_revision_digest
 from yleum_api.services.restoration_runtime import HttpRestorationRuntime
 
 router = APIRouter(prefix="/api/max/module-projects", tags=["max-module-projects"])
+log = structlog.get_logger(__name__)
 
-_INTERFACE_MODEL = "openai/gpt-sol-latest"
+_DESIGN_MODEL = "openai/gpt-sol-latest"
 # The provider's published output ceiling includes reasoning.
-_INTERFACE_MAX_TOKENS = 128_000
-_INTERFACE_GATEWAY_TIMEOUT_SECONDS = 250.0
+_DESIGN_MAX_TOKENS = 128_000
+_DESIGN_GATEWAY_TIMEOUT_SECONDS = 250.0
+_THEME_RECOVERY_INSTRUCTIONS = (
+    "Верни новый вариант оформления целиком. Измени хотя бы один параметр "
+    "в соответствии с запросом. Сохрани контраст обоих сочетаний не ниже 4.5:1. "
+    "Верни ровно четыре поля из исходной инструкции, без пояснений и дополнительных ключей."
+)
 _INTERFACE_RECOVERY_INSTRUCTIONS = (
     "Предыдущий ответ не удалось применить целиком. Выполни исходную задачу заново "
     "по текущей схеме приложения. Разбей изменения на небольшие операции по ролям "
@@ -157,12 +165,9 @@ async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
     parse: Callable[[str], Suggestion],
     invalid_message: str,
     *,
-    parse_cached: Callable[[str], Suggestion] | None = None,
-    confirm_applicable: Callable[[], Awaitable[None]] | None = None,
-    model: str | None = None,
-    max_tokens: int | None = None,
-    timeout_seconds: float | None = None,
-    recovery_instructions: str | None = None,
+    parse_cached: Callable[[str], Suggestion],
+    confirm_applicable: Callable[[], Awaitable[None]],
+    recovery_instructions: str,
 ) -> Suggestion:
     # Bind this ID to the owner's actual request, independent of the current
     # system prompt or model. A deployed prompt update must not break replay.
@@ -176,13 +181,13 @@ async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
     )
     await session.commit()
     if isinstance(reservation, str):
-        return (parse_cached or parse)(reservation)
+        return parse_cached(reservation)
 
     async def propose(instructions: str) -> Suggestion:
         answer = await _request_gateway_ai(
             owner_id=owner, project_id=project_id, system_prompt=instructions,
-            user_message=request.brief, model=model, max_tokens=max_tokens,
-            timeout_seconds=timeout_seconds, require_complete=recovery_instructions is not None,
+            user_message=request.brief, model=_DESIGN_MODEL, max_tokens=_DESIGN_MAX_TOKENS,
+            timeout_seconds=_DESIGN_GATEWAY_TIMEOUT_SECONDS, require_complete=True,
             included_module_edit=True,
         )
         return parse(answer.answer)
@@ -191,14 +196,19 @@ async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
         try:
             result = await propose(prompt)
         except (ValueError, ApiError) as exc:
-            if recovery_instructions is None or (
-                isinstance(exc, ApiError) and exc.code != "integration_response_invalid"
+            if isinstance(exc, ApiError) and exc.code not in (
+                "integration_response_invalid", "validation_failed",
             ):
                 raise
+            log.info(
+                "max.module_design_retry",
+                project_id=str(project_id),
+                request_kind=type(request).__name__,
+                reason=exc.code if isinstance(exc, ApiError) else type(exc).__name__,
+            )
             # A correction is part of the original proposal and shares its unit.
             result = await propose(f"{prompt}\n\n{recovery_instructions}")
-        if confirm_applicable is not None:
-            await confirm_applicable()
+        await confirm_applicable()
     except Exception as exc:
         await session.rollback()
         await module_design_allowance.release(session, reservation)
@@ -377,7 +387,7 @@ async def suggest_module_theme(
         return theme.accent.lower(), theme.surface.lower(), theme.radius, theme.font
 
     def parse_theme(answer: str) -> ModuleTheme:
-        proposed = ModuleTheme.model_validate_json(answer)
+        proposed = ModuleTheme.model_validate_json(design_json_text(answer))
         if proposed.model_fields_set != {"accent", "surface", "radius", "font"}:
             raise ValueError("A suggested palette can only specify the four manual style fields")
         if axes(current) == axes(proposed):
@@ -398,6 +408,7 @@ async def suggest_module_theme(
         "Не удалось получить подходящую палитру",
         parse_cached=ModuleTheme.model_validate_json,
         confirm_applicable=confirm_theme_version,
+        recovery_instructions=_THEME_RECOVERY_INSTRUCTIONS,
     )
 
 
@@ -500,9 +511,6 @@ async def suggest_module_interface(
             ModuleInterfaceDesign.model_validate_json(raw), composition,
         ),
         confirm_applicable=confirm_snapshot,
-        model=_INTERFACE_MODEL,
-        max_tokens=_INTERFACE_MAX_TOKENS,
-        timeout_seconds=_INTERFACE_GATEWAY_TIMEOUT_SECONDS,
         recovery_instructions=_INTERFACE_RECOVERY_INSTRUCTIONS,
     )
 

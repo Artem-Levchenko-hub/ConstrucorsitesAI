@@ -53,11 +53,15 @@ def has_design_renderer(files: dict[str, str]) -> bool:
     return DESIGN_PATH in files and all(path in files for path in RENDERER_FILES)
 
 
-def parse_design_suggestion(answer: str) -> ModuleInterfaceDesign:
-    """Read raw JSON or a single fenced JSON block from the model."""
+def design_json_text(answer: str) -> str:
+    """Unwrap a single fenced response without accepting surrounding prose."""
     answer = answer.strip()
     block = _JSON_CODE_BLOCK.fullmatch(answer)
-    return ModuleInterfaceDesign.model_validate_json(block["body"] if block else answer)
+    return block["body"] if block else answer
+
+
+def parse_design_suggestion(answer: str) -> ModuleInterfaceDesign:
+    return ModuleInterfaceDesign.model_validate_json(design_json_text(answer))
 
 
 def apply_design_patch(

@@ -187,8 +187,9 @@ def allowance(monkeypatch):
     ("gateway_budget", "integration_provider_unavailable"), ("stale", "revision_conflict"),
     ("catalog_no_change", "validation_failed"),
     ("catalog_metadata", "integration_response_invalid"),
+    ("repair_contrast", None), ("repair_unchanged", None),
 ])
-async def test_theme_failures_do_not_bill_or_expose_a_wallet_error(monkeypatch, failure, expected):
+async def test_theme_validates_and_repairs_before_settlement(monkeypatch, failure, expected):
     owner, project = uuid4(), uuid4()
     session = AsyncMock()
     lease, reserve, finish, release = allowance(monkeypatch)
@@ -225,6 +226,19 @@ async def test_theme_failures_do_not_bill_or_expose_a_wallet_error(monkeypatch, 
             answer=current.model_copy(update={"font": "sans"}).model_dump_json(include=manual),
             model="test",
         )
+    if failure.startswith("repair_"):
+        rejected = (
+            current.model_dump_json(include=manual)
+            if failure == "repair_unchanged"
+            else '{"accent":"#eeeeee","surface":"#ffffff","radius":4,"font":"sans"}'
+        )
+        improved = ModuleTheme(accent="#0052cc", surface="#f4f6f9", radius=8, font="sans")
+        fenced = "```json\n" + improved.model_dump_json(include=manual) + "\n```"
+        provider.side_effect = [
+            RuntimeAIPublic(answer=rejected, model="openai/gpt-sol-latest"),
+            RuntimeAIPublic(answer=fenced, model="openai/gpt-sol-latest"),
+        ]
+        session.scalar.return_value = config.config_version
     if failure == "gateway_budget":
         client = httpx.AsyncClient
         monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(
@@ -235,6 +249,22 @@ async def test_theme_failures_do_not_bill_or_expose_a_wallet_error(monkeypatch, 
         ))
     else:
         monkeypatch.setattr(max_module_projects, "_request_gateway_ai", provider)
+    if expected is None:
+        assert await max_module_projects.suggest_module_theme(
+            project, SuggestModuleTheme(brief="Светлее", request_id=uuid4()),
+            session, SimpleNamespace(id=owner),
+        ) == improved
+        first, retry = (call.kwargs for call in provider.await_args_list)
+        for request in (first, retry):
+            assert request["model"] == "openai/gpt-sol-latest"
+            assert request["max_tokens"] == 128_000
+            assert request["timeout_seconds"] == 250.0
+            assert request["require_complete"] is True
+            assert request["user_message"] == "Светлее"
+        assert retry["system_prompt"] != first["system_prompt"]
+        finish.assert_awaited_once_with(session, lease, improved.model_dump_json())
+        release.assert_not_awaited()
+        return
     with pytest.raises(ApiError) as error:
         await max_module_projects.suggest_module_theme(
             project, SuggestModuleTheme(brief="Светлее", request_id=uuid4()),
