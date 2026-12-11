@@ -6,6 +6,7 @@ export type DesignAllowance = {
   used: number;
   reserved: number;
   remaining: number;
+  unlimited?: boolean;
   period: "lifetime" | "subscription";
   resets_at: string | null;
 };

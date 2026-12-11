@@ -25,6 +25,7 @@ class DesignAllowancePublic(DesignEditTerms):
     used: int
     reserved: int
     remaining: int
+    unlimited: bool = False
     resets_at: datetime | None
 
 

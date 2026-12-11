@@ -59,7 +59,7 @@ export function useDesignSuggestion<T>(
     schedule(wait);
     return () => clearTimeout(timer);
   }, [refetch, resetsAt]);
-  const canStart = allowance.isSuccess && allowance.data.remaining > 0;
+  const canStart = allowance.isSuccess && (allowance.data.unlimited === true || allowance.data.remaining > 0);
   function rememberPending(intent: Request | null) {
     setPendingIntent(intent);
     writeRequest(key + ":pending", intent);
@@ -101,13 +101,17 @@ export function DesignAllowanceStatus({ editor, id }: { editor: Editor; id?: str
   const { allowance } = editor;
   const data = allowance.isSuccess ? allowance.data : undefined;
   const reset = data?.resets_at ? Date.parse(data.resets_at) : NaN;
+  const inProgress = data && data.reserved > 0 ? `В обработке — ${data.reserved}.` : "";
   return <div id={id} role="status">
-    {data ? <>
+    {data?.unlimited ? <>
+      <strong>ИИ-правки без ограничений</strong>
+      <p>Доступно на тестовом аккаунте.{inProgress && ` ${inProgress}`}</p>
+    </> : data ? <>
       <strong>ИИ-правок доступно {data.remaining} из {data.limit}</strong>
       <p>{data.limit === 0 ? "Сейчас тариф не даёт новых ИИ-правок." : data.period === "lifetime" ? "Пробный запас на весь аккаунт." :
         `Общий запас для всех проектов${Number.isFinite(reset) ? ` до ${resetDate.format(reset)}` : ""}.`}
-        {" "}{data.reserved > 0 ? `В обработке — ${data.reserved}.` :
-          data.remaining > 0 ? "Один готовый вариант расходует одну правку." : "Готовые варианты можно применять."}
+        {" "}{inProgress || (data.remaining > 0 ?
+          "Один готовый вариант расходует одну правку." : "Готовые варианты можно применять.")}
         {data.remaining === 0 && !data.reserved && <> <Link href="/billing/plan" className={styles.inlineLink}>Условия тарифа</Link></>}
       </p>
     </> : allowance.isError ? <p>Не удалось загрузить остаток ИИ-правок. Ручные изменения доступны.</p>

@@ -72,6 +72,7 @@ async def test_free_spends_once_across_projects_even_after_delete(client, db_ses
         "used": 1,
         "reserved": 0,
         "remaining": 0,
+        "unlimited": False,
         "resets_at": None,
     }
 
@@ -200,17 +201,17 @@ async def test_internal_qa_design_edit_requires_configured_account(client, db_se
     with monkeypatch.context() as config:
         try:
             config.setenv("MODULE_DESIGN_QA_ACCOUNT_ID", str(uuid4()))
-            assert (await quota.allowance_view(db_session, owner)).limit == 0
+            assert not (await quota.allowance_view(db_session, owner)).unlimited
 
             config.setenv("MODULE_DESIGN_QA_ACCOUNT_ID", str(sub.billing_account_id))
             get_settings.cache_clear()
             response = await client.get("/api/billing/design-allowance")
             assert response.status_code == 200
-            assert response.json()["remaining"] == 1
+            assert response.json()["unlimited"] is True
 
             sub.status = "paused"
             await db_session.commit()
-            assert (await quota.allowance_view(db_session, owner)).limit == 0
+            assert not (await quota.allowance_view(db_session, owner)).unlimited
             sub.status = "active"
             await db_session.commit()
 
@@ -218,16 +219,20 @@ async def test_internal_qa_design_edit_requires_configured_account(client, db_se
             token = await quota.reserve(db_session, owner, project, key, _FP)
             assert isinstance(token, UUID)
             await quota.release(db_session, token)
-            assert (await quota.allowance_view(db_session, owner)).remaining == 1
+            assert (await quota.allowance_view(db_session, owner)).reserved == 0
             token = await quota.reserve(db_session, owner, project, key, _FP)
             assert isinstance(token, UUID)
             await quota.finish(db_session, token, '{"qa":true}')
             await db_session.commit()
 
+            assert await quota.reserve(db_session, owner, project, key, _FP) == '{"qa":true}'
+            next_token = await quota.reserve(db_session, owner, project, uuid4(), _FP)
+            assert isinstance(next_token, UUID)
+            during = await quota.allowance_view(db_session, owner)
+            assert during.unlimited and (during.used, during.reserved) == (1, 1)
+            await quota.finish(db_session, next_token, '{"qa":true,"next":true}')
+            await db_session.commit()
             after = await quota.allowance_view(db_session, owner)
-            assert (after.limit, after.used, after.remaining) == (1, 1, 0)
-            with pytest.raises(ApiError) as exhausted:
-                await quota.reserve(db_session, owner, project, uuid4(), _FP)
-            assert exhausted.value.code == "design_allowance_exhausted"
+            assert after.unlimited and (after.used, after.reserved) == (2, 0)
         finally:
             get_settings.cache_clear()

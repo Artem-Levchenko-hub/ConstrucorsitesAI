@@ -1,4 +1,4 @@
-"""One delivered, validated module design suggestion consumes one included edit.
+"""Track delivered module design suggestions and enforce finite plan allowances.
 
 Mutating callers commit immediately after reserving and after recording the outcome;
 no DB lock is held during the provider call. Cached suggestions belong to the
@@ -38,6 +38,7 @@ class _Period:
     terms: DesignEditTerms
     bucket: str
     resets_at: datetime | None
+    unlimited: bool = False
 
 
 async def _period(
@@ -48,7 +49,11 @@ async def _period(
         owner = await session.get(User, owner_id)
         if owner is not None and has_qa_unlimited_generations(owner, ctx, now=now):
             return _Period(
-                code, DesignEditTerms(limit=1, period="lifetime"), "qa:design:lifetime", None,
+                code,
+                DesignEditTerms(limit=0, period="lifetime"),
+                "qa:design:lifetime",
+                None,
+                unlimited=True,
             )
 
     terms = design_edit_terms(code)
@@ -70,7 +75,7 @@ async def _view(
     now: datetime,
 ) -> DesignAllowancePublic:
     reserved = used = 0
-    if account_id is not None and period.terms.limit > 0:
+    if account_id is not None and (period.unlimited or period.terms.limit > 0):
         used, reserved = (
             await session.execute(
                 select(
@@ -91,6 +96,7 @@ async def _view(
         used=used,
         reserved=reserved,
         remaining=max(0, period.terms.limit - used - reserved),
+        unlimited=period.unlimited,
         resets_at=period.resets_at,
     )
 
@@ -144,13 +150,14 @@ async def reserve(
             raise ApiError("design_request_in_progress", "Эта правка уже готовится", 409)
     ctx = await load_plan_context(session, owner_id)
     period = await _period(session, ctx, owner_id, now)
-    allowance = await _view(session, account_id, period, now)
-    if allowance.remaining == 0:
-        raise ApiError(
-            "design_allowance_exhausted",
-            "Включённых в тариф ИИ-правок сейчас нет",
-            409,
-        )
+    if not period.unlimited:
+        allowance = await _view(session, account_id, period, now)
+        if allowance.remaining == 0:
+            raise ApiError(
+                "design_allowance_exhausted",
+                "Включённых в тариф ИИ-правок сейчас нет",
+                409,
+            )
     if period.terms.period == "lifetime":
         user = await session.get(User, owner_id)
         if user is None:

@@ -64,6 +64,19 @@ it("refuses new AI requests while usage is unavailable, fetches the real balance
   expect(send).not.toHaveBeenCalled();
 });
 
+it("allows successive new requests on an unlimited QA account", async () => {
+  vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue({
+    ...free, plan_code: "qa_internal", limit: 0, remaining: 0, used: 1, unlimited: true,
+  });
+  send.mockResolvedValue("предложение");
+  const ui = await render(<Editor />);
+  await ui.see("ИИ-правки без ограничений");
+  await ui.click("Предложить интерфейс");
+  await ui.click("Предложить другой вариант");
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[0][1]).not.toBe(send.mock.calls[1][1]);
+});
+
 it("replays the same request after a lost response and can reopen a delivered proposal after reload at zero", async () => {
   const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue(free);
   send.mockRejectedValueOnce(new ApiError(0, { code: "internal_error", message: "lost response" })).mockResolvedValue("предложение");
