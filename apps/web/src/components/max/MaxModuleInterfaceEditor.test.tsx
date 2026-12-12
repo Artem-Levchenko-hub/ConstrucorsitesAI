@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import {
-  actOnModuleUpdate, getModuleCatalog, moduleInterfaceQuery, moduleThemeQuery, prepareModuleInterface, suggestModuleInterface,
+  actOnModuleUpdate, getModuleCatalog, getModuleUpdate, moduleInterfaceQuery, moduleThemeQuery, prepareModuleInterface, suggestModuleInterface,
   type ModuleInterfaceDesign, type ModuleInterfaceState, type ModuleProject,
 } from "@/lib/api/max-module-projects";
 import { saveModuleInterfaceBrief } from "@/lib/max-composer";
@@ -141,7 +141,11 @@ it("compares the same real menu on both screens without substituting demo items 
   }
 });
 
-it.each(["menu", "cover"])("prepares the chosen cafe landing (%s) from a single suggestion", async landing => {
+it.each([
+  { landing: "menu", lostResponse: false },
+  { landing: "cover", lostResponse: false },
+  { landing: "cover", lostResponse: true },
+])("prepares the chosen cafe landing ($landing, lost response $lostResponse) once", async ({ landing, lostResponse }) => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const project: ModuleProject = {
     id: "cafe-poster", state: "ready", name: "Пекарня", snapshot_id: "version",
@@ -161,9 +165,17 @@ it.each(["menu", "cover"])("prepares the chosen cafe landing (%s) from a single 
     roles: { customer: { primary: "catalog", visual_style: "poster" } },
   });
   const catalog = vi.mocked(getModuleCatalog).mockClear().mockResolvedValue({ items: [], next_cursor: null });
-  const prepare = vi.mocked(prepareModuleInterface).mockClear().mockResolvedValueOnce({
+  const ready = {
     id: "poster", state: "ready", can_apply: true, can_cancel: true, report: { revision: 1 },
-  } as Awaited<ReturnType<typeof prepareModuleInterface>>);
+  } as Awaited<ReturnType<typeof prepareModuleInterface>>;
+  const prepare = vi.mocked(prepareModuleInterface).mockClear();
+  let finishStatus!: () => void;
+  if (lostResponse) {
+    prepare.mockRejectedValueOnce(new Error("Connection lost"));
+    vi.mocked(getModuleUpdate).mockReturnValueOnce(new Promise(resolve => {
+      finishStatus = () => resolve(ready);
+    }));
+  } else prepare.mockResolvedValueOnce(ready);
   const host = document.createElement("div");
   const root = createRoot(host);
   const button = (text: string) => [...host.querySelectorAll("button")].find(node => node.textContent === text);
@@ -191,11 +203,21 @@ it.each(["menu", "cover"])("prepares the chosen cafe landing (%s) from a single 
     expect(prepare.mock.calls[0][1].design.roles.customer).toMatchObject({
       primary: landing === "menu" ? null : "catalog", visual_style: "poster",
     });
+    if (lostResponse) {
+      await vi.waitFor(async () => {
+        await act(async () => {});
+        expect(button("Сразу меню")?.disabled).toBe(true);
+      });
+      await click("Сразу меню");
+      await act(async () => finishStatus());
+    }
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(button("Применить интерфейс")).toBeDefined();
     });
     expect(host.textContent).not.toContain("Старая обложка");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(prepare).toHaveBeenCalledOnce();
     expect(Boolean(button("Открыть меню"))).toBe(landing === "cover");
     expect(suggest).toHaveBeenCalledOnce();
     expect(catalog).toHaveBeenCalledOnce();

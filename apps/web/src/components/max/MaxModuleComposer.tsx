@@ -399,8 +399,12 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
               {previousStage && <Button type="button" variant="outline" disabled={creating} data-product-action="previous_step" onClick={() => showStage(previousStage.id)}>
                 <ArrowLeft aria-hidden="true" /> Назад
               </Button>}
-              {nextStage ? <Button type="button" data-product-action={nextStage.id === "preview" ? "stage_preview" : "next_step"} onClick={() => showStage(nextStage.id)}>{nextStage.action} <ArrowRight aria-hidden="true" /></Button> :
-                <Button type="submit" disabled={creating || !readyToCreate}>
+              {nextStage ? <Button key="advance" type="button"
+                data-product-action={nextStage.id === "preview" ? "stage_preview" : "next_step"}
+                onClick={() => showStage(nextStage.id)}>
+                {nextStage.action} <ArrowRight aria-hidden="true" />
+              </Button> :
+                <Button key="create" type="submit" disabled={creating || !readyToCreate}>
                   {creating ? "Создаём…" : brief ? "Собрать и открыть ИИ-редактор" : "Собрать приложение"}
                 </Button>}
             </div>

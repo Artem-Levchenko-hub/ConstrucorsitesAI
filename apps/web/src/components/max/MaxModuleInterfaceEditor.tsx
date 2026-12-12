@@ -184,7 +184,8 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
       preparationId.current = null;
       update.remember(result);
     },
-    onError: () => void update.current.refetch(),
+    // Keep the selected layout locked until we know if the server accepted the check.
+    onError: () => update.current.refetch(),
   });
   const busy = suggestion.pending || preparation.isPending || update.finish.isPending;
   useMaxWorkspaceDraftGuard(Boolean(proposal) && !update.blocked, busy);
@@ -247,7 +248,8 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
         <Button type="button" variant="outline" disabled={busy} onClick={() => setProposal(undefined)}>Закрыть предложение</Button>
       </div>}
     </div>}
-    <ModuleUpdateProgress update={update} busy={busy} error={preparation.error} applyAction="apply_design" applyLabel="Применить интерфейс" />
+    <ModuleUpdateProgress update={update} busy={busy} error={update.blocked ? undefined : preparation.error}
+      applyAction="apply_design" applyLabel="Применить интерфейс" />
   </>;
 }
 

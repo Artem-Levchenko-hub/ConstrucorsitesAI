@@ -256,7 +256,11 @@ it("retries the catalog, restores appearance per owner, and reuses a create rece
     expect(preview()?.dataset.previewPalette).toBe("espresso");
     expect(preview()?.style.getPropertyValue("--preview-banner")).toBe(testAppearanceCatalog.palettes.find(({ id }) => id === "espresso")?.tokens.banner);
     expect(preview()?.style.getPropertyValue("--preview-heading-font")).toContain("Yleum Module Lora");
+    const advance = button("К предпросмотру")!;
     await click("К предпросмотру");
+    // The browser runs the original button's default action after the click handler.
+    expect(advance.type).toBe("button");
+    expect(create).not.toHaveBeenCalled();
     expect(preview()?.dataset.previewTypography).toBe("lora-onest");
     await click("Собрать приложение");
     await act(async () => vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1)));
