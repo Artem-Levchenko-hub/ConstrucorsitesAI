@@ -168,7 +168,10 @@ type DirectionAttributes = {
   "data-visual-press"?: NonNullable<VisualDirection["press"]>;
 };
 
-function partTokens(base?: VisualDirection | null, screen?: VisualDirection | null) {
+function partTokens(
+  base: VisualDirection | null | undefined, screen: VisualDirection | null | undefined,
+  backgrounds: Partial<Record<PartName, string>>,
+) {
   const vars: Record<string, string | number | undefined> = {};
   for (const name of partNames) {
     const rolePart = base?.parts?.[name];
@@ -181,7 +184,8 @@ function partTokens(base?: VisualDirection | null, screen?: VisualDirection | nu
     const stroke = get("stroke");
     const outline = color(get("outline"));
     if (fill) vars[prefix + "fill"] = fill;
-    if (fill || ink) vars[prefix + "ink"] = fill ? readableInk(fill, ink) : ink;
+    const background = fill ?? backgrounds[name];
+    if (fill || ink) vars[prefix + "ink"] = background ? readableInk(background, ink) : ink;
     if (stroke != null || outline || get("edge")) {
       vars[prefix + "border"] = `${pixel(stroke) ?? "1px"} ${get("edge") ?? "solid"} ${outline ?? "currentColor"}`;
     }
@@ -204,7 +208,6 @@ export function directionProps(
   const global = directions.some(value => value && Object.entries(value).some(
     ([key, field]) => field != null && key !== "parts" && key !== "texture",
   ));
-  const parts = partTokens(base, override);
   const get = <Key extends keyof VisualDirection>(key: Key) => override?.[key] ?? base?.[key] ?? undefined;
   const tokens = theme as Record<string, string | undefined> | undefined;
   const paper = color(get("paper"));
@@ -219,6 +222,10 @@ export function directionProps(
     accent: accent ?? color(tokens?.["--module-accent"] ?? tokens?.["--preview-accent"]),
   }) : undefined;
   const action = palette?.accent ?? accent;
+  // Only an explicit direction sets a shared fill. Stock actions may be tonal.
+  const parts = partTokens(base, override, {
+    action, field: palette?.surface, price: palette?.surface, status: palette?.surface,
+  });
   const outline = color(get("outline")) ?? palette?.line;
   const body = get("font");
   const font = body ? fontFamilies[body] : undefined;

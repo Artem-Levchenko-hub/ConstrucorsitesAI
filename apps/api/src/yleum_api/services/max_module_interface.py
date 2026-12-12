@@ -279,7 +279,10 @@ def _marked_views() -> dict[str, tuple[str, str]]:
         _TEMPLATES / "common", _TEMPLATES / "integrations/transactions",
         *(_TEMPLATES / "modules").iterdir(),
     ):
-        for path in (root / "src/lib/modular").rglob("*.tsx"):
+        paths = list((root / "src/lib/modular").rglob("*.tsx"))
+        if root == _TEMPLATES / "common":
+            paths.append(root / "src/app/ModuleSheet.tsx")
+        for path in paths:
             source = path.read_text(encoding="utf-8")
             previous = marker.sub("", source)
             previous = re.sub(r" data-visual-price=\{[^{}]+\}", "", previous)

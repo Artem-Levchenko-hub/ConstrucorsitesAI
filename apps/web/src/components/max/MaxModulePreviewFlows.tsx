@@ -33,7 +33,7 @@ export function OrderList({ orders, advance, pay, cancel, empty = "Тестов�
     const paymentStatus = !cancelled && pay && (order.paid ? "Оплачен" : order.total > 0 ? "К оплате" : undefined);
     return <li key={order.id} data-visual-card="">
       <div className={styles.queueTop}><strong>Заказ №{order.id}</strong>
-        <span data-visual-status={cancelled ? undefined : ""}>{demoOrderStatus[order.status]}</span>
+        <span data-visual-status="">{demoOrderStatus[order.status]}</span>
       </div>
       <span>{order.name}</span>
       {order.pickup && <small>Желаемое время · {order.pickup}</small>}

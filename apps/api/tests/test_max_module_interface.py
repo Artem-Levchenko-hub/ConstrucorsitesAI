@@ -116,7 +116,7 @@ def test_visual_hooks_upgrade_only_identical_stock_views_and_never_change_logic(
     markers = re.compile(r' data-visual-(?:card|list|primary|status|price)=(?:""|\{[^{}]+\})')
     old = {
         path: markers.sub("", content)
-        if path.startswith("src/lib/modular/") and path.endswith(".tsx") else content
+        if path.endswith(".tsx") and path != "src/app/page.tsx" else content
         for path, content in package.items()
     }
     custom = "src/lib/modular/forms/respond.tsx"
@@ -129,6 +129,7 @@ def test_visual_hooks_upgrade_only_identical_stock_views_and_never_change_logic(
     assert "data-visual-price" in changes["src/lib/modular/catalog/view.tsx"]
     assert "data-visual-status" in changes["src/lib/modular/workflow.tsx"]
     assert "data-visual-price" in changes["src/lib/modular/analytics/view.tsx"]
+    assert "data-visual-card" in changes["src/app/ModuleSheet.tsx"]
     assert all(content == package[path] for path, content in changes.items() if path != DESIGN_PATH)
     assert design_overlay(old | changes, proposal, composition) == {}
 

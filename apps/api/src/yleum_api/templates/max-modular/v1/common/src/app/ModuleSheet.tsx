@@ -59,7 +59,7 @@ export function ModuleSheet({ id, title, description, label, preview = false }: 
 
 export function OrderBreakdown({ counts }: { counts: [number, number, number] }) {
   const peak = Math.max(1, ...counts);
-  return <section className={styles.breakdown} aria-label="Заказы по статусу">
+  return <section className={styles.breakdown} data-visual-card="" aria-label="Заказы по статусу">
     <strong>Заказы по статусу</strong>
     {["Приняты", "К выдаче", "Выданы"].map((label, i) =>
       <div key={label}><span>{label}</span>

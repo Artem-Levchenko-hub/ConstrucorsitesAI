@@ -88,7 +88,7 @@ it("starts at the menu, restores the dish scroll position and runs one paid pick
     await press(customer, "Оставить заказ");
     await press(customer, "Отменить заказ");
     await press(customer, "Подтвердить отмену");
-    expect(customerBody.textContent).toContain("Отменён");
+    expect(customerBody.querySelector("[data-visual-status]")?.textContent).toBe("Отменён");
     expect(staff.textContent).not.toContain("Заказ №2");
     await press(customer, "Все заказы");
     await press(customer, "Отменённые");
@@ -380,9 +380,9 @@ it("inherits individual price properties on a real quote and keeps local styles 
   const plan = compileComposition({ preset: "retail", modules: ["forms", "calculator"], integrations: [] });
   const design: ModuleInterfaceDesign = { roles: { customer: {
     primary: "calculator", primary_label: "К смете",
-    direction: { parts: { price: { fill: "#111111", corners: [12, 0, 12, 0] } } },
+    direction: { parts: { action: { ink: "#202020" }, price: { fill: "#111111", corners: [12, 0, 12, 0] } } },
     screens: { calculator: { direction: {
-      texture: "grid", parts: { price: { fill: "#ffffff", ink: "#eeeeee" }, action: { stroke: 0 } },
+      accent: "#202020", texture: "grid", parts: { price: { fill: "#ffffff", ink: "#eeeeee" }, action: { stroke: 0 } },
     } } },
   } } };
   await preview(<MaxModulePreview preset="retail" composition={plan} design={design} />, async ({ customer, staff }) => {
@@ -394,11 +394,15 @@ it("inherits individual price properties on a real quote and keeps local styles 
     expect(root.style.getPropertyValue("--part-price-radius")).toBe("12px 0px 12px 0px");
     expect(root.style.getPropertyValue("--part-price-ink")).toBe("#000000");
     expect(root.style.getPropertyValue("--part-action-border")).toBe("0px solid currentColor");
+    expect(root.style.getPropertyValue("--direction-accent")).toBe("#202020");
+    expect(root.style.getPropertyValue("--part-action-fill")).toBe("");
+    expect(root.style.getPropertyValue("--part-action-ink")).toBe("#ffffff");
     await press(customer, "Больше");
     expect(root.querySelector("[data-visual-price]")?.textContent).toContain("1000");
     await press(customer, "К анкете");
     expect(root.dataset.visualTexture).toBeUndefined();
-    expect(root.dataset.visualParts).toBe("price-fill price-ink price-radius");
+    expect(root.dataset.visualParts).toBe("action-ink price-fill price-ink price-radius");
+    expect(root.style.getPropertyValue("--part-action-ink")).toBe("#202020");
     expect(root.style.getPropertyValue("--part-price-fill")).toBe("#111111");
     expect(root.style.getPropertyValue("--part-price-ink")).toBe("#ffffff");
   });
