@@ -1,6 +1,13 @@
+import math
+import re
 from typing import Annotated, Literal, get_args
 from uuid import UUID
 
+from fontTools.pens.areaPen import AreaPen
+from fontTools.pens.boundsPen import BoundsPen
+from fontTools.pens.pointInsidePen import PointInsidePen
+from fontTools.pens.recordingPen import RecordingPen
+from fontTools.svgLib.path import parse_path
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -292,12 +299,98 @@ class ArtLine(StrictInput):
     color: Color
 
 
-ArtShape = Annotated[ArtRectangle | ArtCircle | ArtLine, Field(discriminator="kind")]
+_PATH_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)")
+
+
+def _visible_fill(contour: RecordingPen) -> bool:
+    area = AreaPen()
+    contour.replay(area)
+    if not math.isfinite(area.value) or area.value == 0:
+        return False
+    bounds = BoundsPen(None)
+    contour.replay(bounds)
+    x0, y0, x1, y1 = bounds.bounds
+    if x0 >= 320 or x1 <= 0 or y0 >= 160 or y1 <= 0:
+        return False
+    if any(0 <= x <= 320 and 0 <= y <= 160 for _, points in contour.value for x, y in points[-1:]):
+        return True
+    # A contour with all vertices outside the view may still cover it.
+    center = ((max(x0, 0) + min(x1, 320)) / 2, (max(y0, 0) + min(y1, 160)) / 2)
+    inside = PointInsidePen(None, center)
+    contour.replay(inside)
+    return bool(inside.getResult())
+
+
+class ArtPath(StrictInput):
+    kind: Literal["path"]
+    color: Color
+    d: Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=4, max_length=900,
+        pattern=r"^[Mm][MmLlHhVvCcSsQqTtAaZz0-9., +\-]*$",
+    )]
+
+    @field_validator("d")
+    @classmethod
+    def drawing_commands(cls, value: str) -> str:
+        # FontTools separates compact arc flags, but tolerates stray separators
+        # that make a browser stop drawing the path.
+        if re.search(r"[a-zA-Z] *,|, *(?:,|[a-zA-Z]|$)", value) or re.search(
+            r"[.+-]", _PATH_NUMBER.sub("", value),
+        ):
+            raise ValueError("Проверьте разделители контура")
+        drawing = RecordingPen()
+        try:
+            parse_path(value, drawing)
+            # Opposite winding in independent subpaths must not cancel their areas.
+            contour = RecordingPen()
+            for op, args in drawing.value:
+                if op in ("closePath", "endPath"):
+                    contour.closePath()  # SVG also fills open contours.
+                    if _visible_fill(contour):
+                        return value
+                    contour = RecordingPen()
+                else:
+                    contour.value.append((op, args))
+        except (ArithmeticError, IndexError, ValueError, AssertionError) as exc:
+            raise ValueError("Не удалось прочитать контур") from exc
+        raise ValueError("У контура нет заливки на холсте")
+
+
+ArtShape = Annotated[ArtRectangle | ArtCircle | ArtLine | ArtPath, Field(discriminator="kind")]
+ArtShapes = Annotated[list[ArtShape], Field(min_length=1, max_length=28)]
 
 
 class InterfaceArtwork(StrictInput):
     background: Color
-    shapes: list[ArtShape] = Field(min_length=1, max_length=28)
+    shapes: ArtShapes
+
+
+class ActionMotion(StrictInput):
+    rotate: Annotated[int, Field(strict=True, ge=-35, le=35)]
+    rise: Annotated[int, Field(strict=True, ge=-16, le=16)]
+    scale: Annotated[float, Field(strict=True, ge=0.85, le=1.15)]
+    duration_ms: Annotated[int, Field(strict=True, ge=250, le=1800)]
+
+
+class InterfaceActionArt(StrictInput):
+    shapes: ArtShapes
+    motion: ActionMotion | None = None
+
+    @field_validator("shapes")
+    @classmethod
+    def visible_action(cls, shapes: ArtShapes) -> ArtShapes:
+        for shape in shapes:
+            if isinstance(shape, ArtPath):
+                return shapes
+            if isinstance(shape, ArtLine):
+                if len(set(shape.points)) > 1 and min(y for _, y in shape.points) < 160:
+                    return shapes
+            elif isinstance(shape, ArtCircle):
+                if shape.y - shape.radius < 160:
+                    return shapes
+            elif shape.x < 320 and shape.y < 160:
+                return shapes
+        raise ValueError("Нарисуйте кнопку внутри холста 320×160")
 
 
 class InterfaceCard(StrictInput):
@@ -331,6 +424,7 @@ class ModuleRoleDesign(StrictInput):
     visual_style: InterfaceVisualStyle | None = None
     primary: InterfaceSection | None = None
     primary_label: InterfaceTitle | None = None
+    primary_art: InterfaceActionArt | None = None
     home_blocks: list[HomeBlock] | None = Field(default=None, max_length=4)
     home_artwork: InterfaceArtwork | None = None
     home_cards: list[InterfaceCard] | None = Field(default=None, max_length=4)
@@ -355,6 +449,15 @@ class ModuleInterfaceDesign(StrictInput):
     roles: dict[InterfaceRole, ModuleRoleDesign] = Field(default_factory=dict)
 
 
+class ModuleInterfaceIdea(StrictInput):
+    title: InterfaceTitle
+    design: ModuleInterfaceDesign
+
+
+class ModuleInterfaceIdeas(StrictInput):
+    choices: list[ModuleInterfaceIdea] = Field(min_length=2, max_length=2)
+
+
 class ModuleInterfaceState(StrictInput):
     snapshot_id: UUID
     design: ModuleInterfaceDesign
@@ -363,10 +466,12 @@ class ModuleInterfaceState(StrictInput):
     supports_visual_design: bool = False
     supports_form_steps: bool = False
     prepared_design: ModuleInterfaceDesign | None = None
+    prepared_snapshot_id: UUID | None = None
 
 
 class SuggestModuleInterface(StrictInput):
     brief: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1200)]
+    ideas: bool = False
     request_id: UUID
     expected_snapshot_id: UUID
 

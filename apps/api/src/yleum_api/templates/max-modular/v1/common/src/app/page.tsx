@@ -8,7 +8,7 @@ import {
 import { getYleumServerAppConfig } from "@/lib/omnia/catalog-server";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { arrangeNavigation, readRoleDesign, type RoleDesign } from "@/lib/modular/interface";
-import { Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/modular/interface-visual";
+import { ActionArt, Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/modular/interface-visual";
 import visual from "@/lib/modular/interface-visual.module.css";
 import { FormDesignProvider } from "@/lib/modular/form-design-context";
 import interfaceSource from "@/lib/modular/interface.json";
@@ -135,30 +135,32 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
   const defaultAction = customer && featured === "catalog" ? catalogAction
     : customer && featured === "booking" ? "Выбрать время" : primary?.label;
   const primaryLabel = design.primary_label ?? defaultAction;
+  const primaryArt = design.primary_art;
+  const primaryAction = primary && (customer || design.primary || primaryArt) &&
+    <a className={primaryArt ? visual.actionControl : styles.primary} href={sectionHref(primary.id)} data-visual-primary="">
+      {primaryArt ? <ActionArt art={primaryArt} label={primaryLabel} />
+        : <>{primaryLabel}{customer && <ArrowRight aria-hidden="true" size={16} />}</>}
+    </a>;
   const description = design.home_description ?? (booking && cafe && featured === "catalog"
     ? "Посмотрите меню или выберите свободное время для столика."
     : featured === "catalog" && customer && beauty ? "Посмотрите услуги и выберите подходящую." : null);
 
-  const intro = customer ? <header className={styles.hero} data-visual-intro="">
+  const intro = customer ? <header key="intro" className={styles.hero} data-visual-intro="" data-home-block="intro">
       <div>
         <h1>{homeTitle}</h1>
         {description && <p>{description}</p>}
-        {primary && <div className={styles.heroActions}>
-          <a className={styles.primary} href={sectionHref(primary.id)} data-visual-primary="">
-            {primaryLabel}<ArrowRight aria-hidden="true" size={16} />
-          </a>
+        {primaryAction && <div className={styles.heroActions}>
+          {primaryAction}
           {booking && <a className={styles.secondary} href={sectionHref("booking")}>
             {cafe ? "Забронировать столик" : "Выбрать время"}
           </a>}
         </div>}
       </div>
-      {cafe && featured === "catalog" && <span className={styles.heroCoffee} aria-hidden="true" />}
-    </header> : <header className={styles.workIntro} data-visual-intro="">
+      {cafe && featured === "catalog" && !primaryArt && <span className={styles.heroCoffee} aria-hidden="true" />}
+    </header> : <header key="intro" className={styles.workIntro} data-visual-intro="" data-home-block="intro">
       <h1 className={styles.workTitle}>{homeTitle}</h1>
       {description && <p>{description}</p>}
-      {design.primary && primary && <a className={styles.primary} href={sectionHref(primary.id)} data-visual-primary="">
-        {primaryLabel}
-      </a>}
+      {primaryAction}
     </header>;
   const links = shortcuts.length > 0 && <section className={styles.shortcuts} aria-labelledby="shortcuts-title">
       <h2 id="shortcuts-title">{customer ? "Ещё в приложении" : "Рабочие разделы"}</h2>
@@ -173,15 +175,14 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
   if (hasVisualHome(design)) {
     const cards = (design.home_cards ?? []).filter(card => available.some(entry => entry.id === card.section));
     const blocks = {
-      intro,
       artwork: design.home_artwork && <Artwork art={design.home_artwork} />,
       cards: cards.length > 0 && <VisualCards cards={cards}
         render={(card, content) => <a href={sectionHref(card.section)}>{content}</a>} />,
       sections: links,
     };
     return <div className={styles.homeLayout} data-home-layout={design.home_layout}>
-      {orderedHomeBlocks(design.home_blocks).map(id => blocks[id] &&
-        <div key={id} data-home-block={id}>{blocks[id]}</div>)}
+      {orderedHomeBlocks(design.home_blocks, Boolean(primaryArt && sectionsFirst)).map(id =>
+        id === "intro" ? intro : blocks[id] && <div key={id} data-home-block={id}>{blocks[id]}</div>)}
       {!customer && featured && featured !== "team" &&
         <ModuleViews actor={actor} query={query} section={featured} />}
     </div>;

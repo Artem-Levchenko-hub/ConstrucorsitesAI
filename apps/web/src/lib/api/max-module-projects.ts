@@ -1,5 +1,5 @@
 import type { ComposerSelection, ModuleId } from "@/lib/max-composer";
-import type { HomeBlock, VisualArtwork, VisualCard, VisualFormStep, VisualStyle } from "@/lib/max-module-visual/interface-visual";
+import type { HomeBlock, VisualActionArt, VisualArtwork, VisualCard, VisualFormStep, VisualStyle } from "@/lib/max-module-visual/interface-visual";
 import { apiFetch } from "./client";
 import type { RestoreOperation } from "./restorations";
 import type { MaxPreviewSession } from "./types";
@@ -194,6 +194,7 @@ export type InterfaceRoleDesign = {
   visual_style?: VisualStyle | null;
   primary?: InterfaceSection | null;
   primary_label?: string | null;
+  primary_art?: VisualActionArt | null;
   home_blocks?: HomeBlock[] | null;
   home_artwork?: VisualArtwork | null;
   home_cards?: VisualCard<InterfaceSection>[] | null;
@@ -206,6 +207,7 @@ export type ModuleInterfaceState = {
   supports_visual_design?: boolean;
   supports_form_steps?: boolean;
   prepared_design?: ModuleInterfaceDesign | null;
+  prepared_snapshot_id?: string | null;
 };
 
 export function getModuleInterface(id: string, signal?: AbortSignal) {
@@ -219,8 +221,14 @@ export function moduleInterfaceQuery(project: ModuleProject) {
   };
 }
 
-export function suggestModuleInterface(id: string, input: { brief: string; expected_snapshot_id: string; request_id: string }) {
-  return apiFetch<ModuleInterfaceDesign>(`${path(id)}/interface/suggest`, { method: "POST", json: input, timeoutMs: designTimeoutMs });
+export type ModuleInterfaceChoice = { title: string; design: ModuleInterfaceDesign };
+
+export function suggestModuleInterface(id: string, input: {
+  brief: string; expected_snapshot_id: string; request_id: string; ideas?: true;
+}) {
+  return apiFetch<ModuleInterfaceDesign | { choices: ModuleInterfaceChoice[] }>(`${path(id)}/interface/suggest`, {
+    method: "POST", json: input, timeoutMs: designTimeoutMs,
+  });
 }
 
 export function prepareModuleInterface(id: string, input: { design: ModuleInterfaceDesign; expected_snapshot_id: string; request_id: string }) {

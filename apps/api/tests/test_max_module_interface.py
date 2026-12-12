@@ -80,6 +80,72 @@ def test_module_interface_does_not_accept_source_or_duplicate_routes():
         design({"customer": {"navigation": ["cart", "cart"]}})
 
 
+HAT = {
+    "shapes": [
+        {"kind": "path", "color": "#272336",
+         "d": "M80 106 Q88 12 103 12 L217 12 Q232 12 240 106 Z"},
+        {"kind": "path", "color": "#504363",
+         "d": "M14 109 C14 77 306 77 306 109 S14 150 14 109 Z"},
+    ],
+    "motion": {"rotate": -12, "rise": 7, "scale": 1.06, "duration_ms": 720},
+}
+
+
+def test_action_art_changes_the_shape_but_not_the_destination():
+    current = design({"customer": {"primary": "booking", "primary_label": "Выбрать время"},
+                      "staff": {"primary": "orders"}})
+    artwork = design({"customer": {"primary_art": HAT}})
+    updated = apply_design_patch(current, artwork, CAFE)
+    assert updated.roles["staff"] == current.roles["staff"]
+    assert updated.roles["customer"].primary == "booking"
+    assert updated.roles["customer"].primary_label == "Выбрать время"
+    assert max_module_interface.uses_visual_design(updated)
+    reset = design({"customer": {"primary_art": None}})
+    assert apply_design_patch(updated, reset, CAFE) == current
+    with pytest.raises(ValueError, match="обновите редактор"):
+        design_overlay(dict.fromkeys(RENDERER_FILES, "custom") | {DESIGN_PATH: "{}"}, updated, CAFE)
+
+
+@pytest.mark.parametrize("bad_path", [
+    "M", "M0 2 C 3", "M0 0 L3 5<script>", "M1 2 L3 4 url(javascript:alert(1))",
+    "M,20 20 L30 30 L50 40 Z", "M5,5 L6, ,8", "M5 5 L20 40,", "M5 5 A4 5 0 2 0 50 30",
+    "M10 10 Z",
+    "M20 20 L100 100 Z", "M500 500 L650 500 L650 650 Z",
+    "M-20 5 L5 -20 L-20 -20 Z",
+    "M0 0 L" + "9" * 308 + " 20 L10 50 Z",
+    "M0 0" + " L2 2" * 200,
+])
+def test_action_paths_only_accept_drawing_data(bad_path):
+    with pytest.raises(ValidationError):
+        design({"customer": {"primary_art": {"shapes": [
+            {"kind": "path", "color": "#103751", "d": bad_path},
+        ]}}})
+
+
+@pytest.mark.parametrize("path", [
+    "M60 60 A40 30 0 0130 90 Z", "M10 10 H50 V50 Z M100 10 V50 H140 Z",
+    "M-5 -5 H325 V165 H-5 Z", "M10 10 L45 40 L10 60",
+])
+def test_action_supports_compact_arcs_separate_fills_and_implicit_closure(path):
+    shape = {"kind": "path", "color": "#164C40", "d": path}
+    design({"customer": {"primary_art": {"shapes": [shape]}}})
+
+
+def test_action_rejects_an_empty_drawing():
+    with pytest.raises(ValidationError):
+        design({"customer": {"primary_art": {"shapes": [
+            {"kind": "circle", "x": 20, "y": 260, "radius": 4, "color": "#123456"},
+        ]}}})
+
+
+@pytest.mark.parametrize("bad_motion", [
+    {"scale": 10}, {"rise": -50}, {"rotate": 360}, {"duration_ms": 0}, {"onClick": "submit"},
+])
+def test_motion_is_bounded_and_cannot_change_actions(bad_motion):
+    with pytest.raises(ValidationError):
+        design({"customer": {"primary_art": HAT | {"motion": HAT["motion"] | bad_motion}}})
+
+
 def test_module_interface_overlay_only_changes_saved_layout_for_an_older_package():
     installed = dict.fromkeys(RENDERER_FILES, "installed renderer")
     installed |= {
@@ -153,7 +219,7 @@ async def test_interface_capabilities_keep_custom_form_working(monkeypatch):
         project_id, MaxProjectConfigPayload.default_for("Демо"), composition,
     ).files
     files["src/lib/modular/forms/respond.tsx"] = "custom form response"
-    monkeypatch.setattr(max_module_projects.repo, "read_files", lambda *_: files)
+    monkeypatch.setattr(max_module_projects.repo, "read_files", lambda *_, **kw: files)
     session = AsyncMock()
     session.get.return_value = SimpleNamespace(
         id=snapshot_id, project_id=project_id, commit_sha="a" * 40,
@@ -163,6 +229,37 @@ async def test_interface_capabilities_keep_custom_form_working(monkeypatch):
         SimpleNamespace(state="ready"), composition,
     )
     assert state.supports_visual_design and not state.supports_form_steps
+
+
+async def test_interface_cache_keeps_only_immutable_per_project_commit_data(monkeypatch):
+    p1, p2 = uuid4(), uuid4()
+    files = assemble_module_sources(p1, MaxProjectConfigPayload.default_for("Демо"), CAFE).files
+    reads = []
+
+    def read(project_id, sha, **kw):
+        reads.append((project_id, sha))
+        value = design({"customer": {"home_title": f"Версия {len(reads)}"}})
+        return files | {DESIGN_PATH: value.model_dump_json()}
+
+    monkeypatch.setattr(max_module_projects.repo, "read_files", read)
+    session = AsyncMock()
+
+    async def open_editor(project_id, sha, status="ready"):
+        sid = uuid4()
+        session.get.return_value = SimpleNamespace(id=sid, project_id=project_id, commit_sha=sha)
+        return await max_module_projects._interface_state(
+            session, SimpleNamespace(id=project_id, current_snapshot_id=sid),
+            SimpleNamespace(state=status), CAFE,
+        )
+
+    first = await open_editor(p1, "a" * 40)
+    first.design.roles["customer"].home_title = "Локальная правка"
+    again = await open_editor(p1, "a" * 40, "provisioning")
+    assert first.editable and not again.editable and first.snapshot_id != again.snapshot_id
+    assert again.design.roles["customer"].home_title == "Версия 1"
+    assert (await open_editor(p1, "b" * 40)).design.roles["customer"].home_title == "Версия 2"
+    assert (await open_editor(p2, "b" * 40)).design.roles["customer"].home_title == "Версия 3"
+    assert len(reads) == 3
 
 
 @pytest.mark.parametrize("preset", ["retail", "beauty", "cafe"])
@@ -303,6 +400,66 @@ def allowance(monkeypatch):
         monkeypatch.setattr(max_module_projects.module_design_allowance, name, method)
     monkeypatch.setattr(max_module_projects.module_design_allowance, "record_progress", AsyncMock())
     return lease, reserve, finish, release
+
+
+@pytest.mark.parametrize("second", ["valid", "forbidden", "duplicate", "missing", "no-op"])
+async def test_two_design_ideas_use_one_reservation_and_reopen_without_generation(
+    monkeypatch, second,
+):
+    owner, project_id, snapshot = uuid4(), uuid4(), uuid4()
+    session = AsyncMock()
+    session.scalar.return_value = snapshot
+    current = design({"customer": {"primary": "booking"}, "staff": {"primary": "orders"}})
+    monkeypatch.setattr(max_module_projects, "_owned", AsyncMock(return_value=(
+        SimpleNamespace(id=project_id, owner_id=owner, name="Мастерская шляп"),
+        SimpleNamespace(composition=CAFE), None,
+    )))
+    state = ModuleInterfaceState(
+        snapshot_id=snapshot, editable=True, design=current, supports_visual_design=True,
+    )
+    monkeypatch.setattr(max_module_projects, "_interface_state", AsyncMock(return_value=state))
+    one = {"roles": {"customer": {"primary_art": HAT}}}
+    two = {
+        "valid": {"roles": {"customer": {"visual_style": "poster", "primary_art": HAT}}},
+        "forbidden": {"roles": {"customer": {"primary": "team"}}},
+        "duplicate": one,
+        "missing": None,
+        "no-op": {"roles": {}},
+    }[second]
+    choices = [
+        {"title": "Фетровая шляпа", "design": one},
+        {"title": "Афиша", "design": two},
+    ]
+    answer = json.dumps({"choices": choices if two else choices[:1]})
+    model = AsyncMock(return_value=SimpleNamespace(answer=answer))
+    monkeypatch.setattr(max_module_projects, "_request_gateway_ai", model)
+    _, reserve, finish, release = allowance(monkeypatch)
+    request = SuggestModuleInterface(
+        brief="Сделай кнопку в виде шляпы с анимацией", ideas=True,
+        expected_snapshot_id=snapshot, request_id=uuid4(),
+    )
+    args = (project_id, request, session, SimpleNamespace(id=owner))
+    if second != "valid":
+        with pytest.raises(ApiError) as error:
+            await max_module_projects.suggest_module_interface(*args)
+        assert error.value.code == (
+            "validation_failed" if second == "no-op" else "integration_response_invalid"
+        )
+        assert model.await_count == 2
+        assert reserve.await_count == release.await_count == 1
+        finish.assert_not_awaited()
+        return
+    result = await max_module_projects.suggest_module_interface(*args)
+    assert len(result.choices) == 2
+    assert result.choices[0].design.roles["customer"].primary_art.motion.rotate == -12
+    for idea in result.choices:
+        assert idea.design.roles["customer"].primary == "booking"
+        assert idea.design.roles["staff"] == current.roles["staff"]
+    assert reserve.await_count == 1
+    reserve.return_value = finish.await_args.args[2]
+    assert await max_module_projects.suggest_module_interface(*args) == result
+    assert model.await_count == finish.await_count == 1
+    release.assert_not_awaited()
 
 
 @pytest.mark.parametrize("failure,expected", [

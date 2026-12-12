@@ -16,7 +16,7 @@ import {
   type DemoBooking, type DemoItem, type DemoOrder,
 } from "@/lib/max-composer-demo";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
-import { Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/max-module-visual/interface-visual";
+import { ActionArt, Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/max-module-visual/interface-visual";
 import visual from "@/lib/max-module-visual/interface-visual.module.css";
 import { MaxPhoneFrame } from "./MaxPhoneFrame";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
@@ -260,6 +260,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const demo = demoPresets[preset];
   const project = layout === "project" || projectData;
   const roleDesign = design?.roles[role];
+  const primaryArt = roleDesign?.primary_art;
   const isCustomer = role === "customer";
   const isAdmin = role === "admin";
   const cafe = preset === "cafe";
@@ -295,7 +296,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         </button>}
   </>;
   const installed = composition.selectedModules.filter(module => isCustomer || module.id !== "cart" || !has("orders"));
-  const hasTeam = isAdmin && (review || roleDesign?.primary === "team" || roleDesign?.navigation?.includes("team") ||
+  const hasTeam = isAdmin && (review || primaryArt || roleDesign?.primary === "team" || roleDesign?.navigation?.includes("team") ||
     roleDesign?.home_cards?.some(card => card.section === "team"));
   const visible = hasTeam ? [...installed, teamDestination] : installed;
   const salon = preset === "beauty";
@@ -329,10 +330,12 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   }
   const preferred: ModuleId[] = salonOverview ? ["booking", "catalog", "analytics"] : isCustomer ? ["catalog", "booking", "assistant"] : isAdmin
     ? ["analytics", "orders", "booking"] : ["orders", "cart", "booking"];
+  if (primaryArt && role === "staff") preferred.push("catalog");
   const configuredNav = roleDesign?.navigation?.flatMap(id => visible.filter(module => module.id === id));
+  const defaultModule = primaryArt && isAdmin ? visible.find(module => module.id === "cart") ?? visible[0] : visible[0];
   const primary = [roleDesign?.primary, ...preferred].map(id => visible.find(module => module.id === id)).find(Boolean)
-    ?? configuredNav?.[0] ?? visible[0];
-  const catalogAction = preset === "cafe" ? "Открыть меню"
+    ?? configuredNav?.[0] ?? defaultModule;
+  const catalogAction = preset === "cafe" ? (primaryArt ? "Посмотреть меню" : "Открыть меню")
     : preset === "beauty" ? "Посмотреть услуги" : "Открыть каталог";
   const defaultAction = isCustomer && primary?.id === "catalog" ? catalogAction
     : isCustomer && primary?.id === "booking" ? "Выбрать время" : primary && viewLabel(primary);
@@ -508,19 +511,25 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     <OrderList orders={focusedOrder === null ? filteredOrders : orders.filter(order => order.id === focusedOrder)}
       advance={isCustomer ? undefined : advanceOrder} pay={payOrder} cancel={cafe ? cancelOrder : undefined} />
   </>;
-  const primaryAction = primary ? <button className={styles.previewPrimary} data-visual-primary=""
+  const primaryAction = primary ? <button className={primaryArt ? visual.actionControl : styles.previewPrimary} data-visual-primary=""
     type="button" onClick={() => navigate(primary.id)}>
-    {primaryLabel}<ArrowRight aria-hidden="true" />
+    {primaryArt ? <ActionArt art={primaryArt} label={primaryLabel} /> : <>{primaryLabel}<ArrowRight aria-hidden="true" /></>}
   </button> : <p>Выберите модули для этого приложения.</p>;
+  const actionInHeader = primary && (primaryArt || roleDesign?.visual_style);
+  const bookingAction = isCustomer && primary?.id !== "booking" && has("booking") &&
+    <button className={styles.previewSecondary} type="button" onClick={() => navigate("booking")}>
+      {cafe ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
+    </button>;
   const homeHeader = <header data-visual-intro="" className={`${styles.screenHeadline} ${cafeHome ? styles.cafeHeadline : layout === "draft" && isCustomer ? styles.previewIntro : ""}`}>
     <h4>{roleDesign?.home_title ?? (isCustomer && intro?.title ? intro.title : isCustomer
       ? (cafeHome && has("catalog") ? "Загляните в меню"
         : primary?.id === "catalog" ? viewLabel(primary) : primary?.id === "booking" ? "Запись онлайн" : roleTitle[role])
       : isAdmin ? "Сводка" : "Моя смена")}</h4>
     {homeDescription && <p>{homeDescription}</p>}
-    {roleDesign?.visual_style && primary && primaryAction}
+    {actionInHeader && primaryAction}
+    {primaryArt && bookingAction}
   </header>;
-  const externalAction = !roleDesign?.visual_style || !primary ? primaryAction : null;
+  const externalAction = actionInHeader ? null : primaryAction;
   const homeSections = nav.length > 0 && <div className={styles.homeSections}>
     <h5>{isCustomer ? "Разделы приложения" : "Рабочие разделы"}</h5>
     <ul className={styles.moreSections}>{nav.filter(module => !salonOverview || module !== primary).map(module => {
@@ -604,7 +613,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             </button>}
           </>}
         </>}
-      </> : visualHome ? orderedHomeBlocks(roleDesign?.home_blocks).map(id =>
+      </> : visualHome ? orderedHomeBlocks(roleDesign?.home_blocks, Boolean(primaryArt && roleDesign?.home_layout === "sections-first")).map(id =>
         homeBlocks[id] && <div key={id} data-home-block={id}>{homeBlocks[id]}</div>) : <>
         {roleDesign?.home_layout === "sections-first" && nav.length > 0 && <div className={styles.previewShortcuts}
           role="group" aria-label="Разделы на главной">
@@ -627,10 +636,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           ? <OrderList orders={openOrders.slice(0, 1)} advance={advanceOrder} pay={payOrder} cancel={cafe ? cancelOrder : undefined} />
           : <p>Новые заказы появятся здесь.</p>)}
         {externalAction}
-        {isCustomer && primary?.id !== "booking" && has("booking") &&
-          <button className={styles.previewSecondary} type="button" onClick={() => navigate("booking")}>
-            {preset === "cafe" ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
-          </button>}
+        {bookingAction}
         {cafeHome && productSamples.length > 0 && <div className={styles.cafeFeature}>
           <span className={styles.coffeeArt} aria-hidden="true" />
           <MenuSample items={productSamples} />

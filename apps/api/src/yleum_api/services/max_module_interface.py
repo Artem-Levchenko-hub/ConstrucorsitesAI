@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from yleum_api.schemas.max_module_apps import (
@@ -9,6 +10,7 @@ from yleum_api.schemas.max_module_apps import (
     InterfaceSection,
     ModuleComposition,
     ModuleInterfaceDesign,
+    ModuleInterfaceIdeas,
 )
 
 DESIGN_PATH = "src/lib/modular/interface.json"
@@ -24,25 +26,31 @@ _VISUAL_FILES = (
     "src/lib/modular/interface-visual.module.css",
     "src/lib/modular/form-design-context.tsx",
 )
+_FORM_VIEW = "src/lib/modular/forms/respond.tsx"
+INTERFACE_FILES = frozenset((DESIGN_PATH, *RENDERER_FILES, *_VISUAL_FILES, _FORM_VIEW))
 # The automatic update only replaces known stock presentation files.
 _COMPATIBLE_SOURCES = {
     "src/app/page.tsx": (
         "e85993b12bfac040f1da3089218458d364a680835ded224928c7213b347bcf7d",
         "216d100d612adac8c29dc7cc5d23613b1637339fa9fde5584b21c9cbf7297306",
         "58a3e89e40550a885b21ba8c70406a9b97fcaf3d19031f119547c07f4a6babce",
+        "dfc65644e9de9bdb463cce503d737cf1bf825a338c5ad58af3a354ae421da963",
     ),
     "src/lib/modular/interface.ts": (
         "ab50ff9f3dca740c990ff35bf38776ec6b05a0cfc38dca376daf28bc2c9f821b",
         "2fdf7d59492dcdb36611fc462886f2e1f462164b528dcbcf9d21b00dfc7afb97",
+        "a3a969ffe55ca29ce701b51641bc93c3e4e6ba98eb5927b00ef106d24562f8e5",
     ),
     "src/lib/modular/forms/respond.tsx": (
         "59c0b4f48336082e9e4b6ab8df77a0926424db9bf84775fbe3b9290d95361f4b",
     ),
     "src/lib/modular/interface-visual.tsx": (
         "6d06826f67415b35a2a76c26a05e3f127fea02f1d11ef5b8f3ce3f39b9b47b7f",
+        "b0fd59f400032d79e146e1aba6553c39ba1004d2486a347e555cd5a684bd1c5c",
     ),
     "src/lib/modular/interface-visual.module.css": (
         "9940bb73a112a45e3b3f57b76516a55df54d0864a9dbd17ee26a633017818521",
+        "84ea5bf64d95693d4850dd61c02fdfdbef6d54e06350448daa8ab592ae46ac15",
     ),
 }
 _JSON_CODE_BLOCK = re.compile(
@@ -93,6 +101,7 @@ def has_design_renderer(files: dict[str, str]) -> bool:
 def uses_visual_design(design: ModuleInterfaceDesign) -> bool:
     return any(
         layout.visual_style or layout.home_blocks or layout.home_artwork or layout.home_cards
+        or layout.primary_art
         or any(screen.artwork or screen.form_steps for screen in layout.screens.values())
         for layout in design.roles.values()
     )
@@ -109,13 +118,13 @@ def introduces_form_steps(current: ModuleInterfaceDesign, proposed: ModuleInterf
 
 
 def visual_renderer_overlay(
-    installed: dict[str, str], composition: ModuleComposition, *, with_form_steps: bool = False,
+    installed: dict[str, str], *, with_form_steps: bool = False,
 ) -> dict[str, str] | None:
     paths = {path: "common" for path in (
         "src/app/page.tsx", "src/lib/modular/interface.ts", *_VISUAL_FILES,
     )}
-    if with_form_steps and "forms" in composition.modules:
-        paths["src/lib/modular/forms/respond.tsx"] = "modules/forms"
+    if with_form_steps:
+        paths[_FORM_VIEW] = "modules/forms"
     changes = {}
     for path, folder in paths.items():
         packaged = (_TEMPLATES / folder / path).read_text(encoding="utf-8")
@@ -142,6 +151,19 @@ def design_json_text(answer: str) -> str:
 
 def parse_design_suggestion(answer: str) -> ModuleInterfaceDesign:
     return ModuleInterfaceDesign.model_validate_json(design_json_text(answer))
+
+
+def parse_design_ideas(
+    answer: str, resolve: Callable[[ModuleInterfaceDesign], ModuleInterfaceDesign],
+) -> ModuleInterfaceIdeas:
+    """Resolve both patches against the same snapshot before consuming the edit."""
+    result = ModuleInterfaceIdeas.model_validate_json(design_json_text(answer))
+    for idea in result.choices:
+        idea.design = resolve(idea.design)
+    left, right = result.choices
+    if left.design == right.design or left.title.casefold() == right.title.casefold():
+        raise ValueError("Нужны два разных варианта оформления")
+    return result
 
 
 def apply_design_patch(
@@ -177,9 +199,9 @@ def design_overlay(
     if not has_design_renderer(installed):
         raise ValueError("Сначала обновите установленные модули приложения")
     current = read_design(installed)
-    with_form_steps = introduces_form_steps(current, design)
+    with_form_steps = "forms" in composition.modules and introduces_form_steps(current, design)
     changes = (
-        visual_renderer_overlay(installed, composition, with_form_steps=with_form_steps)
+        visual_renderer_overlay(installed, with_form_steps=with_form_steps)
         if uses_visual_design(design) else {}
     )
     if changes is None:

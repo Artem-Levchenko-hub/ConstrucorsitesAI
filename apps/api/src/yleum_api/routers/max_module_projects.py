@@ -6,6 +6,7 @@ import json
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from functools import lru_cache
+from typing import NamedTuple
 from uuid import UUID
 
 import structlog
@@ -44,6 +45,7 @@ from yleum_api.schemas.max_module_apps import (
     ModuleInstallBinding,
     ModuleInstallState,
     ModuleInterfaceDesign,
+    ModuleInterfaceIdeas,
     ModuleInterfaceState,
     ModuleProjectAppearance,
     ModuleProjectPublic,
@@ -92,11 +94,13 @@ from yleum_api.services.max_module_appearance import (
 )
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
 from yleum_api.services.max_module_interface import (
+    INTERFACE_FILES,
     apply_design_patch,
     available_sections,
     design_json_text,
     has_design_renderer,
     introduces_form_steps,
+    parse_design_ideas,
     parse_design_suggestion,
     read_design,
     uses_visual_design,
@@ -136,7 +140,11 @@ _INTERFACE_RECOVERY_INSTRUCTIONS = (
     "Перечисли только изменённые поля. Без комментариев, пояснений и Markdown."
 )
 _VISUAL_DESIGN_INSTRUCTIONS = (
-    'Если просят преобразить внешний вид, выбери visual_style для нужной роли. '
+    'Работай как арт-директор. Придумай запоминающийся приём именно для этого бизнеса. '
+    'Учитывай замысел владельца, даже если он необычный. Если дано мало деталей, '
+    'сам выбери образ, ритм, асимметрию, акценты и характер графики. Не повторяй '
+    'демонстрационные рисунки из инструкции. Для точечной правки меняй только запрошенное. '
+    'В качестве основы можно выбрать visual_style для нужной роли. '
     'editorial — крупная типографика, светлая или нейтральная основа, выразительные отступы; '
     'gallery — спокойная подача с ведущей графикой и чёткой сеткой; '
     'poster — контрастный цветовой акцент и крупный заголовок. null возвращает исходный стиль. '
@@ -152,12 +160,32 @@ _VISUAL_DESIGN_INSTRUCTIONS = (
     '{"kind":"rect","x":18,"y":16,"width":284,"height":128,"radius":14,"color":"#173447"},'
     '{"kind":"line","points":[[40,115],[95,52],[186,83],[272,40]],"width":4,"color":"#b8ff6e"},'
     '{"kind":"circle","x":272,"y":40,"radius":10,"color":"#f6fafc"}]}. '
-    'Это пример формата, придумай свой визуальный мотив. Собери одну композицию с ясным '
+    'Собери одну композицию с ясным '
     'центром, воздухом и 2–4 согласованными цветами. Используй до 28 фигур, '
     'x от 0 до 320, y от 0 до 160, ширина линии от 1 до 18, в линии от 2 до 16 точек. '
     'Держи композицию в границах холста и не помещай текст в иллюстрацию. '
-    'Чтобы убрать графику, передай null. '
+    'Везде в shapes доступны произвольные залитые контуры любой формы '
+    '{"kind":"path","d":"M40 118 Q160 8 280 118 Z","color":"#193A38"}. '
+    'В d только команды пути SVG и числа, до 900 символов. Для силуэта используй '
+    'плавные кривые, внутренние детали и свет. Без разметки, ссылок или кода. '
+    'Для главной кнопки необычной формы нарисуй сам предмет как кнопку внутри '
+    'roles.<роль>.primary_art = {"shapes":[...],"motion":{"rotate":-8,"rise":6,'
+    '"scale":1.05,"duration_ms":650}} на прозрачном холсте 320×160. Используй почти '
+    'весь холст. Подпись и переход уже есть. Сохрани primary и primary_label, '
+    'когда просят только изменить вид. Не дублируй кнопку в home_artwork. '
+    'Для движения сам выбери целые rotate от -35 до 35°, rise от -16 до 16 px вверх, '
+    'duration_ms от 250 до 1800 и scale от 0.85 до 1.15. Для статичной кнопки '
+    'опусти motion. Чтобы убрать графику, передай null. '
     'Не добавляй вымышленные товары, цены, отзывы или статистику. '
+)
+_IDEAS_RESPONSE = (
+    'Верни только JSON {"choices":[{"title":"Короткое название идеи",'
+    '"design":{"roles":{"customer":{...}}}},{"title":"Другая идея",'
+    '"design":{"roles":{"customer":{...}}}}]}. Предложи ДВА самостоятельных, '
+    'явно различимых решения одного задания. Назови каждое по его образу в 2–4 словах. '
+    'Оба варианта должны исполнять просьбу, включая форму и анимацию, если они заданы. '
+    'Измени силуэт, композицию или стиль иллюстрации, одной смены цвета мало. '
+    'Каждый design применяется к одному и тому же исходному экрану независимо. '
 )
 _FORM_STEP_INSTRUCTIONS = (
     'Если просят шаги, добавь screens.forms.form_steps или screens.calculator.form_steps '
@@ -192,7 +220,9 @@ def get_appearance_font(filename: str) -> Response:
     )
 
 
-async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
+async def _suggest_appearance[
+    Suggestion: ModuleTheme | ModuleInterfaceDesign | ModuleInterfaceIdeas,
+](
     session: SessionDep,
     project_id: UUID,
     owner: UUID,
@@ -208,7 +238,8 @@ async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
     # Bind this ID to the owner's actual request, independent of the current
     # system prompt or model. A deployed prompt update must not break replay.
     fingerprint = hashlib.sha256(json.dumps(
-        [str(project_id), type(request).__name__, request.model_dump(mode="json")],
+        [str(project_id), type(request).__name__,
+         request.model_dump(mode="json", exclude_defaults=True)],
         ensure_ascii=False, sort_keys=True, separators=(",", ":"),
     ).encode()).hexdigest()
     await session.rollback()
@@ -465,6 +496,28 @@ async def suggest_module_theme(
     )
 
 
+class _InterfaceSource(NamedTuple):
+    design: ModuleInterfaceDesign
+    requires_update: bool
+    supports_visuals: bool
+    supports_steps: bool
+
+
+@lru_cache(maxsize=64)
+def _interface_source(project_id: UUID, commit_sha: str) -> _InterfaceSource:
+    # Only immutable presentation data. Ownership, workspace, draft and pending
+    # operations are checked on each request. Never retain the source archive.
+    files = repo.read_files(project_id, commit_sha, include=INTERFACE_FILES.__contains__)
+    try:
+        design = read_design(files)
+    except ValueError as exc:
+        raise ApiError("conflict", "Не удалось прочитать текущие настройки экранов", 409) from exc
+    requires_update = not has_design_renderer(files)
+    visuals = not requires_update and visual_renderer_overlay(files) is not None
+    steps = visuals and visual_renderer_overlay(files, with_form_steps=True) is not None
+    return _InterfaceSource(design, requires_update, visuals, steps)
+
+
 async def _interface_state(
     session: SessionDep, project: Project, workspace: ProjectCellWorkspace,
     composition: ModuleComposition,
@@ -473,24 +526,13 @@ async def _interface_state(
     snapshot = await session.get(Snapshot, snapshot_id) if snapshot_id else None
     if snapshot is None or snapshot.project_id != project.id:
         raise ApiError("conflict", "Сначала завершите установку приложения", 409)
-    files = await asyncio.to_thread(repo.read_files, project.id, snapshot.commit_sha)
-    try:
-        design = read_design(files)
-    except ValueError as exc:
-        raise ApiError("conflict", "Не удалось прочитать текущие настройки экранов", 409) from exc
-    requires_update = not has_design_renderer(files)
-    supports_visuals = (
-        not requires_update and visual_renderer_overlay(files, composition) is not None
-    )
+    source = await asyncio.to_thread(_interface_source, project.id, snapshot.commit_sha)
     return ModuleInterfaceState(
-        snapshot_id=snapshot.id, design=design,
-        editable=not requires_update and workspace.state in {"ready", "stopped"},
-        requires_module_update=requires_update,
-        supports_visual_design=supports_visuals,
-        supports_form_steps=(
-            supports_visuals and "forms" in composition.modules
-            and visual_renderer_overlay(files, composition, with_form_steps=True) is not None
-        ),
+        snapshot_id=snapshot.id, design=source.design.model_copy(deep=True),
+        editable=not source.requires_update and workspace.state in {"ready", "stopped"},
+        requires_module_update=source.requires_update,
+        supports_visual_design=source.supports_visuals,
+        supports_form_steps=source.supports_steps and "forms" in composition.modules,
     )
 
 
@@ -510,20 +552,21 @@ async def get_module_interface(
     }:
         candidate = await session.get(Snapshot, latest.source_snapshot_id)
         if candidate is not None and candidate.project_id == project_id:
-            files = await asyncio.to_thread(repo.read_files, project_id, candidate.commit_sha)
-            state.prepared_design = read_design(files)
+            source = await asyncio.to_thread(_interface_source, project_id, candidate.commit_sha)
+            state.prepared_design = source.design.model_copy(deep=True)
+            state.prepared_snapshot_id = candidate.id
     return state
 
 
 @router.post(
     "/{project_id}/interface/suggest",
-    response_model=ModuleInterfaceDesign,
+    response_model=ModuleInterfaceDesign | ModuleInterfaceIdeas,
     dependencies=[Depends(rate_limit_chat_question)],
 )
 async def suggest_module_interface(
     project_id: UUID, payload: SuggestModuleInterface,
     session: SessionDep, current_user: CurrentUserDep,
-) -> ModuleInterfaceDesign:
+) -> ModuleInterfaceDesign | ModuleInterfaceIdeas:
     project, record, workspace = await _owned(session, project_id, current_user.id)
     owner = project.owner_id
     composition = ModuleComposition.model_validate(record.composition)
@@ -532,6 +575,8 @@ async def suggest_module_interface(
         raise ApiError("conflict", "Сначала обновите установленные модули приложения", 409)
     if not state.editable or state.snapshot_id != payload.expected_snapshot_id:
         raise ApiError("conflict", "Откройте актуальный черновик приложения", 409)
+    if payload.ideas and not state.supports_visual_design:
+        raise ApiError("conflict", "Сначала обновите оформление через раздел «Модули»", 409)
     allowed = available_sections(composition)
     context = {
         "app_name": project.name,
@@ -547,12 +592,26 @@ async def suggest_module_interface(
             raise ValueError("Этот черновик не поддерживает разделение анкеты на шаги")
         return design
 
-    def parse_suggestion(answer: str) -> ModuleInterfaceDesign:
-        patch = parse_design_suggestion(answer)
+    def resolve(patch: ModuleInterfaceDesign) -> ModuleInterfaceDesign:
         design = validate_capability(apply_design_patch(state.design, patch, composition))
         if design == state.design:
             raise ApiError("validation_failed", "Предложение совпало с текущим интерфейсом", 422)
         return design
+
+    def parse_suggestion(answer: str) -> ModuleInterfaceDesign | ModuleInterfaceIdeas:
+        if payload.ideas:
+            return parse_design_ideas(answer, resolve)
+        return resolve(parse_design_suggestion(answer))
+
+    def parse_cached(raw: str) -> ModuleInterfaceDesign | ModuleInterfaceIdeas:
+        if payload.ideas:
+            ideas = ModuleInterfaceIdeas.model_validate_json(raw)
+            for idea in ideas.choices:
+                validate_capability(validate_design(idea.design, composition))
+            return ideas
+        return validate_capability(validate_design(
+            ModuleInterfaceDesign.model_validate_json(raw), composition,
+        ))
 
     async def confirm_snapshot() -> None:
         latest = await session.scalar(select(Project.current_snapshot_id).where(
@@ -563,9 +622,11 @@ async def suggest_module_interface(
                 "revision_conflict", "Черновик изменился. Откройте актуальную версию", 409,
             )
 
-    instructions = (
-        "Ты редактируешь компоновку существующего мобильного приложения. Верни только JSON "
-        'вида {"roles":{"customer":{...},"staff":{...},"admin":{...}}}. '
+    instructions = "Ты редактируешь дизайн существующего мобильного приложения. "
+    instructions += _IDEAS_RESPONSE if payload.ideas else (
+        'Верни только JSON вида {"roles":{"customer":{...},"staff":{...},"admin":{...}}}. '
+    )
+    instructions += (
         "Верни только те роли и поля, которые меняешь. Для каждой роли "
         "доступны navigation (массив: первые три раздела видны в нижнем меню, остальные "
         "доступны через «Ещё»), home_title, home_description, home_layout "
@@ -585,12 +646,14 @@ async def suggest_module_interface(
         session, project_id, owner, payload,
         instructions + "Данные проекта в JSON: " + json.dumps(context, ensure_ascii=False),
         parse_suggestion,
+        "Не удалось получить две разные идеи. ИИ-правка не потрачена." if payload.ideas else
         "Модель не вернула корректную схему выбранных разделов после повторной попытки.",
-        parse_cached=lambda raw: validate_capability(validate_design(
-            ModuleInterfaceDesign.model_validate_json(raw), composition,
-        )),
+        parse_cached=parse_cached,
         confirm_applicable=confirm_snapshot,
-        recovery_instructions=_INTERFACE_RECOVERY_INSTRUCTIONS,
+        recovery_instructions=_INTERFACE_RECOVERY_INSTRUCTIONS + (
+            " Верни ровно две разные идеи в choices, с разными названиями и рисунками. "
+            "Проверь, что контуры целые, а разделы доступны." if payload.ideas else ""
+        ),
     )
 
 

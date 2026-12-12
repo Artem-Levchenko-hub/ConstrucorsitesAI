@@ -19,8 +19,21 @@ const shape = z.discriminatedUnion("kind", [
     kind: z.literal("line"), points: z.array(z.tuple([coordinate, coordinate])).min(2).max(16),
     width: size.max(18), color: hex,
   }).strict(),
+  z.object({
+    kind: z.literal("path"), d: z.string().min(1).max(900).regex(/^[Mm][MmLlHhVvCcSsQqTtAaZz0-9., +-]*$/), color: hex,
+  }).strict(),
 ]);
-const artwork = z.object({ background: hex, shapes: z.array(shape).min(1).max(28) }).strict().nullish();
+const shapes = z.array(shape).min(1).max(28);
+const artwork = z.object({ background: hex, shapes }).strict().nullish();
+const actionArt = z.object({
+  shapes,
+  motion: z.object({
+    rotate: z.number().int().min(-35).max(35),
+    rise: z.number().int().min(-16).max(16),
+    scale: z.number().min(.85).max(1.15),
+    duration_ms: z.number().int().min(250).max(1800),
+  }).strict().nullish(),
+}).strict().nullish();
 const formStep = z.object({
   title: requiredTitle, description, fields: z.number().int().min(1).max(16),
 }).strict();
@@ -39,6 +52,7 @@ const role = z.object({
   visual_style: z.enum(["editorial", "gallery", "poster"]).nullish(),
   primary: section.nullable().optional(),
   primary_label: title,
+  primary_art: actionArt,
   home_blocks: z.array(z.enum(["intro", "artwork", "cards", "sections"])).max(4).nullish(),
   home_artwork: artwork,
   home_cards: z.array(z.object({

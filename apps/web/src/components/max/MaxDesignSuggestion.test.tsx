@@ -21,11 +21,11 @@ const paid: DesignAllowance = {
   plan_code: "pro", limit: 10, remaining: 8, used: 2, reserved: 0, period: "subscription", resets_at: "2027-01-15T10:00:00Z",
 };
 const brief = "Сделай кнопку синей";
-const send = vi.fn<(text: string, requestId: string) => Promise<string>>();
+const send = vi.fn<(text: string, requestId: string, ideas?: true) => Promise<string>>();
 const result = vi.fn();
-function Editor({ scope = "one", text = brief }: { scope?: string; text?: string }) {
-  const editor = useDesignSuggestion(scope, "demo", send, result);
-  return <MaxDesignSuggestion editor={editor} busy={false} brief={text} label="Предложить интерфейс" />;
+function Editor({ scope = "one", text = brief, ideasBrief }: { scope?: string; text?: string; ideasBrief?: string }) {
+  const editor = useDesignSuggestion(scope, "demo", send, value => result(value), { confirmProgress: ideasBrief !== undefined });
+  return <MaxDesignSuggestion editor={editor} busy={false} brief={text} ideasBrief={ideasBrief} label="Предложить интерфейс" />;
 }
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -168,6 +168,28 @@ it("permits a different brief when the interrupted request has no reservation", 
   await ui.click("Предложить интерфейс");
   expect(send.mock.calls[0][0]).toBe(text);
   expect(send.mock.calls[0][1]).not.toBe(id);
+});
+
+it("keeps an uncertain ideas request locked and retries with the original ID, brief, and mode", async () => {
+  vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue(free);
+  const progress = vi.mocked(getModuleDesignProgress);
+  progress.mockRejectedValueOnce(new Error("network"));
+  const id = "55030b91-e186-4dc7-a86d-d536e27e026e";
+  const pending = { id, brief, delivered: false, ideas: true };
+  sessionStorage.setItem("yleum:design-request:one:pending", JSON.stringify(pending));
+  send.mockResolvedValue("идеи");
+  const ui = await render(<Editor ideasBrief={brief} />);
+  await ui.see("Не удалось подтвердить состояние запроса.");
+  expect(ui.button("Повторить запрос идей")?.disabled).toBe(true);
+  expect(ui.button("Предложить интерфейс")?.disabled).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+  progress.mockResolvedValueOnce({ stage: null });
+  await ui.click("Проверить состояние запроса");
+  await vi.waitFor(() => expect(ui.button("Повторить запрос идей")?.disabled).toBe(false));
+  await ui.click("Повторить запрос идей");
+  await vi.waitFor(() => expect(result).toHaveBeenCalledExactlyOnceWith("идеи"));
+  expect(send.mock.calls).toEqual([[brief, id, true]]);
+  expect(JSON.parse(sessionStorage.getItem("yleum:design-request:one")!)).toEqual({ ...pending, delivered: true });
 });
 
 it("starts a genuinely new variation with a fresh ID only after another explicit click", async () => {

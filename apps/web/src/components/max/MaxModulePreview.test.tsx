@@ -1,6 +1,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
+import type { ModuleInterfaceDesign } from "@/lib/api/max-module-projects";
 import { compileComposition } from "@/lib/max-composer";
 import { formPages } from "@/lib/max-module-visual/interface-visual";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
@@ -338,6 +339,47 @@ it("moves the graphic and action cards around the same installed form", async ()
     expect(customer.textContent).toContain("Адреса");
     expect(customer.querySelector("textarea")).toBeTruthy();
     expect(customer.textContent).not.toContain("Детали задачи");
+  });
+});
+
+it("keeps the drawn action on the authored cafe home and opens the existing sections for each role", async () => {
+  const hat = { kind: "path", d: "M25 120 Q65 101 97 102 L115 37 Q160 21 205 37 L223 102 Q255 101 295 120 Q160 151 25 120Z", color: "#573b88" } as const;
+  const design: ModuleInterfaceDesign = { roles: {
+    customer: {
+      visual_style: "poster",
+      primary_art: { shapes: [hat], motion: { rotate: -18, rise: 12, scale: 1.08, duration_ms: 560 } },
+    },
+    staff: {
+      primary: "booking", primary_label: "К броням", home_layout: "sections-first",
+      primary_art: { shapes: [hat], motion: null },
+    },
+  } };
+  await preview(<MaxModulePreview preset="cafe" composition={composition} design={design} />, async ({ customer, staff, admin }) => {
+    expect(Array.from(customer.querySelectorAll("[data-home-block]"), node => node.getAttribute("data-home-block")))
+      .toEqual(["intro", "sections"]);
+    expect(Array.from(staff.querySelectorAll("[data-home-block]"), node => node.getAttribute("data-home-block")))
+      .toEqual(["sections", "intro"]);
+    const action = customer.querySelector<HTMLButtonElement>("button[data-visual-primary]")!;
+    const art = action.querySelector<HTMLElement>("[data-action-art]")!;
+    const drawing = art.querySelector("svg")!;
+    expect(action.type).toBe("button");
+    expect(action.textContent).toBe("Посмотреть меню");
+    expect(action.querySelector("a, button, [tabindex]")).toBeNull();
+    expect(drawing.getAttribute("viewBox")).toBe("0 0 320 160");
+    expect(drawing.getAttribute("aria-hidden")).toBe("true");
+    expect(drawing.getAttribute("focusable")).toBe("false");
+    expect(drawing.querySelector("path")?.getAttribute("d")).toBe(hat.d);
+    expect(drawing.querySelector("path")?.getAttribute("fill")).toBe(hat.color);
+    expect(art.style.getPropertyValue("--action-turn")).toBe("-18deg");
+    expect(art.style.getPropertyValue("--action-duration")).toBe("560ms");
+    expect(staff.querySelector("[data-action-art]")?.hasAttribute("data-motion")).toBe(false);
+    expect(admin.querySelector("[data-action-art]")).toBeNull();
+    await press(customer, "Посмотреть меню");
+    expect(customer.querySelector("[data-action-art]")).toBeNull();
+    expect(customer.textContent).toContain("Гранола с ягодами");
+    await press(staff, "К броням");
+    expect(staff.querySelector("[data-action-art]")).toBeNull();
+    expect(staff.querySelector("[data-visual-content] header h4")?.textContent).toBe("Брони");
   });
 });
 

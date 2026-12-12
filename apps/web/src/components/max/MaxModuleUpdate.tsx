@@ -44,10 +44,8 @@ export function useModuleUpdate(projectId: string, target: "composition" | "inte
     queryClient.setQueryData(latestKey, value);
   }
   const finish = useMutation({
-    mutationFn: (action: "apply" | "cancel") => {
-      if (!operation) throw new Error("Сначала подготовьте обновление.");
-      return actOnModuleUpdate(projectId, operation, action);
-    },
+    mutationFn: ({ operation, action }: { operation: RestoreOperation; action: "apply" | "cancel" }) =>
+      actOnModuleUpdate(projectId, operation, action),
     onSuccess: remember,
     onError: () => void queryClient.invalidateQueries({ queryKey: latestKey }),
   });
@@ -56,18 +54,20 @@ export function useModuleUpdate(projectId: string, target: "composition" | "inte
   return { current, operation, blocked, finish, remember, projectId };
 }
 
-export function ModuleUpdateProgress({ update, busy, error, applyAction = "apply_update", applyLabel = "Применить обновление" }: {
-  update: ReturnType<typeof useModuleUpdate>; busy: boolean; error?: unknown; applyAction?: "apply_design" | "apply_update"; applyLabel?: string;
+export function ModuleUpdateProgress({ update, busy, error, allowApply = true, applyAction = "apply_update", applyLabel = "Применить обновление" }: {
+  update: ReturnType<typeof useModuleUpdate>; busy: boolean; error?: unknown; allowApply?: boolean;
+  applyAction?: "apply_design" | "apply_update"; applyLabel?: string;
 }) {
   const { current, operation, blocked, finish, projectId } = update;
   const state = operation?.state;
   const report = operation?.report;
+  const canApply = allowApply && operation?.can_apply;
   const needsChanges = state === "needs_changes";
   const failure = error ?? finish.error ?? current.error;
   return <>
     {current.isPending && <p role="status">Проверяем состояние обновления…</p>}
     {isWorking(state) && <p role="status">{waiting[state]}…</p>}
-    {state === "ready" && operation?.can_apply && <p role="status">Проверка пройдена. Можно применить обновление.</p>}
+    {state === "ready" && canApply && <p role="status">Проверка пройдена. Можно применить обновление.</p>}
     {state === "completed" && <>
       <p role="status">Обновление применено.</p>
       <p>Изменения готовы в черновике. Чтобы их увидели клиенты, опубликуйте новую версию.</p>
@@ -81,9 +81,11 @@ export function ModuleUpdateProgress({ update, busy, error, applyAction = "apply
     </ul>}
     {Boolean(failure) && <p role="alert">{describeApiError(failure)}</p>}
     {current.isError && <Button variant="outline" type="button" onClick={() => void current.refetch()}>Проверить состояние</Button>}
-    {blocked && <div className={styles.projectActions}>
-      {operation?.can_apply && report && <Button type="button" disabled={busy} data-product-action={applyAction} onClick={() => finish.mutate("apply")}>{applyLabel}</Button>}
-      {operation?.can_cancel && <Button type="button" variant="outline" disabled={busy} data-product-action="cancel_update" onClick={() => finish.mutate("cancel")}>
+    {blocked && operation && <div className={styles.projectActions}>
+      {canApply && report && <Button type="button" disabled={busy} data-product-action={applyAction}
+        onClick={() => finish.mutate({ operation, action: "apply" })}>{applyLabel}</Button>}
+      {operation.can_cancel && <Button type="button" variant="outline" disabled={busy} data-product-action="cancel_update"
+        onClick={() => finish.mutate({ operation, action: "cancel" })}>
         {needsChanges ? "Закрыть проверку" : "Отменить подготовку"}
       </Button>}
     </div>}

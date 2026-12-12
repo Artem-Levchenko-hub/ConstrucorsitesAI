@@ -3,21 +3,32 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import {
-  actOnModuleUpdate, getModuleCatalog, getModuleUpdate, moduleInterfaceQuery, moduleThemeQuery, prepareModuleInterface, suggestModuleInterface,
-  type ModuleInterfaceDesign, type ModuleInterfaceState, type ModuleProject,
+  actOnModuleUpdate, getModuleCatalog, getModuleDesignProgress, getModuleInterface, getModuleUpdate, moduleInterfaceQuery, moduleThemeQuery,
+  prepareModuleInterface, suggestModuleInterface, type ModuleInterfaceChoice, type ModuleInterfaceDesign, type ModuleInterfaceState,
+  type ModuleProject,
 } from "@/lib/api/max-module-projects";
 import { saveModuleInterfaceBrief } from "@/lib/max-composer";
+import { ApiError } from "@/lib/api/client";
 import { designAllowanceQuery } from "@/lib/api/design-allowance";
 import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
 
-vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
-  ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
-  getModuleUpdate: vi.fn(),
-  getModuleCatalog: vi.fn(),
-  actOnModuleUpdate: vi.fn(),
-  prepareModuleInterface: vi.fn(),
-  suggestModuleInterface: vi.fn(),
-}));
+vi.mock("@/lib/api/max-module-projects", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/lib/api/max-module-projects")>();
+  const getInterface = vi.fn<typeof actual.getModuleInterface>();
+  return {
+    ...actual,
+    getModuleInterface: getInterface,
+    moduleInterfaceQuery: (project: ModuleProject) => ({ ...actual.moduleInterfaceQuery(project),
+      queryFn: ({ signal }: { signal: AbortSignal }) => getInterface(project.id, signal),
+    }),
+    getModuleUpdate: vi.fn(),
+    getModuleCatalog: vi.fn(),
+    getModuleDesignProgress: vi.fn().mockResolvedValue({ stage: null }),
+    actOnModuleUpdate: vi.fn(),
+    prepareModuleInterface: vi.fn(),
+    suggestModuleInterface: vi.fn(),
+  };
+});
 
 it("shows proposed navigation, then checks the draft before exposing apply", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -55,6 +66,7 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
     const text = host.querySelector("textarea")!;
     expect(text.value).toBe(brief);
     expect(suggestModuleInterface).not.toHaveBeenCalled();
+    expect(button("Предложить 2 идеи")).toBeUndefined();
     expect(button("Предложить интерфейс")?.disabled).toBe(false);
     expect(host.textContent).toContain("ИИ-правок доступно 1 из 1");
     quota.mockResolvedValue({ ...allowance, remaining: 0, used: 1 });
@@ -100,9 +112,10 @@ it("compares the same real menu on both screens without substituting demo items 
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData<ModuleInterfaceState>(moduleInterfaceQuery(project).queryKey, {
     snapshot_id: "version", editable: true, supports_visual_design: true, design: { roles: {} },
+    prepared_snapshot_id: "checked",
     prepared_design: { roles: { customer: { visual_style: "poster" } } },
   });
-  client.setQueryData(["max-module-interface-update", project.id], { state: "ready" });
+  client.setQueryData(["max-module-interface-update", project.id], { id: "poster", source_snapshot_id: "checked", state: "ready" });
   client.setQueryData(moduleThemeQuery(project.id).queryKey, { theme: {} });
   const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue({
     plan_code: "free", limit: 1, remaining: 1, used: 0, reserved: 0, period: "lifetime", resets_at: null,
@@ -166,7 +179,7 @@ it.each([
   });
   const catalog = vi.mocked(getModuleCatalog).mockClear().mockResolvedValue({ items: [], next_cursor: null });
   const ready = {
-    id: "poster", state: "ready", can_apply: true, can_cancel: true, report: { revision: 1 },
+    id: "poster", source_snapshot_id: "checked-poster", state: "ready", can_apply: true, can_cancel: true, report: { revision: 1 },
   } as Awaited<ReturnType<typeof prepareModuleInterface>>;
   const prepare = vi.mocked(prepareModuleInterface).mockClear();
   let finishStatus!: () => void;
@@ -175,6 +188,11 @@ it.each([
     vi.mocked(getModuleUpdate).mockReturnValueOnce(new Promise(resolve => {
       finishStatus = () => resolve(ready);
     }));
+    vi.mocked(getModuleInterface).mockResolvedValueOnce({
+      snapshot_id: project.snapshot_id!, editable: true, supports_visual_design: true, design: { roles: {} },
+      prepared_snapshot_id: ready.source_snapshot_id,
+      prepared_design: { roles: { customer: { primary: landing === "menu" ? null : "catalog", visual_style: "poster" } } },
+    });
   } else prepare.mockResolvedValueOnce(ready);
   const host = document.createElement("div");
   const root = createRoot(host);
@@ -226,6 +244,174 @@ it.each([
     client.clear();
     quota.mockRestore();
     saveModuleInterfaceBrief(project.id, "");
+    sessionStorage.clear();
+  }
+});
+
+it("gets two ideas with one explicit request, opens them without another submission, and applies the second", async () => {
+  const project: ModuleProject = {
+    id: "cafe-ideas", state: "ready", name: "Кафе бариста", snapshot_id: "ideas-snapshot",
+    composition: { preset: "cafe", modules: ["catalog", "cart", "orders", "booking"], integrations: [] },
+  };
+  const choices: ModuleInterfaceChoice[] = [{
+    title: "Плакат кофейни", design: { roles: { customer: { primary: "catalog", visual_style: "poster" } } },
+  }, {
+    title: "Секрет бариста", design: { roles: { customer: {
+      primary: "booking", primary_label: "К столикам", home_title: "Шляпа бариста",
+      primary_art: { shapes: [{ kind: "path", d: "M25 120 H95 L112 38 H208 L225 120 H295 V139 H25Z", color: "#573b88" }] },
+    } } },
+  }];
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(moduleInterfaceQuery(project).queryKey, {
+    snapshot_id: project.snapshot_id, editable: true, supports_visual_design: true, design: { roles: {} },
+  });
+  client.setQueryData(["max-module-interface-update", project.id], null);
+  client.setQueryData(moduleThemeQuery(project.id).queryKey, { theme: {} });
+  const allowance = { plan_code: "free", limit: 1, remaining: 1, used: 0, reserved: 0, period: "lifetime" as const, resets_at: null };
+  const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue({ ...allowance, remaining: 0, used: 1 });
+  client.setQueryData(designAllowanceQuery.queryKey, allowance);
+  const suggest = vi.mocked(suggestModuleInterface).mockClear().mockResolvedValueOnce({ choices });
+  const progress = vi.mocked(getModuleDesignProgress).mockClear();
+  vi.mocked(getModuleCatalog).mockResolvedValueOnce({ items: [], next_cursor: null });
+  const prepare = vi.mocked(prepareModuleInterface).mockClear().mockRejectedValueOnce(new Error("Connection lost"));
+  const ready = { id: "checked-second", source_snapshot_id: "snapshot-second", state: "ready", can_apply: true, can_cancel: true,
+    report: { revision: 1 },
+  } as Awaited<ReturnType<typeof prepareModuleInterface>>;
+  let recover!: () => void;
+  vi.mocked(getModuleUpdate).mockReturnValueOnce(new Promise(resolve => { recover = () => resolve(ready); }));
+  vi.mocked(getModuleInterface).mockResolvedValueOnce({
+    snapshot_id: project.snapshot_id!, editable: true, supports_visual_design: true, design: { roles: {} },
+    prepared_snapshot_id: ready.source_snapshot_id, prepared_design: choices[1].design,
+  });
+  const apply = vi.mocked(actOnModuleUpdate).mockClear().mockResolvedValueOnce({ ...ready, state: "completed" });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const view = <QueryClientProvider client={client}><MaxModuleInterfaceEditor project={project} /></QueryClientProvider>;
+  const button = (label: string) => [...host.querySelectorAll("button")].find(node => node.textContent === label);
+  async function click(label: string) {
+    expect(button(label)?.disabled, label).toBe(false);
+    await act(async () => button(label)!.click());
+  }
+  const wait = async (check: () => void) => vi.waitFor(async () => { await act(async () => {}); check(); });
+  try {
+    await act(async () => root.render(view));
+    expect(host.querySelector("textarea")?.value).toBe("");
+    expect(button("Предложить интерфейс")?.disabled).toBe(true);
+    expect(suggest).not.toHaveBeenCalled();
+    await click("Предложить 2 идеи");
+    await wait(() => expect(button(choices[0].title)?.getAttribute("aria-pressed")).toBe("true"));
+    expect(suggest).toHaveBeenCalledExactlyOnceWith(project.id, {
+      brief: expect.stringContaining("две разные идеи"), expected_snapshot_id: project.snapshot_id, request_id: expect.any(String), ideas: true,
+    });
+    await click("Сначала обложка");
+    expect(JSON.parse(sessionStorage.getItem(`yleum:interface-choice:${project.id}:${project.snapshot_id}`)!)).toEqual({
+      requestId: suggest.mock.calls[0][1].request_id, index: 0, firstScreen: "cover",
+    });
+    await click(choices[1].title);
+    expect(host.querySelector(`[aria-label="${choices[1].title}"] [data-action-art] path`)).toBeTruthy();
+    expect(host.querySelector('button[data-visual-primary] [data-action-art] path')).toBeTruthy();
+    await click("К столикам");
+    expect(host.querySelector('[data-interface-review] [data-sheet="booking"]')).toBeTruthy();
+    await click(choices[0].title);
+    expect(button("Сразу меню")?.getAttribute("aria-pressed")).toBe("true");
+    await click(choices[1].title);
+    const calls = progress.mock.calls.length;
+    await click("Закрыть предложение");
+    await click("Открыть последние идеи");
+    expect(button(choices[1].title)?.getAttribute("aria-pressed")).toBe("true");
+    expect(progress).toHaveBeenCalledTimes(calls);
+    await act(async () => root.render(null));
+    await act(async () => root.render(view));
+    expect(suggest).toHaveBeenCalledOnce();
+    progress.mockResolvedValueOnce({ stage: "ready", result_json: JSON.stringify({ choices }) });
+    await click("Открыть последние идеи");
+    await wait(() => expect(button(choices[1].title)?.getAttribute("aria-pressed")).toBe("true"));
+    expect(prepare).not.toHaveBeenCalled();
+    await click("Проверить сборку");
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(project.id, {
+      design: choices[1].design, expected_snapshot_id: project.snapshot_id, request_id: expect.any(String),
+    });
+    await wait(() => {
+      expect(button(choices[0].title)?.disabled).toBe(true);
+      expect(button("Начинаем проверку…")?.disabled).toBe(true);
+    });
+    expect(apply).not.toHaveBeenCalled();
+    await act(async () => recover());
+    await wait(() => expect(button("Применить интерфейс")?.disabled).toBe(false));
+    await click("Применить интерфейс");
+    expect(apply).toHaveBeenCalledExactlyOnceWith(project.id, ready, "apply");
+    expect(suggest).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    client.clear();
+    quota.mockRestore();
+    sessionStorage.clear();
+  }
+});
+
+it("keeps apply hidden when another tab owns the prepared operation until its source design is verified", async () => {
+  const project: ModuleProject = {
+    id: "two-tab-cafe", state: "ready", name: "Кафе", snapshot_id: "base",
+    composition: { preset: "cafe", modules: ["catalog"], integrations: [] },
+  };
+  const local: ModuleInterfaceDesign = { roles: { customer: { home_title: "Обложка этой вкладки", primary: "catalog" } } };
+  const other: ModuleInterfaceDesign = { roles: { customer: { home_title: "Обложка другой вкладки", primary: "catalog" } } };
+  const stale: ModuleInterfaceState = {
+    snapshot_id: "base", editable: true, supports_visual_design: true, design: { roles: {} },
+    prepared_snapshot_id: "stale-candidate", prepared_design: local,
+  };
+  const ready = { id: "check-other", source_snapshot_id: "other-candidate", state: "ready", can_apply: true, can_cancel: true,
+    report: { revision: 1 },
+  } as Awaited<ReturnType<typeof prepareModuleInterface>>;
+  const allowance = { plan_code: "free", limit: 1, remaining: 1, used: 0, reserved: 0, period: "lifetime" as const, resets_at: null };
+  const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue(allowance);
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(moduleInterfaceQuery(project).queryKey, stale);
+  client.setQueryData(["max-module-interface-update", project.id], null);
+  client.setQueryData(designAllowanceQuery.queryKey, allowance);
+  client.setQueryData(moduleThemeQuery(project.id).queryKey, { theme: {} });
+  vi.mocked(suggestModuleInterface).mockResolvedValueOnce({ choices: [
+    { title: "Идея A", design: local }, { title: "Другая идея A", design: { roles: {} } },
+  ] });
+  vi.mocked(getModuleCatalog).mockResolvedValueOnce({ items: [], next_cursor: null });
+  const prepare = vi.mocked(prepareModuleInterface).mockClear()
+    .mockRejectedValueOnce(new ApiError(409, { code: "conflict", message: "Проверка уже запущена" }));
+  vi.mocked(getModuleUpdate).mockResolvedValueOnce(ready).mockResolvedValueOnce(ready);
+  const fetchDesign = vi.mocked(getModuleInterface).mockClear().mockResolvedValueOnce(stale)
+    .mockResolvedValueOnce({ ...stale, prepared_snapshot_id: ready.source_snapshot_id, prepared_design: other });
+  const apply = vi.mocked(actOnModuleUpdate).mockClear().mockResolvedValueOnce({ ...ready, state: "completed" });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) => [...host.querySelectorAll("button")].find(node => node.textContent === label);
+  const wait = async (check: () => void) => vi.waitFor(async () => { await act(async () => {}); check(); });
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}>
+      <MaxModuleInterfaceEditor project={project} />
+    </QueryClientProvider>));
+    await act(async () => button("Предложить 2 идеи")!.click());
+    await wait(() => expect(host.textContent).toContain("Обложка этой вкладки"));
+    await act(async () => button("Проверить сборку")!.click());
+    await wait(() => expect(button("Обновить состояние интерфейса")?.disabled).toBe(false));
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(project.id, expect.objectContaining({ design: local }));
+    expect(fetchDesign).toHaveBeenCalledTimes(1);
+    expect(button("Отменить подготовку")?.disabled).toBe(false);
+    expect(button("Применить интерфейс")).toBeUndefined();
+    expect(host.textContent).not.toContain("Обложка этой вкладки");
+    expect(host.textContent).not.toContain("Идея A");
+    expect(apply).not.toHaveBeenCalled();
+    await act(async () => button("Обновить состояние интерфейса")!.click());
+    await wait(() => expect(button("Применить интерфейс")?.disabled).toBe(false));
+    expect(fetchDesign).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain("Обложка другой вкладки");
+    expect(host.textContent).not.toContain("Обложка этой вкладки");
+    await act(async () => button("Применить интерфейс")!.click());
+    expect(apply).toHaveBeenCalledExactlyOnceWith(project.id, ready, "apply");
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    quota.mockRestore();
     sessionStorage.clear();
   }
 });

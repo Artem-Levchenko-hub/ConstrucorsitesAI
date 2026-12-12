@@ -5,6 +5,93 @@
   aspect-ratio: 2;
   border-radius: var(--module-radius, var(--preview-radius, 12px));
 }
+.actionControl {
+  display: inline-grid;
+  place-items: center;
+  justify-self: start;
+  box-sizing: border-box;
+  inline-size: min(100%, 13rem);
+  min-block-size: 48px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--module-radius, var(--preview-radius, 12px));
+  background: transparent;
+  color: inherit;
+  text-decoration: none;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.surface [data-visual-content] .actionControl[data-visual-primary] { color: inherit; }
+[data-visual-intro] > .actionControl { margin-block-start: 12px; }
+.actionControl:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.actionArt {
+  display: grid;
+  justify-items: center;
+  inline-size: min(100%, 12rem);
+  min-inline-size: 0;
+  gap: 6px;
+}
+.actionStage {
+  display: grid;
+  place-items: center;
+  box-sizing: content-box;
+  inline-size: 100%;
+  aspect-ratio: 2;
+}
+.actionDrawing {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 2;
+  transform-origin: center;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 4px color-mix(in srgb, currentColor 25%, transparent));
+}
+.actionLabel {
+  font-size: .95rem;
+  font-weight: 720;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: .21em;
+}
+.actionControl:is(:focus-visible, :active) .actionLabel { text-decoration-thickness: 2px; }
+.actionControl:active .actionDrawing { filter: brightness(.9); }
+
+@media (hover: hover) {
+  .actionControl:hover .actionLabel { text-decoration-thickness: 2px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .actionArt[data-motion] {
+    --action-lift: translateY(calc(-1 * var(--action-rise))) rotate(var(--action-turn)) scale(var(--action-scale));
+  }
+  .actionArt[data-motion] .actionStage {
+    aspect-ratio: var(--action-aspect);
+    padding-block: var(--action-gap);
+  }
+  .actionArt[data-motion] .actionDrawing {
+    inline-size: calc(100% / var(--action-width-ratio));
+    animation: action-arrive var(--action-duration) cubic-bezier(.22, .72, .24, 1);
+  }
+  .actionDrawing { transition: transform 230ms cubic-bezier(.22, .72, .24, 1), scale 140ms ease-out; }
+  .actionControl:focus-visible .actionArt[data-motion] .actionDrawing { transform: var(--action-lift); }
+  .actionControl:active .actionDrawing { scale: .93; }
+  @media (hover: hover) {
+    .actionControl:hover .actionArt[data-motion] .actionDrawing { transform: var(--action-lift); }
+  }
+  @keyframes action-arrive {
+    0% {
+      opacity: .46;
+      transform: translateY(calc(.55 * var(--action-rise))) rotate(calc(-.5 * var(--action-turn))) scale(.82);
+    }
+    57% { opacity: 1; transform: var(--action-lift); }
+    82% { transform: rotate(calc(-.13 * var(--action-turn))); }
+    100% { transform: none; }
+  }
+}
+
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
@@ -115,7 +202,7 @@
 .surface[data-visual-style] [data-visual-intro] > [data-visual-primary] {
   margin-block-start: 12px;
 }
-.surface[data-role][data-visual-style="poster"] [data-visual-content] [data-visual-intro] [data-visual-primary] {
+.surface[data-role][data-visual-style="poster"] [data-visual-content] [data-visual-intro] [data-visual-primary]:not(.actionControl) {
   background: var(--visual-paper);
   color: var(--visual-ink);
 }
