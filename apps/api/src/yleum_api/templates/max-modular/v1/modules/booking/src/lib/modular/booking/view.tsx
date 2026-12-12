@@ -228,7 +228,7 @@ async function Waitlist({ actor, query, hasCatalog, page }: ModuleViewProps & {h
     {!rows.length && <p className={styles.empty}>{customer ? "Здесь появятся ваши пожелания и подходящее время." : "Пока никто не ждёт записи."}</p>}
     <div className={ui.requests}>{rows.slice(0,30).map(row => {
       const match = row.match;
-      return <article className={ui.request} key={row.id}>
+      return <article data-visual-card="" className={ui.request} key={row.id}>
         <WorkStatus tone={match ? "active" : "neutral"}>{match ? "Есть свободное время" : "Ищем время"}</WorkStatus>
         <h3>{row.wanted || (cafe ? "Любой вариант" : "Любая услуга")}</h3>
         <span>{period(row.first,row.last)}</span>
@@ -242,7 +242,7 @@ async function Waitlist({ actor, query, hasCatalog, page }: ModuleViewProps & {h
             <input type="hidden" name="request" value={row.id} />
             <input type="hidden" name="target" value={match.slot_id} />
             {match.seats && !row.guests && <CountField name="guests" label="Гостей" max={match.seats} initial={1} />}
-            <button type="submit">{cafe ? "Подтвердить бронь" : "Записаться на это время"}</button>
+            <button data-visual-primary="" type="submit">{cafe ? "Подтвердить бронь" : "Записаться на это время"}</button>
           </ScheduleForm>}
         </div>}
         {customer && <ScheduleForm saveAction={waitAction}>
@@ -488,7 +488,7 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
       {move && !managing && selected.specialistChanged && <input type="hidden" name="switch" value="yes" />}
       {move?.guests && <p>Гостей · {move.guests}</p>}
       {!move && selected.seats && <CountField name="guests" label={`Гостей (до ${selected.seats})`} max={selected.seats} initial={guests || 1} />}
-      <button type="submit">{proposing ? "Предложить перенос" : selected.specialistChanged ? "Перейти к другому специалисту" : move ? "Перенести на новое время" : cafe ? "Забронировать" : "Записаться"}</button>
+      <button data-visual-primary="" type="submit">{proposing ? "Предложить перенос" : selected.specialistChanged ? "Перейти к другому специалисту" : move ? "Перенести на новое время" : cafe ? "Забронировать" : "Записаться"}</button>
     </ScheduleForm>
     <a className={styles.scheduleLink} href={href({ ...params, page: String(page) })}>Выбрать другое время</a>
     {move && <div>{keep}</div>}
@@ -533,14 +533,14 @@ function Visit({ actor, canManage, offer, slot, page, filter = "schedule", Notif
   const canCancel = (customer || actor.role === "admin") && movable;
   const awaitingPayment = Boolean(payable && !slot.paid);
   const canComplete = canManage && booked && !future && !awaitingPayment;
-  return <article className={ui.visit}>
+  return <article data-visual-card="" className={ui.visit}>
     <header><time dateTime={slot.starts_at.toISOString()}>{compact ? formatBookingTime(slot.starts_at, slot.time_zone) : clock(slot)}</time>
       <WorkStatus tone={completed ? "done" : booked ? "active" : "neutral"}>
         {completed ? "Завершена" : booked ? "Подтверждена" : slot.closed ? "Закрыто" : "Свободно"}
       </WorkStatus>
     </header>
     {alternatives ? <ul className={ui.offers}>{alternatives.map(item =>
-      <li key={item.service}><span>{item.service}</span><strong>{cost(item)}</strong></li>)}</ul> : <h4>{slot.service}</h4>}
+      <li key={item.service}><span>{item.service}</span><strong data-visual-price="">{cost(item)}</strong></li>)}</ul> : <h4>{slot.service}</h4>}
     <p>{duration(slot)}{!alternatives && " · " + cost(slot)}{!compact && ` · ${zoneName(slot)}`}</p>
     {slot.guests ? <p>Гостей · {slot.guests}</p> : slot.seats && <p>Мест · {slot.seats}</p>}
     {slot.specialist && <p>{slot.specialist}</p>}
@@ -672,7 +672,7 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
       <h2>Отмены и переносы</h2>
       <p>Здесь указано прежнее время. При переносе новая запись появится в разделе «{customer ? cafe ? "Мои брони" : "Мои записи" : "Расписание"}».</p>
       {!rows.length && <p>На этой странице нет отмен или переносов.</p>}
-      {rows.map(row => <article key={row.id} className={ui.releasedVisit}>
+      {rows.map(row => <article data-visual-card="" key={row.id} className={ui.releasedVisit}>
         <strong>{row.service}</strong>
         <time dateTime={row.starts_at.toISOString()}>{formatBookingTime(row.starts_at, row.time_zone, true)}</time>
         <small>№ {row.id.slice(0, 8)} · Время освобождено</small>
@@ -710,7 +710,7 @@ export async function BookingSection({ actor, query, hasCatalog = false, Notific
         : page > 1 || query.focus ? "Пока нет записей на это время."
         : actor.role === "admin" ? "Расписание пусто. Нажмите «Добавить время», чтобы открыть запись для клиентов."
         : "Ближайших записей нет. Здесь появятся время визита и детали записи."}</p>}
-      {filter === "mine" && !slots.length && <a className={styles.primary} href={href()}>Выбрать время</a>}
+      {filter === "mine" && !slots.length && <a data-visual-primary="" className={styles.primary} href={href()}>Выбрать время</a>}
       {[...groupBookingDays(slots.slice(0, 90))].map(([date, entries]) => <div key={date} className={styles.dayGroup}>
         <h3>{date}</h3>
         {entries.map(slot => <Visit key={slot.slot_id} actor={actor} slot={slot} page={page} filter={filter} canManage={canManage} offer={offers.find(o=>o.source===slot.booking_id)} Notification={Notification} />)}

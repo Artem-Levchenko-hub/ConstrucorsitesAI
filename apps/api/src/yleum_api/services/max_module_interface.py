@@ -3,6 +3,7 @@
 import hashlib
 import re
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,7 @@ INTERFACE_FILES = frozenset((DESIGN_PATH, *RENDERER_FILES, *_VISUAL_FILES, _FORM
 # The automatic update only replaces known stock presentation files.
 _COMPATIBLE_SOURCES = {
     _APP_STYLE: (
+        "9fdd2c168555b269bbfbaa8cd76c02eb286f085967b174f6f854fb655ceedc6d",
         "ef800d79546996cf6f09aae359c1a6ca8f16016200d5803b1bab1770b0669df3",
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
     ),
@@ -45,21 +47,25 @@ _COMPATIBLE_SOURCES = {
         "dfc65644e9de9bdb463cce503d737cf1bf825a338c5ad58af3a354ae421da963",
     ),
     "src/lib/modular/interface.ts": (
+        "59b5fa89e67d6c0e75bdb8c7c4e7d3e0f6b300bb6e6a0cfeec4c8978359ff486",
         "88e826e82ae9aacb873eb8a2a456113d39aa86f499482f6e27f68f00340bee0a",
         "ab50ff9f3dca740c990ff35bf38776ec6b05a0cfc38dca376daf28bc2c9f821b",
         "2fdf7d59492dcdb36611fc462886f2e1f462164b528dcbcf9d21b00dfc7afb97",
         "a3a969ffe55ca29ce701b51641bc93c3e4e6ba98eb5927b00ef106d24562f8e5",
     ),
     "src/lib/modular/forms/respond.tsx": (
+        "0bf95e49616cbf03f96e490c960556558f8f0e5bca5a32d36617eeaae3c7b673",
         "59c0b4f48336082e9e4b6ab8df77a0926424db9bf84775fbe3b9290d95361f4b",
     ),
     "src/lib/modular/interface-visual.tsx": (
+        "e2ed09059731a3872562f02f3b7c62cf27d246d3bef29cae24dfd4cc1e40ff6e",
         "da25de40f97c4dca5487f105946fb4287c9887444c344099a7e798f0e24bd01f",
         "64c2c61e9e22e947d73668b50576f7a4bc6b82ccc9705655e9e2ece052d9c769",
         "6d06826f67415b35a2a76c26a05e3f127fea02f1d11ef5b8f3ce3f39b9b47b7f",
         "b0fd59f400032d79e146e1aba6553c39ba1004d2486a347e555cd5a684bd1c5c",
     ),
     "src/lib/modular/interface-visual.module.css": (
+        "efe54141bdba28674f2da805f58cd8791f9772c68e3a0cf3422238c868a4d44d",
         "9f355311eda05c3f7e6476aaee6bc44577f057c00adf3f7d2d2918e3b4aa58bf",
         "f28b29871b7561043a010e89c48ab2de62b9e2e5fa595a1a27b000b6a7bc5e0a",
         "7032a2b5a6f7c3d1f8a392d841dda9d97f70d6ad4b04d062e2dab1268f9f071b",
@@ -218,14 +224,25 @@ def parse_design_ideas(
     return result
 
 
+def _merge_direction(current: dict[str, Any], edits: dict[str, Any]) -> dict[str, Any]:
+    result = current.copy()
+    for key, value in edits.items():
+        if isinstance(value, dict):
+            value = _merge_direction(result.get(key, {}), value) or None
+        if value is None:
+            result.pop(key, None)
+        else:
+            result[key] = value
+    return result
+
+
 def _merge_presentation(current: dict[str, Any], edits: dict[str, Any]) -> dict[str, Any]:
     # Direction is independently editable. Artwork and ordered lists are atomic.
     merged = current | edits
     if isinstance(edits.get("direction"), dict):
-        direction = current.get("direction", {}) | edits["direction"]
-        merged["direction"] = {
-            key: value for key, value in direction.items() if value is not None
-        } or None
+        merged["direction"] = _merge_direction(
+            current.get("direction", {}), edits["direction"],
+        ) or None
     return merged
 
 
@@ -253,6 +270,24 @@ def apply_design_patch(
     }), composition)
 
 
+@cache
+def _marked_views() -> dict[str, tuple[str, str]]:
+    """Only add presentation attributes to an otherwise byte-identical old view."""
+    views = {}
+    marker = re.compile(r' data-visual-(?:card|list|primary|status|price)=""')
+    for root in (
+        _TEMPLATES / "common", _TEMPLATES / "integrations/transactions",
+        *(_TEMPLATES / "modules").iterdir(),
+    ):
+        for path in (root / "src/lib/modular").rglob("*.tsx"):
+            source = path.read_text(encoding="utf-8")
+            previous = marker.sub("", source)
+            previous = re.sub(r" data-visual-price=\{[^{}]+\}", "", previous)
+            if previous != source:
+                views[path.relative_to(root).as_posix()] = (previous, source)
+    return views
+
+
 def design_overlay(
     installed: dict[str, str],
     design: ModuleInterfaceDesign,
@@ -275,6 +310,15 @@ def design_overlay(
     )
     if changes is None:
         raise ValueError("Сначала обновите редактор экранов через раздел «Модули»")
+    if with_direction:
+        # Approved older form renderers predate the markup used to show a live quote.
+        if _approved_source(_FORM_VIEW, installed.get(_FORM_VIEW, "")):
+            changes[_FORM_VIEW] = (_TEMPLATES / "modules/forms" / _FORM_VIEW).read_text(
+                encoding="utf-8",
+            )
+        for path, (previous, source) in _marked_views().items():
+            if installed.get(path, "").replace("\r\n", "\n") == previous:
+                changes[path] = source
     if current != design:
         changes[DESIGN_PATH] = design.model_dump_json(exclude_defaults=True) + "\n"
     return changes

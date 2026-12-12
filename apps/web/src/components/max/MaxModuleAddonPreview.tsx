@@ -36,17 +36,18 @@ function RentalPreview({ role, demo: d }: { role: ComposerRole; demo: ReturnType
       onChange={event => d.setDaily(Math.min(1000000, Math.max(0, Math.floor(Number(event.target.value)))))} /></label> : <>
       <label>Начало<input type="date" min={localDay(0)} value={start} onChange={event => setStart(event.target.value)} /></label>
       <label>Возврат<input type="date" min={start} value={end} onChange={event => setEnd(event.target.value)} /></label>
-      <p role="status">{!valid ? "Возврат должен быть позже начала." : busy ? "Зал занят. Выберите другие даты."
+      <p role="status" data-visual-price={valid && !busy ? "" : undefined}>{!valid ? "Возврат должен быть позже начала." : busy ? "Зал занят. Выберите другие даты."
         : `${days} сут. × ${d.daily} ₽ = ${days * d.daily} ₽`}</p>
-      <button type="button" className={styles.previewPrimary} disabled={!valid || busy}
+      <button type="button" className={styles.previewPrimary} data-visual-primary="" disabled={!valid || busy}
         onClick={() => d.setReserved(rows => rows.some(overlaps)
           ? rows : [...rows, { start, end, total: days * d.daily }])}>Забронировать</button>
     </>}
     <strong>{admin ? "Все брони" : "Мои брони"}</strong>
     {!d.reserved.length && <p>Броней пока нет.</p>}
-    {d.reserved.map((item, index) => <article key={index}>
+    {d.reserved.map((item, index) => <article key={index} data-visual-card="">
       <strong>{item.start.split("-").reverse().join(".")} — {item.end.split("-").reverse().join(".")}</strong>
-      <p>{item.cancelled ? "Бронь отменена" : "Подтверждена"} · {item.total} ₽</p>
+      <p><span data-visual-status="">{item.cancelled ? "Бронь отменена" : "Подтверждена"}</span>
+        {" · "}<span data-visual-price="">{item.total} ₽</span></p>
       {!item.cancelled && item.start >= localDay(0) && <Confirm label="Отменить бронь" confirm="Да, отменить"
         onConfirm={() => d.setReserved(rows => rows.map(row => row === item ? { ...row, cancelled: true } : row))} />}
     </article>)}
@@ -87,7 +88,7 @@ function DesignedFormExample({ steps, action, onSave }: {
   const group = groups[step];
   const last = step === groups.length - 1;
   return <>
-    <header className={visual.formStep}>
+    <header className={visual.formStep} data-visual-card="">
       {groups.length > 1 && <small>Шаг {step + 1} из {groups.length}</small>}
       <h4>{group.title}</h4>{group.description && <p>{group.description}</p>}
     </header>
@@ -98,7 +99,7 @@ function DesignedFormExample({ steps, action, onSave }: {
       }} />
     </label>)}
     {step > 0 && <button type="button" onClick={() => setIndex(step - 1)}>Назад</button>}
-    <button type="button" className={styles.previewPrimary}
+    <button type="button" className={styles.previewPrimary} data-visual-primary=""
       disabled={group.fields.some(field => !answers[field.id]?.trim())}
       onClick={() => {
         if (!last) { setIndex(step + 1); return; }
@@ -123,8 +124,8 @@ export function AddonPreview({ id, role, demo: d, has, navigate, formSteps }: {
   const setUnits = customer ? d.setUnits : setConsultation;
   const amount = units * d.rate;
   const formAction = "Сохранить ответы" + (has("calculator") ? ` · ${amount} ₽` : "");
-  const link = (target: ModuleId, label: string) => has(target) &&
-    <button type="button" data-visual-primary={id === "calculator" && target === "forms" ? "" : undefined}
+  const link = (target: ModuleId, label: string, primary = false) => has(target) &&
+    <button type="button" data-visual-primary={primary ? "" : undefined}
       onClick={() => navigate(target)}>{label}</button>;
   function advance(entry: Response, status: Response["status"]) {
     d.setEntries(rows => rows.map(row => row.id === entry.id && row.status === entry.status ? { ...row, status } : row));
@@ -142,11 +143,11 @@ export function AddonPreview({ id, role, demo: d, has, navigate, formSteps }: {
           {formSteps?.length ? <DesignedFormExample steps={formSteps} action={formAction} onSave={saveResponse} /> : <>
             <label>Что вам нужно?<textarea value={d.answer} placeholder="Опишите задачу"
             onChange={e => d.setAnswer(e.target.value)} /></label>
-            <button type="button" className={styles.previewPrimary} disabled={!d.answer.trim()}
+            <button type="button" className={styles.previewPrimary} data-visual-primary="" disabled={!d.answer.trim()}
               onClick={() => saveResponse(d.answer.trim())}>{formAction}</button>
           </>}
           {link("calculator", "Рассчитать стоимость")}
-          {latest && <><p role="status">Анкета №{latest.id} сохранена в примере.</p>
+          {latest && <><p role="status" data-visual-status="">Анкета №{latest.id} сохранена в примере.</p>
             {link("requests", "Перейти к заявке")}{link("documents", "Открыть документ")}{link("ai_tasks", "Задача по анкете")}</>}
         </> : <>
           <p>{admin ? "В приложении вы задаёте вопросы, цены и условия показа." : "Помогите клиенту заполнить анкету на его экране."}</p>
@@ -162,14 +163,14 @@ export function AddonPreview({ id, role, demo: d, has, navigate, formSteps }: {
             <button type="button" disabled={units <= 1} onClick={() => setUnits(units - 1)}>Меньше</button>
             <button type="button" onClick={() => setUnits(units + 1)}>Больше</button>
           </div>
-          <strong data-visual-total="" aria-live="polite">Итого {amount} ₽</strong>{link("forms", "К анкете")}
+          <strong data-visual-total="" data-visual-price="" aria-live="polite">Итого {amount} ₽</strong>{link("forms", "К анкете", true)}
         </>;
       case "requests":
         return <>{!requests.length && <p>Заявка начинается с заполненной анкеты.</p>}
-          {customer && link("forms", "Заполнить анкету")}
-          {requests.map(row => <article key={row.id}>
-            <strong>№{row.id} · {row.status}</strong><p>{row.answer}</p>
-            {row.total !== undefined && <p>{row.total} ₽</p>}
+          {customer && link("forms", "Заполнить анкету", !requests.length)}
+          {requests.map(row => <article key={row.id} data-visual-card="">
+            <strong>№{row.id} · <span data-visual-status="">{row.status}</span></strong><p>{row.answer}</p>
+            {row.total !== undefined && <p data-visual-price="">{row.total} ₽</p>}
             {customer && row.status === "Черновик" && <button data-visual-primary="" type="button" onClick={() => advance(row, "Новая")}>Отправить заявку</button>}
             {!customer && row.status === "Новая" && <button data-visual-primary="" type="button" onClick={() => advance(row, "В работе")}>Взять в работу</button>}
             {(row.status === "Новая" || (!customer && row.status === "В работе")) &&
@@ -181,10 +182,10 @@ export function AddonPreview({ id, role, demo: d, has, navigate, formSteps }: {
       case "documents":
         if (!customer) return <p>Здесь доступны только ваши собственные документы. Пример PDF клиента находится на его экране.</p>;
         return <>{!latest && <p>Сначала сохраните ответы клиента.</p>}
-          {d.entries.map(row => <article key={row.id}><strong>Образец документа №{row.id}</strong>
-            <p>{row.answer}</p>{row.total !== undefined && <p>Итого {row.total} ₽</p>}
+          {d.entries.map(row => <article key={row.id} data-visual-card=""><strong>Образец документа №{row.id}</strong>
+            <p>{row.answer}</p>{row.total !== undefined && <p data-visual-price="">Итого {row.total} ₽</p>}
             <small>Скачать PDF можно в установленном приложении.</small></article>)}
-          {link("forms", "К анкетам")}</>;
+          {link("forms", "К анкетам", !latest)}</>;
       case "resources":
         return <RentalPreview role={role} demo={d} />;
       case "reminders":
@@ -196,18 +197,22 @@ export function AddonPreview({ id, role, demo: d, has, navigate, formSteps }: {
               onClick={() => d.setLead(n)}>{n < 60 ? n + " мин" : n / 60 + " ч"}</button>)}
           </>}
           {has("resources") && <p>Накануне возврата по местному времени</p>}
-          <p>{d.enabled ? "Напоминания включены для подписавшихся клиентов." : "Владелец пока не включил отправку."} В примере сообщения не отправляются.</p>
-          {customer && <button type="button" aria-pressed={d.subscribed} onClick={() => d.setSubscribed(!d.subscribed)}>
+          <p><span data-visual-status="">{d.enabled ? "Напоминания включены для подписавшихся клиентов." : "Владелец пока не включил отправку."}</span> В примере сообщения не отправляются.</p>
+          {customer && <button type="button" data-visual-primary={d.subscribed ? undefined : ""} aria-pressed={d.subscribed} onClick={() => d.setSubscribed(!d.subscribed)}>
             {d.subscribed ? "Отписаться от напоминаний" : "Получать напоминания в MAX"}
           </button>}
         </>;
       case "ai_tasks":
         if (!customer) return <p>{admin ? "В приложении задайте инструкцию и подключите провайдера в Yleum. Ответ увидит автор анкеты." : "Результаты по личным анкетам видят только их авторы."}</p>;
         return <>{!latest && <p>Сначала заполните анкету клиента.</p>}<p>Пример ответа по последней анкете. Модель не вызывается.</p>
-          {latest && <button type="button" onClick={() => d.setExample(latest.answer)}>Показать пример</button>}
+          {latest && <button type="button" data-visual-primary="" onClick={() => d.setExample(latest.answer)}>Показать пример</button>}
           {d.example && <p>Задача клиента — {d.example}. Уточните удобное время и согласуйте детали.</p>}
-          {link("forms", "К анкетам")}</>;
+          {link("forms", "К анкетам", !latest)}</>;
     }
   }
-  return <div className={styles.addonDemo}><small>Пример · изменения видны только в предпросмотре</small>{content()}</div>;
+  const singlePanel = id === "calculator" || id === "reminders" || id === "ai_tasks" ||
+    (id === "forms" && !(customer && formSteps?.length));
+  return <div className={styles.addonDemo} data-visual-card={singlePanel ? "" : undefined}>
+    <small>Пример · изменения видны только в предпросмотре</small>{content()}
+  </div>;
 }

@@ -45,10 +45,10 @@ export async function RemindersSection({ actor, query }: ModuleViewProps) {
   </div>;
   return <section className={styles.section} aria-labelledby="reminders-title">
     <h2 id="reminders-title" className={styles.workTitle}>Напоминания</h2>
-    {query.reminders === "saved" && <p role="status">Настройки сохранены.</p>}
+    {query.reminders === "saved" && <p data-visual-status="" role="status">Настройки сохранены.</p>}
     {query.reminders === "invalid" && <p role="alert">Проверьте настройки и попробуйте ещё раз.</p>}
     {query.reminders === "actor-changed" && <p role="alert">Учётная запись MAX изменилась. Проверьте согласие заново.</p>}
-    <div className={styles.item}>
+    <div data-visual-card="" className={styles.item}>
       {actor.role === "admin" ? <>
         <p>Напоминания получают клиенты, которые дали согласие.</p>
         <form className={styles.form} action={updateSettings}>
@@ -61,10 +61,10 @@ export async function RemindersSection({ actor, query }: ModuleViewProps) {
           {reminderSources.rental && <label>Накануне возврата по местному времени
             <input type="time" name="rental_reminder_time" defaultValue={settings.rental_reminder_time} required />
           </label>}
-          <button type="submit">Сохранить</button>
+          <button data-visual-primary="" type="submit">Сохранить</button>
         </form>
       </> : actor.role === "customer" ? <>
-        <strong>{preference !== "off" ? settings.enabled ? "Вы подписаны на напоминания в MAX" : "Подписка сохранена" : "Напоминания для вас выключены"}</strong>
+        <strong data-visual-status="">{preference !== "off" ? settings.enabled ? "Вы подписаны на напоминания в MAX" : "Подписка сохранена" : "Напоминания для вас выключены"}</strong>
         {timing}
         {!settings.enabled && <p>Когда владелец включит отправку, бот напишет только подписанным клиентам.</p>}
         {events && <p>Дополнительно бот может сообщать о {events}.</p>}
@@ -75,7 +75,7 @@ export async function RemindersSection({ actor, query }: ModuleViewProps) {
               ...(timed ? [["timed","Только напоминания по времени"] as const] : []),
               ...(events ? [["changes",timed ? "Напоминания и изменения" : "Изменения заказа"] as const] : []),
             ]} />
-          <button type="submit">Сохранить</button>
+          <button data-visual-primary="" type="submit">Сохранить</button>
         </form>
         <nav className={styles.heroActions} aria-label="Что запланировано">
           {reminderSources.booking && <a className={styles.scheduleLink} href={sectionHref("booking", { filter: "mine" })}>Мои записи</a>}
@@ -102,10 +102,10 @@ async function retry(form:FormData) {
 async function DeliveryHistory({status}:{status:unknown}) {
   const rows=await deliveryLog();
   return <section><h3>Отправка в MAX</h3>
-    {status==="retry" && <p role="status">Повтор поставлен в очередь. Перед отправкой ещё раз проверим срок и согласие клиента.</p>}
+    {status==="retry" && <p data-visual-status="" role="status">Повтор поставлен в очередь. Перед отправкой ещё раз проверим срок и согласие клиента.</p>}
     {status==="stale" && <p role="status">Повтор уже недоступен. Проверьте текущий статус.</p>}
     {!rows.length ? <p>Здесь появятся последние 50 попыток отправки.</p> : rows.map(row=>
-      <article key={row.claim} className={styles.item}>
+      <article data-visual-card="" key={row.claim} className={styles.item}>
         <strong>{labels[row.kind]} · № {row.subject}</strong>
         <small>{row.at.toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})} МСК</small>
         <p>{row.sent_at?"MAX принял сообщение":row.reason==="token"?"Проверьте доступ бота в Yleum.":row.reason==="rejected"?"MAX отклонил сообщение. Проверьте доступ к чату.":row.reason==="expired"?"Сообщение потеряло актуальность или истёк срок отправки.":"Подтверждения от MAX пока нет. Повтор отключён, чтобы клиент не получил дубль."}</p>

@@ -74,7 +74,7 @@ export async function AiTasksSection({ actor, query }: ModuleViewProps) {
       {actor.role === "admin" && (
         <>
           {query.settings === "saved" && (
-            <p role="status">Новые запросы получат эту инструкцию. Готовые ответы сохранены.</p>
+            <p data-visual-status="" role="status">Новые запросы получат эту инструкцию. Готовые ответы сохранены.</p>
           )}
           {query.settings === "invalid" && <p role="alert">Проверьте поля и актуальную версию инструкции.</p>}
           {chosen && (
@@ -97,7 +97,7 @@ export async function AiTasksSection({ actor, query }: ModuleViewProps) {
           />
           {versions.length > 0 && (
             <Editor label="История инструкций" title="Открыть версию">
-              <ul className={styles.list}>
+              <ul data-visual-list="" className={styles.list}>
                 {versions.map((v, n) => (
                   <li key={v.id} className={styles.item}>
                     <strong>
@@ -117,7 +117,7 @@ export async function AiTasksSection({ actor, query }: ModuleViewProps) {
         </>
       )}
       {query.repeat === "ready" && (
-        <p role="status">Предыдущий ответ сохранён. Подтвердите новый запрос ниже.</p>
+        <p data-visual-status="" role="status">Предыдущий ответ сохранён. Подтвердите новый запрос ниже.</p>
       )}
       {query.repeat === "invalid" && <p role="alert">Обновите страницу и проверьте последний ответ.</p>}
       {focus && (
@@ -152,7 +152,7 @@ export async function AiTasksSection({ actor, query }: ModuleViewProps) {
           {entries.map((entry) => {
             const run = history.get(entry.id);
             return (
-              <li key={entry.id} className={styles.item}>
+              <li data-visual-card="" key={entry.id} className={styles.item}>
                 <div className={styles.itemHeader}>
                   <strong>{entry.title}</strong>
                   <SubmissionDate date={entry.createdAt} />

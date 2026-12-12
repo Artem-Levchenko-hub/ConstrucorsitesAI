@@ -114,7 +114,7 @@ async function ResourcePicker({ actor, query }: ModuleViewProps) {
     {resources.map(item => <li key={item.id}>
       <ActionRow href={href({ view:"reserve", resource: item.id })} title={item.name} action="Выбрать даты">
         <p>Всего {item.quantity} шт. · {item.deposit_minor ? "залог " + price(item.deposit_minor) + " за единицу" : "без залога"}</p>
-        <strong>{price(item.unit_price_minor)} за сутки</strong>
+        <strong data-visual-price="">{price(item.unit_price_minor)} за сутки</strong>
       </ActionRow>
     </li>)}
   </ul>;
@@ -130,9 +130,9 @@ async function ResourcePicker({ actor, query }: ModuleViewProps) {
 
   return <div className={ui.picker}>
     <a className={styles.scheduleLink} href={href({view:"reserve"})}>Все ресурсы</a>
-    {quote?.status !== "available" && <section className={styles.item} aria-labelledby="resource-picker-title">
+    {quote?.status !== "available" && <section data-visual-card="" className={styles.item} aria-labelledby="resource-picker-title">
       <h3 id="resource-picker-title">{resource.name}</h3>
-      <p>{price(resource.unit_price_minor)} за сутки за единицу</p>
+      <p data-visual-price="">{price(resource.unit_price_minor)} за сутки за единицу</p>
       <form className={styles.form} action="/#resources-title" method="get">
         <input type="hidden" name="section" value="resources" />
         <input type="hidden" name="check" value="1" />
@@ -143,21 +143,21 @@ async function ResourcePicker({ actor, query }: ModuleViewProps) {
         </div>
         <small>Последний оплачиваемый день — накануне возврата. Часовой пояс {resource.time_zone}.</small>
         <CountField name="quantity" label="Количество" max={resource.quantity} initial={Math.max(1, Math.min(count, resource.quantity))} />
-        <button type="submit">Проверить наличие</button>
+        <button data-visual-primary="" type="submit">Проверить наличие</button>
       </form>
     </section>}
     {quote?.status === "invalid" && <p role="alert" className={ui.notice}>
       Дата начала должна быть сегодня или позже. Выберите срок от 1 до {MAX_RESERVATION_DAYS} суток и укажите количество.
     </p>}
-    {quote && quote.status !== "invalid" && <section className={styles.item} aria-labelledby="resource-quote-title">
+    {quote && quote.status !== "invalid" && <section data-visual-card="" className={styles.item} aria-labelledby="resource-quote-title">
       <h3 id="resource-quote-title">{resource.name}</h3>
       <p><LocalDate date={terms.start} /> — <LocalDate date={terms.end} /> · {terms.quantity} шт.</p>
       <dl className={ui.summary}>
         <div><dt>Свободно на весь срок</dt><dd>{quote.remaining} шт.</dd></div>
         <div><dt>Срок</dt><dd>{quote.days} сут.</dd></div>
-        <div><dt>Аренда</dt><dd>{price(quote.totalMinor)}</dd></div>
-        <div><dt>Возвратный залог</dt><dd>{price(quote.depositMinor)}</dd></div>
-        <div><dt>С учётом залога</dt><dd>{price(quote.totalMinor + quote.depositMinor)}</dd></div>
+        <div><dt>Аренда</dt><dd data-visual-price="">{price(quote.totalMinor)}</dd></div>
+        <div><dt>Возвратный залог</dt><dd data-visual-price="">{price(quote.depositMinor)}</dd></div>
+        <div><dt>С учётом залога</dt><dd data-visual-price="">{price(quote.totalMinor + quote.depositMinor)}</dd></div>
       </dl>
       {quote.status === "available" ? <SaveForm action={reserve.bind(null, actor.id)} recoveryHref={href({ view: "mine" })}>
         {Object.entries(terms).map(([name, raw]) => <input type="hidden" key={name} name={name} value={raw} />)}
@@ -165,7 +165,7 @@ async function ResourcePicker({ actor, query }: ModuleViewProps) {
         <input type="hidden" name="depositMinor" value={quote.depositMinor} />
         <input type="hidden" name="totalMinor" value={quote.totalMinor} />
         <input type="hidden" name="requestId" value={randomUUID()} />
-        <button type="submit">Подтвердить бронь</button>
+        <button data-visual-primary="" type="submit">Подтвердить бронь</button>
       </SaveForm> : <p role="status">Выберите другое количество или даты.</p>}
       {quote.status === "available" && <a className={styles.scheduleLink} href={href(terms)}>Изменить даты или количество</a>}
     </section>}
@@ -196,7 +196,7 @@ function Extend({ visit, end }: {visit:ResourceReservation; end:string}) {
       <input type="hidden" name="end" value={end} />
       <input type="hidden" name="extra" value={priceChange.extra} />
       <p>Возврат <LocalDate date={end} /> · ещё {priceChange.days} сут.</p>
-      <strong>Доплата {price(priceChange.extra)} · вся аренда {price(priceChange.total)}</strong>
+      <strong data-visual-price="">Доплата {price(priceChange.extra)} · вся аренда {price(priceChange.total)}</strong>
       <button type="submit">Подтвердить продление</button>
       <a className={styles.scheduleLink} href={back}>Выбрать другую дату</a>
     </SaveForm> : <form className={styles.form} action="/#resources-title" method="get">
@@ -338,7 +338,7 @@ function Reservation({ reservation, ownerView = false, admin = false, writable =
   const view = ownerView ? "manage" : "mine";
   const target = href({view:ownerView ? "shift" : "mine",reservation:reservation.id});
   const booked = reservation.status === "booked" && !reservation.returned_at;
-  return <article className={styles.item}>
+  return <article data-visual-card="" className={styles.item}>
     <header className={styles.itemHeader}>
       <div><h3>{reservation.resource_name}</h3><small>Бронь №{reservation.id.slice(0, 8).toUpperCase()}</small></div>
       <WorkStatus tone={booked ? "active" : "neutral"}>{state(reservation)}</WorkStatus>
@@ -347,10 +347,10 @@ function Reservation({ reservation, ownerView = false, admin = false, writable =
       <div><dt>Начало</dt><dd><LocalDate date={reservation.starts_on} /></dd></div>
       <div><dt>Возврат</dt><dd><LocalDate date={reservation.ends_on} /></dd></div>
       <div><dt>Количество</dt><dd>{reservation.quantity} шт.</dd></div>
-      <div><dt>Стоимость</dt><dd>{price(reservationTotalMinor(reservation))}</dd></div>
+      <div><dt>Стоимость</dt><dd data-visual-price="">{price(reservationTotalMinor(reservation))}</dd></div>
       {ownerView && <div><dt>Клиент</dt><dd>{reservation.customer_id === "preview" ? "Предпросмотр" : reservation.customer_id}</dd></div>}
     </dl>
-    {!detail && <a className={styles.primary} href={target}>Открыть бронь</a>}
+    {!detail && <a data-visual-primary="" className={styles.primary} href={target}>Открыть бронь</a>}
     {detail && <Receipt visit={reservation} />}
     {detail && ownerView && writable && <Desk visit={reservation} admin={admin} />}
     {detail && !ownerView && <Extend visit={reservation} end={end} />}
@@ -389,7 +389,7 @@ async function Reservations({ actor, query, ownerView = false }: ModuleViewProps
         <Reservation reservation={reservation} ownerView={ownerView} detail={!!focus} admin={actor.role === "admin"} writable={writable} />
       </li>)}
     </ul> : page > 1 ? <p>На этой странице нет броней.</p> :
-      <section className={styles.item}>
+      <section data-visual-card="" className={styles.item}>
         <h3>{ownerView ? "Пока нечего выдавать" : "У вас пока нет броней"}</h3>
         <p>{ownerView ? "Когда клиент выберет даты, здесь появятся срок аренды, залог и действия для выдачи." :
           "Выберите, что хотите взять в аренду, и укажите даты. До подтверждения увидите стоимость и залог."}</p>
@@ -417,7 +417,7 @@ function DepositFields({deposit=0,prep=0}:{deposit?:number;prep?:number}) {
 async function ManageResources() {
   const resources = await listResources();
   return <div className={ui.management}>
-    <section className={styles.item} aria-labelledby="resource-add-title">
+    <section data-visual-card="" className={styles.item} aria-labelledby="resource-add-title">
       <h3 id="resource-add-title">Новый ресурс</h3>
       <SaveForm action={createResource} recoveryHref={href({ view: "manage" })}>
         <input type="hidden" name="id" value={randomUUID()} />
@@ -428,13 +428,13 @@ async function ManageResources() {
           <label>Цена за сутки, ₽<input name="price" required inputMode="decimal" defaultValue="0" maxLength={11} /></label>
         </div>
         <DepositFields />
-        <button type="submit">Добавить ресурс</button>
+        <button data-visual-primary="" type="submit">Добавить ресурс</button>
       </SaveForm>
     </section>
     {resources.length > 0 && <section aria-labelledby="resource-list-title">
       <h3 id="resource-list-title">Ресурсы</h3>
       <ul className={`${styles.list} ${ui.catalog}`}>
-        {resources.map(resource => <li key={resource.id} className={styles.item}>
+        {resources.map(resource => <li data-visual-card="" key={resource.id} className={styles.item}>
           <h4>{resource.name}</h4>
           <SaveForm action={revise} recoveryHref={href({ view: "manage" })}>
             <input type="hidden" name="id" value={resource.id} />

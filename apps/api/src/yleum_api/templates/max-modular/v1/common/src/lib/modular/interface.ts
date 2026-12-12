@@ -41,7 +41,16 @@ const integer = (min: number, max: number) => z.number().int().min(min).max(max)
 const font = z.enum(["sans", "serif", "mono", "condensed", "rounded", "display"]).nullish();
 const align = z.enum(["left", "center", "right"]).nullish();
 const columns = z.union([z.literal(1), z.literal(2)]);
+const corner = z.number().int().min(0).max(40);
+const corners = z.tuple([corner, corner, corner, corner]).nullish();
+const part = z.object({
+  fill: hex.nullish(), ink: hex.nullish(), outline: hex.nullish(), stroke: integer(0, 5),
+  edge: z.enum(["solid", "dashed", "dotted", "double"]).nullish(), corners, font, weight: integer(400, 1000),
+}).strict().nullish();
 const direction = z.object({
+  parts: z.object({ action: part, field: part, price: part, status: part }).strict().nullish(),
+  card_corners: corners, texture: z.enum(["dots", "grid", "stripes", "none"]).nullish(),
+  rhythm: z.enum(["equal", "lead", "alternate"]).nullish(),
   paper: hex.nullish(), ink: hex.nullish(), surface: hex.nullish(), accent: hex.nullish(),
   outline: hex.nullish(), shadow_color: hex.nullish(), font, heading_font: font,
   heading_size: integer(22, 60), heading_weight: integer(400, 1000), tracking: integer(-5, 10),

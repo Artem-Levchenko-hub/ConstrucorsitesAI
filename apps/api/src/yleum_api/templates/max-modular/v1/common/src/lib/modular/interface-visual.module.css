@@ -287,7 +287,7 @@
   :is([data-visual-card], [data-visual-list] > li, .cards > li, .formStep) {
   min-inline-size: 0;
   border-width: var(--direction-stroke, 1px);
-  border-radius: var(--module-radius, var(--preview-radius, 12px));
+  border-radius: var(--direction-card-corners, var(--module-radius, var(--preview-radius, 12px)));
   box-shadow: var(--direction-shadow, none);
   overflow-wrap: anywhere;
 }
@@ -384,6 +384,75 @@
 }
 @container module-design (min-width: 34rem) {
   .surface[data-visual-columns="2"] [data-visual-list] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.surface[data-visual-columns="2"][data-visual-rhythm="lead"] :is(.cards, [data-visual-list]) > li:first-child,
+.surface[data-visual-columns="2"][data-visual-rhythm="alternate"] :is(.cards, [data-visual-list]) > li:nth-child(3n+1) {
+  grid-column: 1 / -1;
+}
+.surface[data-visual-texture] [data-visual-content] {
+  --texture-ink: color-mix(in srgb, currentColor 8%, transparent);
+  --texture-step: var(--direction-gap, 16px);
+}
+.surface[data-visual-texture="dots"] [data-visual-content] {
+  background-image: radial-gradient(var(--texture-ink) 1px, transparent 1.5px);
+  background-size: var(--texture-step) var(--texture-step);
+}
+.surface[data-visual-texture="grid"] [data-visual-content] {
+  background-image: linear-gradient(var(--texture-ink) 1px, transparent 1px),
+    linear-gradient(90deg, var(--texture-ink) 1px, transparent 1px);
+  background-size: var(--texture-step) var(--texture-step);
+}
+.surface[data-visual-texture="stripes"] [data-visual-content] {
+  background-image: repeating-linear-gradient(-45deg, var(--texture-ink) 0 1px, transparent 1px var(--texture-step));
+}
+
+/* These rules are the user's explicit overrides. Scope them by property so
+   a change to one detail survives module-specific CSS without restyling siblings. */
+.surface:is([data-visual-parts~="price-fill"], [data-visual-parts~="price-border"]) [data-visual-price],
+.surface:is([data-visual-parts~="status-fill"], [data-visual-parts~="status-border"]) [data-visual-status] {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  padding: .18em .45em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  box-decoration-break: clone;
+}
+.surface[data-visual-parts~="price-fill"] [data-visual-price] { background: var(--part-price-fill) !important; }
+.surface[data-visual-parts~="price-ink"] [data-visual-price] { color: var(--part-price-ink) !important; }
+.surface[data-visual-parts~="price-border"] [data-visual-price] { border: var(--part-price-border) !important; }
+.surface[data-visual-parts~="price-radius"] [data-visual-price] { border-radius: var(--part-price-radius) !important; }
+.surface[data-visual-parts~="price-font"] [data-visual-price] { font-family: var(--part-price-font) !important; }
+.surface[data-visual-parts~="price-weight"] [data-visual-price] { font-weight: var(--part-price-weight) !important; }
+.surface[data-visual-parts~="status-fill"] [data-visual-status] { background: var(--part-status-fill) !important; }
+.surface[data-visual-parts~="status-ink"] [data-visual-status] { color: var(--part-status-ink) !important; }
+.surface[data-visual-parts~="status-border"] [data-visual-status] { border: var(--part-status-border) !important; }
+.surface[data-visual-parts~="status-radius"] [data-visual-status] { border-radius: var(--part-status-radius) !important; }
+.surface[data-visual-parts~="status-font"] [data-visual-status] { font-family: var(--part-status-font) !important; }
+.surface[data-visual-parts~="status-weight"] [data-visual-status] { font-weight: var(--part-status-weight) !important; }
+.surface[data-visual-parts~="action-fill"] [data-visual-primary]:not(.actionControl, [aria-disabled="true"], :disabled) { background: var(--part-action-fill) !important; }
+.surface[data-visual-parts~="action-ink"] [data-visual-primary]:not(.actionControl, [aria-disabled="true"], :disabled) { color: var(--part-action-ink) !important; }
+.surface[data-visual-parts~="action-border"] [data-visual-primary]:not(.actionControl, [aria-disabled="true"], :disabled) { border: var(--part-action-border) !important; }
+.surface[data-visual-parts~="action-radius"] [data-visual-primary]:not(.actionControl, [aria-disabled="true"], :disabled) { border-radius: var(--part-action-radius) !important; }
+.surface[data-visual-parts~="action-font"] [data-visual-primary]:not(.actionControl, [aria-disabled="true"], :disabled) { font-family: var(--part-action-font) !important; }
+.surface[data-visual-parts~="action-weight"] [data-visual-primary]:not(.actionControl, [aria-disabled="true"], :disabled) { font-weight: var(--part-action-weight) !important; }
+/* Preserve validation and selection controls when customising form text. */
+.surface[data-visual-parts~="field-fill"]
+  [data-visual-content] :is(input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"]), textarea, select):not([aria-invalid="true"], :disabled) { background: var(--part-field-fill) !important; }
+.surface[data-visual-parts~="field-ink"]
+  [data-visual-content] :is(input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"]), textarea, select):not([aria-invalid="true"], :disabled) { color: var(--part-field-ink) !important; }
+.surface[data-visual-parts~="field-border"]
+  [data-visual-content] :is(input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"]), textarea, select):not([aria-invalid="true"], :disabled) { border: var(--part-field-border) !important; }
+.surface[data-visual-parts~="field-radius"]
+  [data-visual-content] :is(input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"]), textarea, select):not([aria-invalid="true"], :disabled) { border-radius: var(--part-field-radius) !important; }
+.surface[data-visual-parts~="field-font"]
+  [data-visual-content] :is(input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"]), textarea, select):not([aria-invalid="true"], :disabled) { font-family: var(--part-field-font) !important; }
+.surface[data-visual-parts~="field-weight"]
+  [data-visual-content] :is(input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"]), textarea, select):not([aria-invalid="true"], :disabled) { font-weight: var(--part-field-weight) !important; }
+.surface[data-visual-parts~="field-ink"] [data-visual-content] :is(input, textarea):not([aria-invalid="true"], :disabled)::placeholder {
+  color: currentColor;
+  opacity: .78;
 }
 
 .componentSlot {

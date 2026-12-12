@@ -721,7 +721,7 @@
 }
 .main[data-visual-direction][data-role] .content .section :is(.item, .empty, .reportGroup, .chat, .filterForm, .review) {
   min-inline-size: 0;
-  border-radius: var(--module-radius);
+  border-radius: var(--direction-card-corners, var(--module-radius));
   border-width: var(--direction-stroke, 1px);
   padding: min(var(--direction-padding, 16px), 8cqi);
   box-shadow: var(--direction-shadow, none);

@@ -1392,7 +1392,7 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   min-inline-size: 0;
   padding: min(var(--direction-padding, 14px), 8cqi);
   border: var(--direction-stroke, 1px) solid var(--preview-line, var(--composer-line));
-  border-radius: var(--preview-radius, 12px);
+  border-radius: var(--direction-card-corners, var(--preview-radius, 12px));
   box-shadow: var(--direction-shadow, none);
 }
 .miniApp[data-visual-colors][data-role] .appBody :is(.demoList > li, .addonDemo article, .demoSetting, .slotList, .slotList button) {

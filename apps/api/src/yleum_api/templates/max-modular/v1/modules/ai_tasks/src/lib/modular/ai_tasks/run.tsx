@@ -98,7 +98,7 @@ export function TaskEditor({
           </p>
         )}
       </article>
-      <button>Сохранить для новых запросов</button>
+      <button data-visual-primary="">Сохранить для новых запросов</button>
     </form>
   );
 }

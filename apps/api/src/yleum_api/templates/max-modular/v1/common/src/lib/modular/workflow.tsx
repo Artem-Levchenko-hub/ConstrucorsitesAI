@@ -20,7 +20,7 @@ export function WorkflowFilters<T extends string>({ section, parameter, current,
 export function ActionRow({ href, title, action, children }: {
   href: string; title: string; action: string; children?: ReactNode;
 }) {
-  return <a className={`${styles.item} ${styles.actionRow}`} href={href}>
+  return <a data-visual-card="" className={`${styles.item} ${styles.actionRow}`} href={href}>
     <h3>{title}</h3>
     {children}
     <span className={styles.rowAction}>{action}<ChevronRight aria-hidden="true" size={18} /></span>
@@ -28,5 +28,5 @@ export function ActionRow({ href, title, action, children }: {
 }
 
 export function WorkStatus({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "active" | "done" }) {
-  return <span className={styles.workStatus} data-tone={tone}>{children}</span>;
+  return <span data-visual-status="" className={styles.workStatus} data-tone={tone}>{children}</span>;
 }

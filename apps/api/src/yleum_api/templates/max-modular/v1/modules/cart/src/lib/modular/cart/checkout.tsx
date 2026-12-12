@@ -158,7 +158,7 @@ export function Checkout({ request, quote, amount, available, cafe, hasPayments,
     <label>{cafe ? "Комментарий для кафе" : "Комментарий к заказу"}
       <textarea name="note" value={data.note} onChange={e=>save({...data,note:e.target.value})} maxLength={300} rows={2} placeholder="Необязательно"/>
     </label>
-    <p className={styles.summaryLine}><span>Итого</span><strong>{rubles.format(amount/100)}</strong></p>
+    <p className={styles.summaryLine}><span>Итого</span><strong data-visual-price="">{rubles.format(amount/100)}</strong></p>
     <p>Самовывоз{hasPayments && amount>0 ? " · Оплата после оформления" : ""}</p>
     {!available && <p>Проверьте количество и уберите недоступные позиции выше.</p>}
     {message && <p role="status" className={styles.lineWarning}>{message}</p>}
@@ -168,6 +168,6 @@ export function Checkout({ request, quote, amount, available, cafe, hasPayments,
     </ul>}
     {review && available && <label className={ui.agree}><input type="checkbox" required checked={accepted===quote} onChange={e=>setAccepted(e.target.checked ? quote : "")}/>
       Подтверждаю обновлённый состав и сумму {rubles.format(amount/100)}</label>}
-    <button type="submit" disabled={busy || !allowed}>{busy ? "Проверяем заказ…" : `Заказать за ${rubles.format(amount/100)}`}</button>
+    <button data-visual-primary="" type="submit" disabled={busy || !allowed}>{busy ? "Проверяем заказ…" : `Заказать за ${rubles.format(amount/100)}`}</button>
   </form>;
 }

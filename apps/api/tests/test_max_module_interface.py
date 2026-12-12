@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import get_args
@@ -91,6 +92,47 @@ HAT = {
 }
 
 
+def test_module_parts_preserve_partial_edits_and_clear_only_named_properties():
+    def update(parts):
+        return design({"customer": {"direction": {"parts": parts}}})
+
+    start = update({"action": {"corners": [18, 0, 18, 0], "edge": "double", "stroke": 4},
+                    "price": {"fill": "#fcfe78", "font": "mono"}})
+    edited = apply_design_patch(start, update({"action": {"edge": None, "stroke": 0}}), CAFE)
+    parts = edited.roles["customer"].direction.parts
+    assert parts.action.model_dump(exclude_none=True) == {"corners": (18, 0, 18, 0), "stroke": 0}
+    assert parts.price == start.roles["customer"].direction.parts.price
+    cleared = apply_design_patch(edited, update({"action": None, "price": None}), CAFE)
+    assert cleared.roles == {}
+
+
+def test_visual_hooks_upgrade_only_identical_stock_views_and_never_change_logic():
+    composition = ModuleComposition(
+        preset="retail", modules=list(get_args(ModuleId)), integrations=["max-notifications"],
+    )
+    package = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Студия"), composition,
+    ).files
+    markers = re.compile(r' data-visual-(?:card|list|primary|status|price)=(?:""|\{[^{}]+\})')
+    old = {
+        path: markers.sub("", content)
+        if path.startswith("src/lib/modular/") and path.endswith(".tsx") else content
+        for path, content in package.items()
+    }
+    custom = "src/lib/modular/forms/respond.tsx"
+    old[custom] += "// Custom form\n"
+    old["src/lib/modular/workflow.tsx"] = old["src/lib/modular/workflow.tsx"].replace("\n", "\r\n")
+    proposal = design({"customer": {"direction": {"parts": {"price": {"fill": "#223344"}}}}})
+    changes = design_overlay(old, proposal, composition)
+    marked = {path for path in package if package[path] != old[path]}
+    assert set(changes) == (marked - {custom}) | {DESIGN_PATH}
+    assert "data-visual-price" in changes["src/lib/modular/catalog/view.tsx"]
+    assert "data-visual-status" in changes["src/lib/modular/workflow.tsx"]
+    assert "data-visual-price" in changes["src/lib/modular/analytics/view.tsx"]
+    assert all(content == package[path] for path, content in changes.items() if path != DESIGN_PATH)
+    assert design_overlay(old | changes, proposal, composition) == {}
+
+
 def test_art_direction_composes_across_all_modules_and_resets_independently():
     composition = ModuleComposition(
         preset="retail", modules=list(get_args(ModuleId)), integrations=["max-notifications"],
@@ -147,6 +189,11 @@ def test_art_direction_composes_across_all_modules_and_resets_independently():
 
 @pytest.mark.parametrize("invalid", [
     {"direction": {"paper": "url(logo)"}}, {"direction": {"stroke": -1}},
+    {"direction": {"parts": {"action": {"fill": "url(bad)"}}}},
+    {"direction": {"parts": {"field": {"corners": [10, 10, 40, 41]}}}},
+    {"direction": {"parts": {"status": {"edge": "none"}}}},
+    {"direction": {"parts": {"delete": {"weight": 650}}}},
+    {"direction": {"texture": "url(texture)"}}, {"direction": {"card_corners": [2, 4]}},
     {"direction": {"heading_size": True}}, {"direction": {"css": "display:none"}},
     {"direction": {"font": "url(custom)"}}, {"direction": {"duration_ms": 9000}},
     {"components": [{"title": "Оплатить", "slot": "body", "href": "/pay"}]},

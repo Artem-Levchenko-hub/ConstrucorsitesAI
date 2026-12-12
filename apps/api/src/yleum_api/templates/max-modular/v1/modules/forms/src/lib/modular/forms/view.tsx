@@ -146,8 +146,8 @@ async function AdminForms({ actor, query }: ModuleViewProps) {
       <a className={styles.scheduleLink} href={sectionHref("forms")}>Все формы</a>
       <h2>{edit === "new" ? "Новая форма" : "Настройка формы"}</h2>
       {edit === "new" && query.example === "1" && <p>Это пример. Проверьте вопросы и условия перед публикацией. Пока клиенты его не видят.</p>}
-      {query.done === "saved" && <p role="status">Форма сохранена.</p>}
-      {form ? <div className={styles.item}>
+      {query.done === "saved" && <p data-visual-status="" role="status">Форма сохранена.</p>}
+      {form ? <div data-visual-card="" className={styles.item}>
         <FormEditor key={`${form.id}:${form.revision}`} form={form} calculator={formsCalculatorInstalled} requests={formsRequestsInstalled} documents={documentsInstalled}
           saveAction={saveConfiguration.bind(null, form.id, form.revision)} />
       </div> : <div className={styles.empty}>Форма не найдена.</div>}
@@ -157,11 +157,11 @@ async function AdminForms({ actor, query }: ModuleViewProps) {
   return <section className={`${styles.section} ${ui.work}`}>
     <h2>Управление формами</h2>
     <div className={styles.heroActions}>
-      <a className={styles.primary} href={sectionHref("forms", { edit: "new" })}>Новая форма</a>
+      <a data-visual-primary="" className={styles.primary} href={sectionHref("forms", { edit: "new" })}>Новая форма</a>
       <a className={styles.secondary} href={sectionHref("forms", { edit: "new", example: "1" })}>Взять за основу «{exampleName}»</a>
     </div>
 
-    {forms.length ? <ul className={`${styles.list} ${ui.space}`}>
+    {forms.length ? <ul data-visual-list="" className={`${styles.list} ${ui.space}`}>
       {forms.map(form => <li className={styles.item} key={form.id}>
         <div className={styles.itemHeader}>
           <h3><a className={styles.productLink} href={sectionHref("forms", { edit: form.id })}>{form.title}</a></h3>
@@ -214,7 +214,7 @@ export function SubmissionList({ submissions, screen, page, requests = false }: 
           <div>№ {result.id.slice(0,8)} · версия {result.version} · <SubmissionDate date={result.createdAt} /></div>
           {result.status && <FormRequestBadge status={result.status} />}
         </div>
-        {result.quoteMinor !== null && <strong>{rubles.format(result.quoteMinor / 100)}</strong>}
+        {result.quoteMinor !== null && <strong data-visual-price="">{rubles.format(result.quoteMinor / 100)}</strong>}
       </ActionRow>
     </li>)}
   </ul>;
@@ -235,12 +235,12 @@ async function ResponseDetail({ actor, screen, response, query }: Pick<ModuleVie
     <h2>{result?.title ?? "Сохранённый ответ"}</h2>
     {!result && <div className={styles.empty}>Ответ не найден.</div>}
     {result && <>
-      {done === "response" && <p role="status">{result.quoteMinor === null ? "Ответ сохранён." : "Расчёт сохранён."}</p>}
-      {done === "sent" && result.status === "new" && <p role="status">Заявка отправлена.</p>}
+      {done === "response" && <p data-visual-status="" role="status">{result.quoteMinor === null ? "Ответ сохранён." : "Расчёт сохранён."}</p>}
+      {done === "sent" && result.status === "new" && <p data-visual-status="" role="status">Заявка отправлена.</p>}
       {done === "withdrawn" && result.status === "cancelled" && <p role="status">Заявка отозвана. Ответы сохранены.</p>}
       {done === "check-status" && result.status === "in_progress" && <p role="status">Команда уже взяла заявку в работу. Для отмены свяжитесь с исполнителем.</p>}
       {done === "unavailable" && <p role="alert" className={ui.error}>Приём заявок по этой форме закрыт.</p>}
-      <article className={styles.item}>
+      <article data-visual-card="" className={styles.item}>
         <div className={styles.itemHeader}>
           <div>№ {result.id.slice(0,8)} · версия {result.version} · <SubmissionDate date={result.createdAt} /></div>
           {result.status && <FormRequestBadge status={result.status} />}
@@ -249,9 +249,9 @@ async function ResponseDetail({ actor, screen, response, query }: Pick<ModuleVie
         {!!result.quoteLines?.length && <ul className={styles.lines} aria-label="Состав расчёта">
           {result.quoteLines.map((line, index) => <li key={index}>{line.label} · {line.quantity.toLocaleString("ru-RU")} × {rubles.format(line.unitMinor / 100)} = {rubles.format(line.totalMinor / 100)}</li>)}
         </ul>}
-        {result.quoteMinor !== null && <p className={styles.summaryLine}>Сумма расчёта <strong>{rubles.format(result.quoteMinor / 100)}</strong></p>}
+        {result.quoteMinor !== null && <p className={styles.summaryLine}>Сумма расчёта <strong data-visual-price="">{rubles.format(result.quoteMinor / 100)}</strong></p>}
         {done==="changed"&&<p role="status">Условия изменились. Проверьте актуальную заявку.</p>}
-        {done==="updated"&&<p role="status">Ваш ответ передан команде.</p>}
+        {done==="updated"&&<p data-visual-status="" role="status">Ваш ответ передан команде.</p>}
         {result.status&&<NextStep actor={actor} screen={screen} id={result.id} origin={origin}/>}
         {result.expires&&<p>{result.expired?"Срок расчёта истёк":"Стоимость действует до"} · <SubmissionDate date={result.expires}/>
           {result.expired&&<> · <a href={sectionHref(screen)}>Получить новый расчёт</a></>}</p>}
@@ -263,7 +263,7 @@ async function ResponseDetail({ actor, screen, response, query }: Pick<ModuleVie
           </form>}
         {formsRequestsInstalled && result.acceptsRequests && !result.status && !result.expired &&
           (!result.hasReceipt || result.quoteMinor===null || result.confirmed) && <form className={styles.form} action={sendRequest.bind(null, screen, result.id, origin)}>
-          <button type="submit">Отправить заявку</button>
+          <button data-visual-primary="" type="submit">Отправить заявку</button>
         </form>}
         <div className={styles.heroActions}>
         {tasksInstalled && <a className={styles.scheduleLink}
@@ -296,7 +296,7 @@ export async function CustomerForms({ actor, query, screen }: ModuleViewProps & 
       <a className={styles.scheduleLink} href={sectionHref(screen)}>{calculator ? "Все расчёты" : "Все формы"}</a>
       {form && (!calculator || priced) && <h2>{form.title}</h2>}
       {query.done === "invalid" && <p role="alert" className={ui.error}>Проверьте ответы и отправьте форму ещё раз.</p>}
-      {form && (!calculator || priced) ? <article className={styles.item}>
+      {form && (!calculator || priced) ? <article data-visual-card="" className={styles.item}>
         {form.description && <p>{form.description}</p>}
         <RespondForm key={`${actor.id}:${form.id}:${form.revision}`} definition={form} priced={priced} initial={await readDraft(actor,form.id,form.revision)??{key:randomUUID(),sequence:0,step:0,answers:{}}}
           submitAction={submitResponse.bind(null, screen, form.id, form.revision, actor.id)}

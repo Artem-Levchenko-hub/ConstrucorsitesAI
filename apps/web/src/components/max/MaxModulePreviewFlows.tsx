@@ -13,7 +13,8 @@ export function Quantity({ item, count, change }: {
       <button type="button" aria-label={`Убрать «${item.name}»`} onClick={() => change(item, -1)}><Minus aria-hidden="true" /></button>
       <strong aria-live="polite">{count}</strong>
     </>}
-    <button type="button" aria-label={`Добавить «${item.name}»`} disabled={count >= previewQuantityLimit(item)}
+    <button type="button" data-visual-primary={count === 0 ? "" : undefined}
+      aria-label={`Добавить «${item.name}»`} disabled={count >= previewQuantityLimit(item)}
       onClick={() => change(item, 1)}>{count ? <Plus aria-hidden="true" /> : "В корзину"}</button>
   </span>;
 }
@@ -29,16 +30,21 @@ export function OrderList({ orders, advance, pay, cancel, empty = "Тестов�
   return orders.length ? <ul className={`${styles.demoList} ${styles.queue}`}>{orders.map(order => {
     const cancelled = order.status === "cancelled";
     const due = !cancelled && pay && !order.paid && order.total > 0;
-    return <li key={order.id}>
-      <div className={styles.queueTop}><strong>Заказ №{order.id}</strong><span>{demoOrderStatus[order.status]}</span></div>
+    const paymentStatus = !cancelled && pay && (order.paid ? "Оплачен" : order.total > 0 ? "К оплате" : undefined);
+    return <li key={order.id} data-visual-card="">
+      <div className={styles.queueTop}><strong>Заказ №{order.id}</strong>
+        <span data-visual-status={cancelled ? undefined : ""}>{demoOrderStatus[order.status]}</span>
+      </div>
       <span>{order.name}</span>
       {order.pickup && <small>Желаемое время · {order.pickup}</small>}
       {order.comment && <small>{order.comment}</small>}
-      <small>{formatDemoPrice(order.total)}{!cancelled && pay && (order.paid ? " · Оплачен" : order.total > 0 ? " · К оплате" : "")}</small>
-      {due && (!advance || order.status === "ready") && <button type="button" className={styles.previewPrimary}
+      <small><span data-visual-price="">{formatDemoPrice(order.total)}</span>
+        {paymentStatus && <> · <span data-visual-status="">{paymentStatus}</span></>}
+      </small>
+      {due && (!advance || order.status === "ready") && <button type="button" className={styles.previewPrimary} data-visual-primary=""
         onClick={() => pay(order)}>{advance ? "Принять оплату" : `Демо-оплата · ${formatDemoPrice(order.total)}`}</button>}
       {advance && !cancelled && order.status !== "completed" && !(due && order.status === "ready") &&
-        <button type="button" className={styles.previewPrimary} onClick={() => advance(order)}>
+        <button type="button" className={styles.previewPrimary} data-visual-primary="" onClick={() => advance(order)}>
           {order.status === "accepted" ? "Готов к выдаче" : "Выдать заказ"}<ArrowRight aria-hidden="true" />
         </button>}
       {cancel && !order.paid && (order.status === "accepted" || (advance && order.status === "ready")) &&
@@ -78,16 +84,16 @@ export function BookingList({ bookings, finish, cancel, pay, move, times }: Book
   bookings: DemoBooking[]; finish?: (id: number) => void; cancel?: (id: number) => void;
 }) {
   const [confirm, setConfirm] = useState<number | null>(null);
-  return <ul className={`${styles.demoList} ${styles.queue}`}>{bookings.map(booking => <li key={booking.id}>
+  return <ul className={`${styles.demoList} ${styles.queue}`}>{bookings.map(booking => <li key={booking.id} data-visual-card="">
     <div className={styles.queueTop}><strong>{booking.time}</strong>
-      <span>{booking.cancelled ? "Отменена" : booking.done ? "Завершена" : "Подтверждена"}</span>
+      <span data-visual-status={booking.cancelled ? undefined : ""}>{booking.cancelled ? "Отменена" : booking.done ? "Завершена" : "Подтверждена"}</span>
     </div>
     <span>{booking.name}</span>
     {!booking.done && !booking.cancelled && <>
-      {pay && booking.total > 0 && (booking.paid ? <small>Оплачено · {formatDemoPrice(booking.total)}</small>
-        : <button type="button" onClick={() => pay(booking.id)}>{finish ? "Принять оплату" : "Демо-оплата"} · {formatDemoPrice(booking.total)}</button>)}
+      {pay && booking.total > 0 && (booking.paid ? <small><span data-visual-status="">Оплачено</span> · <span data-visual-price="">{formatDemoPrice(booking.total)}</span></small>
+        : <button type="button" data-visual-primary="" onClick={() => pay(booking.id)}>{finish ? "Принять оплату" : "Демо-оплата"} · {formatDemoPrice(booking.total)}</button>)}
       {move && times && !booking.paid && <MoveVisit key={booking.time} booking={booking} times={times} move={move} />}
-      {finish && (!pay || !booking.total || booking.paid) && <button type="button" className={styles.previewPrimary} onClick={() => finish(booking.id)}>Завершить визит</button>}
+      {finish && (!pay || !booking.total || booking.paid) && <button type="button" className={styles.previewPrimary} data-visual-primary="" onClick={() => finish(booking.id)}>Завершить визит</button>}
       {cancel && !booking.paid && (confirm === booking.id ? <>
         <strong>Отменить бронь на {booking.time}?</strong>
         <button type="button" onClick={() => setConfirm(null)}>Оставить бронь</button>
@@ -121,16 +127,17 @@ export function PreviewReservation({ children, cafe, ready, bookings, closed, se
           onClick={() => setGuests(n)}>{n} {n === 1 ? "гость" : "гостя"}</button>)}
       </div>}
       <strong>Сегодня · пример расписания</strong>
-      {available.length ? <div className={styles.slotList}>{available.map(time =>
+      {available.length ? <div className={styles.slotList} data-visual-card="">{available.map(time =>
         <button type="button" key={time} aria-pressed={time === slot} aria-label={time} onClick={() => setSlot(time)}>
-          <time>{time}</time><span><strong>{name}</strong><small>{service ? formatDemoPrice(service.price) : cafe ? `Гостей · ${guests}` : "Свободно"}</small></span>
+          <time>{time}</time><span><strong>{name}</strong><small data-visual-price={service ? "" : undefined}
+            data-visual-status={!service && !cafe ? "" : undefined}>{service ? formatDemoPrice(service.price) : cafe ? `Гостей · ${guests}` : "Свободно"}</small></span>
         </button>)}</div>
         : <p>Свободного времени пока нет.</p>}
       {slot && !valid && <p role="status">Это время больше недоступно.</p>}
-      {slot && valid && <div className={styles.review}>
+      {slot && valid && <div className={styles.review} data-visual-card="">
         <strong>Проверьте бронь</strong>
-        <p>{name} · сегодня в {slot} · {service ? formatDemoPrice(service.price) : cafe ? "гостей " + guests : "визит"}</p>
-        <button className={styles.previewPrimary} type="button" onClick={() => {
+        <p>{name} · сегодня в {slot} · {service ? <span data-visual-price="">{formatDemoPrice(service.price)}</span> : cafe ? "гостей " + guests : "визит"}</p>
+        <button className={styles.previewPrimary} type="button" data-visual-primary="" onClick={() => {
           reserve(slot, guests); setSlot(null); setMine(true);
         }}>{cafe ? "Забронировать" : "Подтвердить запись"}</button>
       </div>}</>}
@@ -146,16 +153,16 @@ export function CafeOverview({ catalog, empty, booking, payments, orders, bookin
   const orderCount = orders?.filter(order => order.status !== "cancelled").length ?? 0;
   const activity = orderCount > 0 || reservations.length > 0;
   return <>
-    {catalog && empty && <div className={styles.review}>
+    {catalog && empty && <div className={styles.review} data-visual-card="">
       <strong>Наполните меню</strong><p>У гостей пока нет доступных позиций.</p>
-      {catalogHref && <a className={styles.previewPrimary} href={catalogHref}>Добавить первую позицию<ArrowRight aria-hidden="true" /></a>}
+      {catalogHref && <a className={styles.previewPrimary} data-visual-primary="" href={catalogHref}>Добавить первую позицию<ArrowRight aria-hidden="true" /></a>}
     </div>}
     {activity ? <>
       <h5>За время предпросмотра</h5>
       <div className={styles.summaryRows}>
         {orders && <button type="button" onClick={() => navigate("cart")}>Заказы<strong>{orderCount}</strong></button>}
         {booking && <button type="button" onClick={() => navigate("booking")}>Брони<strong>{reservations.length}</strong></button>}
-        {payments && <button type="button" onClick={() => navigate("payments")}>Оплачено<strong>{formatDemoPrice(revenue)}</strong></button>}
+        {payments && <button type="button" onClick={() => navigate("payments")}>Оплачено<strong data-visual-price="">{formatDemoPrice(revenue)}</strong></button>}
       </div>
     </> : <p>Проверьте путь гостя на первом экране. Результат появится здесь.</p>}
     <div className={styles.summaryRows}>
@@ -163,7 +170,7 @@ export function CafeOverview({ catalog, empty, booking, payments, orders, bookin
       {booking && <button type="button" onClick={() => navigate("booking")}>Расписание столиков<ChevronRight aria-hidden="true" /></button>}
       {payments && <button type="button" onClick={() => navigate("payments")}>Платежи<ChevronRight aria-hidden="true" /></button>}
     </div>
-    {manageHref && !(catalog && empty) && <a href={manageHref} className={styles.previewPrimary}>
+    {manageHref && !(catalog && empty) && <a href={manageHref} className={styles.previewPrimary} data-visual-primary="">
       Управление проектом<ArrowRight aria-hidden="true" />
     </a>}
   </>;

@@ -134,7 +134,7 @@ function LiveQuote({ definition, answers }: { definition: FormDefinition; answer
               <span>{rubles.format(line.totalMinor / 100)}</span>
             </div>
           ))}
-          <strong>Итого {rubles.format(quote.quoteMinor / 100)}</strong>
+          <strong data-visual-price="">Итого {rubles.format(quote.quoteMinor / 100)}</strong>
         </>
       )}
     </div>
@@ -379,7 +379,7 @@ export function RespondForm({
               Назад
             </button>
           )}
-          <button type="submit">
+          <button data-visual-primary="" type="submit">
             {busy ? "Сохраняем…" : !last ? "Дальше" : priced ? "Рассчитать и сохранить" : "Сохранить ответ"}
           </button>
         </div>

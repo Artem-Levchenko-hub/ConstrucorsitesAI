@@ -22,7 +22,7 @@ const periods = [
 
 function AnalyticsGroup({ title, items, href }: { title: string; items: [string, string][]; href?: string }) {
   return (
-    <section className={styles.reportGroup}>
+    <section data-visual-card="" className={styles.reportGroup}>
       <h3>
         {href ? (
           <Link className={styles.metricLink} href={href} prefetch={false}>
@@ -37,7 +37,7 @@ function AnalyticsGroup({ title, items, href }: { title: string; items: [string,
         {items.map(([label, amount]) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd>{amount}</dd>
+            <dd data-visual-price={amount.includes("₽") ? "" : undefined}>{amount}</dd>
           </div>
         ))}
       </dl>
@@ -134,7 +134,7 @@ export async function AnalyticsSection({
                   ]}
                 />
               )}
-              <button type="submit">Показать отчёт</button>
+              <button data-visual-primary="" type="submit">Показать отчёт</button>
             </form>
           </Editor>
           {!custom && (query.from || query.to) && (
@@ -266,12 +266,12 @@ function Comparison({
     name.includes("₽") ? rubles.format(value) : quantity(String(value));
   const delta = featured.value - featured.old;
   return (
-    <section className={report.panel} aria-label="Сравнение периодов">
+    <section data-visual-card="" className={report.panel} aria-label="Сравнение периодов">
       <div className={report.head}>
         <span>
           {now.payments ? "После возвратов" : featured.name} · {label(current)}
         </span>
-        <strong>{format(featured.name, featured.value)}</strong>
+        <strong data-visual-price={featured.name.includes("₽") ? "" : undefined}>{format(featured.name, featured.value)}</strong>
         <small>
           {delta === 0 ? "Без изменений" : (delta > 0 ? "+" : "−") + format(featured.name, Math.abs(delta))} к
           прошлому периоду
@@ -292,8 +292,8 @@ function Comparison({
               .map(({ name, value, old }) => (
                 <tr key={name}>
                   <th scope="row">{name}</th>
-                  <td>{count.format(value)}</td>
-                  <td>{count.format(old)}</td>
+                  <td data-visual-price={name.includes("₽") ? "" : undefined}>{count.format(value)}</td>
+                  <td data-visual-price={name.includes("₽") ? "" : undefined}>{count.format(old)}</td>
                 </tr>
               ))}
           </tbody>

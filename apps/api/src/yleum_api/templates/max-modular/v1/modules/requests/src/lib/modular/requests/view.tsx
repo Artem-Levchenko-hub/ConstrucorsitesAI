@@ -138,7 +138,7 @@ async function Desk({
         <div className={styles.heroActions}>
           {!last?.assignee && (
             <form action={submit.bind(null, "take")}>
-              <button className={styles.primary}>Взять в работу</button>
+              <button data-visual-primary="" className={styles.primary}>Взять в работу</button>
             </form>
           )}
           {!!choices.length && (
@@ -277,13 +277,13 @@ export async function RequestsSection({ actor, query }: ModuleViewProps) {
         current={filter}
         label="Статус заявок"
       />
-      {query.done === "updated" && <p role="status">Заявка обновлена. Если она исчезла из списка, откройте «Все».</p>}
+      {query.done === "updated" && <p data-visual-status="" role="status">Заявка обновлена. Если она исчезла из списка, откройте «Все».</p>}
       {query.done === "unavailable" && <p role="status">Вариант изменился. Проверьте цену, количество и время.</p>}
       {query.done === "changed" && <p role="status">Проверьте текущий статус заявки и повторите действие.</p>}
       {rows.length ? (
         <ul className={styles.list}>
           {rows.slice(0, teamRequestsPageSize).map((request) => (
-            <li id={"request-" + request.id} key={request.id} className={styles.item}>
+            <li data-visual-card="" id={"request-" + request.id} key={request.id} className={styles.item}>
               <div className={styles.itemHeader}>
                 <div>
                   <h3>{request.title}</h3>
@@ -295,7 +295,7 @@ export async function RequestsSection({ actor, query }: ModuleViewProps) {
               <FormAnswers answers={request.answers} />
               {request.quoteMinor !== null && (
                 <p className={styles.summaryLine}>
-                  Сумма расчёта <strong>{rubles.format(request.quoteMinor / 100)}</strong>
+                  Сумма расчёта <strong data-visual-price="">{rubles.format(request.quoteMinor / 100)}</strong>
                 </p>
               )}
               <Desk

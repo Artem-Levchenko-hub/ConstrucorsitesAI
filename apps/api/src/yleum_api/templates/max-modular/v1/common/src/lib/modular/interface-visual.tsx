@@ -27,8 +27,25 @@ const fontFamilies = {
 
 type DirectionFont = keyof typeof fontFamilies;
 type VisualAlignment = "left" | "center" | "right";
+type Corners = [number, number, number, number];
+const partNames = ["action", "field", "price", "status"] as const;
+type PartName = typeof partNames[number];
+type VisualPart = {
+  fill?: string | null;
+  ink?: string | null;
+  outline?: string | null;
+  edge?: "solid" | "dashed" | "dotted" | "double" | null;
+  stroke?: number | null;
+  corners?: Corners | null;
+  font?: DirectionFont | null;
+  weight?: number | null;
+};
 
 export type VisualDirection = {
+  parts?: Partial<Record<PartName, VisualPart | null>> | null;
+  card_corners?: Corners | null;
+  texture?: "dots" | "grid" | "stripes" | "none" | null;
+  rhythm?: "equal" | "lead" | "alternate" | null;
   paper?: string | null;
   ink?: string | null;
   surface?: string | null;
@@ -140,6 +157,9 @@ function paletteTokens({ paper: paperColor, ink: inkColor, surface: surfaceColor
 
 type DirectionAttributes = {
   style?: CSSProperties;
+  "data-visual-parts"?: string;
+  "data-visual-texture"?: VisualDirection["texture"];
+  "data-visual-rhythm"?: VisualDirection["rhythm"];
   "data-visual-direction"?: "";
   "data-visual-colors"?: "";
   "data-visual-accent"?: "";
@@ -148,10 +168,43 @@ type DirectionAttributes = {
   "data-visual-press"?: NonNullable<VisualDirection["press"]>;
 };
 
+function partTokens(base?: VisualDirection | null, screen?: VisualDirection | null) {
+  const vars: Record<string, string | number | undefined> = {};
+  for (const name of partNames) {
+    const rolePart = base?.parts?.[name];
+    const local = screen?.parts?.[name];
+    const get = <K extends keyof VisualPart>(key: K) => local?.[key] ?? rolePart?.[key] ?? undefined;
+    const prefix = `--part-${name}-`;
+    const fill = color(get("fill"));
+    const ink = color(get("ink"));
+    const font = get("font");
+    const stroke = get("stroke");
+    const outline = color(get("outline"));
+    if (fill) vars[prefix + "fill"] = fill;
+    if (fill || ink) vars[prefix + "ink"] = fill ? readableInk(fill, ink) : ink;
+    if (stroke != null || outline || get("edge")) {
+      vars[prefix + "border"] = `${pixel(stroke) ?? "1px"} ${get("edge") ?? "solid"} ${outline ?? "currentColor"}`;
+    }
+    const corners = get("corners");
+    const weight = get("weight");
+    if (corners) vars[prefix + "radius"] = corners.map(pixel).join(" ");
+    if (font) vars[prefix + "font"] = fontFamilies[font];
+    if (weight) vars[prefix + "weight"] = weight;
+  }
+  const names = Object.keys(vars).map(key => key.slice("--part-".length)).join(" ");
+  return { vars, names: names || undefined };
+}
+
 export function directionProps(
   base?: VisualDirection | null, override?: VisualDirection | null, theme?: CSSProperties,
 ): DirectionAttributes {
-  if (![base, override].some(value => value && Object.values(value).some(field => field != null))) return {};
+  const directions = [base, override];
+  if (!directions.some(value => value && Object.values(value).some(field => field != null))) return {};
+  // A small edit to a price or field should not reset the rest of the theme.
+  const global = directions.some(value => value && Object.entries(value).some(
+    ([key, field]) => field != null && key !== "parts" && key !== "texture",
+  ));
+  const parts = partTokens(base, override);
   const get = <Key extends keyof VisualDirection>(key: Key) => override?.[key] ?? base?.[key] ?? undefined;
   const tokens = theme as Record<string, string | undefined> | undefined;
   const paper = color(get("paper"));
@@ -182,6 +235,8 @@ export function directionProps(
   const shadowColor = color(get("shadow_color"));
   const duration = get("duration_ms");
   const style = {
+    ...parts.vars,
+    "--direction-card-corners": get("card_corners")?.map(pixel).join(" "),
     ...(palette && {
       colorScheme: palette.dark ? "dark" : "light",
       backgroundColor: palette.paper,
@@ -229,7 +284,8 @@ export function directionProps(
       ? `${shadowX ?? 0} ${shadowY ?? "3px"} ${shadowBlur ?? 0} ${shadowColor ?? "var(--line, currentColor)"}` : undefined,
     "--direction-duration": typeof duration === "number" && Number.isFinite(duration) ? `${duration}ms` : undefined,
   } as CSSProperties;
-  return { style, "data-visual-direction": "", "data-visual-colors": palette ? "" : undefined,
+  return { style, "data-visual-direction": global ? "" : undefined, "data-visual-colors": palette ? "" : undefined,
+    "data-visual-parts": parts.names, "data-visual-texture": get("texture"), "data-visual-rhythm": get("rhythm"),
     "data-visual-accent": action ? "" : undefined,
     "data-visual-columns": get("columns"), "data-visual-enter": get("enter"), "data-visual-press": get("press") };
 }

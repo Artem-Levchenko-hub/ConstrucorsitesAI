@@ -119,7 +119,7 @@ function EditCatalogItem({ item, copy = false }: { item?: CatalogItem; copy?: bo
       family={item?.family || (copy ? item?.name : "")} copy={copy} locked={copy && Boolean(item?.family)}
       stock={copy ? 0 : item?.in_stock ?? 0} />
     <label className={styles.check}><input name="visible" type="checkbox" defaultChecked={!copy && (item?.visible ?? true)} /> Видно клиентам</label>
-    <button type="submit">{copy ? "Добавить вариант" : item ? "Сохранить" : hasSchedule ? "Добавить позицию" : "Добавить товар"}</button>
+    <button data-visual-primary="" type="submit">{copy ? "Добавить вариант" : item ? "Сохранить" : hasSchedule ? "Добавить позицию" : "Добавить товар"}</button>
   </form>;
 }
 
@@ -226,7 +226,7 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
       <strong>{filtered ? "Ничего не найдено" : "Каталог пока пуст"}</strong>
       {filtered && <p>Измените поиск или сбросьте фильтр.</p>}
     </div>}
-    <ul className={`${styles.list} ${styles.catalogList} ${role === "customer" ? commerce.menu : ""}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id} data-service={item.service}>
+    <ul data-visual-list="" className={`${styles.list} ${styles.catalogList} ${role === "customer" ? commerce.menu : ""}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id} data-service={item.service}>
       {edit ? <><div className={styles.itemHeader}>
         <span>{item.name}{item.family && !item.service && <small>Карточка · {item.family}</small>}<small>{rubles.format(item.price_minor / 100)} · {item.service ? "По записи" : `остаток ${item.in_stock}`}</small></span>
         <WorkStatus tone={item.visible && (item.service || !item.paused_until) ? "active" : "neutral"}>
@@ -253,12 +253,12 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
             {item.description && (item.variant_count ?? 0)<=1 && <small>{item.description}</small>}</span><ChevronRight aria-hidden="true" size={16} />
         </Link> : item.name}</h3>{role !== "customer" && item.description && <p>{item.description}</p>}</div>
         <div className={styles.values}>
-          <strong>{role==="customer" && (item.variant_count ?? 0)>1 ? "от " : ""}{rubles.format(item.price_minor / 100)}</strong>
+          <strong data-visual-price="">{role==="customer" && (item.variant_count ?? 0)>1 ? "от " : ""}{rubles.format(item.price_minor / 100)}</strong>
           {role === "staff" && <WorkStatus tone={item.visible && !item.paused_until && item.in_stock > 0 ? "done" : "neutral"}>
             {!item.visible ? "Скрыт" : item.service ? "По записи" : <>{item.in_stock} шт.{item.paused_until && <> · пауза до <PauseTime until={item.paused_until}/></>}</>}
           </WorkStatus>}
           {role === "customer" && ((item.variant_count ?? 0)>1 || (CartButton && !item.service && item.has_extras))
-            ? <Link className={styles.primary} href={sectionHref("catalog",{...detailQuery,item:item.id})} prefetch={false}>
+            ? <Link data-visual-primary="" className={styles.primary} href={sectionHref("catalog",{...detailQuery,item:item.id})} prefetch={false}>
                 {(item.variant_count ?? 0)>1 ? "Выбрать вариант" : "С дополнениями"}
               </Link>
             : role === "customer" && <Purchase item={item} quantity={quantities.get(item.id) ?? 0} bookingTimes={bookingTimes} CartButton={CartButton}/>}
@@ -275,14 +275,14 @@ function Purchase({item,quantity,CartButton,bookingTimes,detail}:{
   if (item.service) return <CustomerAvailability service={item.name} time={bookingTimes?.get(item.id) ?? null}/>;
   if (item.paused_until) return <small>Продажа приостановлена до <PauseTime until={item.paused_until}/></small>;
   if (!item.in_stock) return <small>Нет в наличии</small>;
-  return CartButton ? <CartButton item={item} quantity={quantity} detail={detail}/> : <small>В наличии</small>;
+  return CartButton ? <CartButton item={item} quantity={quantity} detail={detail}/> : <small data-visual-status="">В наличии</small>;
 }
 
 function ProductDetail({ item, filters, CartButton, bookingTimes, quantities, variants, extras }: {
   item: CatalogItem | null; filters: Record<string,string>; quantities: Map<string,number>; CartButton?: CartControl;
   bookingTimes?: BookingTimes; variants: CatalogItem[]; extras: CatalogItem[];
 }) {
-  return <section className={styles.productDetail} aria-labelledby="product-title">
+  return <section data-visual-card="" className={styles.productDetail} aria-labelledby="product-title">
     <Link className={styles.secondary} href={sectionHref("catalog",filters)} prefetch={false}><ArrowLeft aria-hidden="true" size={16}/>К списку</Link>
     <h1 id="product-title">{item ? (!item.service && item.family) || item.name : "Позиция недоступна"}</h1>
     {item && <ProductPhoto src={item.photo} crop={item} detail/>}
@@ -294,13 +294,13 @@ function ProductDetail({ item, filters, CartButton, bookingTimes, quantities, va
           {choice.paused_until ? <small>Пауза до <PauseTime until={choice.paused_until}/></small> :
             !choice.in_stock ? <small>Нет в наличии</small> : choice.id===item?.id && <small>Выбрано</small>}
         </span>
-        <strong>{rubles.format(choice.price_minor/100)}</strong>
+        <strong data-visual-price="">{rubles.format(choice.price_minor/100)}</strong>
       </Link>)}
     </nav>}
     {item && <>
       {item.description && <p>{item.description}</p>}
       <div className={styles.summaryLine}>
-        {!variants.length && <strong>{rubles.format(item.price_minor/100)}</strong>}
+        {!variants.length && <strong data-visual-price="">{rubles.format(item.price_minor/100)}</strong>}
         {!item.service && !item.paused_until && item.in_stock>0 && CartButton && <WorkStatus tone="done">В наличии</WorkStatus>}
       </div>
       <Purchase item={item} detail quantity={quantities.get(item.id) ?? 0} bookingTimes={bookingTimes} CartButton={CartButton}/>
@@ -341,9 +341,9 @@ export async function CatalogSection({ actor, query, customerTitle = "Катал
   const cart = actor.role === "customer" && loadCart ? await loadCart(actor) : undefined;
   const quantities = new Map(cart?.lines.map(line => [line.id, line.quantity]));
   const bar = cart && cart.lines.length > 0 && <div className={commerce.bar} data-cart-bar="">
-    <Link href={sectionHref("cart")} className={styles.primary} prefetch={false}>
+    <Link data-visual-primary="" href={sectionHref("cart")} className={styles.primary} prefetch={false}>
       <span>Корзина · {cart.lines.reduce((sum, line) => sum + line.quantity, 0)} шт.</span>
-      <strong>{rubles.format(cart.amount / 100)} →</strong>
+      <strong data-visual-price="">{rubles.format(cart.amount / 100)} →</strong>
     </Link>
   </div>;
   if (actor.role === "customer" && typeof query.item === "string") {

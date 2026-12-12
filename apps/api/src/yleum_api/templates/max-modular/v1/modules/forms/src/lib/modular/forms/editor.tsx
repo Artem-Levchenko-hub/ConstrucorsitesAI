@@ -369,7 +369,7 @@ export function FormEditor({
           <input name="published" type="checkbox" defaultChecked={form.published} />
           Открыть форму клиентам
         </label>
-        <button type="submit" disabled={uploading}>
+        <button data-visual-primary="" type="submit" disabled={uploading}>
           {busy ? "Сохраняем…" : "Сохранить форму"}
         </button>
       </fieldset>

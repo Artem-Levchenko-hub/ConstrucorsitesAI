@@ -73,7 +73,7 @@ export function CatalogCartButton({ item, quantity, detail }: { item: CatalogIte
       <output aria-label="В корзине">{quantity}</output>
       <button type="submit" name="quantity" value="add" className={styles.secondaryAction}
         disabled={quantity >= Math.min(99, item.in_stock)} aria-label={`Увеличить количество · ${item.name}`}>+</button>
-    </div> : <button type="submit" name="quantity" value="add" className={detail ? undefined : commerce.add}
+    </div> : <button data-visual-primary="" type="submit" name="quantity" value="add" className={detail ? undefined : commerce.add}
       aria-label={`В корзину · ${item.name}`}>{detail ? `Добавить за ${rubles.format(item.price_minor / 100)}` : "В корзину"}</button>}
   </form>;
 }
@@ -174,7 +174,7 @@ async function OrderList({ orders, actor, from, filter, Notification, focused, b
   if (!orders.length) return <p className={styles.empty}>{focused ? "Заказ недоступен." : filter === "active" ? "Нет заказов в работе."
     : filter && filter !== "all" ? "В этом разделе пока нет заказов." : "Заказов пока нет."}</p>;
   const access = await queueAccess(actor,orders.some(o=>o.status==="submitted" || o.status==="ready"));
-  return <ul className={styles.list}>{orders.map(order => <li key={order.id} className={styles.item}>
+  return <ul className={styles.list}>{orders.map(order => <li data-visual-card="" key={order.id} className={styles.item}>
     <header className={styles.itemHeader}>
       <div><h3>Заказ № {order.id.slice(0, 8)}</h3><LocalTime iso={order.created_at.toISOString()} /></div>
       <WorkStatus tone={order.status === "ready" ? "done" : order.status === "submitted" ? "active" : "neutral"}>{orderStatus[order.status]}</WorkStatus>
@@ -189,7 +189,7 @@ async function OrderList({ orders, actor, from, filter, Notification, focused, b
     {order.preferred_time && <p><strong>Пожелание по времени</strong> · {order.preferred_time}</p>}
     {order.note && <p><strong>Комментарий</strong> · {order.note}</p>}
     <ul className={styles.lines}>{order.names.map((name, index) => <li key={index}>{name}</li>)}</ul>
-    <p className={styles.summaryLine}><span>Сумма заказа</span><strong>{rubles.format(Number(order.total_minor) / 100)}</strong></p>
+    <p className={styles.summaryLine}><span>Сумма заказа</span><strong data-visual-price="">{rubles.format(Number(order.total_minor) / 100)}</strong></p>
     {actor.role === "customer" && order.status === "collected" && <form className={styles.form} action={cartAction}>
       <button type="submit" name="repeat" value={order.id} className={styles.secondaryAction}>Снова добавить в корзину</button>
     </form>}
@@ -277,10 +277,10 @@ export async function CartSection({ actor, query, hasOrderHistory, hasPayments, 
       {cafe ? "Добавить из меню" : "Добавить из каталога"}
     </Link>}
     {cart && (cart.lines.length ? <>
-      <ul className={styles.list}>{cart.lines.map(line => <li key={line.id} className={styles.item}>
+      <ul className={styles.list}>{cart.lines.map(line => <li data-visual-card="" key={line.id} className={styles.item}>
         <header className={styles.itemHeader}>
           <div><h3>{line.name}</h3><p>{rubles.format(line.price_minor / 100)} за шт.</p></div>
-          <strong>{rubles.format(line.price_minor * line.quantity / 100)}</strong>
+          <strong data-visual-price="">{rubles.format(line.price_minor * line.quantity / 100)}</strong>
         </header>
         {(!line.visible || line.in_stock < line.quantity) && <p className={styles.lineWarning}>
           {line.visible && line.in_stock > 0 ? `Доступно ${line.in_stock} шт. Уменьшите количество.` : "Позиция недоступна. Уберите её из корзины."}

@@ -14,14 +14,14 @@ export async function DocumentsSection({ actor, query }: ModuleViewProps) {
       <p>{actor.role === "customer" ? "Заполните анкету, чтобы сохранить ответы и скачать PDF."
         : "Клиенты скачивают PDF из своих сохранённых ответов. Здесь видны только ваши личные документы."}</p>
       <a className={styles.scheduleLink} href={sectionHref("forms")}>Открыть анкеты</a>
-    </div> : <ul className={styles.list}>
+    </div> : <ul data-visual-list="" className={styles.list}>
       {archive.entries.map(entry => <li className={styles.item} key={entry.id}>
         <h3>{entry.title}</h3>
         <p>№ {entry.id.slice(0,8)} · версия формы {entry.version}</p>
         {entry.expires&&<p>{entry.expired?"Срок истёк":"Стоимость действует до"} · <SubmissionDate date={entry.expires}/></p>}
-        {entry.confirmed&&<p>Сумма подтверждена</p>}
+        {entry.confirmed&&<p data-visual-status="">Сумма подтверждена</p>}
         <SubmissionDate date={entry.createdAt} />
-        {entry.quoteMinor !== null && <p>{rubles.format(entry.quoteMinor / 100)}</p>}
+        {entry.quoteMinor !== null && <p data-visual-price="">{rubles.format(entry.quoteMinor / 100)}</p>}
         {actor.role === "customer" && <a className={styles.scheduleLink}
           href={sectionHref("forms", { response: entry.id })}>Посмотреть ответы</a>}
         <DownloadAnswer id={entry.id} />

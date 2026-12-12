@@ -411,6 +411,27 @@ TextAlignment = Literal["left", "center", "right"]
 CornerRadius = Annotated[int, Field(strict=True, ge=0, le=40)]
 ShadowOffset = Annotated[int, Field(strict=True, ge=-8, le=8)]
 ColumnCount = Annotated[int, Field(strict=True, ge=1, le=2)]
+Corners = tuple[CornerRadius, CornerRadius, CornerRadius, CornerRadius]
+Stroke = Annotated[int, Field(strict=True, ge=0, le=5)]
+Weight = Annotated[int, Field(strict=True, ge=400, le=1000)]
+
+
+class VisualPart(StrictInput):
+    fill: Color | None = None
+    ink: Color | None = None
+    outline: Color | None = None
+    stroke: Stroke | None = None
+    edge: Literal["solid", "dashed", "dotted", "double"] | None = None
+    corners: Corners | None = None
+    font: DirectionFont | None = None
+    weight: Weight | None = None
+
+
+class VisualParts(StrictInput):
+    action: VisualPart | None = None
+    field: VisualPart | None = None
+    price: VisualPart | None = None
+    status: VisualPart | None = None
 
 
 class VisualDirection(StrictInput):
@@ -425,12 +446,16 @@ class VisualDirection(StrictInput):
     font: DirectionFont | None = None
     heading_font: DirectionFont | None = None
     heading_size: Annotated[int, Field(strict=True, ge=22, le=60)] | None = None
-    heading_weight: Annotated[int, Field(strict=True, ge=400, le=1000)] | None = None
+    heading_weight: Weight | None = None
     tracking: Annotated[int, Field(strict=True, ge=-5, le=10)] | None = None
     uppercase: Annotated[bool, Field(strict=True)] | None = None
     align: TextAlignment | None = None
-    stroke: Annotated[int, Field(strict=True, ge=0, le=5)] | None = None
+    stroke: Stroke | None = None
     radius: CornerRadius | None = None
+    card_corners: Corners | None = None
+    parts: VisualParts | None = None
+    texture: Literal["dots", "grid", "stripes", "none"] | None = None
+    rhythm: Literal["equal", "lead", "alternate"] | None = None
     button_radius: Annotated[int, Field(strict=True, ge=0, le=48)] | None = None
     gap: Annotated[int, Field(strict=True, ge=6, le=28)] | None = None
     padding: Annotated[int, Field(strict=True, ge=8, le=28)] | None = None

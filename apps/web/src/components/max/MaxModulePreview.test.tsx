@@ -2,7 +2,8 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import type { ModuleInterfaceDesign } from "@/lib/api/max-module-projects";
-import { compileComposition, modules } from "@/lib/max-composer";
+import { compileComposition, modules, type ModuleId } from "@/lib/max-composer";
+import { formatDemoPrice } from "@/lib/max-composer-demo";
 import { formPages } from "@/lib/max-module-visual/interface-visual";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
 import { MaxModulePreview } from "./MaxModulePreview";
@@ -17,6 +18,7 @@ async function preview(node: ReactNode, check: (screens: {
 }) => Promise<void>) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement("div");
+  document.body.append(host);
   const root = createRoot(host);
   const role = (name: string) => host.querySelector<HTMLElement>('[aria-labelledby="preview-role-' + name + '"]')!;
   try {
@@ -24,6 +26,7 @@ async function preview(node: ReactNode, check: (screens: {
     await check({ customer: role("customer"), staff: role("staff"), admin: role("admin"), host });
   } finally {
     await act(async () => root.unmount());
+    host.remove();
   }
 }
 
@@ -32,6 +35,14 @@ async function press(screen: HTMLElement, label: string) {
     (item.getAttribute("aria-label") ?? item.textContent?.trim()) === label);
   if (!button || button.disabled) throw new Error("Missing preview action " + label + " in " + screen.textContent);
   await act(async () => button.click());
+}
+
+async function fillTextarea(screen: HTMLElement, value: string) {
+  const input = screen.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 
 it("starts at the menu, restores the dish scroll position and runs one paid pickup across all roles", async () => {
@@ -365,13 +376,138 @@ it("inherits art direction across a calculation and a form without moving action
   });
 });
 
-it("opens all installed customer modules with their own layout and keeps an accent-only edit on the existing paper", async () => {
+it("inherits individual price properties on a real quote and keeps local styles inside that section", async () => {
+  const plan = compileComposition({ preset: "retail", modules: ["forms", "calculator"], integrations: [] });
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    primary: "calculator", primary_label: "К смете",
+    direction: { parts: { price: { fill: "#111111", corners: [12, 0, 12, 0] } } },
+    screens: { calculator: { direction: {
+      texture: "grid", parts: { price: { fill: "#ffffff", ink: "#eeeeee" }, action: { stroke: 0 } },
+    } } },
+  } } };
+  await preview(<MaxModulePreview preset="retail" composition={plan} design={design} />, async ({ customer, staff }) => {
+    const root = customer.querySelector<HTMLElement>("[data-visual-parts]")!;
+    expect(root.hasAttribute("data-visual-direction")).toBe(false);
+    expect(staff.querySelector("[data-visual-parts]")).toBeNull();
+    await press(customer, "К смете");
+    expect(root.dataset.visualTexture).toBe("grid");
+    expect(root.style.getPropertyValue("--part-price-radius")).toBe("12px 0px 12px 0px");
+    expect(root.style.getPropertyValue("--part-price-ink")).toBe("#000000");
+    expect(root.style.getPropertyValue("--part-action-border")).toBe("0px solid currentColor");
+    await press(customer, "Больше");
+    expect(root.querySelector("[data-visual-price]")?.textContent).toContain("1000");
+    await press(customer, "К анкете");
+    expect(root.dataset.visualTexture).toBeUndefined();
+    expect(root.dataset.visualParts).toBe("price-fill price-ink price-radius");
+    expect(root.style.getPropertyValue("--part-price-fill")).toBe("#111111");
+    expect(root.style.getPropertyValue("--part-price-ink")).toBe("#ffffff");
+  });
+});
+
+it("keeps all customer modules functional and exposes the design hooks on their real elements", async () => {
   const plan = compileComposition({
     preset: "retail", modules: modules.map(module => module.id), integrations: ["max-notifications"],
   });
   const screens = Object.fromEntries(modules.map(({ id }) => [id, {
     direction: { accent: "#fcff32" }, components: [{ slot: "bottom", title: "Блок " + id }],
   }]));
+  const amount = formatDemoPrice(1290);
+  const marked = (body: HTMLElement, kind: "card" | "primary" | "price" | "status") =>
+    Array.from(body.querySelectorAll(`[data-visual-${kind}]`), element => element.textContent?.trim());
+  const checkModule: Record<ModuleId, (body: HTMLElement) => void | Promise<void>> = {
+    async catalog(body) {
+      const product = body.querySelector<HTMLElement>("ul[data-visual-list] > li")!;
+      expect(marked(product, "price")).toEqual([amount]);
+      expect(product.querySelector('button[aria-label="Добавить «Термокружка»"][data-visual-primary]')).toBeTruthy();
+      await press(product, "Добавить «Термокружка»");
+      expect(marked(product, "primary")).toEqual([]);
+      await press(product, "Термокружка");
+      expect(marked(body, "status")).toContain("В наличии");
+      expect(marked(body, "primary")).toEqual(["Добавить в корзину"]);
+    },
+    async cart(body) {
+      expect(body.querySelector('li[data-visual-card]')?.textContent).toContain("Термокружка");
+      expect(marked(body, "price")).toEqual([amount, amount]);
+      expect(marked(body, "primary")).toEqual([`Оформить заказ ${amount}`]);
+      await press(body, `Оформить заказ ${amount}`);
+    },
+    orders(body) {
+      expect(body.querySelector('li[data-visual-card] [data-visual-status]')?.textContent).toBe("Принят");
+      expect(marked(body, "price")).toEqual([amount]);
+    },
+    async booking(body) {
+      expect(body.querySelector('[data-visual-card] button[aria-label="10:30"]')).toBeTruthy();
+      await press(body, "10:30");
+      expect(marked(body, "primary")).toEqual(["Подтвердить запись"]);
+      await press(body, "Подтвердить запись");
+      expect(marked(body, "status")).toContain("Подтверждена");
+      expect(body.querySelector("[data-visual-card] button[data-visual-primary]")).toBeNull();
+    },
+    async payments(body) {
+      expect(marked(body, "status")).toContain("Ожидает оплаты");
+      expect(marked(body, "price")).toEqual([amount]);
+      expect(marked(body, "primary")).toEqual(["Демо-оплата"]);
+      await press(body, "Демо-оплата");
+      expect(marked(body, "status")).toContain("Оплачен");
+    },
+    analytics(body) {
+      expect(body.querySelector('[aria-label="Заказы по статусу"][data-visual-card]')).toBeTruthy();
+      expect(marked(body, "price")).toEqual([amount]);
+      expect(body.querySelectorAll("dl dd:not([data-visual-price])")).toHaveLength(2);
+    },
+    async assistant(body) {
+      expect(body.querySelector('[aria-label="Пример чата"][data-visual-card]')).toBeTruthy();
+      expect(marked(body, "primary")).toEqual(["Отправить в примере"]);
+      await fillTextarea(body, "Проверка ассистента");
+      await press(body, "Отправить в примере");
+      expect(body.querySelector('[role="log"]')?.textContent).toContain("Проверка ассистента");
+    },
+    async forms(body) {
+      expect(body.querySelector("[data-visual-card] textarea")).toBeTruthy();
+      expect(marked(body, "primary")).toEqual(["Сохранить ответы · 500 ₽"]);
+      await fillTextarea(body, "Нужна доставка");
+      await press(body, "Сохранить ответы · 500 ₽");
+      expect(marked(body, "status")).toEqual(["Анкета №1 сохранена в примере."]);
+    },
+    async calculator(body) {
+      expect(marked(body, "primary")).toEqual(["К анкете"]);
+      expect(marked(body, "price")).toEqual(["Итого 500 ₽"]);
+      await press(body, "Больше");
+      expect(marked(body, "price")).toEqual(["Итого 1000 ₽"]);
+    },
+    async requests(body) {
+      expect(body.querySelector('article[data-visual-card]')?.textContent).toContain("Нужна доставка");
+      expect(marked(body, "status")).toEqual(["Черновик"]);
+      expect(marked(body, "price")).toEqual(["500 ₽"]);
+      expect(marked(body, "primary")).toEqual(["Отправить заявку"]);
+      await press(body, "Отправить заявку");
+      expect(marked(body, "status")).toEqual(["Новая"]);
+      expect(marked(body, "primary")).toEqual([]);
+    },
+    documents(body) {
+      expect(body.querySelector('article[data-visual-card]')?.textContent).toContain("Образец документа №1");
+      expect(marked(body, "price")).toEqual(["Итого 500 ₽"]);
+    },
+    async resources(body) {
+      expect(marked(body, "price")).toEqual(["1 сут. × 1500 ₽ = 1500 ₽"]);
+      expect(marked(body, "primary")).toEqual(["Забронировать"]);
+      await press(body, "Забронировать");
+      expect(body.querySelector('article[data-visual-card] [data-visual-status]')?.textContent).toBe("Подтверждена");
+      expect(marked(body, "price")).toEqual(["1500 ₽"]);
+      expect(body.querySelector('[role="status"]')?.hasAttribute("data-visual-status")).toBe(false);
+    },
+    async ai_tasks(body) {
+      expect(marked(body, "primary")).toEqual(["Показать пример"]);
+      await press(body, "Показать пример");
+      expect(marked(body, "card")[0]).toContain("Задача клиента — Нужна доставка.");
+    },
+    async reminders(body) {
+      expect(marked(body, "status")).toEqual(["Владелец пока не включил отправку."]);
+      expect(marked(body, "primary")).toEqual(["Получать напоминания в MAX"]);
+      await press(body, "Получать напоминания в MAX");
+      expect(marked(body, "primary")).toEqual([]);
+    },
+  };
   await preview(<MaxModulePreview preset="retail" composition={plan} layout="draft"
     theme={{ surface: "#e1ecfd", accent: "#262439", radius: 8, font: "system", legacy: "both" }}
     design={{ roles: { customer: { home_blocks: ["intro", "sections"], screens } } }} />,
@@ -380,13 +516,20 @@ it("opens all installed customer modules with their own layout and keeps an acce
       const home = customer.querySelector<HTMLElement>('[data-home-block="sections"]')!;
       await press(home, views.customer);
       const screen = customer.querySelector<HTMLElement>("[data-visual-direction]")!;
-      expect(screen.querySelector("[data-visual-content]")?.getAttribute("data-visual-content")).toBe(id);
+      const body = screen.querySelector<HTMLElement>(`[data-visual-content="${id}"]`)!;
+      expect(body).toBeTruthy();
       expect(screen.querySelector("[data-visual-slot]")?.textContent).toBe("Блок " + id);
       expect(screen.closest<HTMLElement>("[data-preset]")?.style.getPropertyValue("--preview-paper")).toBe("#e1ecfd");
       expect(screen.style.getPropertyValue("--preview-paper")).toBe("");
       expect(screen.style.colorScheme).toBe("");
       expect(screen.style.getPropertyValue("--wash")).toBe("");
       expect(screen.style.getPropertyValue("--direction-accent")).toBe("#fcff32");
+      await checkModule[id](body);
+      expect(body.querySelector("[data-visual-card] [data-visual-card]")).toBeNull();
+      for (const list of body.querySelectorAll("[data-visual-list]")) {
+        expect(list.matches("ul, ol")).toBe(true);
+        expect(Array.from(list.children).every(child => child.matches("li"))).toBe(true);
+      }
       await press(customer, "Главная");
     }
   });
@@ -409,6 +552,7 @@ it("keeps an AI restyle on the cafe menu and exposes the configured team screen 
     expect(staff.textContent).not.toContain("Команда и доступы");
     await press(admin, "Команда и доступы");
     expect(admin.querySelector<HTMLElement>("[data-visual-direction]")?.style.getPropertyValue("--direction-stroke")).toBe("4px");
+    expect(admin.querySelector('[data-visual-content="team"] [data-visual-card]')?.textContent).toContain("Приглашения и роли сотрудников");
   });
 });
 
@@ -502,11 +646,7 @@ it("keeps conditional and newly added fields inside the same form as step groups
 
 it("keeps private drafts and calculations separate and shares only submitted requests", async () => {
   await preview(<AddonRoles />, async ({ customer, staff, admin }) => {
-    const input = customer.querySelector("textarea")!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "Личная заметка");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await fillTextarea(customer, "Личная заметка");
     await press(staff, "Больше");
     await press(customer, "Сохранить ответы · 500 ₽");
     expect(customer.textContent).toContain("Личная заметка");

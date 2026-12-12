@@ -39,7 +39,7 @@ export async function AssistantSection({ actor, query }: ModuleViewProps) {
   return (
     <section className={styles.section} aria-labelledby="assistant-title">
       <h2 id="assistant-title">{allowed ? "Помощник и вопросы клиентов" : "Задать вопрос"}</h2>
-      {query.result === "saved" && <p role="status">Готово</p>}
+      {query.result === "saved" && <p data-visual-status="" role="status">Готово</p>}
       {query.result === "stale" && (
         <p role="alert">Проверьте данные. Возможно, другой сотрудник уже ответил или изменил настройки.</p>
       )}
@@ -127,7 +127,7 @@ export async function AssistantSection({ actor, query }: ModuleViewProps) {
           </nav>
           {!inbox.length && <p>{answered ? "Ответов здесь пока нет." : "Новых вопросов для команды нет."}</p>}
           {inbox.slice(0, 20).map((t) => (
-            <article key={t.id} className={styles.item}>
+            <article data-visual-card="" key={t.id} className={styles.item}>
               <div><LocalTime iso={t.forwarded.toISOString()} /></div>
               <strong style={content}>{t.question}</strong>
               {t.reply ? (
@@ -140,7 +140,7 @@ export async function AssistantSection({ actor, query }: ModuleViewProps) {
                     <textarea name="reply" required maxLength={4000} />
                   </label>
                   <input type="hidden" name="op" value="answer" />
-                  <button type="submit">
+                  <button data-visual-primary="" type="submit">
                     Ответить клиенту
                   </button>
                 </form>
@@ -180,7 +180,7 @@ export async function AssistantSection({ actor, query }: ModuleViewProps) {
             </Link>
           )}
           {turns.map((t) => (
-            <article key={t.id} className={styles.item}>
+            <article data-visual-card="" key={t.id} className={styles.item}>
               <LocalTime iso={t.created_at.toISOString()} />
               <strong style={content}>{t.question}</strong>
               {t.answer ? (

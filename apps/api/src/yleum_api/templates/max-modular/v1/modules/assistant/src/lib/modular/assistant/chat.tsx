@@ -67,7 +67,7 @@ export function AssistantChat({
         Помощник отправит вопрос и до четырёх предыдущих ответов с вопросами ИИ-провайдеру. Сотрудник увидит
         только переданный ему вопрос. История доступна {days} сут.
       </small>
-      <button disabled={sending || !text.trim()}>{pending ? "Ждём ответ…" : "Спросить помощника"}</button>
+      <button data-visual-primary="" disabled={sending || !text.trim()}>{pending ? "Ждём ответ…" : "Спросить помощника"}</button>
       <button
         type="button"
         className={styles.secondaryAction}

@@ -110,13 +110,13 @@ export function OnlinePayment(props: ModuleTransactionProps) {
   }}>
     {pending&&<small style={{overflowWrap:"anywhere"}}>Открыт платёж. Сначала проверьте его статус. Если деньги уже списаны, не платите повторно. Передайте владельцу номер счёта · {props.subject}</small>}
     {pending&&resume&&<small>Если вы ещё не платили, можно запросить ссылку для этой же операции. Укажите прежнюю почту.</small>}
-    {link && <a className={styles.primary} href={link} target="_blank" rel="noopener noreferrer">Продолжить оплату</a>}
+    {link && <a data-visual-primary="" className={styles.primary} href={link} target="_blank" rel="noopener noreferrer">Продолжить оплату</a>}
     {canStart && <>
         <label>Эл. почта для чека
           <input type="email" autoComplete="email" required maxLength={254} value={email}
             onChange={event => setEmail(event.currentTarget.value)} />
         </label>
-        <button type="submit" disabled={busy}>{pending?"Получить ссылку на этот платёж":"Оплатить онлайн"}</button>
+        <button data-visual-primary="" type="submit" disabled={busy}>{pending?"Получить ссылку на этот платёж":"Оплатить онлайн"}</button>
       </>}
     {((pending || payment || props.paidOnline) && (payment?.status !== "succeeded" || receiptStatus === "pending" || (props.paidOnline && !receiptStatus))) &&
       <button className={styles.secondaryAction} type="button" disabled={busy} onClick={() => void check("payment-status")}>

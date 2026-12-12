@@ -92,21 +92,21 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
       {refined && <span>{[number && "№ "+number,day,method === "pending" ? "Ждём подтверждения" : Object.hasOwn(methods,method) ? methods[method as keyof typeof methods] : ""].filter(Boolean).join(" · ")}</span>}
       {refined && <Link prefetch={false} href={sectionHref("payments",{filter:"all"})}>Сбросить фильтры</Link>}
     </div>}
-    {!target && rows.length > 0 && filter !== "unpaid" && actor.role !== "customer" && <section className={styles.item} aria-label="Сверка">
+    {!target && rows.length > 0 && filter !== "unpaid" && actor.role !== "customer" && <section data-visual-card="" className={styles.item} aria-label="Сверка">
       <h3>Получено по выборке</h3>
-      <strong>{rubles.format((Number(rows[0].cash_total)+Number(rows[0].terminal_total)+Number(rows[0].online_total))/100)}</strong>
+      <strong data-visual-price="">{rubles.format((Number(rows[0].cash_total)+Number(rows[0].terminal_total)+Number(rows[0].online_total))/100)}</strong>
       {(["cash","terminal","online"] as const).map(key => (key !== "online" || OnlineControl || Number(rows[0].online_total)>0) &&
-        <p key={key} className={styles.summaryLine}><span>{methods[key]}</span><span>{rubles.format(Number(rows[0][`${key}_total`])/100)}</span></p>)}
+        <p key={key} className={styles.summaryLine}><span>{methods[key]}</span><span data-visual-price="">{rubles.format(Number(rows[0][`${key}_total`])/100)}</span></p>)}
       <small>Все страницы. Только подтверждённые поступления по доступным вам счетам, без вычета возвратов и комиссий.</small>
       <p>Учтено возвратов по выбранным платежам · {rubles.format(Number(rows[0].refund_total)/100)}</p>
-      <p>После возвратов · <strong>{rubles.format((Number(rows[0].cash_total)+Number(rows[0].terminal_total)+Number(rows[0].online_total)-Number(rows[0].refund_total))/100)}</strong></p>
+      <p>После возвратов · <strong data-visual-price="">{rubles.format((Number(rows[0].cash_total)+Number(rows[0].terminal_total)+Number(rows[0].online_total)-Number(rows[0].refund_total))/100)}</strong></p>
       {OnlineControl && <small>Здесь видны возвраты, которые владелец сверил с ЮKassa в Yleum.</small>}
       {actor.role === "admin" && <ExportPayments load={exportReceipts} />}
     </section>}
     {status && <p role="status">{status}</p>}
     {!rows.length && <p className={styles.empty}>{target ? "Этот счёт недоступен. Проверьте статус в приложении." : refined ? "По этим условиям ничего нет. Проверьте статус или сбросьте фильтры." : filter === "unpaid" ? "Сейчас нет счетов к оплате."
       : filter === "paid" ? "Подтверждённые платежи появятся здесь." : "Платежи появятся после заказов или записей."}</p>}
-    <ul className={styles.list}>{rows.map(row => <li className={styles.item} key={`${row.kind}:${row.subject}`}>
+    <ul className={styles.list}>{rows.map(row => <li data-visual-card="" className={styles.item} key={`${row.kind}:${row.subject}`}>
       <header className={styles.itemHeader}><h3>{row.title}</h3>
         <WorkStatus tone={row.method ? "done" : row.online_pending ? "active" : "neutral"}>
           {row.method ? Number(row.refunded)>0 ? row.refunded === row.amount ? "Возвращено" : "Частичный возврат" : "Оплачено" : row.online_pending ? "Ждём подтверждения" : "К оплате"}
@@ -120,7 +120,7 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
           href={sectionHref("booking", {
             filter: actor.role === "customer" ? "mine" : row.completed ? "completed" : "schedule", focus: row.slot_id,
           })}>Открыть запись</Link>}
-      <p className={styles.summaryLine}><span>{row.method ? methods[row.method] : "Сумма"}</span><strong>{rubles.format(Number(row.amount) / 100)}</strong></p>
+      <p className={styles.summaryLine}><span>{row.method ? methods[row.method] : "Сумма"}</span><strong data-visual-price="">{rubles.format(Number(row.amount) / 100)}</strong></p>
       {Number(row.refunded)>0 && <p>Возвращено {rubles.format(Number(row.refunded)/100)} · осталось оплачено {rubles.format((Number(row.amount)-Number(row.refunded))/100)}</p>}
       {row.confirmed_at && <LocalTime iso={row.confirmed_at.toISOString()} />}
       {row.method ? (row.method === "online" && actor.role === "customer" && OnlineControl
@@ -138,7 +138,7 @@ export async function PaymentsSection({ actor, query, hasOrders, hasBookings, On
             <input name="amount" type="hidden" value={row.amount} /><input name="subject" value={row.subject} type="hidden" /><input name="kind" value={row.kind} type="hidden" />
             <p>Отмечайте только полученные деньги. Эта кнопка не списывает средства с карты.</p>
             <Choices label="Как приняли оплату?" name="method" required options={[["cash","Наличными"],["terminal","Терминал"]]} />
-            <button type="submit">Подтвердить получение {rubles.format(Number(row.amount) / 100)}</button>
+            <button data-visual-primary="" type="submit">Подтвердить получение {rubles.format(Number(row.amount) / 100)}</button>
           </form>}
     </li>)}</ul>
     {(page > 1 || result.length > size) && <nav className={styles.pagination} aria-label="Страницы платежей">
