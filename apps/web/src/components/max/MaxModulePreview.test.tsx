@@ -5,6 +5,7 @@ import { compileComposition } from "@/lib/max-composer";
 import { formPages } from "@/lib/max-module-visual/interface-visual";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
 import { MaxModulePreview } from "./MaxModulePreview";
+import { keepCafeMenuLanding } from "./max-cafe-navigation";
 
 const composition = compileComposition({
   preset: "cafe", modules: ["catalog", "cart", "orders", "booking", "payments", "analytics"], integrations: [],
@@ -118,6 +119,35 @@ it("keeps an empty project empty, routes its owner to setup and lets guests revi
     expect(staff.textContent).toContain("Выдача");
     await press(staff, "Ещё");
     expect(staff.textContent).toContain("Статус");
+  });
+});
+
+it("keeps the cafe menu first when a poster repeats the catalog action, but honors a custom cover", async () => {
+  const design = {
+    primary: "catalog" as const, visual_style: "poster" as const,
+    screens: { catalog: { artwork: { background: "#fbefd9", shapes: [
+      { kind: "circle" as const, x: 120, y: 80, radius: 32, color: "#ac5229" },
+    ] } } },
+  };
+  const poster = { roles: { customer: design } };
+  const menu = keepCafeMenuLanding("cafe", { roles: {} }, poster);
+  await preview(<MaxModulePreview preset="cafe" composition={composition} design={menu} />, async ({ customer }) => {
+    const body = customer.querySelector('[aria-label="Экран · Клиент"]')!;
+    const art = () => body.querySelector('svg[viewBox="0 0 320 160"]');
+    expect(art()).toBeTruthy();
+    expect(body.textContent).not.toContain("Открыть меню");
+    await press(customer, "Капучино");
+    expect(art()).toBeNull();
+    await press(customer, "Назад в меню");
+    expect(art()).toBeTruthy();
+  });
+  const cover = { roles: { customer: { ...design, primary_label: "К завтракам" } } };
+  expect(keepCafeMenuLanding("cafe", { roles: { customer: { primary: "catalog" } } }, poster)).toBe(poster);
+  expect(keepCafeMenuLanding("retail", { roles: {} }, poster)).toBe(poster);
+  await preview(<MaxModulePreview preset="cafe" composition={composition}
+    design={keepCafeMenuLanding("cafe", { roles: {} }, cover)} />, async ({ customer }) => {
+    await press(customer, "К завтракам");
+    expect(customer.textContent).toContain("Капучино");
   });
 });
 

@@ -140,3 +140,70 @@ it("compares the same real menu on both screens without substituting demo items 
     quota.mockRestore();
   }
 });
+
+it.each(["menu", "cover"])("prepares the chosen cafe landing (%s) from a single suggestion", async landing => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const project: ModuleProject = {
+    id: "cafe-poster", state: "ready", name: "Пекарня", snapshot_id: "version",
+    composition: { preset: "cafe", modules: ["catalog", "cart", "orders"], integrations: [] },
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(moduleInterfaceQuery(project).queryKey, {
+    snapshot_id: project.snapshot_id, editable: true, supports_visual_design: true, design: { roles: {} },
+    prepared_design: { roles: { customer: { home_title: "Старая обложка" } } },
+  });
+  client.setQueryData(["max-module-interface-update", project.id], null);
+  client.setQueryData(moduleThemeQuery(project.id).queryKey, { theme: {} });
+  const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue({
+    plan_code: "free", limit: 1, remaining: 1, used: 0, reserved: 0, period: "lifetime", resets_at: null,
+  });
+  const suggest = vi.mocked(suggestModuleInterface).mockClear().mockResolvedValueOnce({
+    roles: { customer: { primary: "catalog", visual_style: "poster" } },
+  });
+  const catalog = vi.mocked(getModuleCatalog).mockClear().mockResolvedValue({ items: [], next_cursor: null });
+  const prepare = vi.mocked(prepareModuleInterface).mockClear().mockResolvedValueOnce({
+    id: "poster", state: "ready", can_apply: true, can_cancel: true, report: { revision: 1 },
+  } as Awaited<ReturnType<typeof prepareModuleInterface>>);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (text: string) => [...host.querySelectorAll("button")].find(node => node.textContent === text);
+  const click = async (label: string) => act(async () => button(label)!.click());
+  saveModuleInterfaceBrief(project.id, "Оформи меню как плакат");
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}>
+      <MaxModuleInterfaceEditor project={project} />
+    </QueryClientProvider>));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(button("Предложить интерфейс")?.disabled).toBe(false);
+    });
+    await click("Предложить интерфейс");
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(button("Сразу меню")?.getAttribute("aria-pressed")).toBe("true");
+      expect(catalog).toHaveBeenCalledOnce();
+    });
+    expect(button("Открыть меню")).toBeUndefined();
+    await click("Сначала обложка");
+    expect(button("Открыть меню")).toBeDefined();
+    if (landing === "menu") await click("Сразу меню");
+    await click("Проверить сборку");
+    expect(prepare.mock.calls[0][1].design.roles.customer).toMatchObject({
+      primary: landing === "menu" ? null : "catalog", visual_style: "poster",
+    });
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(button("Применить интерфейс")).toBeDefined();
+    });
+    expect(host.textContent).not.toContain("Старая обложка");
+    expect(Boolean(button("Открыть меню"))).toBe(landing === "cover");
+    expect(suggest).toHaveBeenCalledOnce();
+    expect(catalog).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    quota.mockRestore();
+    saveModuleInterfaceBrief(project.id, "");
+    sessionStorage.clear();
+  }
+});

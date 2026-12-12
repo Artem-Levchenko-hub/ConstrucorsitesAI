@@ -14,7 +14,7 @@ import {
 import { addonModuleIds, compileComposition, composerRoles, moduleInterfaceBriefLimit, modules, readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { ModuleUpdateProgress, useModuleUpdate } from "./MaxModuleUpdate";
 import { DesignAllowanceStatus, DesignPrompt, MaxDesignSuggestion, useDesignSuggestion } from "./MaxDesignSuggestion";
-import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
+import { cafePriority, cafeTaskHome, keepCafeMenuLanding } from "./max-cafe-navigation";
 import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { moduleLink } from "@/lib/max-module-navigation";
 import { Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/max-module-visual/interface-visual";
@@ -24,6 +24,7 @@ import { useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
 import styles from "./max-module-composer.module.css";
 
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Администратор" };
+const firstScreens = [{ id: "menu", label: "Сразу меню" }, { id: "cover", label: "Сначала обложка" }] as const;
 const homeLabel = { customer: "Главная", staff: "Моя смена", admin: "Сегодня" };
 const defaultSections: Record<InterfaceRole, InterfaceSection[]> = {
   customer: ["catalog", "booking", "cart", "orders", "payments", "assistant", "analytics", ...addonModuleIds],
@@ -65,7 +66,7 @@ function InterfaceSample({ title, project, role, design }: {
   const home = start ? "Меню" : guided && role === "admin" ? "Обзор" : guided && role === "staff" ? "Смена" : homeLabel[role];
   const primary = [design?.primary, ...primaryDefaults[role], ...entries].find(id => id && available.includes(id));
   const primaryLabel = design?.primary_label ?? (role === "customer" && primary === "catalog"
-    ? project.composition.preset === "cafe" ? "Посмотреть меню" : "Открыть каталог"
+    ? project.composition.preset === "cafe" ? "Открыть меню" : "Открыть каталог"
     : role === "customer" && primary === "booking" ? "Выбрать время"
     : primary && sectionName(primary, project, role));
   const heading = design?.home_title ?? (guided ? home : role === "customer" ? project.name : homeLabel[role]);
@@ -77,9 +78,9 @@ function InterfaceSample({ title, project, role, design }: {
       ? [{ id, screen }] : [];
   });
   const navigation = <ul className={styles.interfaceNav} aria-label="Нижнее меню">
-    {[home, ...dock.slice(0, dock.length > 3 ? 2 : 3).map(id =>
+    {[home, ...dock.slice(0, dock.length > 4 ? 3 : 4).map(id =>
       guided && id === "booking" && role !== "admin" ? role === "customer" ? "Столики" : "Брони" : sectionName(id, project, role)),
-      ...(dock.length > 3 ? ["Ещё"] : [])].map((name, index) => <li key={index}>{name}</li>)}
+      ...(dock.length > 4 ? ["Ещё"] : [])].map((name, index) => <li key={index}>{name}</li>)}
   </ul>;
 
   const intro = <div className={styles.interfaceIntro}>
@@ -156,6 +157,7 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
   const [brief, setBrief] = useState(() => readModuleInterfaceBrief(project.id));
   const [role, setRole] = useState<InterfaceRole>("customer");
   const [proposal, setProposal] = useState<ModuleInterfaceDesign>();
+  const [firstScreen, setFirstScreen] = useState<"menu" | "cover">("menu");
   const preparationId = useRef<string>(null);
   const update = useModuleUpdate(project.id, "interface");
   const suggestion = useDesignSuggestion(`interface:${project.id}:${current.snapshot_id}`, project.id,
@@ -164,6 +166,7 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
     }),
     design => {
       preparationId.current = null;
+      setFirstScreen("menu");
       const changed = composerRoles.find(id =>
         JSON.stringify(design.roles[id]) !== JSON.stringify(current.design.roles[id]));
       if (changed) setRole(changed);
@@ -186,7 +189,9 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
   const busy = suggestion.pending || preparation.isPending || update.finish.isPending;
   useMaxWorkspaceDraftGuard(Boolean(proposal) && !update.blocked, busy);
   const canEdit = current.editable && !update.blocked && !update.current.isPending && !update.current.isError;
-  const draft = proposal ?? (update.blocked ? current.prepared_design : undefined);
+  const menuFirst = proposal && keepCafeMenuLanding(project.composition.preset, current.design, proposal);
+  const selected = firstScreen === "cover" ? proposal : menuFirst;
+  const draft = selected ?? (update.blocked ? current.prepared_design : undefined);
   const visualProposal = composerRoles.some(id => isVisualDesign(draft?.roles[id]) || isVisualDesign(current.design.roles[id]));
 
   return <>
@@ -219,6 +224,17 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
             aria-pressed={id === role} onClick={() => setRole(id)}>{roleLabel[id]}</button>)}
         </div>
       </div>
+      {canEdit && role === "customer" && menuFirst !== proposal && <div className={styles.workPanelTitle}>
+        <span>Первый экран клиента</span>
+        <div className={styles.roleTabs} role="group" aria-label="Первый экран клиента">
+          {firstScreens.map(({ id, label }) => <button type="button" key={id}
+            disabled={busy} aria-pressed={firstScreen === id} onClick={() => {
+              if (firstScreen === id) return;
+              preparationId.current = null;
+              setFirstScreen(id);
+            }}>{label}</button>)}
+        </div>
+      </div>}
       <div className={styles.interfaceComparison}>
         <InterfaceSample title="Сейчас" project={project} role={role} design={current.design.roles[role]} />
         <InterfaceSample title="Предложение" project={project} role={role} design={draft.roles[role]} />

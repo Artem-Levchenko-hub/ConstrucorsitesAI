@@ -453,7 +453,6 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
   .phoneViewport .phoneGesture span { height: 5px; }
 }
 :is(.builderAside, .deviceSlot) .appBody { scrollbar-width: none; }
-:is(.builderAside, .deviceSlot) .miniApp[data-sheet] .appBody { grid-auto-rows: max-content; }
 :is(.builderAside, .deviceSlot) .miniApp[data-sheet] .appBody > header:has(> svg) {
   grid-template-columns: minmax(0, 1fr) 32px;
   padding: 12px;
@@ -461,7 +460,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
 :is(.builderAside, .deviceSlot) .miniApp[data-sheet] .appBody > header:has(> svg) h4 {
   font-size: calc(1.25rem * var(--preview-heading-scale, 1));
 }
-.builderAside .previewModules button > span {
+:is(.builderAside, [data-interface-review]) .previewModules button > span {
   max-inline-size: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -631,6 +630,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
 .timeOptions button[aria-pressed="true"] { background: var(--preview-tonal); border-color: var(--preview-brand); color: var(--preview-brand); }
 .appBody {
   display: grid;
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 12px;
   min-height: 0;
