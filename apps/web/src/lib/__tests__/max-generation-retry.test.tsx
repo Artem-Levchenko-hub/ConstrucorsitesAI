@@ -166,7 +166,9 @@ it.each([
   });
   expect(mocks.send.mock.calls[1]).toEqual(mocks.send.mock.calls[0]);
   const stopButton = () => container.querySelector('button[aria-label="Прервать генерацию"]');
-  expect(stopButton()).not.toBeNull();
+  // The cache updates synchronously, but React receives the batched notification later.
+  // Keep the retry and the stale history unresolved until the pending state is visible.
+  await vi.waitFor(() => expect(stopButton()).not.toBeNull());
   await act(async () => {
     finishHistory([failure]);
     await vi.waitFor(() => expect(client.getQueryState(["messages", "p"])?.fetchStatus).toBe("idle"));
