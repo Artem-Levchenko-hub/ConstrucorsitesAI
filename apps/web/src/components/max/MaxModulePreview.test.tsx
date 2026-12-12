@@ -125,8 +125,8 @@ it("keeps an empty project empty, routes its owner to setup and lets guests revi
 it("keeps the cafe menu first when a poster repeats the catalog action, but honors a custom cover", async () => {
   const design = {
     primary: "catalog" as const, visual_style: "poster" as const,
-    screens: { catalog: { artwork: { background: "#fbefd9", shapes: [
-      { kind: "circle" as const, x: 120, y: 80, radius: 32, color: "#ac5229" },
+    screens: { catalog: { artwork: { background: "#eef4ff", shapes: [
+      { kind: "circle" as const, x: 120, y: 80, radius: 32, color: "#244e9a" },
     ] } } },
   };
   const poster = { roles: { customer: design } };
