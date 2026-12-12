@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import {
   actOnModuleUpdate, getModuleCatalog, getModuleDesignProgress, getModuleInterface, getModuleUpdate, moduleInterfaceQuery, moduleThemeQuery,
   prepareModuleInterface, suggestModuleInterface, type ModuleInterfaceChoice, type ModuleInterfaceDesign, type ModuleInterfaceState,
@@ -23,11 +23,18 @@ vi.mock("@/lib/api/max-module-projects", async importOriginal => {
     }),
     getModuleUpdate: vi.fn(),
     getModuleCatalog: vi.fn(),
-    getModuleDesignProgress: vi.fn().mockResolvedValue({ stage: null }),
+    getModuleDesignProgress: vi.fn(),
     actOnModuleUpdate: vi.fn(),
     prepareModuleInterface: vi.fn(),
     suggestModuleInterface: vi.fn(),
   };
+});
+
+beforeEach(() => {
+  // A failed assertion must not leave a queued API reply for the next project.
+  vi.resetAllMocks();
+  vi.mocked(getModuleDesignProgress).mockResolvedValue({ stage: null });
+  vi.mocked(getModuleCatalog).mockResolvedValue({ items: [], next_cursor: null });
 });
 
 it("shows proposed navigation, then checks the draft before exposing apply", async () => {
@@ -55,7 +62,6 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
   const apply = vi.mocked(actOnModuleUpdate);
   const host = document.createElement("div");
   client.setQueryData(moduleThemeQuery(project.id).queryKey, { theme: {} });
-  vi.mocked(getModuleCatalog).mockResolvedValueOnce({ items: [], next_cursor: null });
   document.body.append(host);
   const root = createRoot(host);
   const button = (text: string) => [...host.querySelectorAll("button")].find(node => node.textContent === text);
@@ -124,8 +130,6 @@ it("uses the project catalog in a single live phone without substituting demo it
     plan_code: "free", limit: 1, remaining: 1, used: 0, reserved: 0, period: "lifetime", resets_at: null,
   });
   const catalog = vi.mocked(getModuleCatalog);
-  catalog.mockClear();
-  catalog.mockResolvedValueOnce({ items: [], next_cursor: null });
   const host = document.createElement("div");
   const root = createRoot(host);
   const screens = () => [...host.querySelectorAll("[data-interface-review]")].map(node => node.textContent);
@@ -181,7 +185,7 @@ it.each([
   const suggest = vi.mocked(suggestModuleInterface).mockClear().mockResolvedValueOnce({
     roles: { customer: { primary: "catalog", visual_style: "poster" } },
   });
-  const catalog = vi.mocked(getModuleCatalog).mockClear().mockResolvedValue({ items: [], next_cursor: null });
+  const catalog = vi.mocked(getModuleCatalog);
   const ready = {
     id: "poster", source_snapshot_id: "checked-poster", state: "ready", can_apply: true, can_cancel: true, report: { revision: 1 },
   } as Awaited<ReturnType<typeof prepareModuleInterface>>;
@@ -272,11 +276,13 @@ it("gets two ideas with one explicit request, opens them without another submiss
   client.setQueryData(["max-module-interface-update", project.id], null);
   client.setQueryData(moduleThemeQuery(project.id).queryKey, { theme: {} });
   const allowance = { plan_code: "free", limit: 1, remaining: 1, used: 0, reserved: 0, period: "lifetime" as const, resets_at: null };
-  const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue({ ...allowance, remaining: 0, used: 1 });
+  const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue(allowance);
   client.setQueryData(designAllowanceQuery.queryKey, allowance);
-  const suggest = vi.mocked(suggestModuleInterface).mockClear().mockResolvedValueOnce({ choices });
+  const suggest = vi.mocked(suggestModuleInterface).mockImplementationOnce(async () => {
+    quota.mockResolvedValue({ ...allowance, remaining: 0, used: 1 });
+    return { choices };
+  });
   const progress = vi.mocked(getModuleDesignProgress).mockClear();
-  vi.mocked(getModuleCatalog).mockResolvedValueOnce({ items: [], next_cursor: null });
   const prepare = vi.mocked(prepareModuleInterface).mockClear().mockRejectedValueOnce(new Error("Connection lost"));
   const ready = { id: "checked-second", source_snapshot_id: "snapshot-second", state: "ready", can_apply: true, can_cancel: true,
     report: { revision: 1 },
@@ -305,6 +311,7 @@ it("gets two ideas with one explicit request, opens them without another submiss
     expect(suggest).not.toHaveBeenCalled();
     await click("Предложить 2 идеи");
     await wait(() => expect(button(choices[0].title)?.getAttribute("aria-pressed")).toBe("true"));
+    await wait(() => expect(host.textContent).toContain("ИИ-правок доступно 0 из 1"));
     expect(suggest).toHaveBeenCalledExactlyOnceWith(project.id, {
       brief: expect.stringContaining("две разные идеи"), expected_snapshot_id: project.snapshot_id, request_id: expect.any(String),
       ideas: true, chat: { role: "customer", section: "catalog" },
@@ -385,7 +392,6 @@ it("continues the visible phone, keeps the cover, and retries only the same desi
     ] })
     .mockRejectedValueOnce(new Error("Нет ответа"))
     .mockResolvedValueOnce({ roles: { staff: { home_title: "Смена" } } });
-  vi.mocked(getModuleCatalog).mockResolvedValue({ items: [], next_cursor: null });
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -467,7 +473,6 @@ it("keeps apply hidden when another tab owns the prepared operation until its so
   vi.mocked(suggestModuleInterface).mockResolvedValueOnce({ choices: [
     { title: "Идея A", design: local }, { title: "Другая идея A", design: { roles: {} } },
   ] });
-  vi.mocked(getModuleCatalog).mockResolvedValueOnce({ items: [], next_cursor: null });
   const prepare = vi.mocked(prepareModuleInterface).mockClear()
     .mockRejectedValueOnce(new ApiError(409, { code: "conflict", message: "Проверка уже запущена" }));
   vi.mocked(getModuleUpdate).mockResolvedValueOnce(ready).mockResolvedValueOnce(ready);

@@ -74,7 +74,13 @@ async function mount(view: React.ComponentProps<typeof AccountControlCenter>["vi
 }
 const wait = async (check: () => void) => { await act(async () => { await vi.waitFor(check); }); };
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes(text))!;
-const click = async (text: string) => { await act(async () => button(text).click()); };
+const click = async (text: string) => {
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(button(text)?.disabled, text).toBe(false);
+  });
+  await act(async () => button(text).click());
+};
 
 it("focuses the requested plan without opening checkout or submitting payment", async () => {
   mocks.search = "plan=pro";
@@ -297,7 +303,8 @@ it("reviews server amounts before POST and prevents double submission while unce
     expect(dialog.hasAttribute("data-max-studio")).toBe(true);
     await click("Перейти к оплате в ЮKassa");
     expect(button("Перейти к оплате в ЮKassa").disabled).toBe(true);
-    await click("Перейти к оплате в ЮKassa"); expect(requests).toHaveLength(1);
+    await act(async () => button("Перейти к оплате в ЮKassa").click());
+    expect(requests).toHaveLength(1);
     await act(async () => resolve(Response.json(payment)));
     await wait(() => expect(document.body.textContent).toContain("не вернул ссылку"));
     expect(document.body.textContent).not.toContain("Оплата подтверждена");
