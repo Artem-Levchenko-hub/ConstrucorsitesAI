@@ -60,6 +60,7 @@ _COMPATIBLE_SOURCES = {
         "b0fd59f400032d79e146e1aba6553c39ba1004d2486a347e555cd5a684bd1c5c",
     ),
     "src/lib/modular/interface-visual.module.css": (
+        "9f355311eda05c3f7e6476aaee6bc44577f057c00adf3f7d2d2918e3b4aa58bf",
         "f28b29871b7561043a010e89c48ab2de62b9e2e5fa595a1a27b000b6a7bc5e0a",
         "7032a2b5a6f7c3d1f8a392d841dda9d97f70d6ad4b04d062e2dab1268f9f071b",
         "9940bb73a112a45e3b3f57b76516a55df54d0864a9dbd17ee26a633017818521",

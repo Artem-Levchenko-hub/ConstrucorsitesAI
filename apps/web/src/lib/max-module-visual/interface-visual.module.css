@@ -330,6 +330,10 @@
   color: var(--direction-on-surface);
   border-color: var(--line);
 }
+/* Existing cart modules can keep their own stylesheet. Target only add and
+   checkout, never the stepper buttons inside their quantity group. */
+.surface[data-role="customer"][data-visual-accent] [data-visual-content]
+  :is(form > button[name="quantity"][value="add"], form:has(> input[name="quote"]) > button[type="submit"]),
 .surface[data-role][data-visual-accent] [data-visual-content]
   :is([data-visual-primary]:not(.actionControl), .cards > li[data-tone="accent"]) {
   background: var(--direction-accent);
