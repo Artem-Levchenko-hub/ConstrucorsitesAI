@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronDown, CircleHelp, CreditCard, LogOut, Receipt, Shield, User, UsersRound, WalletCards } from "lucide-react";
+import { ChevronDown, CircleHelp, Cookie, CreditCard, LogOut, Receipt, Shield, User, UsersRound, WalletCards } from "lucide-react";
 
 import { MaxInstallButton } from "./MaxInstallApp";
 import { logoutAction } from "@/app/(auth)/actions";
@@ -100,8 +100,13 @@ export function MaxStudioHeader({
             {accountLinks.filter(([href]) => maxStaffEnabled || href !== MAX_STAFF_PATH).map(([href, Icon, label]) => (
               <DropdownMenuItem asChild key={href}><Link href={href}><Icon className="h-4 w-4" />{label}</Link></DropdownMenuItem>
             ))}
+            <DropdownMenuItem asChild>
+              <a href="/legal/cookies#analytics" target="_blank" rel="noopener noreferrer" data-metrics-ignore>
+                <Cookie aria-hidden="true" className="h-4 w-4" />
+                Настройки аналитики<span className="sr-only"> (откроются в новой вкладке)</span>
+              </a>
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem asChild><Link data-metrics-ignore href="/legal/cookies#analytics">Настройки аналитики</Link></DropdownMenuItem>
             <form action={logoutAction} className="w-full" data-metrics-ignore>
               <DropdownMenuItem asChild onSelect={(event) => event.preventDefault()}>
                 <button type="submit">

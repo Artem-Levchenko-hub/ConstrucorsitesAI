@@ -69,7 +69,9 @@ describe("Yleum account dropdown", () => {
       "/legal/cookies#analytics",
     ]);
     const settings = destinations.at(-1)!;
-    expect(settings.textContent?.trim()).toBe("Настройки аналитики");
+    expect(settings.textContent?.trim()).toBe("Настройки аналитики (откроются в новой вкладке)");
+    expect(settings.getAttribute("target")).toBe("_blank");
+    expect(settings.getAttribute("rel")).toContain("noopener");
     expect(settings.hasAttribute("data-metrics-ignore")).toBe(true);
     const actions = items.filter(item => item.tagName !== "A");
     expect(actions.map(item => [item.tagName, item.getAttribute("type"), item.textContent?.trim()]))

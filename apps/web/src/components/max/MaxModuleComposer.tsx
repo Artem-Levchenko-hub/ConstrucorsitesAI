@@ -249,7 +249,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
     appearance={appearance} appearanceCatalog={catalog.data} appearanceStage={stage === "appearance"} />;
 
   return <div data-max-studio className="max-studio-workspace">
-    <ProductMetricsScreen key={stage} route="builder" />
+    <ProductMetricsScreen key={stage} route="builder" showNotice={false} />
     <MaxStudioHeader email={email} showLearning={false} />
     <main ref={workspaceScroll} className={`max-projects-main ${styles.studioGround} ${styles.composerGround}`}>
       <div className={`max-projects-content ${styles.workspace} ${styles.composerWorkspace}`}>

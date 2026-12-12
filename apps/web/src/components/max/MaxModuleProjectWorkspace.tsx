@@ -264,7 +264,8 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
     : state === "preparing" ? null : install.error;
 
   return <div data-max-studio data-module-flow className="max-studio-workspace">
-    <ProductMetricsScreen key={step} route={step === "operations" ? "management" : step === "publish" ? "publish" : "project"} />
+    <ProductMetricsScreen key={step} showNotice={false}
+      route={step === "operations" ? "management" : step === "publish" ? "publish" : "project"} />
     <MaxStudioHeader email={email} showLearning={false} />
     <main className={`max-projects-main ${styles.flowGround}`}>
       <div className={`max-projects-content ${styles.workspace} ${styles.flow}`}>

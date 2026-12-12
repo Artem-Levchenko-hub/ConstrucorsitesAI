@@ -64,6 +64,7 @@ it("waits through an active install and only offers continuation when it was int
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(host.querySelectorAll('nav[aria-label="Этапы настройки приложения"] a')).toHaveLength(7);
+      expect(document.querySelector('aside[aria-label="Выбор аналитики"]')).toBeNull();
       expect(host.querySelector("footer a:last-child")?.getAttribute("href")).toBe("/max/modules/cafe?view=operations");
     });
   } finally {

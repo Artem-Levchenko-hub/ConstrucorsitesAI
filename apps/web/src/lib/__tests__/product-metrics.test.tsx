@@ -34,6 +34,26 @@ describe("consented first-party product metrics", () => {
     await flush(); expect(localStorage.getItem(preferenceKey)).toBe("deny");
     await render("pricing"); await flush(); expect(post).not.toHaveBeenCalled(); expect(sessionStorage.length).toBe(0);
   });
+  it("keeps the workspace private until consent and follows changes in the settings tab", async () => {
+    await act(async () => root.render(<ProductMetricsScreen route="builder" showNotice={false} />));
+    const changeInSettings = async (choice: "allow" | "deny") => {
+      localStorage.setItem(preferenceKey, choice);
+      await act(async () => { window.dispatchEvent(new Event("storage")); });
+      await flush();
+    };
+    document.body.click();
+    await flush();
+    expect(post).not.toHaveBeenCalled();
+    expect(localStorage.getItem(preferenceKey)).toBeNull();
+    expect(sessionStorage.length).toBe(0);
+    await changeInSettings("allow");
+    expect(all().map(e => [e.route, e.action])).toEqual([["builder", "view"]]);
+    await changeInSettings("deny");
+    document.body.click();
+    await flush();
+    expect(all()).toHaveLength(1);
+    expect(sessionStorage.length).toBe(0);
+  });
   it("counts SPA views once, does not instrument an unmarked admin page and stops on withdrawal", async () => {
     await render("landing");
     await act(async () => (document.querySelectorAll("aside button")[1] as HTMLButtonElement).click());

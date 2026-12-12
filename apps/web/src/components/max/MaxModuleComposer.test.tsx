@@ -82,6 +82,7 @@ it.each([false, true])("opens the installation workspace with interface brief=%s
     expect(host.querySelector("h1")?.textContent).toBe("Ваше приложение в действии");
     expect(createModuleProject).not.toHaveBeenCalled();
     if (withBrief) expect(host.textContent).toContain(brief);
+    expect(document.querySelector('aside[aria-label="Выбор аналитики"]')).toBeNull();
     const build = button(withBrief ? "Собрать и открыть ИИ-редактор" : "Собрать приложение");
     expect(build?.disabled).toBe(false);
     await act(async () => build?.click());

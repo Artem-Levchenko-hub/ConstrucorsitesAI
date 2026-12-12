@@ -31,7 +31,7 @@ function ChoiceButtons() {
 
 // Mount only on explicitly tagged first-party product pages. No URL matching or
 // DOM inspection is needed to establish which page the visitor is on.
-export function ProductMetricsScreen({ route }: { route: MetricRoute }) {
+export function ProductMetricsScreen({ route, showNotice = true }: { route: MetricRoute; showNotice?: boolean }) {
   const choice = useChoice();
   useEffect(() => {
     if (choice !== "allow") return;
@@ -40,7 +40,7 @@ export function ProductMetricsScreen({ route }: { route: MetricRoute }) {
     queueMicrotask(() => { if (active) stop = collect(route); });
     return () => { active = false; stop?.(); };
   }, [choice, route]);
-  if (choice !== "unset") return null;
+  if (!showNotice || choice !== "unset") return null;
   return createPortal(<aside aria-label="Выбор аналитики" className={styles.notice} data-metrics-ignore>
     <strong>Помочь улучшить Yleum?</strong>
     <p>С вашего разрешения мы считаем посещения разделов и нажатия. Текст полей и содержимое проектов остаются за пределами аналитики. <a href="/legal/cookies#analytics">Подробнее и настройки</a></p>
