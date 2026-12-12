@@ -264,6 +264,11 @@
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
+/* Size the headline against the space inside the card, including in split layouts. */
+.surface[data-visual-direction] [data-visual-intro] {
+  container-type: inline-size;
+  --section-title-size: clamp(20px, min(14cqi, var(--direction-fluid-title, 8cqi)), var(--direction-title, 2rem));
+}
 /* Leave room for long section names next to their icon on a phone. */
 .surface[data-visual-direction] [data-visual-content]:not([data-visual-content="home"]) > header {
   --section-title-size: clamp(18px, min(7.5cqi, var(--direction-fluid-title, 8cqi)), var(--direction-title, 2rem));
