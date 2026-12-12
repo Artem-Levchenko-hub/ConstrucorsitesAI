@@ -98,8 +98,8 @@
 .composer > [role=status] p { margin: 0; }
 .phone { padding: 0 6px 4px; gap: 6px; align-items: center; outline: none; }
 .phoneBar { justify-content: center; gap: 5px; }
-.phoneBar select { padding-inline: 7px 2px; max-width: 122px; }
-.phoneBar .toggle button { padding-inline: 6px; }
+.phoneBar select { padding-inline: 5px 1px; }
+.phoneBar .toggle button { padding-inline: 4px; }
 .expand { background: white; border: 1px solid var(--composer-line); border-radius: 11px; width: 34px; height: 34px; }
 .caption { margin: 0; width: 100%; padding-inline: 16px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mobile { display: none; }
