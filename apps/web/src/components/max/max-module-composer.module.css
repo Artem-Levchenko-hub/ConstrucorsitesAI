@@ -80,9 +80,6 @@
 .builderFields { display: grid; gap: 22px; min-width: 0; }
 .builderAside { min-width: 0; padding-inline: 14px var(--draft-preview-gutter); border-inline-start: 1px solid var(--composer-line); }
 .nextPanel, .briefFields { border: 1px solid var(--composer-line); border-radius: 14px; background: var(--composer-paper); }
-.interfaceEditorHeading { display: flex; align-items: center; gap: 8px; }
-.interfaceEditorHeading svg { width: 18px; height: 18px; flex: none; color: var(--composer-accent); }
-.interfaceEditorHeading { scroll-margin-block-start: 20px; }
 .briefFields {
   display: grid;
   grid-template-rows: auto 1fr;
@@ -882,52 +879,6 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .appearanceManualFields { display: grid; justify-items: start; gap: 12px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .appearanceManualFields > :is(label, div, p) { width: 100%; }
 .appearanceManualFields p { color: var(--composer-muted); font-size: .82rem; }
-.interfaceReview { display: grid; width: 100%; gap: 16px; }
-.interfaceChoices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-  gap: 8px;
-  min-inline-size: 0;
-}
-.interfaceChoices button {
-  min-block-size: 44px;
-  padding: 8px 12px;
-  border: 1px solid var(--composer-line);
-  border-radius: 9px;
-  background: var(--composer-paper);
-  color: inherit;
-  font-weight: 650;
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-.interfaceChoices button[aria-pressed="true"] {
-  border-color: var(--composer-accent);
-  background: var(--composer-selected);
-  color: var(--composer-accent);
-}
-.interfaceChoices button:enabled { cursor: pointer; }
-.interfaceChoices button:enabled:hover { border-color: var(--composer-accent); }
-.interfaceChoices button:focus-visible { outline: 2px solid var(--composer-accent); outline-offset: 2px; }
-.interfaceChoices button:disabled { opacity: .66; }
-.interfaceComparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 16px; }
-.interfaceSample { display: grid; gap: 8px; align-content: start; min-width: 0; overflow-wrap: anywhere; }
-.interfaceReview h3 { font-weight: 680; }
-.interfaceSample h3 { font-size: .88rem; }
-.interfaceCanvas { display: flex; flex-direction: column; min-width: 0; min-height: 146px; border: 1px solid var(--composer-line); border-radius: 12px; }
-.interfaceIntro { padding: clamp(12px, 2.5vw, 22px); }
-.interfaceIntro > strong { display: block; font-size: 1.15rem; line-height: 1.22; }
-.interfaceIntro > p { margin: 5px 0 0; font-size: .85rem; }
-.interfaceAction { display: inline-block; margin-top: 10px; padding: 5px 8px; border-radius: 6px; background: var(--composer-selected); color: var(--composer-accent); font-size: .78rem; font-weight: 650; }
-.interfaceActionArt { margin-block-start: 10px; }
-.interfaceCanvas[data-layout="compact"] .interfaceIntro { padding-block: 9px; }
-.interfaceCanvas[data-layout="compact"] strong { font-size: 1rem; }
-.interfaceSections, .interfaceNav { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 8px 12px; list-style: none; font-size: .76rem; }
-.interfaceSections { order: -1; background: var(--composer-selected); border-radius: 11px 11px 0 0; }
-.interfaceNav { margin-top: auto; justify-content: center; border-top: 1px solid var(--composer-line); color: var(--composer-muted); }
-.interfaceScreens { display: grid; gap: 6px; margin: 0; font-size: .81rem; }
-.interfaceScreens > div { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr); gap: 8px; padding: 6px 0; border-top: 1px solid var(--composer-line); }
-.interfaceScreens dt { font-weight: 650; }
-.interfaceScreens small { display: block; color: var(--composer-muted); }
 
 @media (max-width: 480px) {
   .frameStage { padding: 4px; }
@@ -1249,6 +1200,33 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
 }
 .flow .roleHeading p { display: none; }
 .deviceContents { display: contents; }
+/* The designer keeps one live device mounted when comparing versions. */
+.preview[data-interface-review] {
+  flex: 1; display: flex; align-self: stretch; min-height: 0;
+  border: 0; background: transparent; overflow: visible;
+}
+.preview[data-interface-review] > .previewHeader {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0;
+}
+.preview[data-interface-review] .canvas {
+  flex: 1; min-width: 0; min-height: 0; background: transparent; padding: 7px 9px 10px;
+  grid-template-rows: minmax(0,1fr);
+}
+.preview[data-interface-review] .rolePreview {
+  height: 100%; inline-size: 100%; min-height: 0; grid-template-rows: minmax(0,1fr);
+}
+.flow:has(.flowBody > [data-design-chat]) > .flowFooter { display: none; }
+.flow:has(.flowBody > [data-design-chat]) :is(.flowHead nav, .sections) { scrollbar-width: none; }
+@media (min-width: 860px) and (max-width: 1140px) {
+  .flow:has(.flowBody > [data-design-chat]) .flowHead { flex-wrap: nowrap; }
+  .flow:has(.flowBody > [data-design-chat]) .flowHead nav { flex-basis: auto; gap: 2px; }
+  .flow:has(.flowBody > [data-design-chat]) .flowHead nav a { padding-inline: 7px; }
+}
+@media (max-height: 750px) {
+  .workspace.flow:has(.flowBody > [data-design-chat]), .flowStage:has(.flowBody > [data-design-chat]) { gap: 2px; }
+  .flowStage:has(.flowBody > [data-design-chat]) > .sections a { min-height: 34px; }
+}
+.flowBody:has(> [data-design-chat]) { padding-bottom: 12px; scrollbar-width: none; }
 .deviceSlot {
   container-type: size; display: grid; place-items: center;
   width: 100%; height: 100%; min-width: 0; min-height: 0;

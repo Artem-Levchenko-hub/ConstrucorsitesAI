@@ -506,7 +506,25 @@ class ModuleInterfaceDesign(StrictInput):
     roles: dict[InterfaceRole, ModuleRoleDesign] = Field(default_factory=dict)
 
 
-class ModuleInterfaceIdea(StrictInput):
+class DesignComment(StrictInput):
+    """Editorial copy for the conversation only. Never part of an installed design."""
+
+    explanation: str | None = None
+
+    @field_validator("explanation", mode="before")
+    @classmethod
+    def short_comment(cls, value: object) -> str | None:
+        if not isinstance(value, str):
+            return None
+        text = " ".join(value.split())
+        return (text[:357] + "…" if len(text) > 360 else text) or None
+
+
+class ModuleInterfaceReply(ModuleInterfaceDesign, DesignComment):
+    pass
+
+
+class ModuleInterfaceIdea(DesignComment):
     title: InterfaceTitle
     design: ModuleInterfaceDesign
 
@@ -527,9 +545,16 @@ class ModuleInterfaceState(StrictInput):
     prepared_snapshot_id: UUID | None = None
 
 
+class InterfaceChat(StrictInput):
+    role: InterfaceRole = "customer"
+    section: InterfaceSection | None = None
+    base: ModuleInterfaceDesign | None = None
+
+
 class SuggestModuleInterface(StrictInput):
     brief: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1200)]
     ideas: bool = False
+    chat: InterfaceChat | None = None
     request_id: UUID
     expected_snapshot_id: UUID
 

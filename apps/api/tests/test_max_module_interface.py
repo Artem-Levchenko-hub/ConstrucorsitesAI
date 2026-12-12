@@ -548,6 +548,66 @@ async def test_two_design_ideas_use_one_reservation_and_reopen_without_generatio
     release.assert_not_awaited()
 
 
+async def test_chat_continues_the_visible_design_and_keeps_copy_out_of_the_app(monkeypatch):
+    owner, project_id, snapshot = uuid4(), uuid4(), uuid4()
+    session = AsyncMock()
+    session.scalar.return_value = snapshot
+    state = ModuleInterfaceState(
+        snapshot_id=snapshot, editable=True, design=design({}), supports_visual_design=True,
+    )
+    monkeypatch.setattr(max_module_projects, "_owned", AsyncMock(return_value=(
+        SimpleNamespace(id=project_id, owner_id=owner, name="Студия"),
+        SimpleNamespace(composition=CAFE), None,
+    )))
+    monkeypatch.setattr(max_module_projects, "_interface_state", AsyncMock(return_value=state))
+    explanation = "Синий выделяет запись на фоне светлых карточек."
+    model = AsyncMock(return_value=SimpleNamespace(answer=json.dumps({
+        "explanation": explanation, "roles": {"customer": {"direction": {"accent": "#2045D2"}}},
+    })))
+    monkeypatch.setattr(max_module_projects, "_request_gateway_ai", model)
+    _, reserve, finish, _ = allowance(monkeypatch)
+    user = SimpleNamespace(id=owner)
+    request = SuggestModuleInterface.model_validate({
+        "brief": "Измени только цвет кнопки", "expected_snapshot_id": snapshot,
+        "request_id": uuid4(), "chat": {"base": {"roles": {"customer": {"primary": "team"}}}},
+    })
+    with pytest.raises(ApiError, match="актуальный вариант"):
+        await max_module_projects.suggest_module_interface(project_id, request, session, user)
+    reserve.assert_not_awaited()
+    request.chat.base = design({"customer": {"primary": "booking", "direction": {"stroke": 4}}})
+    args = (project_id, request, session, user)
+    request.chat.section = "team"
+    with pytest.raises(ApiError, match="доступный выбранной роли"):
+        await max_module_projects.suggest_module_interface(*args)
+    reserve.assert_not_awaited()
+    request.chat.section = "booking"
+    result = await max_module_projects.suggest_module_interface(*args)
+    assert result.explanation == explanation
+    assert result.roles["customer"].primary == "booking"
+    assert result.roles["customer"].direction.stroke == 4
+    assert result.roles["customer"].direction.accent == "#2045D2"
+    prompt = model.await_args.kwargs["system_prompt"]
+    assert "explanation" in prompt
+    assert '"preview": {"role": "customer", "section": "booking"}' in prompt
+    assert not state.design.roles
+    reserve.return_value = finish.await_args.args[2]
+    assert await max_module_projects.suggest_module_interface(*args) == result
+    assert model.await_count == finish.await_count == 1
+
+    # Going back from a tentative edit to the saved design needs no model retry.
+    reserve.return_value = uuid4()
+    request.request_id = uuid4()
+    request.chat.role = "staff"
+    request.chat.base = design({"staff": {"home_title": "Мои смены"}})
+    model.return_value.answer = json.dumps({"roles": {"staff": {"home_title": None}}})
+    restored = await max_module_projects.suggest_module_interface(*args)
+    assert restored.roles == state.design.roles
+    assert '"preview": {"role": "staff", "section": "booking"}' in model.await_args.kwargs[
+        "system_prompt"
+    ]
+    assert model.await_count == finish.await_count == 2
+
+
 @pytest.mark.parametrize("failure,expected", [
     ("quota", "design_allowance_exhausted"), ("provider", "integration_provider_unavailable"),
     ("invalid", "integration_response_invalid"), ("unchanged", "validation_failed"),

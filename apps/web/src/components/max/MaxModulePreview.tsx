@@ -70,7 +70,7 @@ type Props = {
   appearanceCatalog?: ModuleAppearanceCatalog;
   appearanceStage?: boolean;
   layout?: "draft" | "project" | "team";
-  review?: { title: string; role: ComposerRole };
+  review?: { title: string; role: ComposerRole; onSection?: (section?: InterfaceSection) => void };
   phoneDevice?: "iphone-15-pro";
   projectData?: boolean;
   logo?: string;
@@ -149,7 +149,7 @@ export function MaxModulePreview(props: Props) {
   const team = props.layout === "team";
   const [phone, setPhone] = useState<ComposerRole>(team ? "staff" : "customer");
   const projectData = project || props.projectData;
-  const fitted = project || (props.projectData && props.appearanceStage);
+  const fitted = project || (props.projectData && props.appearanceStage) || Boolean(props.review && props.phoneDevice);
   const preview = useRef<HTMLElement>(null);
   const [fullscreen, setFullscreen] = useState<boolean | null>(null);
   const [expandError, setExpandError] = useState(false);
@@ -318,6 +318,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     : undefined);
   const fromHome = selected === "home" && !!landing;
   const active = visible.find(module => module.id === (fromHome ? landing : selected));
+  const onSection = review?.onSection;
+  useLayoutEffect(() => { onSection?.(active?.id); }, [onSection, active?.id]);
   const detail = isCustomer && active?.id === "catalog" ? menu.find(item => item.id === detailId) : undefined;
   const [sectionQuery, setSectionQuery] = useState("");
   const moreOpen = selected === "more";

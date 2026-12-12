@@ -228,12 +228,14 @@ export function moduleInterfaceQuery(project: ModuleProject) {
   };
 }
 
-export type ModuleInterfaceChoice = { title: string; design: ModuleInterfaceDesign };
+export type InterfaceChat = { role: InterfaceRole; section?: InterfaceSection; base?: ModuleInterfaceDesign };
+export type ModuleInterfaceChoice = { title: string; design: ModuleInterfaceDesign; explanation?: string | null };
+type InterfaceReply = ModuleInterfaceDesign & { explanation?: string | null };
 
 export function suggestModuleInterface(id: string, input: {
-  brief: string; expected_snapshot_id: string; request_id: string; ideas?: true;
+  brief: string; expected_snapshot_id: string; request_id: string; ideas?: true; chat?: InterfaceChat;
 }) {
-  return apiFetch<ModuleInterfaceDesign | { choices: ModuleInterfaceChoice[] }>(`${path(id)}/interface/suggest`, {
+  return apiFetch<InterfaceReply | { choices: ModuleInterfaceChoice[] }>(`${path(id)}/interface/suggest`, {
     method: "POST", json: input, timeoutMs: designTimeoutMs,
   });
 }

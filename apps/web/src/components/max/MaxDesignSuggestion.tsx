@@ -7,10 +7,10 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/client";
 import { designAllowanceQuery } from "@/lib/api/design-allowance";
 import { describeApiError } from "@/lib/api/errors";
-import { getModuleDesignProgress, type ModuleDesignStage } from "@/lib/api/max-module-projects";
+import { getModuleDesignProgress, type InterfaceChat, type ModuleDesignStage } from "@/lib/api/max-module-projects";
 import styles from "./max-module-composer.module.css";
 
-type Request = { id: string; brief: string; delivered: boolean; ideas?: true };
+type Request = { id: string; brief: string; delivered: boolean; ideas?: true; chat?: InterfaceChat };
 type Delivery = { intent: Request; replay: boolean; ready?: boolean; resultJson?: string | null };
 const progressKey = (projectId: string, id?: string) => ["max-design-progress", projectId, id] as const;
 
@@ -55,7 +55,8 @@ function outcomeUnknown(error: unknown) {
 
 export function useDesignSuggestion<T>(
   scope: string, projectId: string,
-  send: (text: string, requestId: string, ideas?: true) => Promise<T>, onResult: (value: T, requestId: string) => void,
+  send: (text: string, requestId: string, ideas?: true, chat?: InterfaceChat) => Promise<T>,
+  onResult: (value: T, requestId: string, brief: string, replay: boolean, chat?: InterfaceChat) => void,
   { confirmProgress = false }: { confirmProgress?: boolean } = {},
 ) {
   const key = `yleum:design-request:${scope}`;
@@ -97,15 +98,16 @@ export function useDesignSuggestion<T>(
         ? (await getModuleDesignProgress(projectId, intent.id)).result_json : null);
       if (saved != null) return JSON.parse(saved) as T;
       if (intent.ideas && reopening) throw new Error("Не удалось открыть сохранённые идеи. Попробуйте открыть их ещё раз.");
+      if (intent.chat) return send(intent.brief, intent.id, intent.ideas, intent.chat);
       return intent.ideas ? send(intent.brief, intent.id, true) : send(intent.brief, intent.id);
     },
-    onSuccess: (value, { intent }) => {
+    onSuccess: (value, { intent, replay }) => {
       const saved = { ...intent, delivered: true };
       lastIdeas.current = intent.ideas ? { id: intent.id, value } : null;
       setDelivered(saved);
       writeRequest(key, saved);
       rememberPending(null);
-      onResult(value, intent.id);
+      onResult(value, intent.id, intent.brief, replay, intent.chat);
     },
     onError: async (error, { intent, replay, ready }) => {
       if (!outcomeUnknown(error)) {
@@ -158,14 +160,14 @@ export function useDesignSuggestion<T>(
       "Отправляем пожелания к дизайну…") :
       stage === "ready" ? "Предложение сохранено. Его можно открыть повторно." : undefined);
   const previous = pendingIntent ?? delivered;
-  function submit(brief: string, replay: boolean, ideas?: true) {
+  function submit(brief: string, replay: boolean, ideas?: true, chat?: InterfaceChat) {
     if (running.current || isPending || working || statusUnknown || (!replay && (!canStart || brief.trim().length < 3))) return;
-    const intent = replay ? previous : { brief: brief.trim(), id: crypto.randomUUID(), delivered: false, ideas };
+    const intent = replay ? previous : { brief: brief.trim(), id: crypto.randomUUID(), delivered: false, ideas, chat };
     if (!intent) return;
     const cached = lastIdeas.current;
     if (replay && intent.id === cached?.id) {
       request.reset();
-      onResult(cached.value, intent.id);
+      onResult(cached.value, intent.id, intent.brief, true, intent.chat);
       return;
     }
     running.current = true;
@@ -173,13 +175,13 @@ export function useDesignSuggestion<T>(
     const activeReplay = replay && intent.id === activeId;
     request.mutate({ intent, replay, ready: activeReplay && stage === "ready", resultJson: activeReplay ? resultJson : undefined });
   }
-  return { allowance, canStart, previous, submit, pending: isPending || Boolean(working), error: request.error, activity,
+  return { allowance, canStart, previous, submit, pending: isPending || Boolean(working), error: request.error, activity, stage,
     statusUnknown, checkingStatus: progress.isFetching, refreshProgress: progress.refetch };
 }
 
 const resetDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" });
 
-type Editor = ReturnType<typeof useDesignSuggestion>;
+export type Editor = ReturnType<typeof useDesignSuggestion>;
 
 export function DesignAllowanceStatus({ editor, id, supportsIdeas }: { editor: Editor; id?: string; supportsIdeas?: boolean }) {
   const { allowance } = editor;
@@ -204,17 +206,31 @@ export function DesignAllowanceStatus({ editor, id, supportsIdeas }: { editor: E
   </div>;
 }
 
-export function MaxDesignSuggestion({ editor, brief, busy, label, ideasBrief, showPrevious = true }: {
-  editor: Editor; brief: string; busy: boolean; label: string; ideasBrief?: string; showPrevious?: boolean;
-}) {
-  const hint = useId();
-  const { allowance, previous } = editor;
-  const uncertain = previous && !previous.delivered;
+export function designActions(editor: Editor, brief: string, busy: boolean, ideasBrief?: string, chat?: InterfaceChat) {
+  const { previous } = editor;
+  const uncertain = previous && !previous.delivered && JSON.stringify(previous.chat) === JSON.stringify(chat);
   const pending = busy || editor.pending || editor.statusUnknown;
   const text = brief.trim();
   // An ambiguous retry uses the original intent even when the last unit is held.
   const retrySame = Boolean(uncertain && !previous.ideas && text === previous.brief);
   const retryIdeas = Boolean(uncertain && previous.ideas && ideasBrief === previous.brief);
+  return { pending, text, retrySame, retryIdeas,
+    canSend: !pending && text.length >= 3 && (editor.canStart || retrySame),
+    canAskIdeas: !pending && !!ideasBrief && ideasBrief.length >= 3 && (editor.canStart || retryIdeas),
+    reopenLabel: previous && !retrySame && !retryIdeas
+      ? previous.delivered ? previous.ideas ? "Открыть последние идеи" : "Открыть последнее предложение"
+        : previous.ideas ? "Повторить запрос идей" : "Повторить предыдущий запрос"
+      : undefined,
+  };
+}
+
+export function MaxDesignSuggestion({ editor, brief, busy, label, ideasBrief, showPrevious = true }: {
+  editor: Editor; brief: string; busy: boolean; label: string; ideasBrief?: string; showPrevious?: boolean;
+}) {
+  const hint = useId();
+  const { allowance, previous } = editor;
+  const { text, pending, retrySame, retryIdeas, canSend, canAskIdeas, reopenLabel } =
+    designActions(editor, brief, busy, ideasBrief);
   return <div className={styles.designAllowance}>
     <DesignAllowanceStatus editor={editor} id={hint} supportsIdeas={ideasBrief !== undefined} />
     {editor.activity && <p className={styles.designProgress} role="status">{editor.activity}</p>}
@@ -224,21 +240,20 @@ export function MaxDesignSuggestion({ editor, brief, busy, label, ideasBrief, sh
     <div className={styles.projectActions}>
       <Button type="button" aria-describedby={hint}
         variant={ideasBrief && text.length < 3 ? "outline" : "primary"}
-        disabled={pending || text.length < 3 || (!editor.canStart && !retrySame)}
+        disabled={!canSend}
         data-product-action="edit_design" onClick={() => editor.submit(text, retrySame)}>
         {editor.pending && ideasBrief === undefined ? "Готовим предложение…" : retrySame ? "Повторить запрос" :
           previous?.delivered && !previous.ideas && previous.brief === text ? "Предложить другой вариант" : label}
       </Button>
       {ideasBrief !== undefined && <Button type="button" aria-describedby={hint}
         variant={text.length >= 3 ? "outline" : "primary"}
-        disabled={pending || ideasBrief.length < 3 || (!editor.canStart && !retryIdeas)}
+        disabled={!canAskIdeas}
         data-product-action="edit_design" onClick={() => editor.submit(ideasBrief, retryIdeas, true)}>
         {retryIdeas ? "Повторить запрос идей" : "Предложить 2 идеи"}
       </Button>}
-      {previous && !retrySame && !retryIdeas && (!previous.delivered || showPrevious) &&
+      {previous && reopenLabel && (!previous.delivered || showPrevious) &&
         <Button type="button" variant="outline" disabled={pending} onClick={() => editor.submit(previous.brief, true)}>
-          {previous.delivered ? previous.ideas ? "Открыть последние идеи" : "Открыть последнее предложение"
-            : previous.ideas ? "Повторить запрос идей" : "Повторить предыдущий запрос"}
+          {reopenLabel}
         </Button>}
       {editor.statusUnknown && !editor.checkingStatus && !editor.pending && <Button type="button" variant="outline"
         onClick={() => void editor.refreshProgress()}>Проверить состояние запроса</Button>}
