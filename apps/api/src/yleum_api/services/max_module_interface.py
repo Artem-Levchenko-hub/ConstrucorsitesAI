@@ -29,6 +29,7 @@ _COMPATIBLE_SOURCES = {
     "src/app/page.tsx": (
         "e85993b12bfac040f1da3089218458d364a680835ded224928c7213b347bcf7d",
         "216d100d612adac8c29dc7cc5d23613b1637339fa9fde5584b21c9cbf7297306",
+        "58a3e89e40550a885b21ba8c70406a9b97fcaf3d19031f119547c07f4a6babce",
     ),
     "src/lib/modular/interface.ts": (
         "ab50ff9f3dca740c990ff35bf38776ec6b05a0cfc38dca376daf28bc2c9f821b",

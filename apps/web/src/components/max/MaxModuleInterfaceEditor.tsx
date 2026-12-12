@@ -19,6 +19,7 @@ import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { moduleLink } from "@/lib/max-module-navigation";
 import { Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/max-module-visual/interface-visual";
 import { MaxModulePreview } from "./MaxModulePreview";
+import { useModulePreviewCatalog } from "./use-module-preview-catalog";
 import { useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
 import styles from "./max-module-composer.module.css";
 
@@ -125,6 +126,7 @@ function InteractiveComparison({ project, current, draft, role }: {
   project: ModuleProject; current: ModuleInterfaceDesign; draft: ModuleInterfaceDesign; role: InterfaceRole;
 }) {
   const savedTheme = useQuery(moduleThemeQuery(project.id));
+  const products = useModulePreviewCatalog(project);
   const theme = savedTheme.data?.theme;
   const hasCatalogTheme = Boolean(theme?.palette_id || theme?.typography_id);
   const catalog = useModuleAppearanceCatalog(hasCatalogTheme);
@@ -134,12 +136,12 @@ function InteractiveComparison({ project, current, draft, role }: {
   const previews = [{ title: "Текущий экран", design: current }, { title: "Предложенный экран", design: draft }];
   const composition = compileComposition(project.composition);
   return <>
-    <p>{savedTheme.isError || (hasCatalogTheme && catalog.isError)
-      ? "Оформление проекта временно недоступно. Превью использует цвета шаблона."
-      : "Действия в превью тестовые."}</p>
+    {(savedTheme.isError || (hasCatalogTheme && catalog.isError)) &&
+      <p role="status">Оформление проекта временно недоступно. Превью использует цвета шаблона.</p>}
+    <p>{products ? "Каталог из проекта. Заказы, записи и оплата в превью тестовые." : "Действия в превью тестовые."}</p>
     <div className={styles.interfaceComparison}>
       {previews.map(({ title, design }) => <MaxModulePreview key={title} preset={project.composition.preset}
-        composition={composition} layout="draft" projectName={project.name} design={design}
+        composition={composition} layout="draft" projectName={project.name} design={design} projectData catalog={products}
         theme={theme} appearanceCatalog={catalog.data} review={{ title, role }} />)}
     </div>
   </>;

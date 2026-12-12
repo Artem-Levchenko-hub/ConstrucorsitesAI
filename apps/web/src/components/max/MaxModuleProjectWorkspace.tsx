@@ -4,7 +4,7 @@ import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, Circle, LoaderCircle } from "lucide-react";
 import { moduleLink, moduleSteps, type ModuleStep } from "@/lib/max-module-navigation";
 import { MaxProjectSetupDialog } from "./MaxProjectSetupDialog";
@@ -12,7 +12,7 @@ import { MaxProjectConnections } from "./MaxProjectConnections";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import {
-  getModuleCatalog, getModuleProject, installModuleProject, moduleInterfaceQuery, moduleProjectQueryKey, moduleThemeQuery, openModulePreview,
+  getModuleProject, installModuleProject, moduleInterfaceQuery, moduleProjectQueryKey, moduleThemeQuery, openModulePreview,
   type ModuleAppearanceCatalog, type ModuleProject, type ModuleTheme,
 } from "@/lib/api/max-module-projects";
 import { compileComposition } from "@/lib/max-composer";
@@ -22,6 +22,7 @@ import { useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
 import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
 import { MaxModuleManagement } from "./MaxModuleManagement";
 import { MaxModulePreview } from "./MaxModulePreview";
+import { useModulePreviewCatalog } from "./use-module-preview-catalog";
 import { MaxStudioHeader } from "./MaxStudioHeader";
 import { MaxModuleAppearance, MaxModuleIntegrationSettings } from "./MaxModuleSettings";
 import { MaxModuleRefunds } from "./MaxModuleRefunds";
@@ -144,33 +145,13 @@ function ModuleProjectPreview({ record, theme, appearanceCatalog, appearanceStag
   record: ModuleProject; theme?: ModuleTheme; appearanceCatalog?: ModuleAppearanceCatalog; appearanceStage?: boolean;
 }) {
   const design = useQuery(moduleInterfaceQuery(record));
-  const hasCatalog = record.composition.modules.includes("catalog");
-  const catalog = useInfiniteQuery({
-    queryKey: ["max-module-catalog", record.id, record.snapshot_id],
-    queryFn: ({ pageParam, signal }) => getModuleCatalog(record.id, pageParam, signal),
-    getNextPageParam: page => page.next_cursor ?? undefined,
-    initialPageParam: null as string | null,
-    enabled: hasCatalog,
-    refetchOnMount: "always",
-    retry: false,
-  });
+  const catalog = useModulePreviewCatalog(record);
   const manageHref = moduleLink(record.id, "operations", "team");
   return <MaxModulePreview manageHref={manageHref} catalogHref={moduleLink(record.id, "operations", "catalog")}
     layout={appearanceStage ? "draft" : "project"}
     projectName={record.name} preset={record.composition.preset} projectData appearanceStage={appearanceStage}
     composition={compileComposition(record.composition)} design={design.data?.design} theme={theme} appearanceCatalog={appearanceCatalog}
-    catalog={hasCatalog ? {
-      items: catalog.data?.pages.flatMap(page => page.items.map(item => ({
-        id: item.id, name: item.name, detail: item.description,
-        price: item.price_minor / 100, stock: item.in_stock, category: item.category, photo: item.photo, bookable: item.bookable, kind: item.kind,
-      }))) ?? [],
-      pending: catalog.isPending,
-      failed: catalog.isError,
-      retry: () => void (catalog.isFetchNextPageError ? catalog.fetchNextPage() : catalog.refetch()),
-      more: catalog.hasNextPage ? () => void catalog.fetchNextPage() : undefined,
-      loadingMore: catalog.isFetchingNextPage,
-    } : undefined}
-    />;
+    catalog={catalog} />;
 }
 
 type CabinetSection = "team" | "catalog" | "today";

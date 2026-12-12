@@ -3,8 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import {
-  actOnModuleUpdate, moduleInterfaceQuery, prepareModuleInterface, suggestModuleInterface,
-  type ModuleInterfaceDesign, type ModuleProject,
+  actOnModuleUpdate, getModuleCatalog, moduleInterfaceQuery, moduleThemeQuery, prepareModuleInterface, suggestModuleInterface,
+  type ModuleInterfaceDesign, type ModuleInterfaceState, type ModuleProject,
 } from "@/lib/api/max-module-projects";
 import { saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { designAllowanceQuery } from "@/lib/api/design-allowance";
@@ -13,6 +13,7 @@ import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
 vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
   getModuleUpdate: vi.fn(),
+  getModuleCatalog: vi.fn(),
   actOnModuleUpdate: vi.fn(),
   prepareModuleInterface: vi.fn(),
   suggestModuleInterface: vi.fn(),
@@ -87,5 +88,55 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
     saveModuleInterfaceBrief(project.id, "");
     quota.mockRestore();
     sessionStorage.clear();
+  }
+});
+
+it("compares the same real menu on both screens without substituting demo items for an empty catalog", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const project: ModuleProject = {
+    id: "cafe", state: "ready", name: "Пекарня", snapshot_id: "version",
+    composition: { preset: "cafe", modules: ["catalog", "cart", "orders"], integrations: [] },
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData<ModuleInterfaceState>(moduleInterfaceQuery(project).queryKey, {
+    snapshot_id: "version", editable: true, supports_visual_design: true, design: { roles: {} },
+    prepared_design: { roles: { customer: { visual_style: "poster" } } },
+  });
+  client.setQueryData(["max-module-interface-update", project.id], { state: "ready" });
+  client.setQueryData(moduleThemeQuery(project.id).queryKey, { theme: {} });
+  const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue({
+    plan_code: "free", limit: 1, remaining: 1, used: 0, reserved: 0, period: "lifetime", resets_at: null,
+  });
+  const catalog = vi.mocked(getModuleCatalog);
+  catalog.mockResolvedValueOnce({ items: [], next_cursor: null });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const screens = () => [...host.querySelectorAll("[data-interface-review]")].map(node => node.textContent);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}>
+      <MaxModuleInterfaceEditor project={project} />
+    </QueryClientProvider>));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(screens()).toEqual([expect.stringContaining("Меню пока пусто"), expect.stringContaining("Меню пока пусто")]);
+    });
+    expect(host.textContent).not.toContain("Капучино");
+    expect(catalog).toHaveBeenCalledTimes(1);
+    catalog.mockResolvedValueOnce({ items: [
+      { id: "brioche", name: "Бриошь с инжиром", description: "", price_minor: 32350, in_stock: 2 },
+    ], next_cursor: null });
+    await act(async () => { await client.invalidateQueries({ queryKey: ["max-module-catalog", project.id] }); });
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(screens()).toHaveLength(2);
+      for (const screen of screens()) {
+        expect(screen).toContain("Бриошь с инжиром");
+        expect(screen).toContain("323,5 ₽");
+      }
+    });
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    quota.mockRestore();
   }
 });

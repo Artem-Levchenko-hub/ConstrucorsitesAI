@@ -224,11 +224,11 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const requested = activeSection(query, entries);
   const section = requested === "home" && start ? start.id : requested;
   const entry = entries.find(({ id }) => id === section);
-  const screen = design.screens[landing && section === "home" ? landing : section];
-
-  const sheet = actor.role === "customer" && !query.item
-    ? section === "home" ? landing : section === "team" ? undefined : section
-    : undefined;
+  const screenId = section === "home" && landing ? landing : section;
+  const productDetail = actor.role === "customer" && screenId === "catalog" && typeof query.item === "string";
+  const screen = productDetail ? undefined : design.screens[screenId];
+  const sheet = actor.role === "customer" && !productDetail && screenId !== "home" && screenId !== "team"
+    ? screenId : undefined;
   const appearance = resolveAppearance(config.brand_colors, Boolean(sheet));
   return <div className={`${styles.main} ${visual.surface}`} data-sheet={sheet} data-salon={salon}
     data-visual-style={design.visual_style ?? undefined}
