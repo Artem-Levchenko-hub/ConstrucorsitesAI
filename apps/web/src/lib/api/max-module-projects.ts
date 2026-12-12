@@ -1,5 +1,5 @@
 import type { ComposerSelection, ModuleId } from "@/lib/max-composer";
-import type { HomeBlock, VisualArtwork, VisualCard, VisualFormStep } from "@/lib/max-module-visual/interface-visual";
+import type { HomeBlock, VisualArtwork, VisualCard, VisualFormStep, VisualStyle } from "@/lib/max-module-visual/interface-visual";
 import { apiFetch } from "./client";
 import type { RestoreOperation } from "./restorations";
 import type { MaxPreviewSession } from "./types";
@@ -173,8 +173,8 @@ export function suggestModuleTheme(id: string, brief: string, requestId: string)
 
 export type ModuleDesignStage = "accepted" | "generating" | "checking" | "retrying" | "ready" | "ended";
 
-export function getModuleDesignProgress(id: string, requestId: string, signal: AbortSignal) {
-  return apiFetch<{ stage: ModuleDesignStage | null }>(
+export function getModuleDesignProgress(id: string, requestId: string, signal?: AbortSignal) {
+  return apiFetch<{ stage: ModuleDesignStage | null; result_json?: string | null }>(
     `${path(id)}/design-progress/${encodeURIComponent(requestId)}`,
     { signal, cache: "no-store", timeoutMs: 5000 },
   );
@@ -191,6 +191,7 @@ export type InterfaceRoleDesign = {
   home_title?: string | null;
   home_description?: string | null;
   home_layout?: "standard" | "compact" | "sections-first";
+  visual_style?: VisualStyle | null;
   primary?: InterfaceSection | null;
   primary_label?: string | null;
   home_blocks?: HomeBlock[] | null;
@@ -203,6 +204,7 @@ export type ModuleInterfaceState = {
   snapshot_id: string; design: ModuleInterfaceDesign; editable: boolean;
   requires_module_update?: boolean;
   supports_visual_design?: boolean;
+  supports_form_steps?: boolean;
   prepared_design?: ModuleInterfaceDesign | null;
 };
 

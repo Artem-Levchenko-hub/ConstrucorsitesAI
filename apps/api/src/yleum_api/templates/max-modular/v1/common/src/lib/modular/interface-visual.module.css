@@ -31,12 +31,19 @@
   width: 100%;
   min-height: 48px;
   padding: 12px;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
   color: inherit;
   text-align: start;
   text-decoration: none;
   font: inherit;
 }
 .cards li > :is(a, button):hover strong { text-decoration: underline; }
+.cards li > :is(a, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
 .cards li span { font-size: .82em; }
 .formStep {
   padding: 14px;
@@ -46,3 +53,90 @@
 }
 .formStep h3 { font-family: var(--module-heading, inherit); }
 .formStep p { margin: 4px 0 0; }
+
+.surface[data-visual-style] {
+  --visual-ink: var(--ink, var(--preview-ink, #17201d));
+  --visual-paper: var(--paper, var(--preview-paper, #fff));
+  --visual-line: var(--line, var(--preview-line, #deded7));
+  --visual-accent: var(--module-accent, var(--preview-accent, #244e9a));
+  --visual-on-accent: var(--module-on-accent, var(--preview-on-accent, #fff));
+  --visual-font: var(--module-heading, var(--preview-heading-font, inherit));
+  --visual-title: clamp(1.7rem, 8cqi, 3.25rem);
+  --visual-padding: clamp(16px, 5cqi, 44px);
+}
+.surface[data-visual-style] [data-visual-content] {
+  container-type: inline-size;
+  container-name: module-design;
+}
+.surface[data-role][data-visual-style] [data-visual-content]
+  :is([data-visual-intro], [data-visual-content] > header, [data-visual-work-section] > section[aria-labelledby="booking-title"] > header) {
+  min-inline-size: 0;
+  padding: var(--visual-padding);
+  background: var(--visual-heading-background, var(--visual-paper)) var(--visual-heading-image, none);
+  color: var(--visual-heading-ink, var(--visual-ink));
+  border: 1px solid var(--visual-line);
+  border-inline-start: var(--visual-heading-rule, 1px solid var(--visual-line));
+  border-radius: var(--visual-heading-radius, var(--module-radius, var(--preview-radius, 12px)));
+  box-shadow: var(--visual-heading-shadow, none);
+  overflow-wrap: anywhere;
+}
+.surface[data-role][data-visual-style] [data-visual-content]
+  :is([data-visual-intro], [data-visual-content] > header, [data-visual-work-section] > section[aria-labelledby="booking-title"] > header)
+  :is(h1, h2, h4) {
+  max-inline-size: 20ch;
+  margin: 0;
+  font-family: var(--visual-font);
+  font-size: var(--visual-title);
+  line-height: 1.04;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+.surface[data-role][data-visual-style] [data-visual-content] :is([data-visual-intro], [data-visual-content] > header) p {
+  max-inline-size: 48ch;
+  margin-block: 10px 0;
+  color: inherit;
+}
+.surface[data-visual-style="editorial"] {
+  --visual-title: clamp(1.75rem, 10cqi, 4rem);
+  --visual-heading-rule: 4px solid var(--visual-accent);
+  --visual-heading-radius: 0;
+}
+.surface[data-visual-style="editorial"] .cards li { border-radius: 0; }
+.surface[data-visual-style="gallery"] {
+  --visual-heading-shadow: 0 8px 26px color-mix(in srgb, var(--visual-ink) 8%, transparent);
+}
+.surface[data-visual-style="gallery"] .artwork { max-block-size: none; }
+.surface[data-visual-style="poster"] {
+  --visual-title: clamp(1.85rem, 10.5cqi, 4.2rem);
+  --visual-heading-background: var(--visual-accent);
+  --visual-heading-ink: var(--visual-on-accent);
+  --visual-heading-image: linear-gradient(117deg, transparent 64%, color-mix(in srgb, currentColor 13%, transparent) 64%);
+}
+.surface[data-visual-style] [data-visual-intro] > [data-visual-primary] {
+  margin-block-start: 12px;
+}
+.surface[data-role][data-visual-style="poster"] [data-visual-content] [data-visual-intro] [data-visual-primary] {
+  background: var(--visual-paper);
+  color: var(--visual-ink);
+}
+.surface[data-visual-style] .cards { gap: clamp(8px, 2cqi, 16px); }
+.surface[data-visual-style] .cards li > :is(a, button, div) { padding: clamp(12px, 3cqi, 22px); }
+
+@container module-design (min-width: 40rem) {
+  .surface[data-visual-style="gallery"] [data-home-layout]:has(> [data-home-block="intro"] + [data-home-block="artwork"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  }
+  .surface[data-visual-style="gallery"] [data-home-layout]:has(> [data-home-block="intro"] + [data-home-block="artwork"]) > * {
+    grid-column: 1 / -1;
+  }
+  .surface[data-visual-style="gallery"] [data-home-layout] > [data-home-block="intro"]:has(+ [data-home-block="artwork"]) {
+    grid-column: 1;
+  }
+  .surface[data-visual-style="gallery"] [data-home-block="intro"] + [data-home-block="artwork"] {
+    grid-column: 2;
+    align-self: stretch;
+    display: grid;
+    align-items: center;
+  }
+}

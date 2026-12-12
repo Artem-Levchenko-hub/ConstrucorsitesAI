@@ -250,6 +250,7 @@ ModuleDesignWorkStage = Literal["generating", "checking", "retrying"]
 
 class ModuleDesignProgress(StrictInput):
     stage: ModuleDesignWorkStage | Literal["accepted", "ready", "ended"] | None
+    result_json: str | None = None
 
 
 InterfaceRole = Literal["customer", "staff", "admin"]
@@ -261,6 +262,7 @@ InterfaceText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)
 ]
 HomeBlock = Literal["intro", "artwork", "cards", "sections"]
+InterfaceVisualStyle = Literal["editorial", "gallery", "poster"]
 ArtCoordinate = Annotated[int, Field(strict=True, ge=0, le=320)]
 ArtSize = Annotated[int, Field(strict=True, ge=1, le=320)]
 
@@ -326,6 +328,7 @@ class ModuleRoleDesign(StrictInput):
     home_title: InterfaceTitle | None = None
     home_description: InterfaceText | None = None
     home_layout: Literal["standard", "compact", "sections-first"] = "standard"
+    visual_style: InterfaceVisualStyle | None = None
     primary: InterfaceSection | None = None
     primary_label: InterfaceTitle | None = None
     home_blocks: list[HomeBlock] | None = Field(default=None, max_length=4)
@@ -358,6 +361,7 @@ class ModuleInterfaceState(StrictInput):
     editable: bool
     requires_module_update: bool = False
     supports_visual_design: bool = False
+    supports_form_steps: bool = False
     prepared_design: ModuleInterfaceDesign | None = None
 
 

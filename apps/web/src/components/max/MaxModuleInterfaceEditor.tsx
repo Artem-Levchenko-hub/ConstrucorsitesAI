@@ -7,7 +7,7 @@ import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import {
-  moduleInterfaceQuery, prepareModuleInterface, suggestModuleInterface,
+  moduleInterfaceQuery, moduleThemeQuery, prepareModuleInterface, suggestModuleInterface,
   type InterfaceRole, type InterfaceRoleDesign, type InterfaceSection, type ModuleInterfaceDesign, type ModuleInterfaceState,
   type ModuleProject,
 } from "@/lib/api/max-module-projects";
@@ -19,6 +19,7 @@ import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { moduleLink } from "@/lib/max-module-navigation";
 import { Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/max-module-visual/interface-visual";
 import { MaxModulePreview } from "./MaxModulePreview";
+import { useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
 import styles from "./max-module-composer.module.css";
 
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Администратор" };
@@ -99,7 +100,7 @@ function InterfaceSample({ title, project, role, design }: {
     <div className={styles.interfaceCanvas} data-layout={design?.home_layout ?? "standard"}>
       {hasVisualHome(design) ? orderedHomeBlocks(design?.home_blocks).map(id =>
         blocks[id] && <div key={id}>{blocks[id]}</div>)
-        : <>{intro}{design?.home_layout === "sections-first" && sections}</>}
+        : <>{design?.home_layout === "sections-first" && sections}{intro}</>}
       {navigation}
     </div>
     {screens.length > 0 && <dl className={styles.interfaceScreens}>
@@ -118,6 +119,35 @@ function InterfaceSample({ title, project, role, design }: {
         </div>)}
     </dl>}
   </section>;
+}
+
+function InteractiveComparison({ project, current, draft, role }: {
+  project: ModuleProject; current: ModuleInterfaceDesign; draft: ModuleInterfaceDesign; role: InterfaceRole;
+}) {
+  const savedTheme = useQuery(moduleThemeQuery(project.id));
+  const theme = savedTheme.data?.theme;
+  const hasCatalogTheme = Boolean(theme?.palette_id || theme?.typography_id);
+  const catalog = useModuleAppearanceCatalog(hasCatalogTheme);
+  if (savedTheme.isPending || (hasCatalogTheme && catalog.isPending)) {
+    return <p role="status">Загружаем цвета и шрифты проекта…</p>;
+  }
+  const previews = [{ title: "Текущий экран", design: current }, { title: "Предложенный экран", design: draft }];
+  const composition = compileComposition(project.composition);
+  return <>
+    <p>{savedTheme.isError || (hasCatalogTheme && catalog.isError)
+      ? "Оформление проекта временно недоступно. Превью использует цвета шаблона."
+      : "Действия в превью тестовые."}</p>
+    <div className={styles.interfaceComparison}>
+      {previews.map(({ title, design }) => <MaxModulePreview key={title} preset={project.composition.preset}
+        composition={composition} layout="draft" projectName={project.name} design={design}
+        theme={theme} appearanceCatalog={catalog.data} review={{ title, role }} />)}
+    </div>
+  </>;
+}
+
+function isVisualDesign(design?: InterfaceRoleDesign) {
+  return Boolean(design?.visual_style || hasVisualHome(design) || Object.values(design?.screens ?? {})
+    .some(screen => screen?.artwork || screen?.form_steps));
 }
 
 function InterfaceForm({ project, current }: { project: ModuleProject; current: ModuleInterfaceState }) {
@@ -155,9 +185,7 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
   useMaxWorkspaceDraftGuard(Boolean(proposal) && !update.blocked, busy);
   const canEdit = current.editable && !update.blocked && !update.current.isPending && !update.current.isError;
   const draft = proposal ?? (update.blocked ? current.prepared_design : undefined);
-  const customer = draft?.roles.customer;
-  const visualProposal = hasVisualHome(customer) || Object.values(customer?.screens ?? {})
-    .some(screen => screen?.artwork || screen?.form_steps);
+  const visualProposal = composerRoles.some(id => isVisualDesign(draft?.roles[id]) || isVisualDesign(current.design.roles[id]));
 
   return <>
     {current.requires_module_update ? <p>
@@ -166,7 +194,7 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
       </Link>, чтобы открыть редактор для этого черновика.
     </p> : !current.editable && <p>Откройте черновик, чтобы подготовить новую компоновку.</p>}
     {canEdit && current.supports_visual_design === false && <p>
-      Для графики и шагов анкеты <Link className={styles.inlineLink} href={moduleLink(project.id, "modules")}>
+      Для расширенного оформления <Link className={styles.inlineLink} href={moduleLink(project.id, "modules")}>
         обновите установленные модули
       </Link>.
     </p>}
@@ -176,7 +204,7 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
           saveModuleInterfaceBrief(project.id, value);
         }} maxLength={moduleInterfaceBriefLimit}
         disabled={busy} placeholder={current.supports_visual_design
-          ? "Добавь графику на главную и разбей анкету на короткие шаги."
+          ? "Сделай главную как журнальную обложку. Сохрани разделы и основные действия."
           : "Поставь корзину рядом с главной и покажи блюда плиткой."} />
       <MaxDesignSuggestion editor={suggestion} brief={brief} busy={busy} label="Предложить интерфейс"
         showPrevious={!proposal} />
@@ -193,11 +221,7 @@ function InterfaceForm({ project, current }: { project: ModuleProject; current: 
         <InterfaceSample title="Сейчас" project={project} role={role} design={current.design.roles[role]} />
         <InterfaceSample title="Предложение" project={project} role={role} design={draft.roles[role]} />
       </div>
-      {visualProposal && <details className={styles.appearanceManual}>
-        <summary>Открыть интерактивное превью клиента</summary>
-        <MaxModulePreview preset={project.composition.preset} composition={compileComposition(project.composition)}
-          layout="draft" projectName={project.name} design={draft} />
-      </details>}
+      {visualProposal && <InteractiveComparison project={project} current={current.design} draft={draft} role={role} />}
       {canEdit && <div className={styles.projectActions}>
         <Button type="button" disabled={busy} data-product-action="prepare_design" onClick={() => preparation.mutate(draft)}>
           {preparation.isPending ? "Начинаем проверку…" : "Проверить сборку"}
@@ -223,9 +247,9 @@ export function MaxModuleInterfaceEditor({ project }: { project: ModuleProject }
       <Sparkles aria-hidden="true" />ИИ-фронтенд
     </h2>
     <p>{current.data?.supports_visual_design
-      ? "Опишите компоновку экранов, графику и шаги анкеты."
+      ? "Опишите внешний вид, компоновку или графику. Разделы и действия приложения сохранятся."
       : "Опишите, как расположить разделы, блоки и основные действия."}</p>
-    {current.data ? <InterfaceForm project={project} current={current.data} />
+    {current.data ? <InterfaceForm key={current.data.snapshot_id} project={project} current={current.data} />
       : current.error ? <p role="alert">{describeApiError(current.error)}</p>
         : <p role="status">Загружаем настройки экранов…</p>}
   </section>;

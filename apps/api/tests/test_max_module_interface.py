@@ -2,6 +2,7 @@ import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -14,6 +15,7 @@ from yleum_api.routers import integration_runtime, max_module_projects
 from yleum_api.schemas.integration_runtime import RuntimeAIPublic
 from yleum_api.schemas.max_module_apps import (
     ModuleComposition,
+    ModuleId,
     ModuleInterfaceDesign,
     ModuleInterfaceState,
     ModuleTheme,
@@ -110,7 +112,7 @@ def test_visual_design_updates_only_the_renderer_and_keeps_form_actions(monkeypa
     }
     legacy.update(old_sources)
     monkeypatch.setattr(max_module_interface, "_COMPATIBLE_SOURCES", {
-        path: hashlib.sha256(source.encode()).hexdigest() for path, source in old_sources.items()
+        path: (hashlib.sha256(source.encode()).hexdigest(),) for path, source in old_sources.items()
     })
     for path in max_module_interface._VISUAL_FILES:
         legacy.pop(path)
@@ -132,9 +134,64 @@ def test_visual_design_updates_only_the_renderer_and_keeps_form_actions(monkeypa
     assert set(update) == {DESIGN_PATH, *old_sources, *max_module_interface._VISUAL_FILES}
     assert read_design(update) == proposal
     assert design_overlay(legacy | update, proposal, composition) == {}
+    response_path = "src/lib/modular/forms/respond.tsx"
+    legacy[response_path] = "custom form response"
+    appearance = design({"customer": {"visual_style": "gallery"}})
+    assert response_path not in design_overlay(legacy, appearance, composition)
+    with pytest.raises(ValueError, match="обновите редактор экранов"):
+        design_overlay(legacy, proposal, composition)
     legacy["src/app/page.tsx"] = "custom source"
     with pytest.raises(ValueError, match="обновите редактор экранов"):
         design_overlay(legacy, proposal, composition)
+
+
+@pytest.mark.asyncio
+async def test_interface_capabilities_keep_custom_form_working(monkeypatch):
+    composition = ModuleComposition(preset="retail", modules=["forms", "calculator"])
+    project_id, snapshot_id = uuid4(), uuid4()
+    files = assemble_module_sources(
+        project_id, MaxProjectConfigPayload.default_for("Демо"), composition,
+    ).files
+    files["src/lib/modular/forms/respond.tsx"] = "custom form response"
+    monkeypatch.setattr(max_module_projects.repo, "read_files", lambda *_: files)
+    session = AsyncMock()
+    session.get.return_value = SimpleNamespace(
+        id=snapshot_id, project_id=project_id, commit_sha="a" * 40,
+    )
+    state = await max_module_projects._interface_state(
+        session, SimpleNamespace(id=project_id, current_snapshot_id=snapshot_id),
+        SimpleNamespace(state="ready"), composition,
+    )
+    assert state.supports_visual_design and not state.supports_form_steps
+
+
+@pytest.mark.parametrize("preset", ["retail", "beauty", "cafe"])
+def test_styling_all_modules_preserves_installed_sources_and_role_settings(preset):
+    composition = ModuleComposition(
+        preset=preset, modules=list(get_args(ModuleId)), integrations=["max-notifications"],
+    )
+    installed = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Демо"), composition,
+    ).files
+    current = design({
+        "customer": {"primary": "calculator", "navigation": ["calculator", "forms"],
+                     "screens": {"calculator": {"title": "Смета", "form_steps": [
+                         {"title": "Параметры", "fields": 2},
+                     ]}}},
+        "staff": {"primary": "requests"},
+        "admin": {"navigation": ["team", "analytics"]},
+    })
+    patch = design({
+        "customer": {"visual_style": "editorial"},
+        "staff": {"visual_style": "gallery"},
+        "admin": {"visual_style": "poster"},
+    })
+    result = apply_design_patch(current, patch, composition)
+    reset = design({role: {"visual_style": None} for role in current.roles})
+    assert apply_design_patch(result, reset, composition) == current
+    changes = design_overlay(installed, result, composition)
+    assert set(changes) == {DESIGN_PATH}
+    assert read_design(installed | changes) == result
 
 
 def test_visual_design_rejects_new_routes_raw_graphics_and_non_customer_form_steps():
@@ -165,7 +222,9 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(
     session.scalar.return_value = snapshot
     current = design({"customer": {"home_title": "Старый заголовок"}})
     monkeypatch.setattr(max_module_projects, "_owned", AsyncMock(return_value=(
-        SimpleNamespace(id=project_id, owner_id=owner), SimpleNamespace(composition=CAFE), None,
+        SimpleNamespace(id=project_id, owner_id=owner, name="Кафе"),
+        SimpleNamespace(composition=CAFE),
+        None,
     )))
     state = ModuleInterfaceState(snapshot_id=snapshot, editable=True, design=current)
     monkeypatch.setattr(max_module_projects, "_interface_state", AsyncMock(return_value=state))

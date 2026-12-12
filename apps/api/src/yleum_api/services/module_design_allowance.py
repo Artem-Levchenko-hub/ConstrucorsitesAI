@@ -134,7 +134,7 @@ async def progress_view(
     session: AsyncSession, owner_id: UUID, project_id: UUID, request_id: UUID,
 ) -> ModuleDesignProgress:
     row = (await session.execute(
-        select(Edit.state, Edit.token, Edit.expires_at)
+        select(Edit.id, Edit.state, Edit.token, Edit.expires_at)
         .join(BillingAccount, Edit.billing_account_id == BillingAccount.id)
         .join(Project, Edit.project_id == Project.id)
         .where(
@@ -147,6 +147,9 @@ async def progress_view(
     if row is None:
         return ModuleDesignProgress(stage=None)
     if row.state == "completed":
+        result = await session.get(ModuleDesignResult, row.id)
+        if result is not None and result.project_id == project_id:
+            return ModuleDesignProgress(stage="ready", result_json=result.result_json)
         return ModuleDesignProgress(stage="ready")
     if row.state != "reserved" or row.expires_at is None or row.expires_at <= datetime.now(UTC):
         return ModuleDesignProgress(stage="ended")

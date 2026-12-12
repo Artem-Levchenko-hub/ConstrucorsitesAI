@@ -26,12 +26,22 @@ _VISUAL_FILES = (
 )
 # The automatic update only replaces known stock presentation files.
 _COMPATIBLE_SOURCES = {
-    "src/app/page.tsx": "e85993b12bfac040f1da3089218458d364a680835ded224928c7213b347bcf7d",
+    "src/app/page.tsx": (
+        "e85993b12bfac040f1da3089218458d364a680835ded224928c7213b347bcf7d",
+        "216d100d612adac8c29dc7cc5d23613b1637339fa9fde5584b21c9cbf7297306",
+    ),
     "src/lib/modular/interface.ts": (
-        "ab50ff9f3dca740c990ff35bf38776ec6b05a0cfc38dca376daf28bc2c9f821b"
+        "ab50ff9f3dca740c990ff35bf38776ec6b05a0cfc38dca376daf28bc2c9f821b",
+        "2fdf7d59492dcdb36611fc462886f2e1f462164b528dcbcf9d21b00dfc7afb97",
     ),
     "src/lib/modular/forms/respond.tsx": (
-        "59c0b4f48336082e9e4b6ab8df77a0926424db9bf84775fbe3b9290d95361f4b"
+        "59c0b4f48336082e9e4b6ab8df77a0926424db9bf84775fbe3b9290d95361f4b",
+    ),
+    "src/lib/modular/interface-visual.tsx": (
+        "6d06826f67415b35a2a76c26a05e3f127fea02f1d11ef5b8f3ce3f39b9b47b7f",
+    ),
+    "src/lib/modular/interface-visual.module.css": (
+        "9940bb73a112a45e3b3f57b76516a55df54d0864a9dbd17ee26a633017818521",
     ),
 }
 _JSON_CODE_BLOCK = re.compile(
@@ -81,19 +91,29 @@ def has_design_renderer(files: dict[str, str]) -> bool:
 
 def uses_visual_design(design: ModuleInterfaceDesign) -> bool:
     return any(
-        layout.home_blocks or layout.home_artwork or layout.home_cards
+        layout.visual_style or layout.home_blocks or layout.home_artwork or layout.home_cards
         or any(screen.artwork or screen.form_steps for screen in layout.screens.values())
         for layout in design.roles.values()
     )
 
 
+def introduces_form_steps(current: ModuleInterfaceDesign, proposed: ModuleInterfaceDesign) -> bool:
+    for role, layout in proposed.roles.items():
+        existing = current.roles.get(role)
+        for section, screen in layout.screens.items():
+            before = existing.screens.get(section) if existing else None
+            if screen.form_steps and (before is None or before.form_steps != screen.form_steps):
+                return True
+    return False
+
+
 def visual_renderer_overlay(
-    installed: dict[str, str], composition: ModuleComposition,
+    installed: dict[str, str], composition: ModuleComposition, *, with_form_steps: bool = False,
 ) -> dict[str, str] | None:
     paths = {path: "common" for path in (
         "src/app/page.tsx", "src/lib/modular/interface.ts", *_VISUAL_FILES,
     )}
-    if "forms" in composition.modules:
+    if with_form_steps and "forms" in composition.modules:
         paths["src/lib/modular/forms/respond.tsx"] = "modules/forms"
     changes = {}
     for path, folder in paths.items():
@@ -101,13 +121,12 @@ def visual_renderer_overlay(
         current = installed.get(path)
         if current == packaged:
             continue
-        if path in _COMPATIBLE_SOURCES:
-            if current is None:
+        if current is None:
+            if path not in _VISUAL_FILES:
                 return None
-            digest = hashlib.sha256(current.replace("\r\n", "\n").encode()).hexdigest()
-            if digest != _COMPATIBLE_SOURCES[path]:
-                return None
-        elif current is not None:
+        elif hashlib.sha256(current.replace("\r\n", "\n").encode()).hexdigest() not in (
+            _COMPATIBLE_SOURCES.get(path, ())
+        ):
             return None
         changes[path] = packaged
     return changes
@@ -156,9 +175,14 @@ def design_overlay(
     validate_design(design, composition)
     if not has_design_renderer(installed):
         raise ValueError("Сначала обновите установленные модули приложения")
-    changes = visual_renderer_overlay(installed, composition) if uses_visual_design(design) else {}
+    current = read_design(installed)
+    with_form_steps = introduces_form_steps(current, design)
+    changes = (
+        visual_renderer_overlay(installed, composition, with_form_steps=with_form_steps)
+        if uses_visual_design(design) else {}
+    )
     if changes is None:
         raise ValueError("Сначала обновите редактор экранов через раздел «Модули»")
-    if read_design(installed) != design:
+    if current != design:
         changes[DESIGN_PATH] = design.model_dump_json(exclude_defaults=True) + "\n"
     return changes

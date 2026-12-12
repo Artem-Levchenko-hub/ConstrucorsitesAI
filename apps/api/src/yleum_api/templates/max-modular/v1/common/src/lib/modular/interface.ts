@@ -36,6 +36,7 @@ const role = z.object({
   home_title: title,
   home_description: description,
   home_layout: z.enum(["standard", "compact", "sections-first"]).default("standard"),
+  visual_style: z.enum(["editorial", "gallery", "poster"]).nullish(),
   primary: section.nullable().optional(),
   primary_label: title,
   home_blocks: z.array(z.enum(["intro", "artwork", "cards", "sections"])).max(4).nullish(),

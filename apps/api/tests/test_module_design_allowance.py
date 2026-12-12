@@ -61,7 +61,12 @@ async def test_design_progress_is_scoped_to_the_owner_request(client, db_session
 
     await quota.finish(db_session, token, "{}")
     await db_session.commit()
-    assert (await client.get(url)).json() == {"stage": "ready"}
+    for _ in range(2):
+        response = await client.get(url)
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json() == {"stage": "ready", "result_json": "{}"}
+    assert (await quota.progress_view(db_session, uuid4(), project, request_id)).result_json is None
+    assert (await quota.allowance_view(db_session, owner)).used == 1
 
 
 async def test_free_spends_once_across_projects_even_after_delete(client, db_session):

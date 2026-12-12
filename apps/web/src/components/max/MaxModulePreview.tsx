@@ -1,14 +1,14 @@
 "use client";
 
 import { matchesSection } from "./section-search";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   Maximize2, Minimize2, ArrowLeft, ArrowRight, BarChart3, BatteryFull, Bell, Calculator, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard, FileText,
-  Ellipsis, House, MessageCircle, Package, Plus, ShoppingBag, Signal, Coffee, Sparkles, Wifi,
+  Ellipsis, House, MessageCircle, Package, Plus, ShoppingBag, Signal, Coffee, Sparkles, UsersRound, Wifi,
 } from "lucide-react";
 import {
   legacyThemeAxes, type ModuleAppearanceCatalog, type ModuleCustomColors, type ModuleProjectAppearance, type ModuleInterfaceDesign,
-  type ModulePalette, type ModuleTheme, type ModuleTypography,
+  type InterfaceSection, type ModulePalette, type ModuleTheme, type ModuleTypography,
 } from "@/lib/api/max-module-projects";
 import { composerRoles, type ComposerRole, type ModuleId, type PresetId, type compileComposition } from "@/lib/max-composer";
 import {
@@ -17,6 +17,7 @@ import {
 } from "@/lib/max-composer-demo";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
 import { Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/max-module-visual/interface-visual";
+import visual from "@/lib/max-module-visual/interface-visual.module.css";
 import { MaxPhoneFrame } from "./MaxPhoneFrame";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
 import { BookingList, CafeOverview, PreviewReservation, OrderList, Quantity } from "./MaxModulePreviewFlows";
@@ -31,12 +32,15 @@ const sectionIcons = {
   catalog: Package, cart: ShoppingBag, orders: ClipboardList, booking: CalendarDays,
   payments: CreditCard, analytics: BarChart3, assistant: MessageCircle,
   forms: ClipboardList, calculator: Calculator, requests: ClipboardList, documents: FileText,
-  resources: CalendarDays, ai_tasks: Sparkles, reminders: Bell,
-} satisfies Record<ModuleId, typeof Package>;
-const dockLabels: Partial<Record<ModuleId, string>> = {
+  resources: CalendarDays, ai_tasks: Sparkles, reminders: Bell, team: UsersRound,
+} satisfies Record<InterfaceSection, typeof Package>;
+const dockLabels: Partial<Record<InterfaceSection, string>> = {
   cart: "Корзина", orders: "Заказы", booking: "Записи", payments: "Оплата", analytics: "Статистика", assistant: "Чат",
 };
-type PreviewPage = ModuleId | "home" | "more";
+type PreviewPage = InterfaceSection | "home" | "more";
+const teamDestination = {
+  id: "team", addon: false, views: { customer: "Команда", staff: "Команда", admin: "Команда и доступы" },
+} as const;
 const previewScenes = { app: "Приложение", loading: "Загрузка", empty: "Пустой экран", error: "Ошибка" } as const;
 type PreviewScene = keyof typeof previewScenes;
 const roleDescription = {
@@ -64,6 +68,7 @@ type Props = {
   appearanceCatalog?: ModuleAppearanceCatalog;
   appearanceStage?: boolean;
   layout?: "draft" | "project" | "team";
+  review?: { title: string; role: ComposerRole };
   phoneDevice?: "iphone-15-pro";
   projectData?: boolean;
   logo?: string;
@@ -132,6 +137,9 @@ function useDemoBusiness() {
 }
 
 export function MaxModulePreview(props: Props) {
+  const instanceId = useId();
+  const headingId = props.review ? instanceId : "module-preview-title";
+  const roleHeadingPrefix = props.review ? instanceId : "preview-role";
   const business = useDemoBusiness();
   const [scene, setScene] = useState<PreviewScene>("app");
   const draft = props.layout === "draft";
@@ -156,16 +164,19 @@ export function MaxModulePreview(props: Props) {
   const appearance = props.appearance ?? props.theme;
   const palette = props.appearanceCatalog?.palettes.find(item => item.id === appearance?.palette_id);
   const typography = props.appearanceCatalog?.typography.find(item => item.id === appearance?.typography_id);
-  const roles = draft ? (["customer"] as const) : team ? (["staff", "admin"] as const) : composerRoles;
-  return <section ref={preview} className={styles.preview} aria-labelledby="module-preview-title" data-preset={props.preset}
+  const reviewDefaultColors = props.review && !palette && !props.appearance?.custom_colors &&
+    (!props.theme || !legacyThemeAxes(props.theme).colors);
+  const roles = props.review ? [props.review.role] : draft ? (["customer"] as const) : team ? (["staff", "admin"] as const) : composerRoles;
+  return <section ref={preview} className={styles.preview} aria-labelledby={headingId} data-preset={props.preset}
     data-project-preview={project} data-preview-layout={props.layout} data-preview-palette={palette?.id}
+    data-interface-review={props.review ? "" : undefined} data-review-default-colors={reviewDefaultColors ? "" : undefined}
     data-preview-typography={typography?.id} data-appearance-preview={props.appearanceStage || undefined}
     style={previewTheme(props.theme, palette, typography, props.appearance?.custom_colors)}>
     <header className={styles.previewHeader}>
       <div>
-        <h2 id="module-preview-title">{props.phoneDevice ? "Живое превью" : draft ? "Живой предпросмотр" : "Предпросмотр"}</h2>
-        <p>{projectData ? (props.catalog ? "Каталог из проекта. Записи, заказы и оплаты здесь тестовые." : "Действия в предпросмотре тестовые.")
-          : draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>
+        <h2 id={headingId}>{props.review?.title ?? (props.phoneDevice ? "Живое превью" : draft ? "Живой предпросмотр" : "Предпросмотр")}</h2>
+        {!props.review && <p>{projectData ? (props.catalog ? "Каталог из проекта. Записи, заказы и оплаты здесь тестовые." : "Действия в предпросмотре тестовые.")
+          : draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>}
       </div>
       {props.appearanceStage && !props.phoneDevice && <span className={styles.appearancePreviewBadge}>Экран MAX</span>}
       {project && <div className={styles.sceneOptions} role="group" aria-label="Состояние макета">
@@ -192,12 +203,12 @@ export function MaxModulePreview(props: Props) {
         onClick={() => setPhone(role)}>{roleLabel[role]}</button>)}
     </div>}
     <div className={styles.canvas}>
-      {roles.map(role => <section key={role} data-current-phone={draft || phone === role} className={styles.rolePreview} aria-labelledby={`preview-role-${role}`}>
+      {roles.map(role => <section key={role} data-current-phone={draft || phone === role} className={styles.rolePreview} aria-labelledby={`${roleHeadingPrefix}-${role}`}>
         {!draft && <div className={styles.roleHeading}>
-          <h3 id={`preview-role-${role}`}>{roleLabel[role]}</h3>
+          <h3 id={`${roleHeadingPrefix}-${role}`}>{roleLabel[role]}</h3>
           {project && <p>{roleDescription[role]}</p>}
         </div>}
-        {draft && <h3 id="preview-role-customer" className="sr-only">Клиент</h3>}
+        {draft && <h3 id={`${roleHeadingPrefix}-${role}`} className="sr-only">{roleLabel[role]}</h3>}
         <div data-metrics-ignore className={fitted ? styles.deviceSlot : styles.deviceContents}>
           <DemoScreen {...props} phoneDevice={fitted ? "iphone-15-pro" : props.phoneDevice}
             role={role} business={business} scene={project ? scene : "app"} restoreScene={() => setScene("app")} />
@@ -222,7 +233,7 @@ function PreviewPhone({ children, device }: { children: ReactNode; device: Props
   </MaxPhoneFrame>;
 }
 
-function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, phoneDevice, projectData, catalog, manageHref, catalogHref, role, business, scene, restoreScene }: Props & {
+function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, phoneDevice, projectData, catalog, manageHref, catalogHref, review, role, business, scene, restoreScene }: Props & {
   role: ComposerRole;
   business: ReturnType<typeof useDemoBusiness>;
   scene: PreviewScene;
@@ -282,13 +293,16 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           {catalog.loadingMore ? "Загружаем…" : "Показать ещё"}
         </button>}
   </>;
-  const visible = composition.selectedModules.filter(module => isCustomer || module.id !== "cart" || !has("orders"));
+  const installed = composition.selectedModules.filter(module => isCustomer || module.id !== "cart" || !has("orders"));
+  const hasTeam = isAdmin && (review || roleDesign?.primary === "team" || roleDesign?.navigation?.includes("team") ||
+    roleDesign?.home_cards?.some(card => card.section === "team"));
+  const visible = hasTeam ? [...installed, teamDestination] : installed;
   const salon = preset === "beauty";
   const visualHome = hasVisualHome(roleDesign);
   const direct = salon && !roleDesign?.primary && !roleDesign?.primary_label && !roleDesign?.home_title &&
     !roleDesign?.home_description && !visualHome && roleDesign?.home_layout !== "sections-first";
   const salonOverview = direct && isAdmin && has("booking");
-  const start = direct && !isAdmin ? visible.find(module => module.id === (isCustomer ? "catalog" : "booking"))?.id : undefined;
+  const start = direct && !isAdmin ? installed.find(module => module.id === (isCustomer ? "catalog" : "booking"))?.id : undefined;
   const landing = start ?? (guided && !isAdmin
     ? isCustomer && has("catalog") ? "catalog"
       : isCustomer && has("booking") ? "booking"
@@ -469,7 +483,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     setNotice(cafe ? "" : "Демо-платёж отмечен оплаченным.");
   }
 
-  const sheet = isCustomer && !detail ? active?.id : undefined;
+  const sheet = isCustomer && !detail && active?.id !== "team" ? active?.id : undefined;
   const headline = active && <header className={styles.screenHeadline}>
     {detail && <button className={styles.detailBack} type="button" onClick={() => showItem(null)}>
       <ArrowLeft aria-hidden="true" />{cafe ? "Назад в меню" : salon ? "К услугам" : "Назад в каталог"}
@@ -493,16 +507,19 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     <OrderList orders={focusedOrder === null ? filteredOrders : orders.filter(order => order.id === focusedOrder)}
       advance={isCustomer ? undefined : advanceOrder} pay={payOrder} cancel={cafe ? cancelOrder : undefined} />
   </>;
-  const homeHeader = <header className={`${styles.screenHeadline} ${cafeHome ? styles.cafeHeadline : layout === "draft" && isCustomer ? styles.previewIntro : ""}`}>
+  const primaryAction = primary ? <button className={styles.previewPrimary} data-visual-primary=""
+    type="button" onClick={() => navigate(primary.id)}>
+    {primaryLabel}<ArrowRight aria-hidden="true" />
+  </button> : <p>Выберите модули для этого приложения.</p>;
+  const homeHeader = <header data-visual-intro="" className={`${styles.screenHeadline} ${cafeHome ? styles.cafeHeadline : layout === "draft" && isCustomer ? styles.previewIntro : ""}`}>
     <h4>{roleDesign?.home_title ?? (isCustomer && intro?.title ? intro.title : isCustomer
       ? (cafeHome && has("catalog") ? "Загляните в меню"
         : primary?.id === "catalog" ? viewLabel(primary) : primary?.id === "booking" ? "Запись онлайн" : roleTitle[role])
       : isAdmin ? "Сводка" : "Моя смена")}</h4>
     {homeDescription && <p>{homeDescription}</p>}
+    {roleDesign?.visual_style && primary && primaryAction}
   </header>;
-  const primaryAction = primary ? <button className={styles.previewPrimary} type="button" onClick={() => navigate(primary.id)}>
-    {primaryLabel}<ArrowRight aria-hidden="true" />
-  </button> : <p>Выберите модули для этого приложения.</p>;
+  const externalAction = !roleDesign?.visual_style || !primary ? primaryAction : null;
   const homeSections = nav.length > 0 && <div className={styles.homeSections}>
     <h5>{isCustomer ? "Разделы приложения" : "Рабочие разделы"}</h5>
     <ul className={styles.moreSections}>{nav.filter(module => !salonOverview || module !== primary).map(module => {
@@ -512,16 +529,17 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       </button></li>;
     })}</ul>
   </div>;
-  const homeCards = (roleDesign?.home_cards ?? []).filter(card => card.section !== "team" && has(card.section));
+  const homeCards = (roleDesign?.home_cards ?? []).filter(card => visible.some(module => module.id === card.section));
   const homeBlocks = {
-    intro: <>{homeHeader}{primaryAction}</>,
+    intro: <>{homeHeader}{externalAction}</>,
     artwork: roleDesign?.home_artwork && <Artwork art={roleDesign.home_artwork} />,
     cards: homeCards.length > 0 && <VisualCards cards={homeCards}
-      render={({ section }, content) => section !== "team" &&
+      render={({ section }, content) =>
         <button type="button" onClick={() => navigate(section)}>{content}</button>} />,
     sections: homeSections,
   };
-  return <PreviewPhone device={phoneDevice}><div className={styles.miniApp} data-role={role} data-sheet={sheet} data-salon={salon}>
+  return <PreviewPhone device={phoneDevice}><div className={`${styles.miniApp} ${visual.surface}`}
+    data-role={role} data-sheet={sheet} data-salon={salon} data-visual-style={roleDesign?.visual_style ?? undefined}>
     <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>
       {logo ? <span className={styles.previewLogo} aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }} />
         : cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
@@ -537,7 +555,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       <p>{scene === "loading" ? "Готовим экран." : scene === "empty" ? "Данные появятся после первого действия."
         : "Попробуйте открыть приложение ещё раз."}</p>
       {scene === "error" && <button className={styles.previewPrimary} type="button" onClick={restoreScene}>Попробовать ещё раз</button>}
-    </div> : <div ref={scrollport} className={styles.appBody} role="region" aria-label={`Экран · ${roleLabel[role]}`} tabIndex={0}
+    </div> : <div ref={scrollport} data-visual-content="" className={styles.appBody} role="region" aria-label={`Экран · ${roleLabel[role]}`} tabIndex={0}
       data-home-layout={homeActive || fromHome ? roleDesign?.home_layout : undefined}>
       {showMore ? <>
         <header className={styles.screenHeadline}><h4>{guided ? "Ещё" : "Все разделы"}</h4></header>
@@ -553,7 +571,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       </> : active ? (sheet && !(salon && (sheet === "catalog" || sheet === "booking")) ? <ModuleSheet preview id={sheet}
         title={(fromHome && !start ? roleDesign?.home_title || intro?.title : null) ?? screen?.title}
         description={description} label={viewLabel(active)} /> : headline) : guided && !isCustomer ? <>
-        <header className={cover.desk} data-office={isAdmin ? "house" : "shift"}>
+        <header className={cover.desk} data-office={isAdmin ? "house" : "shift"} data-visual-intro="">
           <h4>{roleDesign?.home_title ?? (isAdmin ? "Обзор кафе" : "Моя смена")}</h4>
         </header>
         {roleDesign?.home_description && <p>{roleDesign.home_description}</p>}
@@ -607,7 +625,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         {role === "staff" && has("cart") && (openOrders.length > 0
           ? <OrderList orders={openOrders.slice(0, 1)} advance={advanceOrder} pay={payOrder} cancel={cafe ? cancelOrder : undefined} />
           : <p>Новые заказы появятся здесь.</p>)}
-        {primaryAction}
+        {externalAction}
         {isCustomer && primary?.id !== "booking" && has("booking") &&
           <button className={styles.previewSecondary} type="button" onClick={() => navigate("booking")}>
             {preset === "cafe" ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
@@ -619,6 +637,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         {roleDesign?.home_layout !== "sections-first" && homeSections}
       </>}
       {screen?.artwork && !detail && <Artwork art={screen.artwork} />}
+      {active?.id === "team" && <p>Приглашения и роли сотрудников доступны в установленном приложении.</p>}
       {detail ? <div className={styles.productDetail}>
         {cafe || salon ? <ProductPhoto key={detail.photo} url={detail.photo} /> :
           <div className={styles.detailArt} aria-hidden="true"><Package /></div>}

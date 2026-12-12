@@ -314,8 +314,10 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
   border-radius: 15px;
 }
 .preview[data-preset="beauty"] { --preview-ground: #f2eff2; --preview-brand: #59385d; --preview-tonal: #f1e8f2; }
-.preview[data-preview-layout] { --preview-ground: #eef2f8; --preview-tonal: #e8f0ff; }
-.preview[data-preview-layout="draft"] { --preview-brand: #244e9a; --preview-accent: #285dcc; }
+.preview[data-preview-layout]:where(:not([data-interface-review])) { --preview-ground: #eef2f8; --preview-tonal: #e8f0ff; }
+.preview[data-preview-layout="draft"]:where(:not([data-interface-review])) { --preview-brand: #244e9a; --preview-accent: #285dcc; }
+.preview[data-interface-review] { --preview-accent: var(--preview-brand); }
+.preview[data-review-default-colors] .miniApp[data-sheet] { --preview-accent: #20362e; }
 .preview[data-preset="cafe"] {
   --preview-ground: #ede6dd;
   --preview-brand: #65432f;

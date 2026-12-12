@@ -19,6 +19,7 @@ export type VisualCard<Section extends string> = {
 
 export type VisualFormStep = { title: string; description?: string | null; fields: number };
 export type HomeBlock = "intro" | "artwork" | "cards" | "sections";
+export type VisualStyle = "editorial" | "gallery" | "poster";
 
 export function hasVisualHome(design?: {
   home_blocks?: HomeBlock[] | null; home_artwork?: VisualArtwork | null; home_cards?: readonly unknown[] | null;

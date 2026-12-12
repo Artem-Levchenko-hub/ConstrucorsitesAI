@@ -96,6 +96,7 @@ from yleum_api.services.max_module_interface import (
     available_sections,
     design_json_text,
     has_design_renderer,
+    introduces_form_steps,
     parse_design_suggestion,
     read_design,
     uses_visual_design,
@@ -135,8 +136,15 @@ _INTERFACE_RECOVERY_INSTRUCTIONS = (
     "Перечисли только изменённые поля. Без комментариев, пояснений и Markdown."
 )
 _VISUAL_DESIGN_INSTRUCTIONS = (
-    'Для выразительного дизайна используй home_blocks: порядок блоков "intro", "artwork", '
-    '"cards", "sections". home_cards: до четырёх карточек '
+    'Если просят преобразить внешний вид, выбери visual_style для нужной роли. '
+    'editorial — крупная типографика, светлая или нейтральная основа, выразительные отступы; '
+    'gallery — спокойная подача с ведущей графикой и чёткой сеткой; '
+    'poster — контрастный цветовой акцент и крупный заголовок. null возвращает исходный стиль. '
+    'Согласуй заголовок, основное действие и графику с видом бизнеса. Сначала выдели '
+    'самое важное действие, затем второстепенные. Пользуйся палитрой и шрифтами проекта. '
+    'Оформление само по себе не требует менять порядок, названия и содержание блоков. '
+    'Когда просят поменять композицию, можно использовать home_blocks: порядок блоков '
+    '"intro", "artwork", "cards", "sections". home_cards: до четырёх ссылок-карточек '
     '{"section":"forms","title":"Оформить доставку","description":"Короткая анкета",'
     '"tone":"accent"} с разными доступными разделами; tone также может быть plain. '
     'В home_artwork или screens.<раздел>.artwork создай собственную декоративную иллюстрацию '
@@ -144,14 +152,19 @@ _VISUAL_DESIGN_INSTRUCTIONS = (
     '{"kind":"rect","x":18,"y":16,"width":284,"height":128,"radius":14,"color":"#173447"},'
     '{"kind":"line","points":[[40,115],[95,52],[186,83],[272,40]],"width":4,"color":"#b8ff6e"},'
     '{"kind":"circle","x":272,"y":40,"radius":10,"color":"#f6fafc"}]}. '
-    'Используй до 28 фигур, координаты от 0 до 320, ширина линии от 1 до 18, '
-    'в линии от 2 до 16 точек. Держи композицию в границах холста. '
+    'Это пример формата, придумай свой визуальный мотив. Собери одну композицию с ясным '
+    'центром, воздухом и 2–4 согласованными цветами. Используй до 28 фигур, '
+    'x от 0 до 320, y от 0 до 160, ширина линии от 1 до 18, в линии от 2 до 16 точек. '
+    'Держи композицию в границах холста и не помещай текст в иллюстрацию. '
+    'Чтобы убрать графику, передай null. '
+    'Не добавляй вымышленные товары, цены, отзывы или статистику. '
+)
+_FORM_STEP_INSTRUCTIONS = (
     'Если просят шаги, добавь screens.forms.form_steps или screens.calculator.form_steps '
     'только для customer. Каждый шаг содержит title, необязательное description и fields '
     '(сколько следующих полей в исходном порядке показать, от 1 до 16). '
     'Последний шаг показывает оставшиеся поля. Не выдумывай вопросы и не меняй их смысл. '
-    'Чтобы убрать графику или шаги, передай null. Для нового дизайна по краткому запросу '
-    'используй расстановку блоков, выразительную графику или карточки там, где это уместно. '
+    'Чтобы убрать шаги, передай null. Меняй шаги, порядок и тексты только по просьбе пользователя. '
 )
 
 
@@ -248,7 +261,11 @@ async def _suggest_appearance[Suggestion: (ModuleTheme, ModuleInterfaceDesign)](
     return result
 
 
-@router.get("/{project_id}/design-progress/{request_id}", response_model=ModuleDesignProgress)
+@router.get(
+    "/{project_id}/design-progress/{request_id}",
+    response_model=ModuleDesignProgress,
+    response_model_exclude_unset=True,
+)
 async def get_module_design_progress(
     project_id: UUID, request_id: UUID, response: Response,
     session: SessionDep, current_user: CurrentUserDep,
@@ -470,6 +487,10 @@ async def _interface_state(
         editable=not requires_update and workspace.state in {"ready", "stopped"},
         requires_module_update=requires_update,
         supports_visual_design=supports_visuals,
+        supports_form_steps=(
+            supports_visuals and "forms" in composition.modules
+            and visual_renderer_overlay(files, composition, with_form_steps=True) is not None
+        ),
     )
 
 
@@ -513,6 +534,7 @@ async def suggest_module_interface(
         raise ApiError("conflict", "Откройте актуальный черновик приложения", 409)
     allowed = available_sections(composition)
     context = {
+        "app_name": project.name,
         "preset": composition.preset,
         "sections": {role: sorted(values) for role, values in allowed.items()},
         "current": state.design.model_dump(mode="json", exclude_defaults=True),
@@ -521,6 +543,8 @@ async def suggest_module_interface(
     def validate_capability(design: ModuleInterfaceDesign) -> ModuleInterfaceDesign:
         if uses_visual_design(design) and not state.supports_visual_design:
             raise ValueError("Этот черновик поддерживает только стандартную компоновку")
+        if introduces_form_steps(state.design, design) and not state.supports_form_steps:
+            raise ValueError("Этот черновик не поддерживает разделение анкеты на шаги")
         return design
 
     def parse_suggestion(answer: str) -> ModuleInterfaceDesign:
@@ -547,12 +571,15 @@ async def suggest_module_interface(
         "доступны через «Ещё»), home_title, home_description, home_layout "
         "(standard, compact, sections-first), primary (ID главного раздела), primary_label "
         "и screens (объект по ID раздела с title, description и layout: list или cards). "
-        "Пиши заголовки и кнопки до 60 символов, описания до 160. Используй только "
+        "Состав модулей, данные, поля, условия, цены, действия и права ролей уже заданы. "
+        "Сохрани их. Пиши заголовки и кнопки до 60 символов, описания до 160. Используй только "
         "разделы выбранной роли. Если роль не названа, меняй customer. "
         "Меняй компоновку или навигацию ровно там, где это помогает задаче клиента. "
     )
     if state.supports_visual_design:
         instructions += _VISUAL_DESIGN_INSTRUCTIONS
+    if state.supports_form_steps:
+        instructions += _FORM_STEP_INSTRUCTIONS
 
     return await _suggest_appearance(
         session, project_id, owner, payload,

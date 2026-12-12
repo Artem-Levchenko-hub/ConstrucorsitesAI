@@ -23,9 +23,9 @@ const paid: DesignAllowance = {
 const brief = "Сделай кнопку синей";
 const send = vi.fn<(text: string, requestId: string) => Promise<string>>();
 const result = vi.fn();
-function Editor({ scope = "one" }: { scope?: string }) {
+function Editor({ scope = "one", text = brief }: { scope?: string; text?: string }) {
   const editor = useDesignSuggestion(scope, "demo", send, result);
-  return <MaxDesignSuggestion editor={editor} busy={false} brief={brief} label="Предложить интерфейс" />;
+  return <MaxDesignSuggestion editor={editor} busy={false} brief={text} label="Предложить интерфейс" />;
 }
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -122,6 +122,52 @@ it("replays the same request after a lost response and can reopen a delivered pr
   await ui.see("ИИ-правок доступно 0 из 1");
   expect(ui.button("Открыть последнее предложение")).toBeUndefined();
   expect(ui.button("Предложить интерфейс")?.disabled).toBe(true);
+});
+
+it("reopens a saved proposal at zero allowance after a failed status request, without another submission", async () => {
+  vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue({ ...free, remaining: 0, used: 1 });
+  vi.mocked(getModuleDesignProgress)
+    .mockRejectedValueOnce(new Error("network"))
+    .mockResolvedValueOnce({ stage: "ready", result_json: JSON.stringify("готовый дизайн") });
+  const id = "55030b91-e186-4dc7-a86d-d536e27e026e";
+  sessionStorage.setItem("yleum:design-request:one:pending", JSON.stringify({ id, brief, delivered: false }));
+  const ui = await render(<Editor />);
+  await ui.see("Готовые варианты можно применять");
+  await vi.waitFor(() => expect(result).toHaveBeenCalledExactlyOnceWith("готовый дизайн"), { timeout: 3800 });
+  expect(getModuleDesignProgress).toHaveBeenLastCalledWith("demo", id, expect.any(AbortSignal));
+  expect(send).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem("yleum:design-request:one:pending")).toBeNull();
+  await ui.see("Предложить другой вариант");
+  expect(ui.button("Предложить другой вариант")?.disabled).toBe(true);
+});
+
+it("keeps the original request when a legacy server rate-limits its saved proposal", async () => {
+  vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue({ ...free, remaining: 0, used: 1 });
+  vi.mocked(getModuleDesignProgress).mockResolvedValueOnce({ stage: "ready" });
+  const id = "55030b91-e186-4dc7-a86d-d536e27e026e";
+  sessionStorage.setItem("yleum:design-request:one:pending", JSON.stringify({ id, brief, delivered: false }));
+  send.mockRejectedValueOnce(new ApiError(429, { code: "rate_limited", message: "Подождите немного" }))
+    .mockResolvedValueOnce("готовый дизайн");
+  const ui = await render(<Editor />);
+  await ui.see("Повторить запрос");
+  await vi.waitFor(() => expect(ui.host.querySelector('[role="alert"]')).not.toBeNull());
+  expect(JSON.parse(sessionStorage.getItem("yleum:design-request:one:pending")!).id).toBe(id);
+  await ui.click("Повторить запрос");
+  expect(send.mock.calls).toEqual([[brief, id], [brief, id]]);
+  expect(result).toHaveBeenCalledExactlyOnceWith("готовый дизайн");
+});
+
+it("permits a different brief when the interrupted request has no reservation", async () => {
+  vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValue(free);
+  const id = "55030b91-e186-4dc7-a86d-d536e27e026e";
+  sessionStorage.setItem("yleum:design-request:one:pending", JSON.stringify({ id, brief, delivered: false }));
+  send.mockResolvedValue("новый дизайн");
+  const text = "Оформи главную как плакат";
+  const ui = await render(<Editor text={text} />);
+  await vi.waitFor(() => expect(ui.button("Предложить интерфейс")?.disabled).toBe(false));
+  await ui.click("Предложить интерфейс");
+  expect(send.mock.calls[0][0]).toBe(text);
+  expect(send.mock.calls[0][1]).not.toBe(id);
 });
 
 it("starts a genuinely new variation with a fresh ID only after another explicit click", async () => {

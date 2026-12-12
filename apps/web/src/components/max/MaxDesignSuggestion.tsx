@@ -11,6 +11,7 @@ import { getModuleDesignProgress, type ModuleDesignStage } from "@/lib/api/max-m
 import styles from "./max-module-composer.module.css";
 
 type Request = { id: string; brief: string; delivered: boolean };
+type Delivery = { intent: Request; replay: boolean; resultJson?: string | null };
 
 const workingStageText: Partial<Record<ModuleDesignStage, string>> = {
   accepted: "Сервер принял запрос.",
@@ -59,6 +60,7 @@ export function useDesignSuggestion<T>(
   const [delivered, setDelivered] = useState(() => readRequest(key));
   const [pendingIntent, setPendingIntent] = useState(() => readRequest(key + ":pending"));
   const running = useRef(false);
+  const recoveredId = useRef<string>(null);
   const allowance = useQuery({ ...designAllowanceQuery, refetchOnWindowFocus: "always",
     refetchInterval: q => q.state.data?.reserved ? 15_000 : false });
   const { refetch } = allowance;
@@ -80,22 +82,25 @@ export function useDesignSuggestion<T>(
     schedule(wait);
     return () => clearTimeout(timer);
   }, [refetch, resetsAt]);
-  const canStart = allowance.isSuccess && (allowance.data.unlimited === true || allowance.data.remaining > 0);
   function rememberPending(intent: Request | null) {
     setPendingIntent(intent);
     writeRequest(key + ":pending", intent);
   }
   const request = useMutation({
-    mutationFn: (intent: Request) => send(intent.brief, intent.id),
-    onSuccess: (value, intent) => {
+    mutationFn: async ({ intent, resultJson }: Delivery): Promise<T> => {
+      const saved = resultJson ?? (intent.delivered
+        ? (await getModuleDesignProgress(projectId, intent.id)).result_json : null);
+      return saved == null ? send(intent.brief, intent.id) : JSON.parse(saved) as T;
+    },
+    onSuccess: (value, { intent }) => {
       const saved = { ...intent, delivered: true };
       setDelivered(saved);
       writeRequest(key, saved);
       rememberPending(null);
       onResult(value);
     },
-    onError: (error, intent) => {
-      if (!intent.delivered && !outcomeUnknown(error)) rememberPending(null);
+    onError: (error, { replay }) => {
+      if (!replay && !outcomeUnknown(error)) rememberPending(null);
     },
     onSettled: async () => {
       try { await allowance.refetch(); } finally { running.current = false; }
@@ -108,26 +113,42 @@ export function useDesignSuggestion<T>(
     queryFn: activeId ? ({ signal }) => getModuleDesignProgress(projectId, activeId, signal) : skipToken,
     retry: false,
     gcTime: 0,
+    refetchOnReconnect: "always",
     refetchInterval(query) {
       const stage = query.state.data?.stage;
-      return request.isPending || (stage && workingStageText[stage]) ? 2500 : false;
+      const unresolved = stage == null && query.state.dataUpdateCount + query.state.errorUpdateCount < 4;
+      return unresolved || (request.isPending && stage !== "ready") || (stage && workingStageText[stage])
+        ? 2500 : false;
     },
   });
   const stage = progress.data?.stage;
-  const activity = (stage && workingStageText[stage]) ||
-    (request.isPending ? (request.variables?.delivered ? "Открываем сохранённое предложение…" :
+  const working = stage && workingStageText[stage];
+  const canStart = allowance.isSuccess && (allowance.data.unlimited === true || allowance.data.remaining > 0) &&
+    (!pendingIntent || stage === null || stage === "ended");
+  const resultJson = progress.data?.result_json;
+  const { mutate, isPending } = request;
+  useEffect(() => {
+    if (stage !== "ready" || !pendingIntent || isPending || running.current ||
+      recoveredId.current === pendingIntent.id) return;
+    // The durable ready status means this ID already has a stored result.
+    recoveredId.current = pendingIntent.id;
+    running.current = true;
+    mutate({ intent: pendingIntent, replay: true, resultJson });
+  }, [stage, pendingIntent, isPending, mutate, resultJson]);
+  const activity = working ||
+    (request.isPending ? (request.variables?.intent.delivered || stage === "ready" ? "Открываем сохранённое предложение…" :
       "Отправляем пожелания к дизайну…") :
-      stage === "ready" ? "Предложение готово. Повторите запрос, чтобы открыть его." : undefined);
+      stage === "ready" ? "Предложение сохранено. Его можно открыть повторно." : undefined);
   const previous = pendingIntent ?? delivered;
   function submit(brief: string, replay: boolean) {
-    if (running.current || request.isPending || (!replay && (!canStart || brief.trim().length < 3))) return;
+    if (running.current || isPending || working || (!replay && (!canStart || brief.trim().length < 3))) return;
     const intent = replay ? previous : { brief: brief.trim(), id: crypto.randomUUID(), delivered: false };
     if (!intent) return;
     running.current = true;
     if (!intent.delivered) rememberPending(intent);
-    request.mutate(intent);
+    request.mutate({ intent, replay, resultJson: replay && intent.id === activeId ? resultJson : undefined });
   }
-  return { allowance, canStart, previous, submit, pending: request.isPending, error: request.error, activity };
+  return { allowance, canStart, previous, submit, pending: isPending || Boolean(working), error: request.error, activity };
 }
 
 const resetDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" });

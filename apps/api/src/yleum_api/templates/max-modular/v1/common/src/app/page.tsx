@@ -9,6 +9,7 @@ import { getYleumServerAppConfig } from "@/lib/omnia/catalog-server";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { arrangeNavigation, readRoleDesign, type RoleDesign } from "@/lib/modular/interface";
 import { Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/modular/interface-visual";
+import visual from "@/lib/modular/interface-visual.module.css";
 import { FormDesignProvider } from "@/lib/modular/form-design-context";
 import interfaceSource from "@/lib/modular/interface.json";
 import { activeSection, appNavigation, sectionHref, type Destination, type Section } from "@/lib/modular/navigation";
@@ -91,7 +92,7 @@ function CafeHome({ actor, query, entries, design }: ModuleViewProps & { entries
   const fallback = !has("catalog") && !has("booking") && !has("orders") && !has("cart");
   return <div className={styles.cafeHome} data-home-layout={design.home_layout}>
     {title && (customer ? <h1 className={styles.workTitle}>{title}</h1> :
-      <header className={cover.desk} data-office={admin ? "house" : "shift"}>
+      <header className={cover.desk} data-office={admin ? "house" : "shift"} data-visual-intro="">
         <h1>{title}</h1>
       </header>)}
     {design.home_description && <p>{design.home_description}</p>}
@@ -138,12 +139,12 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
     ? "Посмотрите меню или выберите свободное время для столика."
     : featured === "catalog" && customer && beauty ? "Посмотрите услуги и выберите подходящую." : null);
 
-  const intro = customer ? <header className={styles.hero}>
+  const intro = customer ? <header className={styles.hero} data-visual-intro="">
       <div>
         <h1>{homeTitle}</h1>
         {description && <p>{description}</p>}
         {primary && <div className={styles.heroActions}>
-          <a className={styles.primary} href={sectionHref(primary.id)}>
+          <a className={styles.primary} href={sectionHref(primary.id)} data-visual-primary="">
             {primaryLabel}<ArrowRight aria-hidden="true" size={16} />
           </a>
           {booking && <a className={styles.secondary} href={sectionHref("booking")}>
@@ -152,10 +153,10 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
         </div>}
       </div>
       {cafe && featured === "catalog" && <span className={styles.heroCoffee} aria-hidden="true" />}
-    </header> : <header className={styles.workIntro}>
+    </header> : <header className={styles.workIntro} data-visual-intro="">
       <h1 className={styles.workTitle}>{homeTitle}</h1>
       {description && <p>{description}</p>}
-      {design.primary && primary && <a className={styles.primary} href={sectionHref(primary.id)}>
+      {design.primary && primary && <a className={styles.primary} href={sectionHref(primary.id)} data-visual-primary="">
         {primaryLabel}
       </a>}
     </header>;
@@ -229,7 +230,8 @@ export default async function ModuleAppPage({ searchParams }: Props) {
     ? section === "home" ? landing : section === "team" ? undefined : section
     : undefined;
   const appearance = resolveAppearance(config.brand_colors, Boolean(sheet));
-  return <div className={styles.main} data-sheet={sheet} data-salon={salon}
+  return <div className={`${styles.main} ${visual.surface}`} data-sheet={sheet} data-salon={salon}
+    data-visual-style={design.visual_style ?? undefined}
     data-custom-colors={appearance.customColors} data-custom-font={appearance.customFont}
     data-module-palette={appearance.paletteId} data-module-typography={appearance.typographyId}
     style={appearance.style} data-role={actor.role} data-cafe={cafe}>
@@ -244,11 +246,14 @@ export default async function ModuleAppPage({ searchParams }: Props) {
           </MemberProfile>}
       </header>
       <AppNavigation entries={tabs} active={section === landing ? "home" : section} />
-      <main className={styles.content} id="module-content" data-screen-layout={screen?.layout ?? undefined}>
+      <main className={styles.content} id="module-content" data-visual-content=""
+        data-visual-work-section={salon && actor.role === "staff" && section === "booking" &&
+          !screen?.title && !screen?.description ? "" : undefined}
+        data-screen-layout={screen?.layout ?? undefined}>
         {query.admission === "closed" && <p role="status">Приём новых заказов и записей временно закрыт. Уже оформленные остаются в приложении.</p>}
         {query.admission === "unavailable" && <p role="status">Сейчас не удалось подтвердить оформление. Попробуйте ещё раз. Данные не изменились.</p>}
         {actor.role === "customer" && <IncomingInvite/>}
-        {salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading}>
+        {salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading} data-visual-intro="">
           <h1>{screen?.title || (sheet === "catalog" ? "Услуги" : "Запись")}</h1>
           {screen?.description && <p>{screen.description}</p>}
         </div> : sheet && <ModuleSheet id={sheet}
@@ -258,7 +263,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
         {cafe && actor.role === "customer" && <CafePlace edit={false} />}
         {cafe && actor.role === "admin" && !taskHome && section === "home" && <CafePlace edit status={query.place} />}
         {section === "home" && salonOverview ? <div className={styles.homeLayout}>
-          <div className={styles.serviceHeading}><h1>Сегодня</h1></div>
+          <div className={styles.serviceHeading} data-visual-intro=""><h1>Сегодня</h1></div>
           <ModuleViews actor={actor} section="booking" query={{ compact: "home" }} />
           {entries.some(item => item.id === "analytics") && <ModuleViews actor={actor} section="analytics" query={{compact:"home"}} />}
         </div> : section === "home" && taskHome ? <CafeHome actor={actor} query={query} entries={entries} design={design} />
