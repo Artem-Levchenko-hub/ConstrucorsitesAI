@@ -168,7 +168,7 @@
   box-shadow: var(--visual-heading-shadow, none);
   overflow-wrap: anywhere;
 }
-.surface[data-role][data-visual-style] [data-visual-content]
+.surface[data-role][data-visual-style]:where(:not([data-visual-direction])) [data-visual-content]
   :is([data-visual-intro], [data-visual-content] > header, [data-visual-work-section] > section[aria-labelledby="booking-title"] > header)
   :is(h1, h2, h4) {
   max-inline-size: 20ch;
@@ -203,7 +203,7 @@
 .surface[data-visual-style] [data-visual-intro] > [data-visual-primary] {
   margin-block-start: 12px;
 }
-.surface[data-role][data-visual-style="poster"]:where(:not([data-visual-colors])) [data-visual-content] [data-visual-intro] [data-visual-primary]:not(.actionControl) {
+.surface[data-role][data-visual-style="poster"]:where(:not([data-visual-accent])) [data-visual-content] [data-visual-intro] [data-visual-primary]:not(.actionControl) {
   background: var(--visual-paper);
   color: var(--visual-ink);
 }
@@ -255,7 +255,7 @@
   :is([data-visual-intro], [data-visual-content] > header, [data-visual-work-section], section[aria-labelledby] > header) :is(h1, h2, h4),
 .surface[data-role][data-visual-direction] [data-visual-content] > :is(h1, section[aria-labelledby] > h2) {
   font-family: var(--module-heading, var(--preview-heading-font, inherit));
-  font-size: clamp(20px, var(--direction-fluid-title, 8cqi), var(--direction-title, 2rem));
+  font-size: var(--section-title-size, clamp(20px, var(--direction-fluid-title, 8cqi), var(--direction-title, 2rem)));
   font-weight: var(--direction-weight, 720);
   font-synthesis: none;
   line-height: 1.08;
@@ -265,8 +265,8 @@
   overflow-wrap: anywhere;
 }
 /* Leave room for long section names next to their icon on a phone. */
-.surface[data-role][data-visual-direction] [data-visual-content]:not([data-visual-content="home"]) > header :is(h1, h4) {
-  font-size: clamp(18px, min(7.5cqi, var(--direction-fluid-title, 8cqi)), var(--direction-title, 2rem));
+.surface[data-visual-direction] [data-visual-content]:not([data-visual-content="home"]) > header {
+  --section-title-size: clamp(18px, min(7.5cqi, var(--direction-fluid-title, 8cqi)), var(--direction-title, 2rem));
 }
 .surface[data-visual-direction] [data-visual-content] :where(h3, h5) {
   font-family: var(--module-heading, var(--preview-heading-font, inherit));
@@ -330,13 +330,13 @@
   color: var(--direction-on-surface);
   border-color: var(--line);
 }
-.surface[data-role][data-visual-colors] [data-visual-content]
+.surface[data-role][data-visual-accent] [data-visual-content]
   :is([data-visual-primary]:not(.actionControl), .cards > li[data-tone="accent"]) {
   background: var(--direction-accent);
   color: var(--direction-on-accent);
   border: var(--direction-stroke, 1px) solid var(--line);
 }
-.surface[data-role][data-visual-colors] [data-visual-content]
+.surface[data-role][data-visual-accent] [data-visual-content]
   [data-visual-primary]:not(.actionControl, :disabled, [aria-disabled="true"]):hover {
   filter: none;
   text-decoration: underline;

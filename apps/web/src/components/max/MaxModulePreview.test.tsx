@@ -382,7 +382,10 @@ it("opens all installed customer modules with their own layout and keeps an acce
       const screen = customer.querySelector<HTMLElement>("[data-visual-direction]")!;
       expect(screen.querySelector("[data-visual-content]")?.getAttribute("data-visual-content")).toBe(id);
       expect(screen.querySelector("[data-visual-slot]")?.textContent).toBe("Блок " + id);
-      expect(screen.style.getPropertyValue("--paper")).toBe("#e1ecfd");
+      expect(screen.closest<HTMLElement>("[data-preset]")?.style.getPropertyValue("--preview-paper")).toBe("#e1ecfd");
+      expect(screen.style.getPropertyValue("--preview-paper")).toBe("");
+      expect(screen.style.colorScheme).toBe("");
+      expect(screen.style.getPropertyValue("--wash")).toBe("");
       expect(screen.style.getPropertyValue("--direction-accent")).toBe("#fcff32");
       await press(customer, "Главная");
     }
@@ -391,13 +394,17 @@ it("opens all installed customer modules with their own layout and keeps an acce
 
 it("keeps an AI restyle on the cafe menu and exposes the configured team screen only for the admin", async () => {
   const result = keepCafeMenuLanding("cafe", { roles: {} }, { roles: {
-    customer: { primary: "catalog", direction: { heading_font: "mono" } },
+    customer: { primary: "catalog", direction: { heading_font: "mono", accent: "#fcff32" } },
     admin: { screens: { team: { direction: { stroke: 4 } } } },
   } });
   expect(result.roles.customer?.primary).toBeNull();
   const plan = compileComposition({ preset: "cafe", modules: ["catalog"], integrations: [] });
   await preview(<MaxModulePreview preset="cafe" composition={plan} design={result} />, async ({ customer, admin, staff }) => {
     expect(customer.querySelector("[data-visual-content=catalog]")).toBeTruthy();
+    const menu = customer.querySelector<HTMLElement>("[data-visual-accent]")!;
+    expect(menu.style.getPropertyValue("--direction-on-accent")).toBe("#000000");
+    expect(menu.hasAttribute("data-visual-colors")).toBe(false);
+    expect(menu.style.backgroundColor).toBe("");
     expect(customer.textContent).not.toContain("Команда и доступы");
     expect(staff.textContent).not.toContain("Команда и доступы");
     await press(admin, "Команда и доступы");

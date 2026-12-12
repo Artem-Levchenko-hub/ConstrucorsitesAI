@@ -1428,7 +1428,7 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   color: var(--preview-ink);
   border-color: var(--preview-line);
 }
-.miniApp[data-visual-colors][data-role] :is(.appBody, .basketBar) button.previewPrimary {
+.miniApp[data-visual-accent][data-role] :is(.appBody, .basketBar) button.previewPrimary {
   background: var(--direction-accent);
   color: var(--direction-on-accent);
   border: var(--direction-stroke, 1px) solid var(--preview-line);

@@ -33,9 +33,11 @@ INTERFACE_FILES = frozenset((DESIGN_PATH, *RENDERER_FILES, *_VISUAL_FILES, _FORM
 # The automatic update only replaces known stock presentation files.
 _COMPATIBLE_SOURCES = {
     _APP_STYLE: (
+        "ef800d79546996cf6f09aae359c1a6ca8f16016200d5803b1bab1770b0669df3",
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
     ),
     "src/app/page.tsx": (
+        "20e94389312493b924c6375f82b775a3776753609aaeb27bc2c625d5248f4584",
         "72c7b5ea729c50a78655d178f228d634f0a1b4ad91e1da4ae236f8c3035ff55f",
         "e85993b12bfac040f1da3089218458d364a680835ded224928c7213b347bcf7d",
         "216d100d612adac8c29dc7cc5d23613b1637339fa9fde5584b21c9cbf7297306",
@@ -52,11 +54,13 @@ _COMPATIBLE_SOURCES = {
         "59c0b4f48336082e9e4b6ab8df77a0926424db9bf84775fbe3b9290d95361f4b",
     ),
     "src/lib/modular/interface-visual.tsx": (
+        "da25de40f97c4dca5487f105946fb4287c9887444c344099a7e798f0e24bd01f",
         "64c2c61e9e22e947d73668b50576f7a4bc6b82ccc9705655e9e2ece052d9c769",
         "6d06826f67415b35a2a76c26a05e3f127fea02f1d11ef5b8f3ce3f39b9b47b7f",
         "b0fd59f400032d79e146e1aba6553c39ba1004d2486a347e555cd5a684bd1c5c",
     ),
     "src/lib/modular/interface-visual.module.css": (
+        "f28b29871b7561043a010e89c48ab2de62b9e2e5fa595a1a27b000b6a7bc5e0a",
         "7032a2b5a6f7c3d1f8a392d841dda9d97f70d6ad4b04d062e2dab1268f9f071b",
         "9940bb73a112a45e3b3f57b76516a55df54d0864a9dbd17ee26a633017818521",
         "84ea5bf64d95693d4850dd61c02fdfdbef6d54e06350448daa8ab592ae46ac15",

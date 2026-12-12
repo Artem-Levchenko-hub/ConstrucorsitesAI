@@ -142,6 +142,7 @@ type DirectionAttributes = {
   style?: CSSProperties;
   "data-visual-direction"?: "";
   "data-visual-colors"?: "";
+  "data-visual-accent"?: "";
   "data-visual-columns"?: 1 | 2;
   "data-visual-enter"?: NonNullable<VisualDirection["enter"]>;
   "data-visual-press"?: NonNullable<VisualDirection["press"]>;
@@ -157,12 +158,14 @@ export function directionProps(
   const ink = color(get("ink"));
   const surface = color(get("surface"));
   const accent = color(get("accent"));
-  const palette = (paper || ink || surface || accent) ? paletteTokens({
+  // An accent alone must not replace the ambient palette (including system dark mode).
+  const palette = (paper || ink || surface) ? paletteTokens({
     paper: paper ?? color(tokens?.["--wash"] ?? tokens?.["--preview-background"] ?? tokens?.["--preview-surface"]),
     ink: ink ?? color(tokens?.["--ink"] ?? tokens?.["--preview-ink"]),
     surface: surface ?? color(tokens?.["--module-surface"] ?? tokens?.["--preview-surface"]),
     accent: accent ?? color(tokens?.["--module-accent"] ?? tokens?.["--preview-accent"]),
   }) : undefined;
+  const action = palette?.accent ?? accent;
   const outline = color(get("outline")) ?? palette?.line;
   const body = get("font");
   const font = body ? fontFamilies[body] : undefined;
@@ -186,8 +189,6 @@ export function directionProps(
       "--direction-surface": palette.surface,
       "--direction-on-surface": palette.onSurface,
       "--direction-muted-surface": palette.mutedSurface,
-      "--direction-accent": palette.accent,
-      "--direction-on-accent": palette.onAccent,
       "--direction-surface-control": palette.surfaceControl,
       "--direction-on-surface-control": palette.onSurfaceControl,
       "--direction-selection": palette.selection,
@@ -203,7 +204,10 @@ export function directionProps(
       "--preview-accent": palette.control, "--preview-on-accent": palette.onControl,
       "--preview-banner": palette.surface, "--preview-on-banner": palette.onSurface,
       "--preview-tonal": palette.selection, "--preview-on-tonal": palette.onSelection,
-      "--sheet-art-background": palette.accent, "--sheet-art-color": palette.onAccent,
+    }),
+    ...(action && {
+      "--direction-accent": action, "--direction-on-accent": palette?.onAccent ?? readableInk(action),
+      "--sheet-art-background": "var(--direction-accent)", "--sheet-art-color": "var(--direction-on-accent)",
     }),
     ...(outline && { "--line": outline, "--form-line": outline, "--composer-line": outline, "--preview-line": outline }),
     ...(font && { fontFamily: font, "--module-body": font, "--preview-body-font": font }),
@@ -226,6 +230,7 @@ export function directionProps(
     "--direction-duration": typeof duration === "number" && Number.isFinite(duration) ? `${duration}ms` : undefined,
   } as CSSProperties;
   return { style, "data-visual-direction": "", "data-visual-colors": palette ? "" : undefined,
+    "data-visual-accent": action ? "" : undefined,
     "data-visual-columns": get("columns"), "data-visual-enter": get("enter"), "data-visual-press": get("press") };
 }
 

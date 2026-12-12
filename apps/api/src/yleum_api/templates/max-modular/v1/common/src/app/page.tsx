@@ -83,7 +83,9 @@ function cafeNavigation(entries: Destination[], role: ModuleViewProps["actor"]["
   });
 }
 
-function CafeHome({ actor, query, entries, design }: ModuleViewProps & { entries: Destination[]; design: RoleDesign }) {
+function CafeHome({ actor, query, entries, design, components }: ModuleViewProps & {
+  entries: Destination[]; design: RoleDesign; components?: RoleDesign["components"];
+}) {
   const has = (id: Section) => entries.some(entry => entry.id === id);
   const customer = actor.role === "customer";
   const admin = actor.role === "admin";
@@ -98,6 +100,7 @@ function CafeHome({ actor, query, entries, design }: ModuleViewProps & { entries
         <h1>{title}</h1>
       </header>)}
     {design.home_description && <p>{design.home_description}</p>}
+    <VisualComponents items={components} slot="body" />
     <CafeTasks actor={actor} query={query} />
     {admin && <CafePlace edit status={query.place} />}
     {booking}
@@ -279,7 +282,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
         </div> : sheet && <ModuleSheet id={sheet}
           title={screen?.title} description={screen?.description}
           label={cafe && sheet === "catalog" ? "Меню" : cafe && sheet === "booking" ? "Бронь столика" : entry?.label} />}
-        {(sheet || section === "catalog" || (taskHome && section === "home")) &&
+        {(sheet || section === "catalog") &&
           <VisualComponents items={components} slot="body" />}
         {screen?.artwork && <Artwork art={screen.artwork} />}
         {cafe && actor.role === "customer" && <CafePlace edit={false} />}
@@ -289,7 +292,8 @@ export default async function ModuleAppPage({ searchParams }: Props) {
           <VisualComponents items={components} slot="body" />
           <ModuleViews actor={actor} section="booking" query={{ compact: "home" }} />
           {entries.some(item => item.id === "analytics") && <ModuleViews actor={actor} section="analytics" query={{compact:"home"}} />}
-        </div> : section === "home" && taskHome ? <CafeHome actor={actor} query={query} entries={entries} design={design} />
+        </div> : section === "home" && taskHome ? <CafeHome actor={actor} query={query} entries={entries}
+            design={design} components={sheet ? undefined : components} />
           : section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} preset={installed.composition.preset} design={design} />
           : section === "catalog" ? <ModuleViews actor={actor} query={query} section={section} catalogPage={sheet ? {} : screen ?? {}} />
           : <>

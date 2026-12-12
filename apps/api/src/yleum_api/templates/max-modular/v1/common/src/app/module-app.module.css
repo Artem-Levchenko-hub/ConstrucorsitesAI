@@ -739,7 +739,7 @@
   border-color: var(--line);
 }
 .main[data-visual-colors] .content .lineWarning { color: var(--module-error); }
-.main[data-visual-colors] .content .section :is(.primary, .form button:not(.secondary, .secondaryAction, [type="button"], [type="reset"])) {
+.main[data-visual-accent] .content .section :is(.primary, .form button:not(.secondary, .secondaryAction, [type="button"], [type="reset"])) {
   background: var(--direction-accent);
   color: var(--direction-on-accent);
   border: var(--direction-stroke, 1px) solid var(--line);
