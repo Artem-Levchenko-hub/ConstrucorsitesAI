@@ -95,9 +95,11 @@ from yleum_api.services.max_module_appearance import (
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
 from yleum_api.services.max_module_interface import (
     INTERFACE_FILES,
+    MODULE_PRESENTATION,
     apply_design_patch,
     available_sections,
     design_json_text,
+    has_custom_module_styles,
     has_design_renderer,
     introduces_form_steps,
     parse_design_ideas,
@@ -144,13 +146,32 @@ _VISUAL_DESIGN_INSTRUCTIONS = (
     'Учитывай замысел владельца, даже если он необычный. Если дано мало деталей, '
     'сам выбери образ, ритм, асимметрию, акценты и характер графики. Не повторяй '
     'демонстрационные рисунки из инструкции. Для точечной правки меняй только запрошенное. '
-    'В качестве основы можно выбрать visual_style для нужной роли. '
-    'editorial — крупная типографика, светлая или нейтральная основа, выразительные отступы; '
-    'gallery — спокойная подача с ведущей графикой и чёткой сеткой; '
-    'poster — контрастный цветовой акцент и крупный заголовок. null возвращает исходный стиль. '
-    'Согласуй заголовок, основное действие и графику с видом бизнеса. Сначала выдели '
-    'самое важное действие, затем второстепенные. Пользуйся палитрой и шрифтами проекта. '
-    'Оформление само по себе не требует менять порядок, названия и содержание блоков. '
+    'Если просят стиль или редизайн, в каждом варианте создай авторскую систему '
+    'в roles.<роль>.direction. Вырази характер через сочетание шрифта, масштаба, '
+    'цвета, геометрии, теней, свободного пространства и поведения при нажатии. '
+    'Она действует и внутри модулей. Для отдельного экрана задай только отличия '
+    'в screens.<раздел>.direction. Не перечисляй идентичные настройки для всех разделов. '
+    'Все поля direction необязательны, пропуск сохраняет значение, null сбрасывает. '
+    'Цвета #RRGGBB: paper (фон), ink (текст), surface (панели), accent (действие), '
+    'outline (рамка), shadow_color. Подбери читаемый контраст. font и heading_font '
+    'принимают sans, serif, mono, condensed, rounded или display. Для заголовков '
+    'heading_size 22..60 px, heading_weight 400..1000, tracking -5..10 в сотых em, '
+    'uppercase true/false, align left/center/right. Размеры в px: stroke 0..5, '
+    'radius 0..40, button_radius 0..48, gap 6..28, padding 8..28, shadow_x и shadow_y '
+    '-8..8, shadow_blur 0..32. columns 1 или 2 для карточек. Появление enter '
+    'rise/slide/fade/none, отклик press push/lift/tilt/none, duration_ms 100..900. '
+    'В direction все числа целые. Старое поле visual_style (editorial/gallery/poster) '
+    'можно сбросить через null при смене стиля. Не подставляй туда названия стилей. '
+    'Создавай свои визуальные блоки в components роли (на главной) или '
+    'screens.<раздел>.components. До 6 блоков, каждый содержит title и slot '
+    '(top перед заголовком, body после вступления, bottom после содержимого). '
+    'Дополнительно можно указать eyebrow (короткая надпись), caption (описание), '
+    'background и ink в #RRGGBB, align left/center/right, span 1 (полстроки) или 2 '
+    '(вся строка), целые radius 0..40, tilt -5..5 градусов, artwork с рисунком '
+    'и art_position top/left/right/bottom. Блоки декоративные, без имитации кнопок. '
+    'Располагай их по смыслу, не отодвигай основное действие вниз. '
+    'Для изменения стиля сохрани исходные тексты, переходы, порядок и действия, '
+    'если пользователь не попросил их изменить. Не добавляй лишние тексты. '
     'Когда просят поменять композицию, можно использовать home_blocks: порядок блоков '
     '"intro", "artwork", "cards", "sections". home_cards: до четырёх ссылок-карточек '
     '{"section":"forms","title":"Оформить доставку","description":"Короткая анкета",'
@@ -501,6 +522,7 @@ class _InterfaceSource(NamedTuple):
     requires_update: bool
     supports_visuals: bool
     supports_steps: bool
+    custom_styles: bool
 
 
 @lru_cache(maxsize=64)
@@ -515,7 +537,9 @@ def _interface_source(project_id: UUID, commit_sha: str) -> _InterfaceSource:
     requires_update = not has_design_renderer(files)
     visuals = not requires_update and visual_renderer_overlay(files) is not None
     steps = visuals and visual_renderer_overlay(files, with_form_steps=True) is not None
-    return _InterfaceSource(design, requires_update, visuals, steps)
+    return _InterfaceSource(
+        design, requires_update, visuals, steps, has_custom_module_styles(files),
+    )
 
 
 async def _interface_state(
@@ -532,6 +556,7 @@ async def _interface_state(
         editable=not source.requires_update and workspace.state in {"ready", "stopped"},
         requires_module_update=source.requires_update,
         supports_visual_design=source.supports_visuals,
+        custom_module_styles=source.custom_styles,
         supports_form_steps=source.supports_steps and "forms" in composition.modules,
     )
 
@@ -582,6 +607,10 @@ async def suggest_module_interface(
         "app_name": project.name,
         "preset": composition.preset,
         "sections": {role: sorted(values) for role, values in allowed.items()},
+        "modules": {
+            key: purpose for key, purpose in MODULE_PRESENTATION.items()
+            if key in composition.modules or key == "team"
+        },
         "current": state.design.model_dump(mode="json", exclude_defaults=True),
     }
 
@@ -635,7 +664,13 @@ async def suggest_module_interface(
         "Состав модулей, данные, поля, условия, цены, действия и права ролей уже заданы. "
         "Сохрани их. Пиши заголовки и кнопки до 60 символов, описания до 160. Используй только "
         "разделы выбранной роли. Если роль не названа, меняй customer. "
-        "Меняй компоновку или навигацию ровно там, где это помогает задаче клиента. "
+        "Ориентируйся на назначение установленных модулей из modules и доступы из sections. "
+        "В кафе главной может быть само меню, в бьюти сразу список услуг. "
+        "Не добавляй промежуточную обложку без просьбы. В каталоге дай место фото и цене, "
+        "при записи выдели выбранное время, в расчёте и оплате оставь на виду итог. "
+        "Для анкет, заявок и рабочих списков используй компактную типографику, "
+        "понятные статусы и хорошо заметное действие. "
+        "Сохрани основной переход, если не просят его изменить. "
     )
     if state.supports_visual_design:
         instructions += _VISUAL_DESIGN_INSTRUCTIONS

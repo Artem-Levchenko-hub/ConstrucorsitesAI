@@ -16,9 +16,11 @@ export function keepCafeMenuLanding(
   if (!cafeTaskHome(preset, before) || next?.primary !== "catalog" || next.primary_label || next.primary_art ||
     next.home_title || next.home_description || next.home_layout === "compact") return proposal;
   const changedStyle = next.visual_style && next.visual_style !== before?.visual_style;
-  const art = next.screens?.catalog?.artwork;
-  const changedArt = art && JSON.stringify(art) !== JSON.stringify(before?.screens?.catalog?.artwork);
-  if (!changedStyle && !changedArt) return proposal;
+  const menuPresentation = (role?: InterfaceRoleDesign) => {
+    const screen = role?.screens?.catalog;
+    return JSON.stringify([role?.direction, role?.components, screen?.direction, screen?.components, screen?.artwork]);
+  };
+  if (!changedStyle && menuPresentation(next) === menuPresentation(before)) return proposal;
   const menu = { ...next, primary: null };
   return cafeTaskHome(preset, menu) ? { roles: { ...proposal.roles, customer: menu } } : proposal;
 }

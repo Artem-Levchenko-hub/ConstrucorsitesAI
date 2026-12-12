@@ -406,7 +406,64 @@ class InterfaceFormStep(StrictInput):
     fields: Annotated[int, Field(strict=True, ge=1, le=16)]
 
 
-class ModuleScreenDesign(StrictInput):
+DirectionFont = Literal["sans", "serif", "mono", "condensed", "rounded", "display"]
+TextAlignment = Literal["left", "center", "right"]
+CornerRadius = Annotated[int, Field(strict=True, ge=0, le=40)]
+ShadowOffset = Annotated[int, Field(strict=True, ge=-8, le=8)]
+ColumnCount = Annotated[int, Field(strict=True, ge=1, le=2)]
+
+
+class VisualDirection(StrictInput):
+    """Only presentation values. A section inherits omitted values from its role."""
+
+    paper: Color | None = None
+    ink: Color | None = None
+    surface: Color | None = None
+    accent: Color | None = None
+    outline: Color | None = None
+    shadow_color: Color | None = None
+    font: DirectionFont | None = None
+    heading_font: DirectionFont | None = None
+    heading_size: Annotated[int, Field(strict=True, ge=22, le=60)] | None = None
+    heading_weight: Annotated[int, Field(strict=True, ge=400, le=1000)] | None = None
+    tracking: Annotated[int, Field(strict=True, ge=-5, le=10)] | None = None
+    uppercase: Annotated[bool, Field(strict=True)] | None = None
+    align: TextAlignment | None = None
+    stroke: Annotated[int, Field(strict=True, ge=0, le=5)] | None = None
+    radius: CornerRadius | None = None
+    button_radius: Annotated[int, Field(strict=True, ge=0, le=48)] | None = None
+    gap: Annotated[int, Field(strict=True, ge=6, le=28)] | None = None
+    padding: Annotated[int, Field(strict=True, ge=8, le=28)] | None = None
+    shadow_x: ShadowOffset | None = None
+    shadow_y: ShadowOffset | None = None
+    shadow_blur: Annotated[int, Field(strict=True, ge=0, le=32)] | None = None
+    columns: ColumnCount | None = None
+    enter: Literal["rise", "slide", "fade", "none"] | None = None
+    press: Literal["push", "lift", "tilt", "none"] | None = None
+    duration_ms: Annotated[int, Field(strict=True, ge=100, le=900)] | None = None
+
+
+class VisualComponent(StrictInput):
+    slot: Literal["top", "body", "bottom"]
+    title: InterfaceTitle
+    eyebrow: InterfaceTitle | None = None
+    caption: InterfaceText | None = None
+    artwork: InterfaceArtwork | None = None
+    art_position: Literal["top", "left", "right", "bottom"] = "top"
+    background: Color | None = None
+    ink: Color | None = None
+    align: TextAlignment | None = None
+    span: ColumnCount = 2
+    radius: CornerRadius | None = None
+    tilt: Annotated[int, Field(strict=True, ge=-5, le=5)] | None = None
+
+
+class InterfacePresentation(StrictInput):
+    direction: VisualDirection | None = None
+    components: list[VisualComponent] | None = Field(default=None, min_length=1, max_length=6)
+
+
+class ModuleScreenDesign(InterfacePresentation):
     title: InterfaceTitle | None = None
     description: InterfaceText | None = None
     layout: Literal["list", "cards"] | None = None
@@ -414,7 +471,7 @@ class ModuleScreenDesign(StrictInput):
     form_steps: list[InterfaceFormStep] | None = Field(default=None, min_length=1, max_length=8)
 
 
-class ModuleRoleDesign(StrictInput):
+class ModuleRoleDesign(InterfacePresentation):
     navigation: list[InterfaceSection] = Field(
         default_factory=list, max_length=len(get_args(ModuleId)) + 1,
     )
@@ -464,6 +521,7 @@ class ModuleInterfaceState(StrictInput):
     editable: bool
     requires_module_update: bool = False
     supports_visual_design: bool = False
+    custom_module_styles: bool = False
     supports_form_steps: bool = False
     prepared_design: ModuleInterfaceDesign | None = None
     prepared_snapshot_id: UUID | None = None

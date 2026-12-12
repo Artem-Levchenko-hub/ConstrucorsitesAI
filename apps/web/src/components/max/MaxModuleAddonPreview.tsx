@@ -124,7 +124,8 @@ export function AddonPreview({ id, role, demo: d, has, navigate, formSteps }: {
   const amount = units * d.rate;
   const formAction = "Сохранить ответы" + (has("calculator") ? ` · ${amount} ₽` : "");
   const link = (target: ModuleId, label: string) => has(target) &&
-    <button type="button" onClick={() => navigate(target)}>{label}</button>;
+    <button type="button" data-visual-primary={id === "calculator" && target === "forms" ? "" : undefined}
+      onClick={() => navigate(target)}>{label}</button>;
   function advance(entry: Response, status: Response["status"]) {
     d.setEntries(rows => rows.map(row => row.id === entry.id && row.status === entry.status ? { ...row, status } : row));
   }
@@ -161,7 +162,7 @@ export function AddonPreview({ id, role, demo: d, has, navigate, formSteps }: {
             <button type="button" disabled={units <= 1} onClick={() => setUnits(units - 1)}>Меньше</button>
             <button type="button" onClick={() => setUnits(units + 1)}>Больше</button>
           </div>
-          <strong aria-live="polite">Итого {amount} ₽</strong>{link("forms", "К анкете")}
+          <strong data-visual-total="" aria-live="polite">Итого {amount} ₽</strong>{link("forms", "К анкете")}
         </>;
       case "requests":
         return <>{!requests.length && <p>Заявка начинается с заполненной анкеты.</p>}
@@ -169,8 +170,8 @@ export function AddonPreview({ id, role, demo: d, has, navigate, formSteps }: {
           {requests.map(row => <article key={row.id}>
             <strong>№{row.id} · {row.status}</strong><p>{row.answer}</p>
             {row.total !== undefined && <p>{row.total} ₽</p>}
-            {customer && row.status === "Черновик" && <button type="button" onClick={() => advance(row, "Новая")}>Отправить заявку</button>}
-            {!customer && row.status === "Новая" && <button type="button" onClick={() => advance(row, "В работе")}>Взять в работу</button>}
+            {customer && row.status === "Черновик" && <button data-visual-primary="" type="button" onClick={() => advance(row, "Новая")}>Отправить заявку</button>}
+            {!customer && row.status === "Новая" && <button data-visual-primary="" type="button" onClick={() => advance(row, "В работе")}>Взять в работу</button>}
             {(row.status === "Новая" || (!customer && row.status === "В работе")) &&
               <Confirm key={row.status} label={customer ? "Отозвать заявку" : "Отменить"}
                 confirm={customer ? "Да, отозвать" : "Да, отменить"} onConfirm={() => advance(row, "Отменена")} />}

@@ -37,7 +37,28 @@ const actionArt = z.object({
 const formStep = z.object({
   title: requiredTitle, description, fields: z.number().int().min(1).max(16),
 }).strict();
+const integer = (min: number, max: number) => z.number().int().min(min).max(max).nullish();
+const font = z.enum(["sans", "serif", "mono", "condensed", "rounded", "display"]).nullish();
+const align = z.enum(["left", "center", "right"]).nullish();
+const columns = z.union([z.literal(1), z.literal(2)]);
+const direction = z.object({
+  paper: hex.nullish(), ink: hex.nullish(), surface: hex.nullish(), accent: hex.nullish(),
+  outline: hex.nullish(), shadow_color: hex.nullish(), font, heading_font: font,
+  heading_size: integer(22, 60), heading_weight: integer(400, 1000), tracking: integer(-5, 10),
+  uppercase: z.boolean().nullish(), align, stroke: integer(0, 5), radius: integer(0, 40),
+  button_radius: integer(0, 48), gap: integer(6, 28), padding: integer(8, 28),
+  shadow_x: integer(-8, 8), shadow_y: integer(-8, 8), shadow_blur: integer(0, 32),
+  columns: columns.nullish(), enter: z.enum(["rise", "slide", "fade", "none"]).nullish(),
+  press: z.enum(["push", "lift", "tilt", "none"]).nullish(), duration_ms: integer(100, 900),
+}).strict().nullish();
+const components = z.array(z.object({
+  slot: z.enum(["top", "body", "bottom"]), title: requiredTitle, eyebrow: title, caption: description,
+  artwork, art_position: z.enum(["top", "left", "right", "bottom"]).optional(),
+  background: hex.nullish(), ink: hex.nullish(), align, span: columns.optional(),
+  radius: integer(0, 40), tilt: integer(-5, 5),
+}).strict()).min(1).max(6).nullish();
 const screen = z.object({
+  direction, components,
   title,
   description,
   layout: z.enum(["list", "cards"]).nullable().optional(),
@@ -45,6 +66,7 @@ const screen = z.object({
   form_steps: z.array(formStep).min(1).max(8).nullish(),
 }).strict();
 const role = z.object({
+  direction, components,
   navigation: z.array(section).max(sections.length).default([]),
   home_title: title,
   home_description: description,

@@ -179,8 +179,9 @@ function InteractiveComparison({ project, current, draft, role, choice }: {
 }
 
 function isVisualDesign(design?: InterfaceRoleDesign) {
-  return Boolean(design?.visual_style || hasVisualHome(design) || Object.values(design?.screens ?? {})
-    .some(screen => screen?.artwork || screen?.form_steps));
+  return Boolean(design?.direction || design?.components || design?.visual_style || hasVisualHome(design) ||
+    Object.values(design?.screens ?? {}).some(screen =>
+      screen?.direction || screen?.components || screen?.artwork || screen?.form_steps));
 }
 
 function InterfaceForm({ project, current, refreshDesign, refreshingDesign }: {
@@ -286,6 +287,9 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign }: {
         обновите установленные модули
       </Link>.
     </p>}
+    {canEdit && current.supports_visual_design && current.custom_module_styles && <p role="status">
+      В проекте свои стили. Мы сохраним их. Сетка и тени карточек могут отличаться от превью.
+    </p>}
     {canEdit ? <div className={styles.projectForm}>
       <DesignPrompt label={supportsIdeas ? "Пожелания к дизайну" : "Что изменить"} value={brief} onChange={value => {
           setBrief(value);
@@ -372,7 +376,7 @@ export function MaxModuleInterfaceEditor({ project }: { project: ModuleProject }
       <Sparkles aria-hidden="true" />ИИ-фронтенд
     </h2>
     <p>{current.data?.supports_visual_design
-      ? "Опишите правку или попросите две идеи для вашего бизнеса. Разделы и действия приложения сохранятся."
+      ? "Назовите стиль для всего приложения или опишите один экран. Например, «Хочу брутализм». Можно сравнить две идеи до применения."
       : "Опишите, как расположить разделы, блоки и основные действия."}</p>
     {current.data ? <InterfaceForm key={current.data.snapshot_id} project={project} current={current.data}
       refreshDesign={current.refetch} refreshingDesign={current.isFetching} />

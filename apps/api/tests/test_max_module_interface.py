@@ -91,6 +91,86 @@ HAT = {
 }
 
 
+def test_art_direction_composes_across_all_modules_and_resets_independently():
+    composition = ModuleComposition(
+        preset="retail", modules=list(get_args(ModuleId)), integrations=["max-notifications"],
+    )
+    routes = max_module_interface.available_sections(composition)
+    assert set(max_module_interface.MODULE_PRESENTATION) == set.union(*routes.values())
+    current = design({
+        "customer": {"primary": "calculator", "screens": {"calculator": {
+            "title": "Смета", "form_steps": [{"fields": 2, "title": "Детали"}],
+        }}},
+        "staff": {"primary": "requests"}, "admin": {"primary": "team"},
+    })
+    patch = design({role: {
+        "direction": {"stroke": 3, "radius": 4, "uppercase": True, "press": "push"},
+        "components": [{"slot": "body", "title": "В студии", "span": 1, "tilt": -2}],
+        "screens": {section: {
+            "direction": {"heading_size": 38, "accent": "#ffd925"},
+            "components": [{"slot": "bottom", "title": "От студии", "caption": "Детали"}],
+        } for section in sections},
+    } for role, sections in routes.items()})
+    result = apply_design_patch(current, patch, composition)
+    package = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Студия"), composition,
+    ).files
+    change = design_overlay(package, result, composition)
+    assert set(change) == {DESIGN_PATH}
+    assert read_design(change) == result
+    for role, sections in routes.items():
+        assert result.roles[role].screens.keys() == sections
+        assert result.roles[role].primary == current.roles[role].primary
+    edit = design({"customer": {
+        "direction": {"stroke": None, "radius": 0, "uppercase": False},
+        "components": None,
+        "screens": {"calculator": {"direction": {"heading_size": None}}},
+    }})
+    revised = apply_design_patch(result, edit, composition)
+    customer = revised.roles["customer"]
+    assert customer.direction.model_dump(exclude_none=True) == {
+        "radius": 0, "uppercase": False, "press": "push",
+    }
+    assert customer.components is None
+    screen = customer.screens["calculator"]
+    assert screen.direction.model_dump(exclude_none=True) == {"accent": "#ffd925"}
+    assert screen.form_steps == current.roles["customer"].screens["calculator"].form_steps
+    assert screen.components == result.roles["customer"].screens["calculator"].components
+    assert revised.roles["admin"] == result.roles["admin"]
+    assert revised.roles["staff"] == result.roles["staff"]
+    reset = design({role: {
+        "direction": None, "components": None,
+        "screens": {section: {"direction": None, "components": None} for section in sections},
+    } for role, sections in routes.items()})
+    assert apply_design_patch(revised, reset, composition) == current
+
+
+@pytest.mark.parametrize("invalid", [
+    {"direction": {"paper": "url(logo)"}}, {"direction": {"stroke": -1}},
+    {"direction": {"heading_size": True}}, {"direction": {"css": "display:none"}},
+    {"direction": {"font": "url(custom)"}}, {"direction": {"duration_ms": 9000}},
+    {"components": [{"title": "Оплатить", "slot": "body", "href": "/pay"}]},
+    {"components": [{"title": "Назначить", "slot": "top", "section": "team"}]},
+    {"components": [{"title": "Текст", "slot": "top"}] * 7},
+])
+def test_custom_presentation_rejects_code_actions_and_excessive_layout(invalid):
+    with pytest.raises(ValidationError):
+        design({"customer": invalid})
+    with pytest.raises(ValidationError):
+        design({"staff": {"screens": {"orders": invalid}}})
+
+
+def test_screen_only_direction_requires_a_compatible_renderer_and_a_visible_section():
+    update = design({"customer": {"screens": {"booking": {"direction": {"stroke": 2}}}}})
+    assert max_module_interface.uses_visual_design(update)
+    with pytest.raises(ValueError, match="обновите редактор"):
+        design_overlay(dict.fromkeys(RENDERER_FILES, "custom") | {DESIGN_PATH: "{}"}, update, CAFE)
+    with pytest.raises(ValueError, match="доступные выбранной роли"):
+        apply_design_patch(update, design({"customer": {"screens": {
+            "team": {"components": [{"slot": "top", "title": "Текст"}]},
+        }}}), CAFE)
+
+
 def test_action_art_changes_the_shape_but_not_the_destination():
     current = design({"customer": {"primary": "booking", "primary_label": "Выбрать время"},
                       "staff": {"primary": "orders"}})
@@ -183,6 +263,7 @@ def test_visual_design_updates_only_the_renderer_and_keeps_form_actions(monkeypa
     for path in max_module_interface._VISUAL_FILES:
         legacy.pop(path)
     proposal = design({"customer": {
+        "direction": {"stroke": 3, "font": "mono"},
         "home_blocks": ["artwork", "intro", "cards", "sections"],
         "home_artwork": {
             "background": "#15263b",
@@ -200,6 +281,11 @@ def test_visual_design_updates_only_the_renderer_and_keeps_form_actions(monkeypa
     assert set(update) == {DESIGN_PATH, *old_sources, *max_module_interface._VISUAL_FILES}
     assert read_design(update) == proposal
     assert design_overlay(legacy | update, proposal, composition) == {}
+    custom_theme = legacy | {"src/app/module-app.module.css": "custom stylesheet"}
+    assert not max_module_interface.has_custom_module_styles(package)
+    assert max_module_interface.has_custom_module_styles(custom_theme)
+    changed = design_overlay(custom_theme, proposal, composition)
+    assert "src/app/module-app.module.css" not in changed
     response_path = "src/lib/modular/forms/respond.tsx"
     legacy[response_path] = "custom form response"
     appearance = design({"customer": {"visual_style": "gallery"}})

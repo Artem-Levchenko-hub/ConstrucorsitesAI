@@ -2,7 +2,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import type { ModuleInterfaceDesign } from "@/lib/api/max-module-projects";
-import { compileComposition } from "@/lib/max-composer";
+import { compileComposition, modules } from "@/lib/max-composer";
 import { formPages } from "@/lib/max-module-visual/interface-visual";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
 import { MaxModulePreview } from "./MaxModulePreview";
@@ -322,6 +322,106 @@ it("keeps the proposed theme on the home screen and the form opened from it", as
     expect(form?.querySelector("textarea")).toBeTruthy();
     expect(form?.textContent).toContain("Сохранить ответы");
   });
+});
+
+it("inherits art direction across a calculation and a form without moving actions or leaking content to staff", async () => {
+  const plan = compileComposition({ preset: "retail", modules: ["forms", "calculator", "requests", "documents"], integrations: [] });
+  const design: ModuleInterfaceDesign = { roles: {
+    customer: {
+      primary: "calculator", primary_label: "Рассчитать съёмку",
+      direction: { ink: "#191919", paper: "#ffffff", accent: "#fcff32", stroke: 3, uppercase: true, press: "push" },
+      components: [{ slot: "body", title: "Свет и оптика", tilt: 3 }],
+      screens: {
+        calculator: {
+          direction: { accent: "#191919", stroke: 0, uppercase: false, paper: null },
+          components: [{ slot: "bottom", title: "О расчёте" }],
+        },
+        forms: { components: [{ slot: "top", title: "Перед съёмкой" }] },
+      },
+    },
+    admin: { direction: { paper: "#000000", ink: "#111111" } },
+  } };
+  await preview(<MaxModulePreview preset="retail" composition={plan} design={design} />, async ({ customer, admin, staff }) => {
+    const screen = customer.querySelector<HTMLElement>("[data-visual-direction]")!;
+    expect(screen.style.getPropertyValue("--direction-on-accent")).toBe("#000000");
+    expect(customer.querySelectorAll('[data-visual-slot="body"]')).toHaveLength(1);
+    expect(staff.querySelector("[data-visual-direction]")).toBeNull();
+    expect(admin.querySelector<HTMLElement>("[data-visual-direction]")?.style.getPropertyValue("--ink")).toBe("#ffffff");
+    await press(customer, "Рассчитать съёмку");
+    expect(screen.textContent).not.toContain("Свет и оптика");
+    expect(screen.querySelector('[data-visual-slot="bottom"]')?.textContent).toBe("О расчёте");
+    expect(screen.style.getPropertyValue("--direction-stroke")).toBe("0px");
+    expect(screen.style.getPropertyValue("--direction-case")).toBe("none");
+    expect(screen.style.getPropertyValue("--paper")).toBe("#ffffff");
+    await press(customer, "Больше");
+    expect(screen.textContent).toContain("Итого 1000 ₽");
+    await press(customer, "К анкете");
+    expect(screen.querySelector('[data-visual-slot="top"]')?.textContent).toBe("Перед съёмкой");
+    expect(screen.textContent).not.toContain("О расчёте");
+    expect(screen.style.getPropertyValue("--direction-stroke")).toBe("3px");
+    expect(screen.style.getPropertyValue("--direction-accent")).toBe("#fcff32");
+    expect(screen.textContent).toContain("Сохранить ответы · 1000 ₽");
+    expect(staff.textContent).not.toContain("Перед съёмкой");
+  });
+});
+
+it("opens all installed customer modules with their own layout and keeps an accent-only edit on the existing paper", async () => {
+  const plan = compileComposition({
+    preset: "retail", modules: modules.map(module => module.id), integrations: ["max-notifications"],
+  });
+  const screens = Object.fromEntries(modules.map(({ id }) => [id, {
+    direction: { accent: "#fcff32" }, components: [{ slot: "bottom", title: "Блок " + id }],
+  }]));
+  await preview(<MaxModulePreview preset="retail" composition={plan} layout="draft"
+    theme={{ surface: "#e1ecfd", accent: "#262439", radius: 8, font: "system", legacy: "both" }}
+    design={{ roles: { customer: { home_blocks: ["intro", "sections"], screens } } }} />,
+  async ({ customer }) => {
+    for (const { id, views } of modules) {
+      const home = customer.querySelector<HTMLElement>('[data-home-block="sections"]')!;
+      await press(home, views.customer);
+      const screen = customer.querySelector<HTMLElement>("[data-visual-direction]")!;
+      expect(screen.querySelector("[data-visual-content]")?.getAttribute("data-visual-content")).toBe(id);
+      expect(screen.querySelector("[data-visual-slot]")?.textContent).toBe("Блок " + id);
+      expect(screen.style.getPropertyValue("--paper")).toBe("#e1ecfd");
+      expect(screen.style.getPropertyValue("--direction-accent")).toBe("#fcff32");
+      await press(customer, "Главная");
+    }
+  });
+});
+
+it("keeps an AI restyle on the cafe menu and exposes the configured team screen only for the admin", async () => {
+  const result = keepCafeMenuLanding("cafe", { roles: {} }, { roles: {
+    customer: { primary: "catalog", direction: { heading_font: "mono" } },
+    admin: { screens: { team: { direction: { stroke: 4 } } } },
+  } });
+  expect(result.roles.customer?.primary).toBeNull();
+  const plan = compileComposition({ preset: "cafe", modules: ["catalog"], integrations: [] });
+  await preview(<MaxModulePreview preset="cafe" composition={plan} design={result} />, async ({ customer, admin, staff }) => {
+    expect(customer.querySelector("[data-visual-content=catalog]")).toBeTruthy();
+    expect(customer.textContent).not.toContain("Команда и доступы");
+    expect(staff.textContent).not.toContain("Команда и доступы");
+    await press(admin, "Команда и доступы");
+    expect(admin.querySelector<HTMLElement>("[data-visual-direction]")?.style.getPropertyValue("--direction-stroke")).toBe("4px");
+  });
+});
+
+it("keeps menu-first landings and all component slots on the same installed section", async () => {
+  for (const preset of ["cafe", "beauty"] as const) {
+    const plan = compileComposition({ preset, modules: ["catalog", "booking"], integrations: [] });
+    await preview(<MaxModulePreview preset={preset} composition={plan} design={{ roles: { customer: {
+      direction: { heading_font: "serif", columns: 2 },
+      components: [{ title: "Главный экран", slot: "top" }],
+      screens: { catalog: { direction: { heading_size: 30 }, components: [
+        { title: "В каталоге", slot: "body" }, { title: "В конце", slot: "bottom" },
+      ] } },
+    } } }} />, async ({ customer }) => {
+      const first = customer.querySelector('[data-visual-content="catalog"]')!;
+      expect(Array.from(first.querySelectorAll("[data-visual-slot]"), node => node.textContent))
+        .toEqual(["Главный экран", "В каталоге", "В конце"]);
+      expect(first.querySelector("[data-visual-list]")).toBeTruthy();
+      expect(first.querySelector("[data-home-block]")).toBeNull();
+    });
+  }
 });
 
 it("moves the graphic and action cards around the same installed form", async () => {

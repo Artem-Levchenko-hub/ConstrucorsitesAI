@@ -16,7 +16,9 @@ import {
   type DemoBooking, type DemoItem, type DemoOrder,
 } from "@/lib/max-composer-demo";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
-import { ActionArt, Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/max-module-visual/interface-visual";
+import {
+  ActionArt, Artwork, directionProps, hasVisualHome, orderedHomeBlocks, VisualCards, VisualComponents,
+} from "@/lib/max-module-visual/interface-visual";
 import visual from "@/lib/max-module-visual/interface-visual.module.css";
 import { MaxPhoneFrame } from "./MaxPhoneFrame";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
@@ -164,6 +166,7 @@ export function MaxModulePreview(props: Props) {
   const appearance = props.appearance ?? props.theme;
   const palette = props.appearanceCatalog?.palettes.find(item => item.id === appearance?.palette_id);
   const typography = props.appearanceCatalog?.typography.find(item => item.id === appearance?.typography_id);
+  const themeStyle = previewTheme(props.theme, palette, typography, props.appearance?.custom_colors);
   const reviewDefaultColors = props.review && !palette && !props.appearance?.custom_colors &&
     (!props.theme || !legacyThemeAxes(props.theme).colors);
   const roles = props.review ? [props.review.role] : draft ? (["customer"] as const) : team ? (["staff", "admin"] as const) : composerRoles;
@@ -171,7 +174,7 @@ export function MaxModulePreview(props: Props) {
     data-project-preview={project} data-preview-layout={props.layout} data-preview-palette={palette?.id}
     data-interface-review={props.review ? "" : undefined} data-review-default-colors={reviewDefaultColors ? "" : undefined}
     data-preview-typography={typography?.id} data-appearance-preview={props.appearanceStage || undefined}
-    style={previewTheme(props.theme, palette, typography, props.appearance?.custom_colors)}>
+    style={themeStyle}>
     <header className={styles.previewHeader}>
       <div>
         <h2 id={headingId}>{props.review?.title ?? (props.phoneDevice ? "Живое превью" : draft ? "Живой предпросмотр" : "Предпросмотр")}</h2>
@@ -211,7 +214,7 @@ export function MaxModulePreview(props: Props) {
         {draft && <h3 id={`${roleHeadingPrefix}-${role}`} className="sr-only">{roleLabel[role]}</h3>}
         <div data-metrics-ignore className={fitted ? styles.deviceSlot : styles.deviceContents}>
           <DemoScreen key={props.review && cafeTaskHome(props.preset, props.design?.roles[role]) ? "menu" : "default"}
-            {...props} phoneDevice={fitted ? "iphone-15-pro" : props.phoneDevice}
+            {...props} themeStyle={themeStyle} phoneDevice={fitted ? "iphone-15-pro" : props.phoneDevice}
             role={role} business={business} scene={project ? scene : "app"} restoreScene={() => setScene("app")} />
         </div>
       </section>)}
@@ -234,7 +237,8 @@ function PreviewPhone({ children, device }: { children: ReactNode; device: Props
   </MaxPhoneFrame>;
 }
 
-function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, phoneDevice, projectData, catalog, manageHref, catalogHref, review, role, business, scene, restoreScene }: Props & {
+function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, phoneDevice, projectData, catalog, manageHref, catalogHref, review, role, business, scene, restoreScene, themeStyle }: Props & {
+  themeStyle: CSSProperties;
   role: ComposerRole;
   business: ReturnType<typeof useDemoBusiness>;
   scene: PreviewScene;
@@ -296,7 +300,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         </button>}
   </>;
   const installed = composition.selectedModules.filter(module => isCustomer || module.id !== "cart" || !has("orders"));
-  const hasTeam = isAdmin && (review || primaryArt || roleDesign?.primary === "team" || roleDesign?.navigation?.includes("team") ||
+  const hasTeam = isAdmin && (review || primaryArt || roleDesign?.screens?.team || roleDesign?.primary === "team" || roleDesign?.navigation?.includes("team") ||
     roleDesign?.home_cards?.some(card => card.section === "team"));
   const visible = hasTeam ? [...installed, teamDestination] : installed;
   const salon = preset === "beauty";
@@ -351,6 +355,11 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     : extraNav;
   const showMore = moreOpen && extraNav.length > 0;
   const homeActive = !active && !showMore;
+  const landingActive = homeActive || (landing && active?.id === landing);
+  const components = detail ? undefined : [
+    ...(landingActive ? roleDesign?.components ?? [] : []), ...(screen?.components ?? []),
+  ];
+  const bodyComponents = <VisualComponents items={components} slot="body" />;
   const cafeHome = homeActive && isCustomer && preset === "cafe" && (has("catalog") || has("booking"));
   const homeDescription = roleDesign?.home_description ?? (isCustomer ? intro?.description || demo.description : undefined);
   const productSamples = isCustomer && has("catalog") ? menu.filter(item => bookable(item) || canAdd(item)).slice(0, 2) : [];
@@ -515,7 +524,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     type="button" onClick={() => navigate(primary.id)}>
     {primaryArt ? <ActionArt art={primaryArt} label={primaryLabel} /> : <>{primaryLabel}<ArrowRight aria-hidden="true" /></>}
   </button> : <p>Выберите модули для этого приложения.</p>;
-  const actionInHeader = primary && (primaryArt || roleDesign?.visual_style);
+  const actionInHeader = primary && (primaryArt || roleDesign?.visual_style || roleDesign?.direction);
   const bookingAction = isCustomer && primary?.id !== "booking" && has("booking") &&
     <button className={styles.previewSecondary} type="button" onClick={() => navigate("booking")}>
       {cafe ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
@@ -541,7 +550,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   </div>;
   const homeCards = (roleDesign?.home_cards ?? []).filter(card => visible.some(module => module.id === card.section));
   const homeBlocks = {
-    intro: <>{homeHeader}{externalAction}</>,
+    intro: <>{homeHeader}{externalAction}{bodyComponents}</>,
     artwork: roleDesign?.home_artwork && <Artwork art={roleDesign.home_artwork} />,
     cards: homeCards.length > 0 && <VisualCards cards={homeCards}
       render={({ section }, content) =>
@@ -549,8 +558,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     sections: homeSections,
   };
   return <PreviewPhone device={phoneDevice}><div className={`${styles.miniApp} ${visual.surface}`}
+    {...directionProps(roleDesign?.direction, screen?.direction, themeStyle)}
     data-role={role} data-sheet={sheet} data-salon={salon} data-visual-style={roleDesign?.visual_style ?? undefined}>
-    <header className={styles.appBar}><button type="button" onClick={() => navigate("home")}>
+    <header className={styles.appBar} data-visual-chrome=""><button type="button" onClick={() => navigate("home")}>
       {logo ? <span className={styles.previewLogo} aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }} />
         : cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
       <span className={styles.appName}>{projectName || demo.title}</span></button>
@@ -565,8 +575,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       <p>{scene === "loading" ? "Готовим экран." : scene === "empty" ? "Данные появятся после первого действия."
         : "Попробуйте открыть приложение ещё раз."}</p>
       {scene === "error" && <button className={styles.previewPrimary} type="button" onClick={restoreScene}>Попробовать ещё раз</button>}
-    </div> : <div ref={scrollport} data-visual-content="" className={styles.appBody} role="region" aria-label={`Экран · ${roleLabel[role]}`} tabIndex={0}
+    </div> : <div ref={scrollport} data-visual-content={active?.id ?? selected} className={styles.appBody} role="region" aria-label={`Экран · ${roleLabel[role]}`} tabIndex={0}
       data-home-layout={homeActive || fromHome ? roleDesign?.home_layout : undefined}>
+      <VisualComponents items={components} slot="top" />
       {showMore ? <>
         <header className={styles.screenHeadline}><h4>{guided ? "Ещё" : "Все разделы"}</h4></header>
         <input type="search" aria-label="Найти раздел" placeholder="Поиск по всем разделам"
@@ -585,6 +596,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           <h4>{roleDesign?.home_title ?? (isAdmin ? "Обзор кафе" : "Моя смена")}</h4>
         </header>
         {roleDesign?.home_description && <p>{roleDesign.home_description}</p>}
+        {bodyComponents}
         {!isAdmin && (has("cart") || has("orders") || has("booking")) &&
           <div className={styles.shiftLinks} role="group" aria-label="Быстрый доступ">
             {(has("cart") || has("orders")) && <button type="button" onClick={() => navigate(historyPage)}>
@@ -620,6 +632,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           {nav.map(module => <ModuleButton key={module.id} label={viewLabel(module)} active={false} open={() => navigate(module.id)} />)}
         </div>}
         {homeHeader}
+        {bodyComponents}
         {!cafeHome && primary?.id === "catalog" && productSamples.length > 0 && <MenuSample items={productSamples} />}
         {isCustomer && primary?.id === "catalog" && project && showEmptyCatalog && <p>{emptyCatalog}</p>}
         {!isCustomer && <dl className={styles.homeFacts}>
@@ -643,6 +656,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         </div>}
         {roleDesign?.home_layout !== "sections-first" && homeSections}
       </>}
+      {active && bodyComponents}
       {screen?.artwork && !detail && <Artwork art={screen.artwork} />}
       {active?.id === "team" && <p>Приглашения и роли сотрудников доступны в установленном приложении.</p>}
       {detail ? <div className={styles.productDetail}>
@@ -682,7 +696,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             onClick={() => setCategory(name)}>{name || "Все"}</button>)}
         </div>}
         {menu.length > 0 && !results.length && <p>Среди загруженных позиций совпадений нет.</p>}
-        {results.length > 0 ? <ul className={`${styles.demoList} ${styles.catalogDemoList}`} data-layout={screen?.layout}>
+        {results.length > 0 ? <ul className={`${styles.demoList} ${styles.catalogDemoList}`} data-visual-list="" data-layout={screen?.layout}>
           {results.map(item => <li key={item.id}>
           {(isCustomer || cafe) && <ProductPhoto key={item.photo} url={item.photo} />}
           <span>{isCustomer ? <button type="button" className={styles.productLink} onClick={() => showItem(item.id)}>{item.name}</button>
@@ -785,13 +799,14 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       {active?.addon && <AddonPreview id={active.id} role={role} demo={business.addons}
         has={has} navigate={navigate} formSteps={screen?.form_steps} />}
       {notice && <p className={styles.demoNotice} role="status"><Check aria-hidden="true" />{notice}</p>}
+      <VisualComponents items={components} slot="bottom" />
     </div>}
     <footer>
     {showBasket && <div className={styles.basketBar}><button type="button" className={styles.previewPrimary}
       onClick={() => navigate("cart")}>
       <ShoppingBag aria-hidden="true" />Корзина · {count} шт. <strong>{formatDemoPrice(subtotal)}</strong>
     </button></div>}
-    {visible.length > 0 && <nav aria-label={roleModuleLabel[role]} className={styles.previewModules}>
+    {visible.length > 0 && <nav data-visual-navigation="" aria-label={roleModuleLabel[role]} className={styles.previewModules}>
       <DockButton icon={landing ? sectionIcons[landing] : House}
         label={start ? start === "catalog" ? "Услуги" : "Записи" : landing === "catalog" ? isCustomer ? "Меню" : "Наличие" : landing === "booking" ? "Столики" :
           landing === "assistant" ? "Чат" : landing === "analytics" ? "Статистика" :
@@ -815,7 +830,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
 function PreviewChat({ role }: { role: string }) {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<string[]>([]);
-  return <section className={styles.previewChat} aria-label="Пример чата">
+  return <section className={styles.previewChat} data-visual-card="" aria-label="Пример чата">
     <strong>{role}</strong>
     <small>Демонстрация без обращения к ИИ. Ответы появятся после подключения помощника.</small>
     <div role="log" aria-label="Переписка">{messages.map((message, index) =>

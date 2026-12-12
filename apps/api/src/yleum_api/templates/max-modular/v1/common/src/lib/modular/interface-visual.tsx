@@ -16,6 +16,219 @@ export type VisualActionArt = {
   motion?: { rotate: number; rise: number; scale: number; duration_ms: number } | null;
 };
 
+const fontFamilies = {
+  sans: '"Golos Text", "Trebuchet MS", system-ui, sans-serif',
+  serif: '"PT Serif", Georgia, serif',
+  mono: '"IBM Plex Mono", "SFMono-Regular", Consolas, monospace',
+  condensed: '"Barlow Condensed", "Roboto Condensed", "Arial Narrow", "Liberation Sans Narrow", sans-serif',
+  rounded: 'ui-rounded, Nunito, "Trebuchet MS", sans-serif',
+  display: '"Archivo Black", Impact, "Arial Black", sans-serif',
+};
+
+type DirectionFont = keyof typeof fontFamilies;
+type VisualAlignment = "left" | "center" | "right";
+
+export type VisualDirection = {
+  paper?: string | null;
+  ink?: string | null;
+  surface?: string | null;
+  accent?: string | null;
+  outline?: string | null;
+  shadow_color?: string | null;
+  font?: DirectionFont | null;
+  heading_font?: DirectionFont | null;
+  heading_size?: number | null;
+  heading_weight?: number | null;
+  tracking?: number | null;
+  uppercase?: boolean | null;
+  align?: VisualAlignment | null;
+  stroke?: number | null;
+  radius?: number | null;
+  button_radius?: number | null;
+  gap?: number | null;
+  padding?: number | null;
+  shadow_x?: number | null;
+  shadow_y?: number | null;
+  shadow_blur?: number | null;
+  columns?: 1 | 2 | null;
+  enter?: "rise" | "slide" | "fade" | "none" | null;
+  press?: "push" | "lift" | "tilt" | "none" | null;
+  duration_ms?: number | null;
+};
+
+export type VisualComponent = {
+  slot: "top" | "body" | "bottom";
+  title: string;
+  caption?: string | null;
+  eyebrow?: string | null;
+  artwork?: VisualArtwork | null;
+  art_position?: "top" | "left" | "right" | "bottom";
+  background?: string | null;
+  ink?: string | null;
+  align?: VisualAlignment | null;
+  span?: 1 | 2;
+  radius?: number | null;
+  tilt?: number | null;
+};
+
+function color(value?: string | null) {
+  return value && /^#[0-9a-f]{6}$/i.test(value) ? value : undefined;
+}
+
+function pixel(value?: number | null) {
+  return typeof value === "number" && Number.isFinite(value) ? `${value}px` : undefined;
+}
+
+const rgbOffsets = [1, 3, 5];
+
+function luminance(hex: string) {
+  return rgbOffsets.reduce((sum, offset, index) => {
+    const channel = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    const linear = channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+    return sum + linear * [.2126, .7152, .0722][index];
+  }, 0);
+}
+
+function mixColor(from: string, to: string, amount: number) {
+  return `#${rgbOffsets.map(offset => {
+    const start = Number.parseInt(from.slice(offset, offset + 2), 16);
+    const end = Number.parseInt(to.slice(offset, offset + 2), 16);
+    return Math.round(start + (end - start) * amount).toString(16).padStart(2, "0");
+  }).join("")}`;
+}
+
+function isDarkColor(background: string) {
+  return luminance(background) < .179;
+}
+
+function readableInk(background: string, preferred?: string) {
+  if (preferred) {
+    const inkLight = luminance(preferred) + .05;
+    const paperLight = luminance(background) + .05;
+    if (Math.max(inkLight, paperLight) / Math.min(inkLight, paperLight) >= 4.5) return preferred;
+  }
+  return isDarkColor(background) ? "#ffffff" : "#000000";
+}
+
+function backgroundForInk(ink?: string) {
+  return ink && !isDarkColor(ink) ? "#17191b" : "#f6f4ee";
+}
+
+function paletteTokens({ paper: paperColor, ink: inkColor, surface: surfaceColor, accent: accentColor }: {
+  paper?: string; ink?: string; surface?: string; accent?: string;
+}) {
+  const paper = paperColor ?? surfaceColor ?? backgroundForInk(inkColor);
+  const dark = isDarkColor(paper);
+  const surface = surfaceColor ?? mixColor(paper, dark ? "#ffffff" : "#000000", dark ? .076 : .045);
+  const ink = readableInk(paper, inkColor ?? (dark ? "#f6f4ee" : "#17191b"));
+  const onSurface = readableInk(surface, inkColor ?? ink);
+  const accent = accentColor ?? ink;
+  const onAccent = readableInk(accent, paper);
+  // Existing components share one accent token for links and filled controls.
+  const control = readableInk(paper, accent);
+  const onControl = readableInk(control, paper);
+  const surfaceControl = readableInk(surface, accent);
+  const onSurfaceControl = readableInk(surfaceControl, surface);
+  const selection = mixColor(surface, accent, .18);
+  const onSelection = readableInk(selection, onSurface);
+  const muted = readableInk(paper, mixColor(paper, ink, .76));
+  const mutedSurface = readableInk(surface, mixColor(surface, onSurface, .76));
+  const line = mixColor(surface, onSurface, .36);
+  return { paper, dark, surface, ink, onSurface, accent, onAccent, control, onControl, surfaceControl, onSurfaceControl,
+    selection, onSelection, muted, mutedSurface, line };
+}
+
+type DirectionAttributes = {
+  style?: CSSProperties;
+  "data-visual-direction"?: "";
+  "data-visual-colors"?: "";
+  "data-visual-columns"?: 1 | 2;
+  "data-visual-enter"?: NonNullable<VisualDirection["enter"]>;
+  "data-visual-press"?: NonNullable<VisualDirection["press"]>;
+};
+
+export function directionProps(
+  base?: VisualDirection | null, override?: VisualDirection | null, theme?: CSSProperties,
+): DirectionAttributes {
+  if (![base, override].some(value => value && Object.values(value).some(field => field != null))) return {};
+  const get = <Key extends keyof VisualDirection>(key: Key) => override?.[key] ?? base?.[key] ?? undefined;
+  const tokens = theme as Record<string, string | undefined> | undefined;
+  const paper = color(get("paper"));
+  const ink = color(get("ink"));
+  const surface = color(get("surface"));
+  const accent = color(get("accent"));
+  const palette = (paper || ink || surface || accent) ? paletteTokens({
+    paper: paper ?? color(tokens?.["--wash"] ?? tokens?.["--preview-background"] ?? tokens?.["--preview-surface"]),
+    ink: ink ?? color(tokens?.["--ink"] ?? tokens?.["--preview-ink"]),
+    surface: surface ?? color(tokens?.["--module-surface"] ?? tokens?.["--preview-surface"]),
+    accent: accent ?? color(tokens?.["--module-accent"] ?? tokens?.["--preview-accent"]),
+  }) : undefined;
+  const outline = color(get("outline")) ?? palette?.line;
+  const body = get("font");
+  const font = body ? fontFamilies[body] : undefined;
+  const heading = get("heading_font") ?? body;
+  const headingFont = heading ? fontFamilies[heading] : undefined;
+  const headingSize = get("heading_size");
+  const tracking = get("tracking");
+  const uppercase = get("uppercase");
+  const align = get("align");
+  const radius = pixel(get("radius"));
+  const shadowX = pixel(get("shadow_x"));
+  const shadowY = pixel(get("shadow_y"));
+  const shadowBlur = pixel(get("shadow_blur"));
+  const shadowColor = color(get("shadow_color"));
+  const duration = get("duration_ms");
+  const style = {
+    ...(palette && {
+      colorScheme: palette.dark ? "dark" : "light",
+      backgroundColor: palette.paper,
+      color: palette.ink,
+      "--direction-surface": palette.surface,
+      "--direction-on-surface": palette.onSurface,
+      "--direction-muted-surface": palette.mutedSurface,
+      "--direction-accent": palette.accent,
+      "--direction-on-accent": palette.onAccent,
+      "--direction-surface-control": palette.surfaceControl,
+      "--direction-on-surface-control": palette.onSurfaceControl,
+      "--direction-selection": palette.selection,
+      "--direction-on-selection": palette.onSelection,
+      "--module-error": readableInk(palette.paper, palette.dark ? "#ffaaa5" : "#a01c27"),
+      "--direction-surface-error": readableInk(palette.surface, isDarkColor(palette.surface) ? "#ffaaa5" : "#a01c27"),
+      "--dock": palette.surface, "--ink": palette.ink, "--muted": palette.muted, "--paper": palette.paper,
+      "--wash": palette.paper, "--selection": palette.selection,
+      "--module-surface": palette.surface, "--module-accent": palette.control, "--module-on-accent": palette.onControl,
+      "--module-banner": palette.surface, "--module-on-banner": palette.onSurface, "--module-on-selection": palette.onSelection,
+      "--preview-background": palette.paper, "--preview-surface": palette.surface, "--preview-paper": palette.paper,
+      "--preview-ink": palette.ink, "--preview-brand": palette.ink, "--preview-muted": palette.muted,
+      "--preview-accent": palette.control, "--preview-on-accent": palette.onControl,
+      "--preview-banner": palette.surface, "--preview-on-banner": palette.onSurface,
+      "--preview-tonal": palette.selection, "--preview-on-tonal": palette.onSelection,
+      "--sheet-art-background": palette.accent, "--sheet-art-color": palette.onAccent,
+    }),
+    ...(outline && { "--line": outline, "--form-line": outline, "--composer-line": outline, "--preview-line": outline }),
+    ...(font && { fontFamily: font, "--module-body": font, "--preview-body-font": font }),
+    ...(headingFont && { "--module-heading": headingFont, "--preview-heading-font": headingFont, "--sheet-font": headingFont }),
+    ...(radius && { "--module-radius": radius, "--preview-radius": radius }),
+    "--direction-weight": get("heading_weight"),
+    "--direction-title": pixel(headingSize),
+    "--direction-fluid-title": typeof headingSize === "number" && Number.isFinite(headingSize) ? `${headingSize / 3.4}cqi` : undefined,
+    "--direction-tracking": typeof tracking === "number" && Number.isFinite(tracking) ? `${tracking / 100}em` : undefined,
+    "--direction-case": uppercase == null ? undefined : uppercase ? "uppercase" : "none",
+    "--direction-align": align,
+    "--direction-copy-start": align && (align === "left" ? "0" : "auto"),
+    "--direction-copy-end": align && (align === "right" ? "0" : "auto"),
+    "--direction-stroke": pixel(get("stroke")),
+    "--direction-button-radius": pixel(get("button_radius")),
+    "--direction-gap": pixel(get("gap")),
+    "--direction-padding": pixel(get("padding")),
+    "--direction-shadow": shadowColor || shadowX || shadowY || shadowBlur
+      ? `${shadowX ?? 0} ${shadowY ?? "3px"} ${shadowBlur ?? 0} ${shadowColor ?? "var(--line, currentColor)"}` : undefined,
+    "--direction-duration": typeof duration === "number" && Number.isFinite(duration) ? `${duration}ms` : undefined,
+  } as CSSProperties;
+  return { style, "data-visual-direction": "", "data-visual-colors": palette ? "" : undefined,
+    "data-visual-columns": get("columns"), "data-visual-enter": get("enter"), "data-visual-press": get("press") };
+}
+
 export type VisualCard<Section extends string> = {
   section: Section;
   title: string;
@@ -63,6 +276,36 @@ function Drawing({ shapes, className, background }: {
 
 export function Artwork({ art }: { art: VisualArtwork }) {
   return <Drawing shapes={art.shapes} className={styles.artwork} background={art.background} />;
+}
+
+export function VisualComponents({ items, slot }: {
+  items?: readonly VisualComponent[] | null; slot: VisualComponent["slot"];
+}) {
+  const components = items?.filter(item => item.slot === slot);
+  if (!components?.length) return null;
+  return <div className={styles.componentSlot} data-visual-slot={slot}>
+    {components.map(({ title, caption, eyebrow, artwork, art_position, background, ink, align, span, radius, tilt }, index) => {
+      const foreground = color(ink);
+      const panel = color(background) ?? (foreground && backgroundForInk(foreground));
+      const style = {
+        "--component-background": panel,
+        "--component-ink": panel ? readableInk(panel, foreground) : undefined,
+        "--component-align": align ?? undefined,
+        "--component-radius": pixel(radius),
+        "--component-tilt": typeof tilt === "number" && tilt !== 0 ? `${tilt}deg` : undefined,
+      } as CSSProperties;
+      return <article className={styles.component} key={index} data-span={span ?? 2} data-tilted={tilt ? "" : undefined} style={style}>
+        <div className={styles.componentBody} data-art-position={artwork ? art_position ?? "top" : undefined}>
+          {artwork && <div className={styles.componentMedia}><Artwork art={artwork} /></div>}
+          <div className={styles.componentCopy}>
+            {eyebrow && <p className={styles.componentEyebrow}>{eyebrow}</p>}
+            <h2>{title}</h2>
+            {caption && <p>{caption}</p>}
+          </div>
+        </div>
+      </article>;
+    })}
+  </div>;
 }
 
 function actionMotionStyle({ rotate, rise, scale, duration_ms }: NonNullable<VisualActionArt["motion"]>): CSSProperties {

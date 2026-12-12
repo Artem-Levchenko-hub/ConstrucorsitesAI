@@ -8,7 +8,9 @@ import {
 import { getYleumServerAppConfig } from "@/lib/omnia/catalog-server";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { arrangeNavigation, readRoleDesign, type RoleDesign } from "@/lib/modular/interface";
-import { ActionArt, Artwork, hasVisualHome, orderedHomeBlocks, VisualCards } from "@/lib/modular/interface-visual";
+import {
+  ActionArt, Artwork, directionProps, hasVisualHome, orderedHomeBlocks, VisualCards, VisualComponents,
+} from "@/lib/modular/interface-visual";
 import visual from "@/lib/modular/interface-visual.module.css";
 import { FormDesignProvider } from "@/lib/modular/form-design-context";
 import interfaceSource from "@/lib/modular/interface.json";
@@ -47,10 +49,10 @@ function AppNavigation({ entries, active }: { entries: Destination[]; active: Se
   const visible = entries.length <= 5 ? entries.length : 4;
   const overflow = entries.slice(visible);
   return <>
-    <nav className={styles.sideNav} aria-label="Разделы приложения">
+    <nav className={styles.sideNav} data-visual-navigation="" aria-label="Разделы приложения">
       {entries.map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
     </nav>
-    <nav className={styles.dock} aria-label="Разделы приложения">
+    <nav className={styles.dock} data-visual-navigation="" aria-label="Разделы приложения">
       {entries.slice(0, visible).map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
       {overflow.length > 0 && <div key={active} className={styles.more} data-current={overflow.some(entry => entry.id === active)}>
         <MoreSections icon={<Ellipsis aria-hidden="true" />} items={entries.map((entry, index) => ({
@@ -172,6 +174,10 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
       })}</div>
     </section>;
 
+  const lead = design.components?.some(item => item.slot === "body") ? <div key="intro" data-home-block="intro">
+    {intro}
+    <VisualComponents items={design.components} slot="body" />
+  </div> : intro;
   if (hasVisualHome(design)) {
     const cards = (design.home_cards ?? []).filter(card => available.some(entry => entry.id === card.section));
     const blocks = {
@@ -182,7 +188,8 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
     };
     return <div className={styles.homeLayout} data-home-layout={design.home_layout}>
       {orderedHomeBlocks(design.home_blocks, Boolean(primaryArt && sectionsFirst)).map(id =>
-        id === "intro" ? intro : blocks[id] && <div key={id} data-home-block={id}>{blocks[id]}</div>)}
+        id === "intro" ? lead
+          : blocks[id] && <div key={id} data-home-block={id}>{blocks[id]}</div>)}
       {!customer && featured && featured !== "team" &&
         <ModuleViews actor={actor} query={query} section={featured} />}
     </div>;
@@ -190,7 +197,7 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
 
   return <div className={styles.homeLayout} data-home-layout={design.home_layout}>
     {sectionsFirst && links}
-    {intro}
+    {lead}
     {!customer && featured && featured !== "team" &&
       <ModuleViews actor={actor} query={query} section={featured} />}
     {!sectionsFirst && links}
@@ -225,20 +232,31 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const requested = activeSection(query, entries);
   const section = requested === "home" && start ? start.id : requested;
   const entry = entries.find(({ id }) => id === section);
-  const screenId = section === "home" && landing ? landing : section;
+  const has = (id: Section) => entries.some(item => item.id === id);
+  const inlineSection = taskHome && actor.role !== "admin" && !landing && !has("cart") && !has("booking")
+    ? has("catalog") ? "catalog" : has("assistant") ? "assistant" : has("analytics") ? "analytics" : undefined
+    : undefined;
+  const firstSection = landing ?? inlineSection ?? start?.id;
+  const screenId = section === "home" && firstSection ? firstSection : section;
   const productDetail = actor.role === "customer" && screenId === "catalog" && typeof query.item === "string";
   const screen = productDetail ? undefined : design.screens[screenId];
   const sheet = actor.role === "customer" && !productDetail && screenId !== "home" && screenId !== "team"
     ? screenId : undefined;
   const appearance = resolveAppearance(config.brand_colors, Boolean(sheet));
+  const direction = directionProps(design.direction, design.screens[screenId]?.direction, appearance.style);
+  const landingActive = section === "home" || section === firstSection;
+  const components = productDetail ? undefined : [
+    ...(landingActive ? design.components ?? [] : []), ...(screen?.components ?? []),
+  ];
   return <div className={`${styles.main} ${visual.surface}`} data-sheet={sheet} data-salon={salon}
+    {...direction}
     data-visual-style={design.visual_style ?? undefined}
     data-custom-colors={appearance.customColors} data-custom-font={appearance.customFont}
     data-module-palette={appearance.paletteId} data-module-typography={appearance.typographyId}
-    style={appearance.style} data-role={actor.role} data-cafe={cafe}>
+    style={{ ...appearance.style, ...direction.style }} data-role={actor.role} data-cafe={cafe}>
     {appearance.stylesheet && <link rel="stylesheet" href={appearance.stylesheet} />}
     <div className={styles.shell}>
-      <header className={styles.brand}>
+      <header className={styles.brand} data-visual-chrome="">
         <a href="/">{cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{config.app_name}</a>
         {actor.id === "preview" ? <span>{roleLabel[actor.role]}</span> :
           <MemberProfile id={actor.id} role={actor.role === "customer" ? "Клиент" : roleLabel[actor.role]}>
@@ -247,24 +265,28 @@ export default async function ModuleAppPage({ searchParams }: Props) {
           </MemberProfile>}
       </header>
       <AppNavigation entries={tabs} active={section === landing ? "home" : section} />
-      <main className={styles.content} id="module-content" data-visual-content=""
+      <main className={styles.content} id="module-content" data-visual-content={screenId}
         data-visual-work-section={salon && actor.role === "staff" && section === "booking" &&
           !screen?.title && !screen?.description ? "" : undefined}
         data-screen-layout={screen?.layout ?? undefined}>
         {query.admission === "closed" && <p role="status">Приём новых заказов и записей временно закрыт. Уже оформленные остаются в приложении.</p>}
         {query.admission === "unavailable" && <p role="status">Сейчас не удалось подтвердить оформление. Попробуйте ещё раз. Данные не изменились.</p>}
         {actor.role === "customer" && <IncomingInvite/>}
+        <VisualComponents items={components} slot="top" />
         {salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading} data-visual-intro="">
           <h1>{screen?.title || (sheet === "catalog" ? "Услуги" : "Запись")}</h1>
           {screen?.description && <p>{screen.description}</p>}
         </div> : sheet && <ModuleSheet id={sheet}
           title={screen?.title} description={screen?.description}
           label={cafe && sheet === "catalog" ? "Меню" : cafe && sheet === "booking" ? "Бронь столика" : entry?.label} />}
+        {(sheet || section === "catalog" || (taskHome && section === "home")) &&
+          <VisualComponents items={components} slot="body" />}
         {screen?.artwork && <Artwork art={screen.artwork} />}
         {cafe && actor.role === "customer" && <CafePlace edit={false} />}
         {cafe && actor.role === "admin" && !taskHome && section === "home" && <CafePlace edit status={query.place} />}
         {section === "home" && salonOverview ? <div className={styles.homeLayout}>
           <div className={styles.serviceHeading} data-visual-intro=""><h1>Сегодня</h1></div>
+          <VisualComponents items={components} slot="body" />
           <ModuleViews actor={actor} section="booking" query={{ compact: "home" }} />
           {entries.some(item => item.id === "analytics") && <ModuleViews actor={actor} section="analytics" query={{compact:"home"}} />}
         </div> : section === "home" && taskHome ? <CafeHome actor={actor} query={query} entries={entries} design={design} />
@@ -275,12 +297,14 @@ export default async function ModuleAppPage({ searchParams }: Props) {
               <h1 className={styles.workTitle}>{screen.title ?? entry?.label}</h1>
               {screen.description && <p>{screen.description}</p>}
             </header> : <h1 className={styles.srOnly}>{entry?.label}</h1>}
+            {!sheet && <VisualComponents items={components} slot="body" />}
             {section === "team" && actor.role==="admin" && query.clients!=="1" && <ClientLink />}
             {section === "team" && query.clients==="1" ? <Clients actor={actor} query={query}/> : section === "team" ? <ModuleTeam actor={actor} status={query.team} page={query.page} />
               : <FormDesignProvider steps={screen?.form_steps ?? null}>
                 <ModuleViews actor={actor} query={query} section={section} />
               </FormDesignProvider>}
           </>}
+        <VisualComponents items={components} slot="bottom" />
       </main>
     </div>
   </div>;

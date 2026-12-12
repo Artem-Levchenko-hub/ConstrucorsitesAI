@@ -134,11 +134,12 @@
 .cards li span { font-size: .82em; }
 .formStep {
   padding: 14px;
-  border: 1px solid var(--line, #dcded4);
-  border-radius: var(--module-radius, 12px);
-  background: var(--wash, #f6f6ef);
+  border: 1px solid var(--line, var(--preview-line, #dcded4));
+  border-radius: var(--module-radius, var(--preview-radius, 12px));
+  background: var(--wash, var(--preview-paper, #f6f6ef));
+  color: var(--ink, var(--preview-ink, inherit));
 }
-.formStep h3 { font-family: var(--module-heading, inherit); }
+.formStep h3 { font-family: var(--module-heading, var(--preview-heading-font, inherit)); }
 .formStep p { margin: 4px 0 0; }
 
 .surface[data-visual-style] {
@@ -202,7 +203,7 @@
 .surface[data-visual-style] [data-visual-intro] > [data-visual-primary] {
   margin-block-start: 12px;
 }
-.surface[data-role][data-visual-style="poster"] [data-visual-content] [data-visual-intro] [data-visual-primary]:not(.actionControl) {
+.surface[data-role][data-visual-style="poster"]:where(:not([data-visual-colors])) [data-visual-content] [data-visual-intro] [data-visual-primary]:not(.actionControl) {
   background: var(--visual-paper);
   color: var(--visual-ink);
 }
@@ -225,5 +226,246 @@
     align-self: stretch;
     display: grid;
     align-items: center;
+  }
+}
+
+.surface[data-visual-direction] [data-visual-content] {
+  container: module-design / inline-size;
+  font-variant-numeric: tabular-nums;
+  min-inline-size: 0;
+  gap: var(--direction-gap, 14px);
+}
+.surface[data-visual-colors] {
+  --visual-heading-image: none;
+  --visual-heading-rule: var(--direction-stroke, 1px) solid var(--line);
+}
+.surface[data-role][data-visual-direction] [data-visual-content]
+  :is([data-visual-intro], [data-visual-content] > header, [data-visual-work-section] > section[aria-labelledby="booking-title"] > header) {
+  min-inline-size: 0;
+  padding: min(var(--direction-padding, 16px), 8cqi);
+  background: var(--direction-surface, var(--visual-heading-background, var(--paper, var(--preview-paper, transparent))));
+  color: var(--direction-on-surface, var(--visual-heading-ink, inherit));
+  border: var(--direction-stroke, 1px) solid var(--line, var(--preview-line, currentColor));
+  border-radius: var(--module-radius, var(--preview-radius, 12px));
+  box-shadow: var(--direction-shadow, none);
+  text-align: var(--direction-align, start);
+  overflow-wrap: anywhere;
+}
+.surface[data-role][data-visual-direction] [data-visual-content]
+  :is([data-visual-intro], [data-visual-content] > header, [data-visual-work-section], section[aria-labelledby] > header) :is(h1, h2, h4),
+.surface[data-role][data-visual-direction] [data-visual-content] > :is(h1, section[aria-labelledby] > h2) {
+  font-family: var(--module-heading, var(--preview-heading-font, inherit));
+  font-size: clamp(20px, var(--direction-fluid-title, 8cqi), var(--direction-title, 2rem));
+  font-weight: var(--direction-weight, 720);
+  font-synthesis: none;
+  line-height: 1.08;
+  letter-spacing: var(--direction-tracking, -.025em);
+  text-transform: var(--direction-case, none);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+/* Leave room for long section names next to their icon on a phone. */
+.surface[data-role][data-visual-direction] [data-visual-content]:not([data-visual-content="home"]) > header :is(h1, h4) {
+  font-size: clamp(18px, min(7.5cqi, var(--direction-fluid-title, 8cqi)), var(--direction-title, 2rem));
+}
+.surface[data-visual-direction] [data-visual-content] :where(h3, h5) {
+  font-family: var(--module-heading, var(--preview-heading-font, inherit));
+}
+.surface[data-role][data-visual-direction] [data-visual-content]
+  :is([data-visual-content] > header, [data-visual-intro]) :is(h1, h2, h4, p) {
+  margin-inline: var(--direction-copy-start, 0) var(--direction-copy-end, 0);
+}
+.surface[data-visual-direction] [data-visual-content] :is([data-visual-list], .cards, form) {
+  gap: var(--direction-gap, 10px);
+}
+.surface[data-role][data-visual-direction] [data-visual-content]
+  :is([data-visual-card], [data-visual-list] > li, .cards > li, .formStep) {
+  min-inline-size: 0;
+  border-width: var(--direction-stroke, 1px);
+  border-radius: var(--module-radius, var(--preview-radius, 12px));
+  box-shadow: var(--direction-shadow, none);
+  overflow-wrap: anywhere;
+}
+.surface[data-role][data-visual-direction] [data-visual-content] :is([data-visual-card], [data-visual-list] > li, .formStep),
+.surface[data-role][data-visual-direction] .cards > li > :is(a, button, div) {
+  padding: min(var(--direction-padding, 14px), 8cqi);
+}
+.surface[data-role][data-visual-direction] :is(button, [data-visual-primary], input, textarea, select):not(.actionControl) {
+  border-radius: var(--direction-button-radius, var(--module-radius, var(--preview-radius, 12px)));
+}
+.surface[data-role][data-visual-direction] [data-visual-content]
+  :is(input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea):not([aria-invalid="true"]) {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  border: var(--direction-stroke, 1px) solid var(--line, var(--preview-line, currentColor));
+  accent-color: var(--direction-surface-control, auto);
+}
+.surface[data-role][data-visual-direction] :is(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.surface[data-role][data-visual-direction] :is([data-visual-chrome], [data-visual-navigation]) {
+  border-width: var(--direction-stroke, 1px);
+}
+
+.surface[data-role][data-visual-colors] :is([data-visual-chrome], [data-visual-navigation], dialog),
+.surface[data-role][data-visual-colors] [data-visual-content]
+  :is([data-visual-intro], [data-visual-content] > header, [data-visual-card], [data-visual-list] > li,
+      .cards > li:not([data-tone="accent"]), .formStep) {
+  --paper: var(--direction-surface);
+  --preview-paper: var(--direction-surface);
+  --module-error: var(--direction-surface-error);
+  --ink: var(--direction-on-surface);
+  --preview-ink: var(--direction-on-surface);
+  --preview-brand: var(--direction-on-surface);
+  --muted: var(--direction-muted-surface);
+  --preview-muted: var(--direction-muted-surface);
+  --composer-muted: var(--direction-muted-surface);
+  --module-accent: var(--direction-surface-control);
+  --module-on-accent: var(--direction-on-surface-control);
+  --preview-accent: var(--direction-surface-control);
+  --preview-on-accent: var(--direction-on-surface-control);
+  background-color: var(--direction-surface);
+  color: var(--direction-on-surface);
+  border-color: var(--line);
+}
+.surface[data-role][data-visual-colors] [data-visual-content]
+  :is([data-visual-primary]:not(.actionControl), .cards > li[data-tone="accent"]) {
+  background: var(--direction-accent);
+  color: var(--direction-on-accent);
+  border: var(--direction-stroke, 1px) solid var(--line);
+}
+.surface[data-role][data-visual-colors] [data-visual-content]
+  [data-visual-primary]:not(.actionControl, :disabled, [aria-disabled="true"]):hover {
+  filter: none;
+  text-decoration: underline;
+  text-underline-offset: .16em;
+}
+.surface[data-role][data-visual-colors] :is([data-visual-chrome], [data-visual-navigation]) :is(a, button) {
+  color: inherit;
+}
+.surface[data-role][data-visual-colors] [data-visual-navigation]
+  :is([aria-current="page"], [aria-pressed="true"], [data-current="true"] > div > button),
+.surface[data-role][data-visual-colors] [data-visual-content] button[aria-pressed="true"] {
+  background-color: var(--direction-selection);
+  color: var(--direction-on-selection);
+  border-radius: var(--direction-button-radius, var(--module-radius, var(--preview-radius, 12px)));
+}
+.surface[data-role][data-visual-colors] [data-visual-content]
+  :is(input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) {
+  background-color: var(--direction-surface);
+  color: var(--direction-on-surface);
+}
+.surface[data-visual-colors] [data-visual-content] [aria-invalid="true"] {
+  outline: 2px solid var(--direction-surface-error);
+  outline-offset: -2px;
+}
+.surface[data-visual-direction] [data-visual-content] :is(button, input, select, textarea) {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.surface[data-visual-colors] :is(input, textarea)::placeholder { color: var(--direction-muted-surface); opacity: 1; }
+.surface[data-visual-colors] :is(input[type="checkbox"], input[type="radio"], input[type="range"]) {
+  accent-color: var(--direction-accent);
+}
+.surface[data-visual-columns] :is(.cards, [data-visual-list]) { grid-template-columns: minmax(0, 1fr); }
+@container module-design (min-width: 19rem) {
+  .surface[data-visual-columns="2"] .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container module-design (min-width: 34rem) {
+  .surface[data-visual-columns="2"] [data-visual-list] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.componentSlot {
+  container: module-blocks / inline-size;
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--direction-gap, 12px);
+  margin-block: var(--direction-gap, 12px);
+}
+.component {
+  container: module-block / inline-size;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  min-inline-size: 0;
+  grid-column: 1 / -1;
+  padding: var(--direction-padding, 16px);
+  border: var(--direction-stroke, 1px) solid var(--line, var(--preview-line, #deded7));
+  border-radius: var(--component-radius, var(--module-radius, var(--preview-radius, 12px)));
+  background: var(--component-background, var(--direction-surface, var(--paper, var(--preview-paper, white))));
+  color: var(--component-ink, var(--direction-on-surface, var(--ink, var(--preview-ink, #17201d))));
+  box-shadow: var(--direction-shadow, none);
+  overflow-wrap: anywhere;
+}
+.component[data-tilted] { overflow: clip; }
+.component[data-tilted]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 5px;
+  border: 1px solid currentColor;
+  border-radius: inherit;
+  opacity: .24;
+  transform: rotate(var(--component-tilt, 0deg)) scale(.97);
+  pointer-events: none;
+}
+.componentBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--direction-gap, 12px);
+  align-items: center;
+}
+.componentBody[data-art-position="bottom"] .componentMedia { order: 1; }
+.componentMedia { min-inline-size: 0; }
+.componentMedia .artwork { border-radius: var(--component-radius, var(--module-radius, var(--preview-radius, 12px))); }
+.componentCopy {
+  display: grid;
+  min-inline-size: 0;
+  align-content: center;
+  gap: 6px;
+  text-align: var(--component-align, var(--direction-align, start));
+}
+.componentCopy h2 {
+  margin: 0;
+  font-synthesis: none;
+  font: var(--direction-weight, 720) clamp(20px, var(--direction-fluid-title, 7cqi), min(var(--direction-title, 2rem), 2.5rem))/1.08
+    var(--module-heading, var(--preview-heading-font, system-ui));
+  letter-spacing: var(--direction-tracking, -.025em);
+  text-transform: var(--direction-case, none);
+  text-wrap: balance;
+}
+.component .componentCopy p { margin: 0; color: inherit; }
+.componentEyebrow { font-size: .75rem; font-weight: 720; letter-spacing: .06em; text-transform: uppercase; }
+@container module-blocks (min-width: 20rem) {
+  .component[data-span="1"] { grid-column: auto; }
+}
+@container module-block (min-width: 16rem) {
+  .componentBody[data-art-position="left"] { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .componentBody[data-art-position="right"] { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .componentBody[data-art-position="right"] .componentMedia { order: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .surface[data-visual-enter="rise"] { --direction-enter-y: 10px; }
+  .surface[data-visual-enter="slide"] { --direction-enter-x: -12px; }
+  .surface[data-visual-enter]:not([data-visual-enter="none"]) [data-visual-content]
+    :is([data-visual-intro], [data-visual-content] > header, .component) {
+    animation: direction-enter var(--direction-duration, 320ms) cubic-bezier(.22, .72, .24, 1) both;
+  }
+  .surface[data-visual-press="push"] { --direction-press: translateY(2px) scale(.98); }
+  .surface[data-visual-press="lift"] { --direction-press: translateY(-2px); }
+  .surface[data-visual-press="tilt"] { --direction-press: rotate(-1.5deg) scale(.99); }
+  .surface[data-role][data-visual-press] :is(button, [data-visual-primary]):not(.actionControl) {
+    transition: transform min(200ms, var(--direction-duration, 180ms)) ease-out;
+  }
+  .surface[data-role][data-visual-press] :is(button:enabled, [data-visual-primary]):not(.actionControl):active {
+    transform: var(--direction-press, none);
+  }
+  @keyframes direction-enter {
+    from { opacity: .46; transform: translate(var(--direction-enter-x, 0), var(--direction-enter-y, 0)); }
+    to { opacity: 1; transform: none; }
   }
 }

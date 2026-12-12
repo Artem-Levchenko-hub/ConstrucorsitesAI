@@ -1405,3 +1405,51 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   padding-top: 0; border-top: 0; align-items: center;
 }
 .preview .miniApp[data-salon="true"] .catalogDemoList .demoActions > button.previewPrimary { font-size: .875rem; }
+
+/* Module controls keep their semantics when the art direction changes. */
+.miniApp[data-visual-direction][data-role] .appBody :is(.demoList, .addonDemo, .previewChat, .slotList) {
+  gap: var(--direction-gap, 12px);
+}
+.miniApp[data-visual-direction][data-role] .appBody :is(.demoList > li, .addonDemo article, .demoSetting, .slotList) {
+  min-inline-size: 0;
+  padding: min(var(--direction-padding, 14px), 8cqi);
+  border: var(--direction-stroke, 1px) solid var(--preview-line, var(--composer-line));
+  border-radius: var(--preview-radius, 12px);
+  box-shadow: var(--direction-shadow, none);
+}
+.miniApp[data-visual-colors][data-role] .appBody :is(.demoList > li, .addonDemo article, .demoSetting, .slotList, .slotList button) {
+  --preview-ink: var(--direction-on-surface);
+  --preview-brand: var(--direction-on-surface);
+  --preview-muted: var(--direction-muted-surface);
+  --preview-paper: var(--direction-surface);
+  --preview-accent: var(--direction-surface-control);
+  --preview-on-accent: var(--direction-on-surface-control);
+  background: var(--preview-paper);
+  color: var(--preview-ink);
+  border-color: var(--preview-line);
+}
+.miniApp[data-visual-colors][data-role] :is(.appBody, .basketBar) button.previewPrimary {
+  background: var(--direction-accent);
+  color: var(--direction-on-accent);
+  border: var(--direction-stroke, 1px) solid var(--preview-line);
+  border-radius: var(--direction-button-radius, var(--preview-radius, 12px));
+}
+.miniApp[data-visual-colors][data-role] .appBody :is(.slotList time, .previewChat [role="log"] p, button[aria-pressed="true"]),
+.miniApp[data-visual-colors][data-sheet="analytics"] .appBody dl > div:first-child {
+  background: var(--direction-selection);
+  color: var(--direction-on-selection);
+}
+.miniApp[data-visual-colors] .appBody .catalogDemoList .demoActions { border-color: var(--preview-line); }
+.miniApp[data-visual-direction] [data-visual-content="calculator"] .timeOptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(88px, 100%), 1fr));
+}
+.miniApp[data-visual-direction] .appBody .addonDemo button {
+  border-radius: var(--direction-button-radius, var(--preview-radius, 10px));
+  border-width: var(--direction-stroke, 1px);
+}
+.miniApp[data-visual-direction] [data-visual-total] {
+  padding-block: 10px;
+  border-block-start: var(--direction-stroke, 1px) solid currentColor;
+  font: 700 1.25rem/1.2 var(--preview-heading-font, system-ui);
+}

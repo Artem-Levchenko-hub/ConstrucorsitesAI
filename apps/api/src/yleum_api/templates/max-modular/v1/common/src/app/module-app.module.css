@@ -50,8 +50,8 @@
 .screenIntro p, .workIntro p { max-width: 56ch; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .workIntro:has(p, a) { margin-bottom: 20px; }
 .workIntro > a { margin-top: 12px; }
-.homeLayout[data-home-layout="compact"] > .hero { padding-block: 12px; margin-bottom: 16px; }
-.homeLayout[data-home-layout="compact"] > .hero h1 { font-size: calc(1.6rem * var(--heading-scale)); }
+.homeLayout[data-home-layout="compact"] .hero { padding-block: 12px; margin-bottom: 16px; }
+.homeLayout[data-home-layout="compact"] .hero h1 { font-size: calc(1.6rem * var(--heading-scale)); }
 .homeLayout[data-home-layout="compact"] .shortcuts a { min-height: 44px; }
 .hero h1 {
   max-width: 22ch;
@@ -365,15 +365,15 @@
 .main[data-cafe="true"] .dock [aria-current="page"] { background: transparent; font-weight: 750; }
 .main[data-cafe="true"] .dock [aria-current="page"] svg { stroke-width: 2.5; }
 @media (prefers-color-scheme: dark) {
-  .main[data-cafe="true"]:where(:not([data-module-palette])) {
+  .main[data-cafe="true"]:where(:not([data-module-palette], [data-visual-colors])) {
     color-scheme: dark;
     --ink: #faf6ef; --muted: #c9c1b7; --line: #504943; --paper: #262420;
     --dock: #211e1c; --wash: #191816; --selection: #423932;
     --status-positive: #20392e; --status-ink: #c4edd0;
   }
-  .main[data-cafe="true"]:where(:not([data-module-palette])) :is(.secondary,.scheduleLink,.reportLink > span,.place a,.brand svg,.productLink,.dock [aria-current="page"]) { color: #f5c699; }
-  .main[data-cafe="true"]:where(:not([data-module-palette])) .lineWarning { color: #ffcd94; }
-  .main[data-cafe="true"]:where(:not([data-module-palette])) .chatTurn[data-speaker="user"] { background: var(--selection); }
+  .main[data-cafe="true"]:where(:not([data-module-palette], [data-visual-colors])) :is(.secondary,.scheduleLink,.reportLink > span,.place a,.brand svg,.productLink,.dock [aria-current="page"]) { color: #f5c699; }
+  .main[data-cafe="true"]:where(:not([data-module-palette], [data-visual-colors])) .lineWarning { color: #ffcd94; }
+  .main[data-cafe="true"]:where(:not([data-module-palette], [data-visual-colors])) .chatTurn[data-speaker="user"] { background: var(--selection); }
 }
 
 @media (max-width: 759px) {
@@ -393,11 +393,11 @@
   }
 }
 @media (prefers-color-scheme: dark) {
-  .main[data-cafe="true"]:where(:not([data-module-palette])) :is(a, summary, .chatTurn strong) { color: var(--ink); }
-  .main[data-cafe="true"]:where(:not([data-module-palette])) :is(a,.form button)[aria-current], .main[data-cafe="true"]:where(:not([data-module-palette])) a.primary { color: #fff; }
-  .main[data-cafe="true"]:where(:not([data-module-palette])) .filters a[aria-current], .main[data-cafe="true"]:where(:not([data-module-palette])) .sideNav a[aria-current] { color: var(--ink); }
-  .main[data-cafe="true"]:where(:not([data-module-palette])) .hero { background: var(--paper); }
-  .main[data-cafe="true"]:where(:not([data-module-palette])) :focus-visible { outline-color: #f5c699; }
+  .main[data-cafe="true"]:where(:not([data-module-palette], [data-visual-colors])) :is(a, summary, .chatTurn strong) { color: var(--ink); }
+  .main[data-cafe="true"]:where(:not([data-module-palette], [data-visual-colors])) :is(a,.form button)[aria-current], .main[data-cafe="true"]:where(:not([data-module-palette], [data-visual-colors])) a.primary { color: #fff; }
+  .main[data-cafe="true"]:where(:not([data-module-palette], [data-visual-colors])) .filters a[aria-current], .main[data-cafe="true"]:where(:not([data-module-palette], [data-visual-colors])) .sideNav a[aria-current] { color: var(--ink); }
+  .main[data-cafe="true"]:where(:not([data-module-palette], [data-visual-colors])) .hero { background: var(--paper); }
+  .main[data-cafe="true"]:where(:not([data-module-palette], [data-visual-colors])) :focus-visible { outline-color: #f5c699; }
 }
 
 .main .more > div { margin: 0; }
@@ -575,7 +575,7 @@
     --wash: #f6f6ef; --line: #dcded4; --ink: #20362e; --muted: #57534e;
     --selection: #e1eee8;
   }
-  .main[data-sheet="analytics"]:where(:not([data-module-palette])) .reports .reportGroup:first-child {
+  .main[data-sheet="analytics"]:where(:not([data-module-palette], [data-visual-colors])) .reports .reportGroup:first-child {
     background: #f1ead7; color: #604822;
   }
 }
@@ -714,3 +714,44 @@
 .clientEvent:hover strong { text-decoration: underline; }
 .section .historyTitle { margin: 20px 0 8px; font-size: 1.05rem; font-weight: 650; }
 .orderTabs > nav a { padding-inline: 10px; }
+
+/* The same presentation covers catalogue items, the work queue and inline module panels. */
+.main[data-visual-direction][data-role] .content .section .list {
+  gap: var(--direction-gap, 12px);
+}
+.main[data-visual-direction][data-role] .content .section :is(.item, .empty, .reportGroup, .chat, .filterForm, .review) {
+  min-inline-size: 0;
+  border-radius: var(--module-radius);
+  border-width: var(--direction-stroke, 1px);
+  padding: min(var(--direction-padding, 16px), 8cqi);
+  box-shadow: var(--direction-shadow, none);
+}
+.main[data-visual-colors][data-role] .content :is(.item, .empty, .reportGroup, .chat, .filterForm, .review) {
+  --ink: var(--direction-on-surface);
+  --muted: var(--direction-muted-surface);
+  --paper: var(--direction-surface);
+  --wash: var(--direction-surface);
+  --module-error: var(--direction-surface-error);
+  --module-accent: var(--direction-surface-control);
+  --module-on-accent: var(--direction-on-surface-control);
+  background-color: var(--paper);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.main[data-visual-colors] .content .lineWarning { color: var(--module-error); }
+.main[data-visual-colors] .content .section :is(.primary, .form button:not(.secondary, .secondaryAction, [type="button"], [type="reset"])) {
+  background: var(--direction-accent);
+  color: var(--direction-on-accent);
+  border: var(--direction-stroke, 1px) solid var(--line);
+}
+.main[data-visual-direction][data-role] .content .section :is(.primary, button, .secondary) {
+  border-radius: var(--direction-button-radius, var(--module-radius));
+}
+.main[data-visual-direction] .content :is(.values, .summaryLine, .reportGroup dd) {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.main[data-visual-columns="1"] .content[data-visual-content] .section .list { grid-template-columns: minmax(0, 1fr); }
+@container module-design (min-width: 34rem) {
+  .main[data-visual-columns="2"] .content[data-visual-content] .section .list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
