@@ -665,9 +665,9 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
 .timeOptions button {
   min-height: 44px;
   padding: 4px 8px;
-  border: 1px solid var(--composer-line);
+  border: 1px solid var(--preview-line, var(--composer-line));
   border-radius: 6px;
-  color: var(--composer-muted);
+  color: var(--preview-ink, var(--composer-muted));
   font-size: .8rem;
   font-weight: 550;
   cursor: pointer;

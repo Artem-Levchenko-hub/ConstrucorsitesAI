@@ -445,6 +445,11 @@
 }
 .surface[data-visual-parts~="price-fill"] [data-visual-price] { background: var(--part-price-fill) !important; }
 .surface[data-visual-parts~="price-ink"] [data-visual-price] { color: var(--part-price-ink) !important; }
+/* A bare total sits on the action colour, not on the product surface.
+   A filled price badge already has its own contrast-checked ink. */
+.surface[data-visual-parts~="price-ink"]:not([data-visual-parts~="price-fill"]) [data-visual-primary] [data-visual-price] {
+  color: inherit !important;
+}
 .surface[data-visual-parts~="price-border"] [data-visual-price] { border: var(--part-price-border) !important; }
 .surface[data-visual-parts~="price-radius"] [data-visual-price] { border-radius: var(--part-price-radius) !important; }
 .surface[data-visual-parts~="price-font"] [data-visual-price] { font-family: var(--part-price-font) !important; }
@@ -862,6 +867,17 @@
   .surface[data-role="customer"][data-composition]:not([data-composition="studio"], [data-visual-columns="1"])
     [data-visual-content="catalog"] [data-visual-list] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* Stack all actions in a grid together. Missing photos and longer prices must not change wrapping per tile. */
+  .surface[data-role="customer"][data-composition]:not([data-composition="studio"], [data-visual-columns="1"])
+    [data-visual-content="catalog"]:not([data-screen-layout="list"]) [data-visual-list] > li > :last-child
+    > :is(form, [data-visual-primary], [data-visual-quantity]) {
+    flex-basis: 100%;
+  }
+  .surface[data-role="customer"][data-composition]:not([data-composition="studio"], [data-visual-columns="1"])
+    [data-visual-content="catalog"]:not([data-screen-layout="list"]) [data-visual-list] > li
+    :is(form, [data-visual-quantity]) > button[data-visual-primary] {
+    width: 100%;
   }
   .surface[data-role="customer"][data-composition="journal"]:not([data-visual-rhythm])
     [data-visual-content="catalog"] [data-visual-list] > li:nth-child(3n+1) {
