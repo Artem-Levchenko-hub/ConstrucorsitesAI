@@ -12,6 +12,7 @@ import subprocess
 import time
 import urllib.request
 import uuid
+from urllib.parse import urlsplit
 
 ROOT = Path("/opt/yleum-max-demo")
 FULL = "apps/llm-gateway/deploy/full"
@@ -39,6 +40,13 @@ def local_secrets():
     return json.loads(path.read_text())
 
 
+def controller_url(url):
+    origin = urlsplit(url)
+    if origin.scheme != "http" or origin.port != 8003 or not origin.hostname:
+        raise SystemExit("Unknown controller address")
+    return f"http://{origin.hostname}:8013"
+
+
 def environment(revision, fixture):
     config = subprocess.check_output([
         "docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.hostdb.yml",
@@ -50,7 +58,7 @@ def environment(revision, fixture):
     env = {k: os.environ[k] for k in ("HOME", "USER", "PATH") if k in os.environ}
     env.update(local_secrets())
     for key in """
-        ORCHESTRATOR_URL ORCHESTRATOR_INTERNAL_TOKEN ORCHESTRATOR_HOSTS DEFAULT_ORCHESTRATOR
+        ORCHESTRATOR_HOSTS DEFAULT_ORCHESTRATOR
         GATE_PREVIEW_RESOLVER_RULES PROJECT_CELL_PREVIEW_HOST_SUFFIX USE_CELL_RESOURCE_PROFILE_V2
         MAX_BEHAVIOR_BROWSER_EXECUTABLE MAX_BEHAVIOR_BROWSER_SHA256 MAX_BEHAVIOR_ADAPTER_REGISTRY
         MAX_BEHAVIOR_VENDOR_ASSET_REGISTRY MAX_GENERATION_DEADLINE_SECONDS USE_GENERATION_EVENT_REPLAY
@@ -73,6 +81,14 @@ def environment(revision, fixture):
     hosts = json.loads(env["ORCHESTRATOR_HOSTS"])
     if not env.get("LLMGW_API_KEY") or len([h for h in hosts if h.get("enabled", True)]) != 2:
         raise SystemExit("Missing provider or controller")
+    for host in hosts:
+        host["url"] = controller_url(host["url"])
+    token = ROOT / "controller.key"
+    if token.stat().st_mode & 0o077 or not re.fullmatch("[0-9a-f]{64}", token.read_text().strip()):
+        raise SystemExit("Check controller key")
+    env["ORCHESTRATOR_INTERNAL_TOKEN"] = token.read_text().strip()
+    env["ORCHESTRATOR_URL"] = next(h["url"] for h in hosts if h["name"] == env["DEFAULT_ORCHESTRATOR"])
+    env["ORCHESTRATOR_HOSTS"] = json.dumps(hosts)
     env.update(
         OMNIA_RELEASE_SHA=revision, API_IMAGE="yleum-demo-api:" + revision,
         WEB_IMAGE="yleum-demo-web:" + revision, PUBLIC_ORIGIN=ORIGIN, WEB_BASE_URL=ORIGIN,
@@ -162,6 +178,7 @@ def main():
             if all(sha == args.revision for sha in (
                 api["release_sha"], web["release_sha"], api["dependencies"]["worker_release_sha"],
                 api["dependencies"]["generation_worker_release_sha"],
+                api["dependencies"]["orchestrator_release_sha"],
             )):
                 compose("run", "--rm", "--no-deps", "--entrypoint", "curl", "api",
                         "-fsS", "--max-time", "10", "http://gateway:8001/health", capture=True)

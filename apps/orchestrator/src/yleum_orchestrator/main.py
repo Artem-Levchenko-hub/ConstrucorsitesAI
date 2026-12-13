@@ -54,11 +54,13 @@ _log = structlog.get_logger("yleum_orchestrator.main")
 async def _operational_lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Upgrade vhosts provisioned before wake-on-request landed. Fail-soft: a
     # broken render rolls back and never takes the shared nginx down.
-    try:
-        await asyncio.to_thread(readers.require_if_configured)
-        await nginx_writer.refresh_vhosts()
-    except Exception as exc:  # never block startup on a best-effort migration
-        _log.warning("startup.refresh_vhosts_failed", err=str(exc))
+    global_tasks = not get_settings().primary_cell_state_path
+    if global_tasks:
+        try:
+            await asyncio.to_thread(readers.require_if_configured)
+            await nginx_writer.refresh_vhosts()
+        except Exception as exc:  # never block startup on a best-effort migration
+            _log.warning("startup.refresh_vhosts_failed", err=str(exc))
     try:
         await asyncio.to_thread(readers.require_if_configured)
         await recover_workspace_provider_capacity(get_settings())
@@ -90,7 +92,8 @@ async def _operational_lifespan(_app: FastAPI) -> AsyncIterator[None]:
     except Exception as exc:
         _log.warning("startup.restoration_adaptation_activation_recovery_failed", err=str(exc))
     await asyncio.to_thread(readers.require_if_configured)
-    await start_hibernate_loop()
+    if global_tasks:
+        await start_hibernate_loop()
     from yleum_orchestrator.services.cell_publication import start_publication_recovery
 
     publication_recovery = start_publication_recovery()
@@ -124,7 +127,8 @@ async def _operational_lifespan(_app: FastAPI) -> AsyncIterator[None]:
         from yleum_orchestrator.services.code_restorations import get_code_restoration_service
 
         await get_code_restoration_service().close()
-        await stop_hibernate_loop()
+        if global_tasks:
+            await stop_hibernate_loop()
         from yleum_orchestrator.services.checkpoint_preview import stop_preview_tasks
 
         await stop_preview_tasks()
@@ -158,7 +162,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await operations
 
 
-def create_app() -> FastAPI:
+def create_app(*, cell_only: bool = False) -> FastAPI:
     # Sentry first вЂ” so any FastAPI / Starlette integration patches happen
     # before routers are registered. No-op when SENTRY_DSN is unset.
     init_sentry()
@@ -178,19 +182,29 @@ def create_app() -> FastAPI:
     app.add_exception_handler(Exception, unhandled_error_handler)
 
     app.include_router(health.router)
-    app.include_router(build_retention.router)
     app.include_router(font_validation.router)
-    app.include_router(runtime.router)
-    app.include_router(ingress.router)
     app.include_router(workspace.router)
-    app.include_router(module_install.router)
-    app.include_router(module_catalog.router)
     app.include_router(cell_publication.router)
     app.include_router(publication_artifacts.router)
-    app.include_router(publication_migration.router)
-    app.include_router(code_restorations.router)
+    if not cell_only:
+        app.include_router(build_retention.router)
+        app.include_router(runtime.router)
+        app.include_router(ingress.router)
+        app.include_router(module_install.router)
+        app.include_router(module_catalog.router)
+        app.include_router(publication_migration.router)
+        app.include_router(code_restorations.router)
 
     return app
+
+
+def create_cell_app() -> FastAPI:
+    settings = get_settings()
+    if not settings.primary_cell_state_path or (
+        settings.primary_cell_state_path == settings.cell_state_path
+    ):
+        raise RuntimeError("A cell-only controller requires a separate state store")
+    return create_app(cell_only=True)
 
 
 app = create_app()

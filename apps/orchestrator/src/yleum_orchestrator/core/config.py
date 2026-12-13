@@ -59,6 +59,9 @@ class Settings(BaseSettings):
         return self
 
     env: str = Field(default="dev")
+    # A second cell-only controller has its own state and workspace origin.
+    # The host controller alone owns global Docker sweeps and vhost upgrades.
+    primary_cell_state_path: str = ""
     log_level: str = Field(default="INFO")
     # Root observer owns a DIRECTORY; a single-file bind would pin stale JSON.
     generation_recovery_inventory_dir: str = ""
