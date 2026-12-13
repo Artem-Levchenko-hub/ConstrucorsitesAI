@@ -38,10 +38,6 @@ def settings_for_workspace(settings: Settings, workspace_id: UUID) -> Settings:
         or settings.docker_owner_canary_enabled is not True
     ):
         return settings
-    if settings.primary_cell_state_path:
-        primary = CellStateStore(settings.primary_cell_state_path)
-        if primary.load(workspace_id) is not None:
-            raise WorkspaceProviderUnavailable("workspace belongs to another controller")
     state = CellStateStore(settings.cell_state_path).load(workspace_id)
     if state is None or state.profile_version == settings.cell_profile_version:
         return settings
@@ -92,15 +88,7 @@ def build_workspace_provider(settings: Settings) -> WorkspaceProvider:
         exec_cpu_cores=profile.executor_cpu_cores,
         network_pool=settings.cell_network_pool,
     )
-    # One budget and one lock across both controllers on a physical host.
-    # Credentials and lifecycle operations still belong to the local state.
-    primary = (
-        CellStateStore(settings.primary_cell_state_path)
-        if settings.primary_cell_state_path else state_store
-    )
-    capacity_root = primary.root.parent
-    operation_lock = WorkspaceOperationLock(capacity_root)
-    stores = [state_store] if primary is state_store else [primary, state_store]
+    operation_lock = WorkspaceOperationLock(state_root)
     resource_manager = DockerCellResourceManager(
         profile=profile,
         docker=docker_backend,
@@ -109,16 +97,15 @@ def build_workspace_provider(settings: Settings) -> WorkspaceProvider:
             docker=docker_backend,
             docker_host=settings.docker_host,
             state_path=profile.state_path,
-            active_bundle_counter=lambda: sum(_active_bundle_count(store) for store in stores),
+            active_bundle_counter=lambda: _active_bundle_count(state_store),
         ),
         credential_store=credential_store,
         state_store=state_store,
         operation_lock=operation_lock,
         capacity_lock=operation_lock,
         capacity_reservations=CellCapacityReservationStore(
-            capacity_root / f"{primary.root.name}-capacity-reservations"
+            state_root / f"{state_store.root.name}-capacity-reservations"
         ),
-        shared_capacity_guest=primary is not state_store,
         namespace="test" if _is_test_namespace(state_store.root) else "prod",
         idle_reservation_grace_seconds=int(settings.cell_idle_reservation_grace_seconds),
     )

@@ -21,6 +21,7 @@ x-demo: &demo
 services:
   postgres:
     container_name: yleum-demo-postgres
+    ports: !reset []
   redis:
     container_name: yleum-demo-redis
     ports: !reset []
@@ -67,3 +68,12 @@ services:
     environment:
       MAX_DEMO_OPENCODE: "1"
     ports: !override ["127.0.0.1:3107:3000"]
+
+networks:
+  yleum-prod:
+    driver_opts:
+      com.docker.network.bridge.name: br-yleum-demo
+    ipam:
+      config:
+        - subnet: 172.31.208.0/24
+          gateway: 172.31.208.1

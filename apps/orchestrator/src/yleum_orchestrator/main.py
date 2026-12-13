@@ -54,7 +54,7 @@ _log = structlog.get_logger("yleum_orchestrator.main")
 async def _operational_lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Upgrade vhosts provisioned before wake-on-request landed. Fail-soft: a
     # broken render rolls back and never takes the shared nginx down.
-    global_tasks = not get_settings().primary_cell_state_path
+    global_tasks = not getattr(_app.state, "cell_only", False)
     if global_tasks:
         try:
             await asyncio.to_thread(readers.require_if_configured)
@@ -181,17 +181,21 @@ def create_app(*, cell_only: bool = False) -> FastAPI:
     app.add_exception_handler(RequestValidationError, unhandled_error_handler)
     app.add_exception_handler(Exception, unhandled_error_handler)
 
+    app.state.cell_only = cell_only
     app.include_router(health.router)
+    if not cell_only:
+        app.include_router(build_retention.router)
     app.include_router(font_validation.router)
+    if not cell_only:
+        app.include_router(runtime.router)
+        app.include_router(ingress.router)
     app.include_router(workspace.router)
+    if not cell_only:
+        app.include_router(module_install.router)
+        app.include_router(module_catalog.router)
     app.include_router(cell_publication.router)
     app.include_router(publication_artifacts.router)
     if not cell_only:
-        app.include_router(build_retention.router)
-        app.include_router(runtime.router)
-        app.include_router(ingress.router)
-        app.include_router(module_install.router)
-        app.include_router(module_catalog.router)
         app.include_router(publication_migration.router)
         app.include_router(code_restorations.router)
 
@@ -199,11 +203,6 @@ def create_app(*, cell_only: bool = False) -> FastAPI:
 
 
 def create_cell_app() -> FastAPI:
-    settings = get_settings()
-    if not settings.primary_cell_state_path or (
-        settings.primary_cell_state_path == settings.cell_state_path
-    ):
-        raise RuntimeError("A cell-only controller requires a separate state store")
     return create_app(cell_only=True)
 
 

@@ -1,4 +1,4 @@
-"""Run on Core, from the exact production release archive. No live credentials in argv/files."""
+"""Run on the standalone demo host from the exact production release archive."""
 import argparse
 import base64
 import fcntl
@@ -12,11 +12,11 @@ import subprocess
 import time
 import urllib.request
 import uuid
-from urllib.parse import urlsplit
+
 
 ROOT = Path("/opt/yleum-max-demo")
 FULL = "apps/llm-gateway/deploy/full"
-MAIN = Path("/opt/omnia") / FULL
+BRIDGE = "172.31.208.1"
 ORIGIN = "https://demo.fitnesss.online"
 OPENCODE = "68a16c6e3c1ee6d1872bfdc8d5f42aeedfed863cfff3fc4a69e895678d9e025b"
 COMPOSE = ["docker", "compose", "--env-file", "/dev/null", "-p", "yleum-max-demo",
@@ -40,26 +40,17 @@ def local_secrets():
     return json.loads(path.read_text())
 
 
-def controller_url(url):
-    origin = urlsplit(url)
-    if origin.scheme != "http" or origin.port != 8003 or not origin.hostname:
-        raise SystemExit("Unknown controller address")
-    return f"http://{origin.hostname}:8013"
-
-
 def environment(revision, fixture):
-    config = subprocess.check_output([
-        "docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.hostdb.yml",
-        "config", "--format", "json",
-    ], cwd=MAIN, stderr=subprocess.PIPE)
-    live = json.loads(config)["services"]
-    api = live["api"]["environment"]
-    gateway = live["gateway"]["environment"]
+    path = ROOT / "server-settings.json"
+    if path.stat().st_mode & 0o077:
+        raise SystemExit("Check permissions on server-settings.json")
+    platform = json.loads(path.read_text())["platform"]
+    if not isinstance(platform, dict) or not all(isinstance(v, str) for v in platform.values()):
+        raise SystemExit("Expected string environment values in server-settings.json platform")
     env = {k: os.environ[k] for k in ("HOME", "USER", "PATH") if k in os.environ}
     env.update(local_secrets())
     for key in """
-        ORCHESTRATOR_HOSTS DEFAULT_ORCHESTRATOR
-        GATE_PREVIEW_RESOLVER_RULES PROJECT_CELL_PREVIEW_HOST_SUFFIX USE_CELL_RESOURCE_PROFILE_V2
+        USE_CELL_RESOURCE_PROFILE_V2
         MAX_BEHAVIOR_BROWSER_EXECUTABLE MAX_BEHAVIOR_BROWSER_SHA256 MAX_BEHAVIOR_ADAPTER_REGISTRY
         MAX_BEHAVIOR_VENDOR_ASSET_REGISTRY MAX_GENERATION_DEADLINE_SECONDS USE_GENERATION_EVENT_REPLAY
         GENERATION_RESPONSE_STORAGE_BUDGET_BYTES GENERATION_RESPONSE_CAPACITY_MIN_FREE_BYTES
@@ -70,26 +61,28 @@ def environment(revision, fixture):
         PROMPT_RATE_LIMIT PROMPT_IP_RATE_LIMIT AUTH_RATE_LIMIT AUTH_ACCOUNT_RATE_LIMIT
         AUTH_IP_RATE_LIMIT EMAIL_RATE_LIMIT
     """.split():
-        if api.get(key):
-            env[key] = api[key]
+        if platform.get(key):
+            env[key] = platform[key]
     if fixture:
         env.update(LLMGW_BASE_URL="http://demo-fixture:8099/v1", LLMGW_API_KEY="fixture")
     else:
         for key in ("LLMGW_API_KEY", "LLMGW_BASE_URL", "LLMGW_ORGANIZATION_ID"):
-            if gateway.get(key):
-                env[key] = gateway[key]
-    hosts = json.loads(env["ORCHESTRATOR_HOSTS"])
-    if not env.get("LLMGW_API_KEY") or len([h for h in hosts if h.get("enabled", True)]) != 2:
-        raise SystemExit("Missing provider or controller")
-    for host in hosts:
-        host["url"] = controller_url(host["url"])
+            if platform.get(key):
+                env[key] = platform[key]
+    if not env.get("LLMGW_API_KEY"):
+        raise SystemExit("Missing model gateway")
+    if not (int(env["GENERATION_RESPONSE_STORAGE_BUDGET_BYTES"]) > 0
+            and int(env["GENERATION_RESPONSE_CAPACITY_MIN_FREE_BYTES"]) >= 0):
+        raise SystemExit("Invalid storage capacity")
     token = ROOT / "controller.key"
     if token.stat().st_mode & 0o077 or not re.fullmatch("[0-9a-f]{64}", token.read_text().strip()):
         raise SystemExit("Check controller key")
     env["ORCHESTRATOR_INTERNAL_TOKEN"] = token.read_text().strip()
-    env["ORCHESTRATOR_URL"] = next(h["url"] for h in hosts if h["name"] == env["DEFAULT_ORCHESTRATOR"])
-    env["ORCHESTRATOR_HOSTS"] = json.dumps(hosts)
     env.update(
+        ORCHESTRATOR_URL=f"http://{BRIDGE}:8013", DEFAULT_ORCHESTRATOR="core",
+        PROJECT_CELL_PREVIEW_HOST_SUFFIX="preview.demo.fitnesss.online",
+        GATE_PREVIEW_RESOLVER_RULES=f"MAP *.preview.demo.fitnesss.online {BRIDGE}",
+        USE_CELL_RESOURCE_PROFILE_V2="true",
         OMNIA_RELEASE_SHA=revision, API_IMAGE="yleum-demo-api:" + revision,
         WEB_IMAGE="yleum-demo-web:" + revision, PUBLIC_ORIGIN=ORIGIN, WEB_BASE_URL=ORIGIN,
         INTEGRATION_OAUTH_CALLBACK_BASE_URL=ORIGIN + "/api/integrations/oauth",
@@ -119,17 +112,38 @@ def validate(rendered, revision):
                 raise SystemExit("Image or configuration mismatch")
             if name != "web" and "@postgres:5432/" not in env["DATABASE_URL"]:
                 raise SystemExit("Shared database")
-    if not rendered["networks"]["yleum-prod"]["name"].startswith("yleum-max-demo_"):
-        raise SystemExit("Shared network")
+    network = rendered["networks"]["yleum-prod"]
+    if (network["name"] != "yleum-max-demo_yleum-prod"
+            or network["ipam"]["config"][0]["gateway"] != BRIDGE
+            or network["driver_opts"]["com.docker.network.bridge.name"] != "br-yleum-demo"):
+        raise SystemExit("Unexpected demo bridge")
     for volume in rendered["volumes"].values():
         if not volume["name"].startswith("yleum-max-demo_"):
             raise SystemExit("Shared volume")
+
+
+QUOTA = """
+from minio.credentials.providers import StaticProvider
+from minio.minioadmin import MinioAdmin
+from yleum_api.core.config import get_settings
+from yleum_api.services.generation.response_capacity import _admin_capacity
+
+s = get_settings()
+admin = MinioAdmin(endpoint=s.minio_endpoint, secure=s.minio_secure,
+                   credentials=StaticProvider(s.minio_access_key, s.minio_secret_key.get_secret_value()))
+admin.bucket_quota_set(s.generation_response_s3_bucket, s.generation_response_storage_budget_bytes)
+info = _admin_capacity()
+if (info["quota_bytes"] != s.generation_response_storage_budget_bytes
+        or info["free_bytes"] < s.generation_response_capacity_min_free_bytes):
+    raise SystemExit("Generation response capacity unavailable")
+"""
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("revision")
     parser.add_argument("--fixture", action="store_true", help="Local fake provider only")
+    parser.add_argument("--reuse-api-from", help="Trusted demo release with identical API build inputs")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
@@ -153,14 +167,39 @@ def main():
 
     validate(json.loads(compose("config", "--format", "json", capture=True)), args.revision)
     print("Validated dedicated production compose", args.revision, flush=True)
+    if args.reuse_api_from:
+        if not re.fullmatch("[0-9a-f]{40}", args.reuse_api_from):
+            raise SystemExit("Use a full demo revision for the cached API image")
+        source = ROOT / "releases" / args.reuse_api_from
+        for directory in ("apps/api", "apps/orchestrator/templates"):
+            subprocess.run(["diff", "-qr", "--no-dereference", source / directory, release / directory],
+                           stdout=subprocess.DEVNULL, check=True)
+        image = "yleum-demo-api:" + args.reuse_api_from
+        subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL, check=True)
     if args.check:
         return
-    compose("build", "api", "gateway", "web")
+    if args.reuse_api_from:
+        subprocess.run(["docker", "image", "tag", image, env["API_IMAGE"]], check=True)
+        compose("build", "gateway", "web")
+    else:
+        compose("build", "api", "gateway", "web")
     compose("up", "-d", "--wait", "postgres", "redis", "minio")
     compose("run", "--rm", "--no-deps", "--entrypoint", "/bin/sh", "minio-init", "-ec",
             'mc alias set m http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; '
             'mc mb --ignore-existing m/generation-responses-private; '
             'mc anonymous set none m/generation-responses-private', capture=True)
+    # Gateway response reservation requires a hard quota *before* the first
+    # signed attempt. Validate the exact byte count via the same API probe.
+    compose("run", "--rm", "--no-deps", "--entrypoint", "/app/.venv/bin/python",
+            "api", "-c", QUOTA, capture=True)
+    media_map = compose("run", "--rm", "--no-deps", "--entrypoint", "/app/.venv/bin/python",
+                        "api", "-c", "from yleum_api.core.minio import public_media_read_boundary_map;"
+                        "print(public_media_read_boundary_map())", capture=True)
+    if b"$yleum_public_media_readable" not in media_map:
+        raise SystemExit("Missing media read boundary")
+    (ROOT / "media-map.conf").write_bytes(media_map)
+    subprocess.run(["python3", str(release / "infra/release/max-demo-controller.py"),
+                    args.revision], cwd=release / "apps/orchestrator", check=True)
     compose("up", "-d", "--no-build", "--wait", "--wait-timeout", "240", "api")
     with urllib.request.urlopen("http://127.0.0.1:8207/health", timeout=10) as resp:
         if json.load(resp)["release_sha"] != args.revision:

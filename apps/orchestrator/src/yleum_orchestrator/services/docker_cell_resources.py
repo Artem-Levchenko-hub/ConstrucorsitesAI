@@ -344,7 +344,6 @@ class DockerCellResourceManager:
     idle_reservation_grace_seconds: int = 600
     draft_port_registry_path: str | None = None
     machine_runtime: Any | None = None
-    shared_capacity_guest: bool = False
 
     async def ensure(self, spec: WorkspaceSpec, mutation: LifecycleMutation) -> CellBundleHandle:
         return await self._upsert_bundle(spec, mutation, wake_only=False)
@@ -1132,9 +1131,7 @@ class DockerCellResourceManager:
     ) -> int:
         recovered = 0
         store = self._capacity_reservation_store()
-        # Only the primary controller may reclaim unowned reservations.
-        expired = () if self.shared_capacity_guest else store.expired_provisionals(now=now)
-        for reservation in expired:
+        for reservation in store.expired_provisionals(now=now):
             if workspace_id is not None and reservation.workspace_id != workspace_id:
                 continue
             if self.state_store.load(reservation.workspace_id) is not None:
@@ -1206,8 +1203,6 @@ class DockerCellResourceManager:
                 # ячейку за льготный срок.
                 continue
             state = self.state_store.load(reservation.workspace_id)
-            if self.shared_capacity_guest and state is None:
-                continue
             if state is not None and state.phase not in ("completed", "failed"):
                 continue
             marker = (
