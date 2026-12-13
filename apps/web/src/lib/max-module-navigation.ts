@@ -1,3 +1,5 @@
+import { maxConnectionSearch } from "./max-editor-entry";
+
 export const moduleSteps = [
   ["app", "Приложение"],
   ["appearance", "Оформление"],
@@ -25,13 +27,16 @@ export function moduleDestination(id: string, path: string) {
       if (url.searchParams.get("tab") === "vps") return moduleLink(id, "publish");
       if (url.searchParams.get("tab") !== "app") return moduleLink(id, "bot");
       return moduleLink(id, "documents", section === "owner" || section === "policies" ? section : "details");
-    case "integrations":
+    case "integrations": {
       if (!url.search) return moduleLink(id, "bot");
-      // Preserve the allowlisted provider callback fields, never arbitrary query data.
+      const oauth = url.searchParams.getAll("oauth");
+      const search = maxConnectionSearch({
+        integration: url.searchParams.get("integration") ?? undefined,
+        oauth: oauth.length === 1 ? oauth[0] : undefined,
+      });
       return moduleLink(id, "modules", "services")
-        + (url.searchParams.get("integration") === "moysklad" ? "&integration=moysklad" : "")
-        + (["connected", "cancelled", "error", "conflict"].includes(url.searchParams.get("oauth") ?? "")
-          ? "&oauth=" + url.searchParams.get("oauth") : "");
+        + (search.size ? `&${search}` : "");
+    }
     case "publish": return moduleLink(id, "publish");
     case "catalog": return moduleLink(id, "operations", "catalog");
     case "manage": return moduleLink(id, "operations", section === "catalog" ? "catalog" : "team");

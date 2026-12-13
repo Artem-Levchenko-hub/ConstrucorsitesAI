@@ -26,12 +26,13 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 
 from yleum_api.core.config import get_settings
 
 _VERSIONS = Path(__file__).resolve().parent.parent / "migrations" / "versions"
 _API_ROOT = Path(__file__).resolve().parents[1]
-_CURRENT_HEAD = "0120_product_metrics_access"
+_CURRENT_HEAD = "0121_project_shop"
 _RECOVERY_REVISION = "0088_generation_recovery_effects"
 # Migrations use either bare (`revision = "x"`) or annotated
 # (`revision: str = "x"`, `down_revision: Union[str, None] = "x"`) declarations —
@@ -208,7 +209,8 @@ def test_security_and_analytics_extend_the_only_migration_head() -> None:
     downs = {down for down in chain.values() if down is not None}
     heads = sorted(revision for revision in chain if revision not in downs)
     assert heads == [_CURRENT_HEAD]
-    assert chain[_CURRENT_HEAD] == "0119_product_metrics"
+    assert chain[_CURRENT_HEAD] == "0120_product_metrics_access"
+    assert chain["0120_product_metrics_access"] == "0119_product_metrics"
     assert chain["0119_product_metrics"] == "0118_module_trial"
     assert chain["0118_module_trial"] == "0117_module_design_edits"
     assert chain["0117_module_design_edits"] == "0116_module_plan_prices"
@@ -383,6 +385,38 @@ def test_project_deletion_marker_needs_explicit_intent_and_survives_downgrade_at
     with pytest.raises(RuntimeError, match="project deletion evidence prevents downgrade"):
         command.downgrade(database.config, parent)
     assert database.fetchval(query) == marked
+
+
+def test_project_shop_migration_preserves_shared_grants_and_guards_rollback(
+    project_cell_migration_database: ProjectCellMigrationDatabase,
+) -> None:
+    database = project_cell_migration_database
+    parent = "0120_product_metrics_access"
+    owner, project, shared = uuid4(), uuid4(), uuid4()
+    database.upgrade(parent)
+    asyncio.run(_execute(database.dsn, f"""
+        INSERT INTO users(id, email) VALUES ('{owner}', 'project-shop@example.invalid');
+        INSERT INTO projects(id, owner_id, name, slug, template)
+        VALUES ('{project}', '{owner}', 'Existing app', 'project-shop', 'max_miniapp');
+        INSERT INTO app_integrations (id, user_id, created_by_user_id, provider, credentials_enc)
+        VALUES ('{shared}', '{owner}', '{owner}', 'yookassa', 'synthetic-shared');
+    """))
+    database.upgrade("head")
+    assert database.fetchval(
+        "SELECT credentials_enc FROM app_integrations WHERE scope_project_id IS NULL"
+    ) == "synthetic-shared"
+    command.downgrade(database.config, parent)
+    database.upgrade("head")
+    asyncio.run(_execute(database.dsn, f"""
+        INSERT INTO app_integrations
+            (id, user_id, created_by_user_id, provider, credentials_enc, scope_project_id)
+        VALUES ('{uuid4()}', '{owner}', '{owner}', 'yookassa', 'synthetic-private', '{project}');
+    """))
+    with pytest.raises(DBAPIError, match="Project-specific payment connections still exist"):
+        command.downgrade(database.config, parent)
+    assert database.fetchval("SELECT count(*) FROM app_integrations") == 2
+    asyncio.run(_execute(database.dsn, f"DELETE FROM projects WHERE id = '{project}'"))
+    assert database.fetchval("SELECT id FROM app_integrations") == shared
 
 
 def test_aitunnel_permission_upgrade_preserves_existing_keys(

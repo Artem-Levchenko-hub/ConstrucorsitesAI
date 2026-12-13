@@ -74,6 +74,7 @@ from yleum_api.services.integration_consent import (
     record_consent,
     require_consent,
 )
+from yleum_api.services.integration_credentials import load_credentials, lock_account_provider
 from yleum_api.services.integration_responses import (
     invalid_response,
     lead_id,
@@ -299,8 +300,6 @@ async def _connections(session: SessionDep, project_id: UUID) -> dict[str, Accou
 
 
 async def _secrets(session: SessionDep, connection: AccountIntegration) -> dict[str, str]:
-    from yleum_api.services.integration_credentials import load_credentials
-
     return await load_credentials(session, connection)
 
 
@@ -1096,6 +1095,27 @@ def _validate_module_payment(
     })
 
 
+async def _confirm_module_shop(
+    session: SessionDep, project_id: UUID, owner_id: UUID, integration_id: UUID,
+) -> None:
+    # Acquire the same lock as OAuth and staff checkout before writing the first
+    # dispatch receipt. Re-read the binding after the reservation RPC.
+    await lock_account_provider(session, owner_id, "yookassa")
+    bound = await session.scalar(
+        select(ProjectIntegrationBinding.integration_id).where(
+            ProjectIntegrationBinding.project_id == project_id,
+            ProjectIntegrationBinding.provider == "yookassa",
+            ProjectIntegrationBinding.enabled.is_(True),
+            ProjectIntegrationBinding.status == "ready",
+        )
+    )
+    if bound != integration_id:
+        raise ApiError(
+            "integration_operation_conflict",
+            "Магазин изменился. Обновите приложение перед оплатой.", 409,
+        )
+
+
 @router.post("/{project_id}/modules/transaction")
 async def module_transaction(
     project_id: UUID, payload: ModuleTransactionRequest, session: SessionDep, request: Request,
@@ -1205,6 +1225,9 @@ async def module_transaction(
             "receipt": receipt,
         })
 
+        async def confirm_shop() -> None:
+            await _confirm_module_shop(session, project_id, project.owner_id, connection.id)
+
         async def start_payment() -> dict[str, Any]:
             result = await _create_yookassa_payment(
                 session, connection, context, payment_request, test_only=test_only,
@@ -1232,7 +1255,7 @@ async def module_transaction(
                 session, project_id=project_id, integration_id=connection.id, provider=provider,
                 max_user_id=context.max_user_id, kind="module-payment", client_key=str(claim.id),
                 payload=dispatch,
-                send=start_payment,
+                send=start_payment, prepare=confirm_shop,
             )
         except ApiError as exc:
             if exc.code == "integration_request_rejected":

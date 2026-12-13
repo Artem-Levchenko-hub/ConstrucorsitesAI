@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import MaxIntegrationsPage from "@/app/(app)/max/[id]/integrations/page";
+import { moduleDestination } from "@/lib/max-module-navigation";
 
 const boundary = vi.hoisted(() => ({ redirect: vi.fn(), load: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: boundary.redirect }));
@@ -10,9 +11,11 @@ describe("standalone project connections", () => {
     vi.clearAllMocks();
     boundary.load.mockResolvedValue({ id: "owned-project", name: "Мой магазин" });
   });
-  it("preserves the conflict outcome so the owner sees that no grant was replaced", async () => {
-    const page = await MaxIntegrationsPage({ params: Promise.resolve({ id: "owned-project" }), searchParams: Promise.resolve({ oauth: "conflict" }) });
-    expect(boundary.load).toHaveBeenCalledWith("owned-project", "/max/owned-project/integrations?oauth=conflict");
+  it.each(["connected", "conflict", "live_required", "payment_history"])("opens services and preserves OAuth outcome %s in the module workspace", async (oauth) => {
+    const page = await MaxIntegrationsPage({ params: Promise.resolve({ id: "owned-project" }), searchParams: Promise.resolve({ oauth }) });
+    const callbackPath = `/max/owned-project/integrations?oauth=${oauth}`;
+    expect(boundary.load).toHaveBeenCalledWith("owned-project", callbackPath);
+    expect(moduleDestination("owned-project", callbackPath)).toBe(`/max/modules/owned-project?view=modules&section=services&oauth=${oauth}`);
     expect(boundary.redirect).not.toHaveBeenCalled();
     expect(page.props).toMatchObject({ active: "integrations", title: "Подключения" });
     expect(page.props.children.props.tab).toBe("services");

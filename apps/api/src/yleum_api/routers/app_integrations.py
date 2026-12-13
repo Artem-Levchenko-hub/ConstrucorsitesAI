@@ -11,7 +11,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import Select, or_, select
 
 from yleum_api.core.config import get_settings
 from yleum_api.core.crypto import encrypt_strong
@@ -22,7 +22,9 @@ from yleum_api.models.app_integration import (
     IntegrationOAuthState,
     ProjectIntegrationBinding,
 )
+from yleum_api.models.integration_operation import IntegrationOperation
 from yleum_api.models.max_project_config import MaxProjectConfig
+from yleum_api.models.max_staff_checkout import MaxStaffPaymentAttempt
 from yleum_api.models.project import Project
 from yleum_api.schemas.app_integration import (
     AppIntegrationPublic,
@@ -67,14 +69,34 @@ async def _owned_max_project(
     return project
 
 
-async def _account_connection(
-    session: SessionDep, user_id: UUID, provider: str, *, for_update: bool = False,
-) -> AccountIntegration | None:
-    """Connections belong to the account and are shared by all of its projects."""
-    query = select(AccountIntegration).where(
+def _visible_connections(
+    user_id: UUID, project_id: UUID | None,
+) -> Select[tuple[AccountIntegration]]:
+    scope = AccountIntegration.scope_project_id
+    return select(AccountIntegration).where(
         AccountIntegration.user_id == user_id,
-        AccountIntegration.provider == provider,
+        scope.is_(None) if project_id is None else or_(scope.is_(None), scope == project_id),
     )
+
+
+async def _project_connections(
+    session: SessionDep, user_id: UUID, project_id: UUID,
+) -> list[AccountIntegration]:
+    # Prefer the private shop even on a temporary provider error. Falling back
+    # to an unrelated shared merchant would silently redirect a payment.
+    rows = await session.execute(_visible_connections(user_id, project_id).order_by(
+        AccountIntegration.scope_project_id.is_not(None), AccountIntegration.created_at,
+    ))
+    return list({item.provider: item for item in rows.scalars()}.values())
+
+
+async def _account_connection(
+    session: SessionDep, user_id: UUID, provider: str, *,
+    project_id: UUID | None = None, for_update: bool = False,
+) -> AccountIntegration | None:
+    query = _visible_connections(user_id, project_id).where(
+        AccountIntegration.provider == provider,
+    ).order_by(AccountIntegration.scope_project_id.is_(None)).limit(1)
     if for_update:
         query = query.with_for_update().execution_options(populate_existing=True)
     return (await session.execute(query)).scalar_one_or_none()
@@ -114,16 +136,48 @@ def _same_yookassa_shop(
 
 
 async def _binding(
-    session: SessionDep, project_id: UUID, provider: str
+    session: SessionDep, project_id: UUID, provider: str, *, for_update: bool = False,
 ) -> ProjectIntegrationBinding | None:
-    return (
-        await session.execute(
-            select(ProjectIntegrationBinding).where(
-                ProjectIntegrationBinding.project_id == project_id,
-                ProjectIntegrationBinding.provider == provider,
-            )
-        )
-    ).scalar_one_or_none()
+    query = select(ProjectIntegrationBinding).where(
+        ProjectIntegrationBinding.project_id == project_id,
+        ProjectIntegrationBinding.provider == provider,
+    )
+    if for_update:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return (await session.execute(query)).scalar_one_or_none()
+
+
+async def _test_shop_binding(
+    session: SessionDep, project: Project, connection: AccountIntegration | None,
+) -> ProjectIntegrationBinding | None:
+    if (
+        project.source != "modules" or connection is None or connection.scope_project_id is not None
+        or connection.auth_mode != "oauth" or connection.status != "active"
+        or connection.public_config.get("shop_mode") != "test"
+        or not _same_yookassa_shop(connection, connection.public_config)
+    ):
+        return None
+    binding = await _binding(session, project.id, "yookassa", for_update=True)
+    if (
+        binding is None or not binding.enabled or binding.integration_id != connection.id
+        or binding.status != "ready"
+    ):
+        return None
+    return binding
+
+
+async def _has_payment_history(session: SessionDep, project_id: UUID) -> bool:
+    # The binding is locked through commit. A concurrent first checkout must
+    # either register its old destination first or observe the new binding.
+    return bool(await session.scalar(select(or_(
+        select(IntegrationOperation.id).where(
+            IntegrationOperation.project_id == project_id,
+            IntegrationOperation.provider == "yookassa",
+        ).exists(),
+        select(MaxStaffPaymentAttempt.id).where(
+            MaxStaffPaymentAttempt.project_id == project_id,
+        ).exists(),
+    ))))
 
 
 async def _bind(
@@ -133,6 +187,8 @@ async def _bind(
     *,
     config: dict[str, object] | None = None,
 ) -> ProjectIntegrationBinding:
+    if connection.scope_project_id is not None and connection.scope_project_id != project_id:
+        raise ApiError("integration_operation_conflict", "Магазин другого приложения.", 409)
     binding = await _binding(session, project_id, connection.provider)
     if binding is None:
         binding = ProjectIntegrationBinding(
@@ -235,6 +291,8 @@ def _connection_public(
     connection: AccountIntegration,
     binding: ProjectIntegrationBinding | None,
 ) -> AppIntegrationPublic:
+    if binding is not None and binding.integration_id != connection.id:
+        binding = None
     provider = integration_providers.get_provider(connection.provider)
     configured_fields = (
         ["oauth"]
@@ -251,6 +309,7 @@ def _connection_public(
         provider=connection.provider,
         status=connection.status,
         auth_mode=connection.auth_mode,
+        account_scoped=connection.scope_project_id is None,
         bound_to_project=bool(binding and binding.enabled),
         binding_status=binding.status if binding else None,
         binding_config=dict(binding.config or {}) if binding else {},
@@ -368,15 +427,7 @@ async def get_integration_catalog(
 ) -> IntegrationCatalogPublic:
     project = await _owned_max_project(session, project_id, current_user.id)
     require_existing_max_account_access(current_user)
-    connections = list(
-        (
-            await session.execute(
-                select(AccountIntegration)
-                .where(AccountIntegration.user_id == current_user.id)
-                .order_by(AccountIntegration.created_at)
-            )
-        ).scalars()
-    )
+    connections = await _project_connections(session, current_user.id, project_id)
     bindings = {
         item.provider: item
         for item in (
@@ -494,13 +545,12 @@ async def connect_integration(
 
     now = datetime.now(UTC)
     connection = await _account_connection(
-        session, current_user.id, provider_key, for_update=True,
+        session, current_user.id, provider_key, project_id=project_id, for_update=True,
     )
     if provider_key == "yookassa" and not _same_yookassa_shop(connection, public_values):
         raise ApiError(
             "integration_operation_conflict",
-            "Подключение ЮKassa общее для всех ваших приложений. "
-            "Для повторного подключения выберите тот же магазин; другой магазин не заменён.",
+            "Для повторного подключения выберите тот же магазин. Магазин не изменён.",
             status.HTTP_409_CONFLICT,
         )
     if connection is None:
@@ -551,7 +601,10 @@ async def bind_existing_integration(
         )
     require_existing_max_account_access(current_user)
     await assert_integrations_allowed(session, current_user.id)
-    connection = await _account_connection(session, current_user.id, provider_key)
+    await lock_account_provider(session, current_user.id, provider_key)
+    connection = await _account_connection(
+        session, current_user.id, provider_key, project_id=project_id,
+    )
     if connection is None:
         raise ApiError(
             "integration_not_found",
@@ -580,7 +633,9 @@ async def save_module_payment_receipt_settings(
     require_existing_max_account_access(current_user)
     await assert_integrations_allowed(session, current_user.id)
     await lock_account_provider(session, current_user.id, "yookassa")
-    connection = await _account_connection(session, current_user.id, "yookassa")
+    connection = await _account_connection(
+        session, current_user.id, "yookassa", project_id=project_id,
+    )
     binding = await _binding(session, project_id, "yookassa")
     if (
         connection is None or connection.status != "active"
@@ -613,15 +668,8 @@ async def apply_recommended_pack(
     project = await _owned_max_project(session, project_id, current_user.id)
     require_existing_max_account_access(current_user)
     await assert_integrations_allowed(session, current_user.id)
-    connections = list(
-        (
-            await session.execute(
-                select(AccountIntegration).where(
-                    AccountIntegration.user_id == current_user.id
-                )
-            )
-        ).scalars()
-    )
+    await lock_account_provider(session, current_user.id, "yookassa")
+    connections = await _project_connections(session, current_user.id, project_id)
     current_bindings = {
         item.provider: item
         for item in (
@@ -667,7 +715,9 @@ async def verify_integration(
             status.HTTP_409_CONFLICT,
         )
     require_existing_max_account_access(current_user)
-    connection = await _account_connection(session, current_user.id, provider_key)
+    connection = await _account_connection(
+        session, current_user.id, provider_key, project_id=project_id,
+    )
     if connection is None:
         raise ApiError(
             "integration_not_found",
@@ -708,7 +758,9 @@ async def verify_integration(
 
     if is_yookassa:
         await lock_account_provider(session, current_user.id, provider_key)
-        current = await _account_connection(session, current_user.id, provider_key, for_update=True)
+        current = await _account_connection(
+            session, current_user.id, provider_key, project_id=project_id, for_update=True,
+        )
         if current is None or not _connection_snapshot_matches(grant_snapshot, current):
             raise ApiError(
                 "integration_operation_conflict",
@@ -776,6 +828,7 @@ async def unbind_integration(
 ) -> Response:
     await _owned_max_project(session, project_id, current_user.id)
     require_existing_max_account_access(current_user)
+    await lock_account_provider(session, current_user.id, provider_key)
     binding = await _binding(session, project_id, provider_key)
     if binding is not None:
         await session.delete(binding)
@@ -792,17 +845,29 @@ async def delete_account_integration(
     provider_key: str,
     session: SessionDep,
     current_user: CurrentUserDep,
+    connection_id: UUID | None = None,
 ) -> Response:
-    """Remove the account-level connection itself, not only this project's binding."""
+    """Require a pinned target for private shops so a retry cannot delete the shared grant."""
     await _owned_max_project(session, project_id, current_user.id)
     require_existing_max_account_access(current_user)
     await lock_account_provider(session, current_user.id, provider_key)
     connection = await _account_connection(
-        session, current_user.id, provider_key, for_update=True,
+        session, current_user.id, provider_key, project_id=project_id, for_update=True,
     )
-    if connection is not None:
-        await session.delete(connection)
-        await session.commit()
+    if connection is None or (connection_id is not None and connection.id != connection_id):
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    if connection.scope_project_id is not None and connection_id is None:
+        raise ApiError(
+            "integration_operation_conflict", "Укажите подключение этого приложения.", 409,
+        )
+    if connection.scope_project_id is not None and await _has_payment_history(session, project_id):
+        raise ApiError(
+            "integration_operation_conflict",
+            "Магазин нужен для проверки платежей и возвратов. Удалить его нельзя.",
+            409,
+        )
+    await session.delete(connection)
+    await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -815,8 +880,11 @@ async def start_integration_oauth(
     provider_key: str,
     session: SessionDep,
     current_user: CurrentUserDep,
+    project_live: bool = False,
 ) -> IntegrationOAuthStartPublic:
-    await _owned_max_project(session, project_id, current_user.id)
+    project = await _owned_max_project(session, project_id, current_user.id)
+    if project_live and provider_key != "yookassa":
+        raise ApiError("validation_failed", "Выберите ЮKassa.", 422)
     require_existing_max_account_access(current_user)
     await assert_integrations_allowed(session, current_user.id)
     provider = integration_providers.get_provider(provider_key)
@@ -831,7 +899,7 @@ async def start_integration_oauth(
     if provider_key in {"amocrm", "yookassa"}:
         await lock_account_provider(session, current_user.id, provider_key)
         connection = await _account_connection(
-            session, current_user.id, provider_key, for_update=True,
+            session, current_user.id, provider_key, project_id=project_id, for_update=True,
         )
         if provider_key == "amocrm" and connection is not None:
             raise ApiError(
@@ -841,6 +909,19 @@ async def start_integration_oauth(
                 status.HTTP_409_CONFLICT,
             )
         snapshot = _connection_snapshot(connection)
+        if project_live:
+            binding = await _test_shop_binding(session, project, connection)
+            if binding is None:
+                raise ApiError(
+                    "integration_operation_conflict", "Проверьте тестовый магазин приложения.", 409,
+                )
+            if await _has_payment_history(session, project_id):
+                raise ApiError(
+                    "integration_operation_conflict",
+                    "В приложении уже были платежи. Для смены магазина обратитесь в поддержку.",
+                    409,
+                )
+            snapshot = {"project_live": True, "binding": str(binding.id), "previous": snapshot}
     raw_state = secrets.token_urlsafe(40)
     try:
         url = integration_oauth.authorization_url(provider_key, raw_state, client_key=client_key)
@@ -906,15 +987,30 @@ async def integration_oauth_callback(
         await session.commit()
         return _oauth_redirect(record.project_id, "cancelled")
     connection = None
+    snapshot = record.connection_snapshot
+    project_live = (
+        provider_key == "yookassa" and isinstance(snapshot, dict)
+        and snapshot.get("project_live") is True
+    )
     if provider_key in {"amocrm", "yookassa"}:
-        await _owned_max_project(session, record.project_id, current_user.id)
-        connection = await _account_connection(
-            session, record.user_id, provider_key, for_update=True,
+        project = await _owned_max_project(
+            session, record.project_id, current_user.id, for_update=project_live,
         )
-        # Pin identity before exchanging the single-use code. An amoCRM grant
-        # still supports first connection only; YooKassa permits same-shop rotation.
+        connection = await _account_connection(
+            session, record.user_id, provider_key, project_id=record.project_id, for_update=True,
+        )
+        # The project-only opt-in lives in our single-use state, never in callback parameters.
+        if project_live and snapshot is not None:
+            binding = await _test_shop_binding(session, project, connection)
+            if binding is None or snapshot.get("binding") != str(binding.id):
+                await session.commit()
+                return _oauth_redirect(record.project_id, "conflict")
+            if await _has_payment_history(session, record.project_id):
+                await session.commit()
+                return _oauth_redirect(record.project_id, "payment_history")
+            snapshot = snapshot.get("previous")
         if (
-            not _connection_snapshot_matches(record.connection_snapshot, connection)
+            not _connection_snapshot_matches(snapshot, connection)
             or (provider_key == "amocrm" and connection is not None)
         ):
             await session.commit()
@@ -927,18 +1023,31 @@ async def integration_oauth_callback(
         await session.commit()
         return _oauth_redirect(record.project_id, "error")
 
-    if provider_key == "yookassa" and not _same_yookassa_shop(connection, result.public_config):
+    if project_live:
+        if (
+            result.public_config.get("shop_mode") != "live"
+            or not str(result.public_config.get("shop_id") or "").strip()
+            or _same_yookassa_shop(connection, result.public_config)
+        ):
+            await session.commit()
+            return _oauth_redirect(record.project_id, "live_required")
+        # Create a distinct encrypted grant. Never rotate or delete the shared test shop.
+        connection = None
+    elif provider_key == "yookassa" and not _same_yookassa_shop(connection, result.public_config):
         await session.commit()
         return _oauth_redirect(record.project_id, "conflict")
 
     provider = integration_providers.get_provider(provider_key)
     if provider_key not in {"amocrm", "yookassa"}:
-        connection = await _account_connection(session, record.user_id, provider_key)
+        connection = await _account_connection(
+            session, record.user_id, provider_key, project_id=record.project_id,
+        )
     if connection is None:
         connection = AccountIntegration(
             user_id=record.user_id,
             created_by_user_id=record.user_id,
             provider=provider_key,
+            scope_project_id=record.project_id if project_live else None,
             credentials_enc="",
         )
         session.add(connection)
@@ -959,6 +1068,8 @@ async def integration_oauth_callback(
     connection.verified_at = now
     connection.last_checked_at = now
     connection.token_expires_at = result.expires_at
-    await _bind(session, record.project_id, connection)
+    bound = await _bind(session, record.project_id, connection)
+    if project_live:
+        bound.config = bound.config | {"test_payments_only": False}
     await session.commit()
     return _oauth_redirect(record.project_id, "connected")

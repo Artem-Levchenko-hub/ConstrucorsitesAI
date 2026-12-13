@@ -76,11 +76,16 @@ describe("Integration Hub implementation handoff", () => {
       checkView();
     });
   }
-  it("explains a conflicting OAuth return without claiming that access was granted", async () => {
-    window.history.replaceState(null, "", "/max/project-1?panel=services&oauth=conflict");
+  it.each([
+    ["conflict", "Подключение не изменено"],
+    ["connected", "Авторизация завершена"],
+    ["live_required", "выберите рабочий магазин в ЮKassa"],
+    ["payment_history", "Обратитесь в поддержку, чтобы переключить магазин вручную"],
+  ])("explains OAuth return %s in the services catalog", async (oauth, expected) => {
+    window.history.replaceState(null, "", `/max/project-1?panel=services&oauth=${oauth}`);
     try {
       await render([]);
-      expect(container.querySelector('[role="alert"]')?.textContent).toContain("Подключение не изменено");
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(expected);
       expect(boundary.success).not.toHaveBeenCalled();
       expect(boundary.connect).not.toHaveBeenCalled();
     } finally {

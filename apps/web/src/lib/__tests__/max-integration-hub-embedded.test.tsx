@@ -1,6 +1,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FigmaIntegrationHub } from "@/components/max/FigmaIntegrationHub";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -14,12 +15,15 @@ vi.mock("@/lib/api/max-studio", () => ({
   syncMaxManagedKit: boundary.sync,
   getMaxReadiness: async () => ({ items: [] }),
 }));
-vi.mock("@/lib/api/app-integrations", () => ({
-  getIntegrationCatalog: boundary.catalog,
-  connectAppIntegration: boundary.connect,
-  setPlatformAiEnabled: vi.fn(), verifyAppIntegration: vi.fn(), bindAppIntegration: vi.fn(),
-  disconnectAppIntegration: vi.fn(), applyIntegrationPack: vi.fn(), startIntegrationOAuth: vi.fn(),
-}));
+vi.mock("@/lib/api/app-integrations", async (importOriginal) => {
+  const { startIntegrationOAuth } = await importOriginal<typeof import("@/lib/api/app-integrations")>();
+  return {
+    getIntegrationCatalog: boundary.catalog,
+    connectAppIntegration: boundary.connect,
+    setPlatformAiEnabled: vi.fn(), verifyAppIntegration: vi.fn(), bindAppIntegration: vi.fn(),
+    disconnectAppIntegration: vi.fn(), applyIntegrationPack: vi.fn(), startIntegrationOAuth,
+  };
+});
 
 const provider: IntegrationProvider = {
   key: "yookassa", name: "ЮKassa", category: "payments", description: "Оплата заказов", capabilities: ["payments"],
@@ -34,6 +38,8 @@ const connection: AppIntegration = {
   capabilities: ["payments"], configured_fields: ["secret_key"], last_error: null, verified_at: null,
   last_checked_at: null, created_at: "2026-09-06", updated_at: "2026-09-06",
 };
+const oauthProvider = { ...provider, oauth_supported: true, oauth_available: true };
+const testShop: AppIntegration = { ...connection, auth_mode: "oauth", public_config: { shop_mode: "test" } };
 function catalog(connections: AppIntegration[]): IntegrationCatalog {
   return {
     providers: [provider], connections,
@@ -77,12 +83,14 @@ describe("Integration Hub inside the editor modal", () => {
     client.clear();
     container.remove();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
   async function render(
     connections: AppIntegration[], onExit?: () => void,
     onBusyChange?: (busy: boolean) => void, nutritionAiEnabled?: boolean, modular = false,
+    providers = [provider],
   ) {
-    const data = { ...catalog(connections), nutrition_ai_enabled: nutritionAiEnabled };
+    const data = { ...catalog(connections), providers, nutrition_ai_enabled: nutritionAiEnabled };
     client.setQueryData(["app-integrations", "project-1"], data);
     boundary.catalog.mockResolvedValue(data);
     await act(async () => root.render(
@@ -106,6 +114,58 @@ describe("Integration Hub inside the editor modal", () => {
     expect(dialog.textContent).not.toContain("Сценарий оплаты");
     expect(dialog.textContent).not.toContain("Добавить в приложение");
     expect(boundary.sync).not.toHaveBeenCalled();
+  });
+
+  it("explains the project-only live shop switch and sends its OAuth request", async () => {
+    const error = "У этого приложения уже есть платёжные операции. Обратитесь в поддержку.";
+    let reply!: (response: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>((resolve) => { reply = resolve; }));
+    vi.stubGlobal("fetch", fetcher);
+    const toastError = vi.spyOn(toast, "error").mockReturnValue("error");
+    const onBusyChange = vi.fn();
+    const dialog = await render([testShop], undefined, onBusyChange, false, true, [oauthProvider]);
+    const action = button("Подключить рабочий магазин")!;
+    const explanation = dialog.querySelector(`[id="${action.getAttribute("aria-describedby")}"]`)?.textContent;
+    expect(explanation).toContain("Только это приложение будет принимать реальные платежи");
+    expect(explanation).toContain("Остальные приложения продолжат работать со своими кассами");
+    expect(explanation).toContain("выберите рабочий магазин");
+    expect(fetcher).not.toHaveBeenCalled();
+    await click("Подключить рабочий магазин");
+    expect(fetcher).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/projects\/project-1\/app-integrations\/yookassa\/oauth\/start\?project_live=true$/),
+      expect.objectContaining({ method: "POST" }),
+    );
+    await settleMutation();
+    expect(button("Открываем ЮKassa…")?.disabled).toBe(true);
+    expect(onBusyChange).not.toHaveBeenCalledWith(true);
+    await act(async () => reply(Response.json({
+      error: { code: "integration_operation_conflict", message: error },
+    }, { status: 409 })));
+    expect(toastError).toHaveBeenCalledWith("Не удалось подключить рабочий магазин", { description: error });
+  });
+
+  it.each([
+    [testShop, false],
+    [{ ...testShop, bound_to_project: false }, true],
+    [{ ...testShop, public_config: { shop_mode: "live" } }, true],
+    [connection, true],
+  ] as const)("limits the live shop action to a module app using a test shop (%#)", async (shop, modular) => {
+    await render([shop], undefined, undefined, false, modular, [oauthProvider]);
+    expect(button("Подключить рабочий магазин")).toBeUndefined();
+  });
+
+  it("keeps the standard OAuth start request unchanged", async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({
+      error: { code: "internal_error", message: "OAuth unavailable in this test" },
+    }, { status: 500 }));
+    vi.stubGlobal("fetch", fetcher);
+    await render([], undefined, undefined, false, true, [oauthProvider]);
+    await click("Подключить");
+    await click("Войти и разрешить доступ");
+    expect(fetcher).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/projects\/project-1\/app-integrations\/yookassa\/oauth\/start$/),
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 
   it("uses the editor's modal without adding a page header or project navigation", async () => {

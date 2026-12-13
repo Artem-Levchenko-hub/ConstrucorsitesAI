@@ -159,8 +159,10 @@ export function applyIntegrationPack(
 export function startIntegrationOAuth(
   projectId: Uuid,
   provider: string,
+  options?: { projectLive?: boolean },
 ): Promise<{ authorization_url: string }> {
-  return apiFetch(`${path(projectId)}/${provider}/oauth/start`, {
+  const query = options?.projectLive ? "?project_live=true" : "";
+  return apiFetch(`${path(projectId)}/${provider}/oauth/start${query}`, {
     method: "POST",
   });
 }

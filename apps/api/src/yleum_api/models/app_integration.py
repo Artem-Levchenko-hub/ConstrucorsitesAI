@@ -1,4 +1,4 @@
-"""Account-scoped third-party connections and per-project bindings."""
+"""Account connections, project-specific shops and per-project bindings."""
 
 import uuid
 from datetime import datetime
@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -38,6 +39,9 @@ class AccountIntegration(Base):
         nullable=False,
     )
     provider: Mapped[str] = mapped_column(Text, nullable=False)
+    scope_project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=True,
+    )
     auth_mode: Mapped[str] = mapped_column(
         Text, nullable=False, server_default="credentials", default="credentials"
     )
@@ -85,10 +89,17 @@ class AccountIntegration(Base):
             "auth_mode IN ('credentials', 'oauth', 'connector')",
             name="ck_app_integrations_auth_mode_allowed",
         ),
-        UniqueConstraint(
-            "user_id",
-            "provider",
-            name="uq_app_integrations_user_provider",
+        CheckConstraint(
+            "scope_project_id IS NULL OR provider = 'yookassa'",
+            name="ck_app_integrations_shop_scope",
+        ),
+        Index(
+            "uq_app_integrations_shared", "user_id", "provider", unique=True,
+            postgresql_where=text("scope_project_id IS NULL"),
+        ),
+        Index(
+            "uq_app_integrations_project_shop", "scope_project_id", unique=True,
+            postgresql_where=text("scope_project_id IS NOT NULL"),
         ),
         Index("ix_app_integrations_user_id", "user_id"),
         Index("ix_app_integrations_created_by", "created_by_user_id"),

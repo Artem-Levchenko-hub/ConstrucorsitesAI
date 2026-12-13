@@ -26,6 +26,7 @@ _HTTP_CLIENT = httpx.AsyncClient
 def _merchant(boundary, *, shop="123", existing=True):
     connection = boundary.connection
     connection.provider = "yookassa"
+    connection.scope_project_id = None
     connection.grant_revision = 4
     boundary.record.provider = "yookassa"
     boundary.record.oauth_client_key = None

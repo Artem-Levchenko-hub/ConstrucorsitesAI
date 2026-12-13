@@ -1,9 +1,11 @@
 export type MaxProjectSearch = Record<string, string | string[] | undefined>;
 
+const oauthOutcomes = new Set(["connected", "cancelled", "error", "conflict", "live_required", "payment_history"]);
+
 export function maxConnectionSearch(query: MaxProjectSearch) {
   const search = new URLSearchParams();
   if (query.tab === "services") search.set("tab", "services");
-  if (typeof query.oauth === "string" && ["connected", "cancelled", "error", "conflict"].includes(query.oauth)) {
+  if (typeof query.oauth === "string" && oauthOutcomes.has(query.oauth)) {
     search.set("oauth", query.oauth);
   }
   if (query.integration === "moysklad") search.set("integration", "moysklad");

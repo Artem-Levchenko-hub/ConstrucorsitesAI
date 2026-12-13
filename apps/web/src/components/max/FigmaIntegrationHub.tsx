@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -110,9 +110,19 @@ const readyForImplementation = (
 const yookassaShopModeLabel = (mode: unknown) => mode === "live" ? "Рабочий магазин"
   : mode === "test" ? "Тестовый магазин" : null;
 
+const oauthMessages = new Map<string, string>([
+  ["conflict", "Подключение не изменено: ссылка устарела или доступ уже подключён. Проверьте текущий аккаунт. Для замены общего подключения обратитесь в поддержку."],
+  ["cancelled", "Авторизация отменена. Текущее подключение сохранено."],
+  ["error", "Не удалось завершить авторизацию. Текущее подключение сохранено; попробуйте начать вход заново."],
+  ["connected", "Авторизация завершена. Проверьте подключённый аккаунт и настройте сервис для этого приложения."],
+  ["live_required", "Для подключения нужен рабочий магазин. Повторите подключение и выберите рабочий магазин в ЮKassa."],
+  ["payment_history", "У этого приложения уже есть платёжные операции. Обратитесь в поддержку, чтобы переключить магазин вручную."],
+]);
+
 // Plan refusals (`entitlement_exceeded`, `subscription_entitlement_required`)
 // are spelled out from their details; other API answers pass through.
 const message = (error: unknown) => describeApiError(error, "Не удалось выполнить действие");
+const navigateToOAuth = ({ authorization_url }: { authorization_url: string }) => window.location.assign(authorization_url);
 
 type ImplementationAttempt = { provider: string; prompt: string; key: string; terminal: boolean };
 
@@ -127,13 +137,8 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
   const qc = useQueryClient();
   const router = useRouter();
   const oauthOutcomes = useSearchParams()?.getAll("oauth") ?? [];
-  const oauthMessages = new Map<string, string>([
-    ["conflict", "Подключение не изменено: ссылка устарела или доступ уже подключён. Проверьте текущий аккаунт. Для замены общего подключения обратитесь в поддержку."],
-    ["cancelled", "Авторизация отменена. Текущее подключение сохранено."],
-    ["error", "Не удалось завершить авторизацию. Текущее подключение сохранено; попробуйте начать вход заново."],
-    ["connected", "Авторизация завершена. Проверьте подключённый аккаунт и настройте сервис для этого приложения."],
-  ]);
   const oauthReturnMessage = oauthOutcomes.length === 1 ? oauthMessages.get(oauthOutcomes[0]) : undefined;
+  const liveShopDescriptionId = useId();
   const quota = useOwnerChatQuota(!modular);
   const [implementationProvider, setImplementationProvider] = useState<string | null>(null);
   const [implementationPrompt, setImplementationPrompt] = useState("");
@@ -329,8 +334,16 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
   });
   const oauth = useMutation({
     mutationFn: (provider: string) => startIntegrationOAuth(projectId, provider),
-    onSuccess: ({ authorization_url }) => window.location.assign(authorization_url),
+    onSuccess: navigateToOAuth,
     onError: (error) => toast.error("Не удалось начать авторизацию", { description: message(error) }),
+  });
+  // The switch starts with an external navigation, so it must not trigger the draft guard.
+  const liveShopOAuth = useMutation({
+    mutationFn: () => startIntegrationOAuth(projectId, "yookassa", { projectLive: true }),
+  });
+  const startLiveShopOAuth = () => liveShopOAuth.mutate(undefined, {
+    onSuccess: navigateToOAuth,
+    onError: (error) => toast.error("Не удалось подключить рабочий магазин", { description: message(error) }),
   });
   const verify = useMutation({
     mutationFn: (provider: string) => verifyAppIntegration(projectId, provider),
@@ -735,7 +748,9 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
                 const platform = provider.connection_mode === "platform";
                 const connected = readyForImplementation(provider, connection);
                 const yookassa = provider.key === "yookassa";
-                const shopMode = yookassaShopModeLabel(connection?.public_config.shop_mode);
+                const shopMode = connection?.public_config.shop_mode;
+                const canConnectLiveShop = modular && yookassa && connected && provider.oauth_available
+                  && connection?.auth_mode === "oauth" && shopMode === "test";
                 const checking = verify.isPending && verify.variables === provider.key;
                 const needsSetup = connection?.bound_to_project && !connected;
                 const reusable = connection?.status === "active" && !connection.bound_to_project;
@@ -748,7 +763,8 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
                   return !key || !descriptionKey.includes(` ${key} `);
                 });
                 return (
-                  <article key={provider.key} className="max-integration-provider" oai-annotatable={provider.name}>
+                  <article key={provider.key} className="max-integration-provider"
+                    data-shop-switch={canConnectLiveShop || undefined} oai-annotatable={provider.name}>
                     <div className="max-integration-provider-identity">
                       <span className="max-integration-provider-icon"><Icon className="size-5" aria-hidden="true" /></span>
                       <div className="max-integration-provider-copy">
@@ -762,7 +778,8 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
                         </h3>
                         {description && <p>{description}</p>}
                         {extraCapabilities.length > 0 && <p className="max-integration-provider-capabilities">{extraCapabilities.join(" · ")}</p>}
-                        {yookassa && connected && <p data-testid="yookassa-shop-mode">{shopMode ?? "Режим магазина не определён"}</p>}
+                        {yookassa && connected && <p data-testid="yookassa-shop-mode">{yookassaShopModeLabel(shopMode) ?? "Режим магазина не определён"}</p>}
+                        {canConnectLiveShop && <p id={liveShopDescriptionId}>Только это приложение будет принимать реальные платежи через новый магазин. Остальные приложения продолжат работать со своими кассами. В кабинете ЮKassa выберите рабочий магазин.</p>}
                       </div>
                     </div>
                     <div className="max-integration-provider-actions">
@@ -775,6 +792,14 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
                         ) : null
                       ) : connected ? (
                         <>
+                          {canConnectLiveShop && (
+                            <Button type="button" size="sm" className="max-integration-provider-action"
+                              disabled={busy || liveShopOAuth.isPending} aria-busy={liveShopOAuth.isPending}
+                              aria-describedby={liveShopDescriptionId} onClick={startLiveShopOAuth}>
+                              {liveShopOAuth.isPending ? "Открываем ЮKassa…" : "Подключить рабочий магазин"}
+                              <ExternalLink className="size-3.5" aria-hidden="true" />
+                            </Button>
+                          )}
                           {yookassa ? (
                             <Button type="button" size="sm" variant="outline" className="max-integration-provider-action" disabled={verify.isPending} aria-busy={checking} onClick={() => verify.mutate(provider.key)}>
                               {checking ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
