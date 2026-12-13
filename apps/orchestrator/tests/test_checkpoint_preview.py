@@ -62,7 +62,7 @@ def setup(tmp_path, monkeypatch):
     # These request/workflow tests do not emulate Project Cell Docker effects.
     if os.name == "nt":
         monkeypatch.setattr(
-            "yleum_orchestrator.services.project_machine.sync_controller_parent_chain",
+            "yleum_orchestrator.services.source_write_journal._sync_directory",
             lambda _: None,
         )
     return SimpleNamespace(
