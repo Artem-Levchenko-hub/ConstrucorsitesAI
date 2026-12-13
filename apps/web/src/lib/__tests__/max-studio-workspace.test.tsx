@@ -7,15 +7,15 @@ import { LearningProvider } from "@/components/learning/LearningProvider";
 import { ProductLearning } from "@/components/learning/ProductLearning";
 import { saveLandingPrompt } from "@/lib/landing-prompt";
 import { emptyMaxProjectDraft, startMaxProjectDraft } from "@/lib/max-project-draft";
-import { emptyModuleDraft, moduleDraftKey, saveModuleDraft } from "@/lib/max-module-draft";
+import { deleteModuleDraft, emptyModuleDraft, isCompletedModuleDraft, moduleDraftKey, readModuleStorage, saveModuleDraft } from "@/lib/max-module-draft";
 import type { Project } from "@/lib/api/types";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), save: vi.fn(), push: vi.fn(), readiness: vi.fn(), integrations: vi.fn(), connect: vi.fn(), quota: {
+const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), remove: vi.fn(), save: vi.fn(), push: vi.fn(), readiness: vi.fn(), integrations: vi.fn(), connect: vi.fn(), quota: {
   limited: false, remaining: null as number | null, initials: null as number | null,
   edits: null as number | null, exhausted: false, initialExhausted: false, refresh: vi.fn(),
 } }));
 vi.mock("@/hooks/useOwnerChatQuota", () => ({ useOwnerChatQuota: () => mocks.quota }));
-vi.mock("@/lib/api/projects", () => ({ listProjects: mocks.list, createProject: mocks.create }));
+vi.mock("@/lib/api/projects", () => ({ listProjects: mocks.list, createProject: mocks.create, deleteProject: mocks.remove }));
 vi.mock("@/lib/api/max-studio", () => ({ saveMaxProjectConfig: mocks.save, getMaxReadiness: mocks.readiness }));
 vi.mock("@/lib/api/app-integrations", () => ({ getIntegrationCatalog: mocks.integrations, connectAppIntegration: mocks.connect }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }), usePathname: () => "/max", useSearchParams: () => new URLSearchParams() }));
@@ -481,4 +481,114 @@ it("links each ready solution to its modular preset alongside saved drafts", asy
   expect(draft?.querySelector("a")?.getAttribute("href")).toBe(`/max/modules?draft=${id}`);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expectNoCreation();
+});
+
+it("deletes only the confirmed local draft and prevents its open composer from restoring it", async () => {
+  const id = "b3ebd74b-3b4e-4e51-9ad0-b68d40901dea";
+  const own = moduleDraftKey("owner@example.ru", id);
+  const other = moduleDraftKey("owner@example.ru", "b3ebd74b-3b4e-4e51-9ad0-b68d51122334");
+  const foreign = moduleDraftKey("other@example.ru", id);
+  const unnamed = { ...emptyModuleDraft, stage: "appearance" as const };
+  const snapshot = saveModuleDraft(own, unnamed);
+  saveModuleDraft(other, unnamed);
+  saveModuleDraft(foreign, unnamed);
+  expect(startMaxProjectDraft("owner@example.ru", { ...emptyMaxProjectDraft(), name: "Другой мастер" })).toBe(true);
+  mocks.list.mockResolvedValue([project]);
+  await render();
+  const removeOwn = "Удалить черновик «Без названия (40901dea)»";
+  expect(button("Удалить черновик «Без названия (51122334)»")).toBeTruthy();
+  expect(button("Удалить черновик «Другой мастер»")).toBeUndefined();
+  await change('input[aria-label="Найти проект"]', "40901DEA");
+  expect(button(removeOwn)).toBeTruthy();
+  expect(button("Удалить черновик «Без названия (51122334)»")).toBeUndefined();
+  await change('input[aria-label="Найти проект"]', "");
+  await click(removeOwn);
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain("Черновик «Без названия (40901dea)», шаг 4 из 5");
+  await click("Отмена");
+  expect(localStorage.getItem(own)).toBe(snapshot);
+
+  await click(removeOwn);
+  await click("Удалить черновик");
+  expect(button(removeOwn)).toBeUndefined();
+  expect(button("Удалить черновик «Без названия (51122334)»")).toBeTruthy();
+  expect(isCompletedModuleDraft(localStorage.getItem(own))).toBe(true);
+  expect(saveModuleDraft(own, { ...unnamed, name: "Старая вкладка" })).toBeNull();
+  expect(localStorage.getItem(other)).toBe(snapshot);
+  expect(localStorage.getItem(foreign)).toBe(snapshot);
+  expect(container.textContent).toContain("Другой мастер");
+  expect(container.textContent).toContain(project.name);
+  expect(mocks.remove).not.toHaveBeenCalled();
+});
+
+it("keeps a draft changed by another tab after the confirmation was opened", async () => {
+  const key = moduleDraftKey("owner@example.ru", "b3ebd74b-3b4e-4e51-9ad0-b68d40901dea");
+  const draft = { ...emptyModuleDraft, name: "Салон" };
+  saveModuleDraft(key, draft);
+  await render();
+  await click("Удалить черновик «Салон»");
+  let updated: string | null = null;
+  await act(async () => { updated = saveModuleDraft(key, { ...draft, description: "Описание из другой вкладки" }); });
+  await click("Удалить черновик");
+  expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("Черновик изменился");
+  expect(button("Удалить черновик").disabled).toBe(true);
+  expect(localStorage.getItem(key)).toBe(updated);
+  await click("Отмена");
+  expect(button("Удалить черновик «Салон»")).toBeTruthy();
+});
+
+it("preserves a save that reaches storage before the overlapping deletion checks the snapshot", () => {
+  const owner = "owner@example.ru";
+  const id = "b3ebd74b-3b4e-4e51-9ad0-b68d40901dea";
+  const key = moduleDraftKey(owner, id);
+  const initial = saveModuleDraft(key, emptyModuleDraft)!;
+  const write = Storage.prototype.setItem;
+  let intervened = false;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, target, value) {
+    write.call(this, target, value);
+    if (!intervened && target !== key) {
+      intervened = true;
+      saveModuleDraft(key, { ...emptyModuleDraft, name: "Сохранено перед удалением" });
+    }
+  });
+
+  expect(deleteModuleDraft(owner, id, initial)).toBe("changed");
+  expect(intervened).toBe(true);
+  expect(readModuleStorage(key)).toContain("Сохранено перед удалением");
+  expect(saveModuleDraft(key, { ...emptyModuleDraft, name: "Последняя правка перед закрытием" }))
+    .toBe(readModuleStorage(key));
+  expect(readModuleStorage(key)).toContain("Последняя правка перед закрытием");
+});
+
+it("can remove the selected draft even when there is no space to reserve a new key", () => {
+  const owner = "owner@example.ru";
+  const id = "b3ebd74b-3b4e-4e51-9ad0-b68d40901dea";
+  const key = moduleDraftKey(owner, id);
+  const initial = saveModuleDraft(key, { ...emptyModuleDraft, name: "Салон" })!;
+  const write = Storage.prototype.setItem;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, target, value) {
+    if (!this.getItem(target)) throw new DOMException("Full", "QuotaExceededError");
+    write.call(this, target, value);
+  });
+  expect(deleteModuleDraft(owner, id, initial)).toBe("deleted");
+  expect(isCompletedModuleDraft(readModuleStorage(key))).toBe(true);
+  expect(saveModuleDraft(key, emptyModuleDraft)).toBeNull();
+});
+
+it("does not bring back a deleted draft when an older save finishes after deletion", () => {
+  const owner = "owner@example.ru";
+  const id = "b3ebd74b-3b4e-4e51-9ad0-b68d40901dea";
+  const key = moduleDraftKey(owner, id);
+  const initial = saveModuleDraft(key, emptyModuleDraft)!;
+  const write = Storage.prototype.setItem;
+  let result: ReturnType<typeof deleteModuleDraft> | undefined;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, target, value) {
+    if (target === key && value.includes("Запоздалая правка")) result = deleteModuleDraft(owner, id, initial);
+    write.call(this, target, value);
+  });
+
+  expect(saveModuleDraft(key, { ...emptyModuleDraft, name: "Запоздалая правка" })).toBeNull();
+  expect(result).toBe("deleted");
+  expect(isCompletedModuleDraft(readModuleStorage(key))).toBe(true);
+  expect(isCompletedModuleDraft(localStorage.getItem(key))).toBe(true);
 });

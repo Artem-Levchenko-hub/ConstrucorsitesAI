@@ -1,6 +1,6 @@
 import type { ComposerSelection, ModuleId } from "@/lib/max-composer";
 import type {
-  HomeBlock, VisualActionArt, VisualArtwork, VisualCard, VisualComponent, VisualDirection, VisualFormStep, VisualStyle,
+  FormBlock, HomeBlock, ScreenBlock, VisualActionArt, VisualArtwork, VisualCard, VisualComponent, VisualDirection, VisualFormStep, VisualStyle,
 } from "@/lib/max-module-visual/interface-visual";
 import { apiFetch } from "./client";
 import type { RestoreOperation } from "./restorations";
@@ -191,6 +191,9 @@ type InterfacePresentation = {
 export type InterfaceScreen = InterfacePresentation & {
   title?: string | null; description?: string | null; layout?: "list" | "cards" | null;
   artwork?: VisualArtwork | null; form_steps?: VisualFormStep[] | null;
+  screen_blocks?: ScreenBlock[] | null;
+  form_blocks?: FormBlock[] | null;
+  field_order?: number[] | string[] | null;
 };
 export type InterfaceRoleDesign = InterfacePresentation & {
   navigation?: InterfaceSection[];

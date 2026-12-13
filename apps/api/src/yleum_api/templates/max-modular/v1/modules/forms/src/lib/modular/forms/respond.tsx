@@ -1,9 +1,9 @@
 "use client";
 
 import type { Draft } from "./policy";
-import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
-import { FormDesignContext } from "@/lib/modular/form-design-context";
-import { formPages } from "@/lib/modular/interface-visual";
+import { Fragment, useContext, useEffect, useRef, useState, type FormEvent } from "react";
+import { FormDesignContext, FormOrderContext } from "@/lib/modular/form-design-context";
+import { formPages, orderedFields, orderedFormBlocks } from "@/lib/modular/interface-visual";
 import visual from "@/lib/modular/interface-visual.module.css";
 import { rubles } from "@/lib/modular/money";
 import {
@@ -228,8 +228,11 @@ export function RespondForm({
   const latest = useRef(initial.sequence);
   const { answers } = draft;
   const plan = useContext(FormDesignContext);
+  const order = useContext(FormOrderContext);
   const visible = visibleFormFields(definition.fields, (id) => answers[id]);
-  const groups = formPages(definition.fields, visible, plan);
+  const groups = formPages(definition.fields, visible, plan).map(group => ({
+    ...group, fields: orderedFields(definition.fields, order?.fields, group.fields),
+  }));
   const pages = groups.length;
   const step = Math.min(draft.step, pages - 1);
   const last = step === pages - 1;
@@ -318,6 +321,44 @@ export function RespondForm({
     const sequence = ++latest.current;
     setDraft((current) => ({ ...current, sequence }));
   }
+  const blocks = {
+    fields: page.map((field) => (
+      <div key={field.id}>
+        <ResponseInput
+          field={field}
+          answer={answers[field.id] ?? ""}
+          error={errors[field.id]}
+          update={(value) => {
+            update({ ...answers, [field.id]: value }, step);
+            setErrors((prev) => ({ ...prev, [field.id]: "" }));
+          }}
+        />
+        {priced && field.priceMinor !== null && (
+          <small>
+            {rubles.format(field.priceMinor / 100)} {field.kind === "number" ? "за единицу" : "дополнительно"}
+            {field.tiers?.map((t) => " · от " + t.from + " по " + rubles.format(t.minor / 100)).join("")}
+          </small>
+        )}
+      </div>
+    )),
+    total: last && priced && <LiveQuote definition={definition} answers={answers} />,
+    actions: <>
+      {message && <p role="alert" className={ui.error}>{message}</p>}
+      <div className={ui.pair}>
+        {step > 0 && (
+          <button type="button" className={styles.secondaryAction} onClick={() => {
+            setErrors({});
+            update(answers, step - 1);
+          }}>
+            Назад
+          </button>
+        )}
+        <button data-visual-primary="" type="submit">
+          {busy ? "Сохраняем…" : !last ? "Дальше" : priced ? "Рассчитать и сохранить" : "Сохранить ответ"}
+        </button>
+      </div>
+    </>,
+  };
   return (
     <form className={styles.form} noValidate aria-busy={busy} onSubmit={submit} method="post">
       <header className={title ? visual.formStep : undefined}>
@@ -341,48 +382,7 @@ export function RespondForm({
         <small>Минимальная стоимость · {rubles.format(definition.minimumMinor / 100)}</small>
       )}
       <fieldset className={ui.fields} disabled={busy}>
-        {page.map((field) => (
-          <div key={field.id}>
-            <ResponseInput
-              field={field}
-              answer={answers[field.id] ?? ""}
-              error={errors[field.id]}
-              update={(value) => {
-                update({ ...answers, [field.id]: value }, step);
-                setErrors((prev) => ({ ...prev, [field.id]: "" }));
-              }}
-            />
-            {priced && field.priceMinor !== null && (
-              <small>
-                {rubles.format(field.priceMinor / 100)} {field.kind === "number" ? "за единицу" : "дополнительно"}
-                {field.tiers?.map((t) => " · от " + t.from + " по " + rubles.format(t.minor / 100)).join("")}
-              </small>
-            )}
-          </div>
-        ))}
-        {last && priced && <LiveQuote definition={definition} answers={answers} />}
-        {message && (
-          <p role="alert" className={ui.error}>
-            {message}
-          </p>
-        )}
-        <div className={ui.pair}>
-          {step > 0 && (
-            <button
-              type="button"
-              className={styles.secondaryAction}
-              onClick={() => {
-                setErrors({});
-                update(answers, step - 1);
-              }}
-            >
-              Назад
-            </button>
-          )}
-          <button data-visual-primary="" type="submit">
-            {busy ? "Сохраняем…" : !last ? "Дальше" : priced ? "Рассчитать и сохранить" : "Сохранить ответ"}
-          </button>
-        </div>
+        {orderedFormBlocks(order?.blocks).map(id => <Fragment key={id}>{blocks[id]}</Fragment>)}
       </fieldset>
       <small role="status">{status}</small>
     </form>

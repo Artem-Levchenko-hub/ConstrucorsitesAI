@@ -307,14 +307,19 @@ async def test_published_module_interface_prepares_a_separate_exact_draft(monkey
     ))
     create = AsyncMock()
     monkeypatch.setattr(max_module_update.restorations, "create_restoration", create)
-    design = ModuleInterfaceDesign.model_validate({"roles": {"customer": {"home_title": "Меню"}}})
+    design = ModuleInterfaceDesign.model_validate({"roles": {"customer": {
+        "home_title": "Меню", "primary": "catalog", "home_blocks": ["action", "intro"],
+        "screens": {"catalog": {"screen_blocks": ["module", "intro"]}},
+    }}})
 
     await max_module_update.prepare_module_update(
         session, p, owner, snapshot, AsyncMock(), design=design, request_id=uuid4(),
     )
 
     assert project.current_snapshot_id == snapshot
-    assert set(prepared) == {"src/lib/modular/interface.json"}
+    path = "src/lib/modular/interface.json"
+    assert set(prepared) == {path}
+    assert ModuleInterfaceDesign.model_validate_json(prepared[path]) == design
     assert create.await_args.kwargs == {"module_update": True}
     assert create.await_args.args[3].expected_draft_snapshot_id == snapshot
 

@@ -308,7 +308,10 @@ export type VisualCard<Section extends string> = {
 };
 
 export type VisualFormStep = { title: string; description?: string | null; fields: number };
-export type HomeBlock = "intro" | "artwork" | "cards" | "sections";
+export type HomeBlock = "intro" | "artwork" | "cards" | "sections" | "action";
+export type ScreenBlock = "top" | "intro" | "body" | "artwork" | "module" | "bottom";
+export type FormBlock = "fields" | "total" | "actions";
+export type FieldOrder = readonly number[] | readonly string[];
 export type VisualStyle = "editorial" | "gallery" | "poster";
 
 export function hasVisualHome(design?: {
@@ -318,9 +321,58 @@ export function hasVisualHome(design?: {
   return Boolean(design?.home_blocks?.length || design?.home_artwork || design?.home_cards?.length || design?.primary_art);
 }
 
-export function orderedHomeBlocks(order?: HomeBlock[] | null, sectionsFirst = false) {
-  const fallback: HomeBlock[] = sectionsFirst ? ["sections", "intro", "artwork", "cards"] : ["intro", "artwork", "cards", "sections"];
+function completeOrder<T>(order: readonly T[] | null | undefined, fallback: readonly T[]) {
   return [...new Set([...(order ?? []), ...fallback])];
+}
+
+export function orderedHomeBlocks(order?: readonly HomeBlock[] | null, sectionsFirst = false) {
+  return completeOrder<HomeBlock>(order,
+    sectionsFirst ? ["sections", "intro", "artwork", "cards"] : ["intro", "artwork", "cards", "sections"]);
+}
+
+export function orderedScreenBlocks(order?: readonly ScreenBlock[] | null) {
+  return completeOrder<ScreenBlock>(order, ["top", "intro", "body", "artwork", "module", "bottom"]);
+}
+
+export function orderedFormBlocks(order?: readonly FormBlock[] | null) {
+  return completeOrder<FormBlock>(order, ["fields", "total", "actions"]);
+}
+
+export function orderedFields<T extends { id: string; label?: string; showWhen?: { fieldId: string } | null }>(
+  fields: readonly T[], order?: FieldOrder | null, page: readonly T[] = fields,
+): T[] {
+  if (!order?.length) return [...page];
+  const kind = typeof order[0];
+  if (kind !== "number" && kind !== "string") return [...page];
+  const byLabel = new Map<string, string | null>();
+  if (kind === "string") {
+    for (const field of fields) {
+      const label = field.label?.trim().toLocaleLowerCase("ru-RU");
+      if (label) byLabel.set(label, byLabel.has(label) ? null : field.id);
+    }
+  }
+  // Resolve the entire plan against the definition before reordering a page.
+  // A stale index or an ambiguous name cannot partially apply the order.
+  const planned = new Set<string>();
+  for (const reference of order) {
+    if (typeof reference !== kind) return [...page];
+    const id = typeof reference === "number" ? fields[reference - 1]?.id
+      : byLabel.get(reference.trim().toLocaleLowerCase("ru-RU"));
+    if (!id || planned.has(id)) return [...page];
+    planned.add(id);
+  }
+  const remaining = new Map(page.map(field => [field.id, field]));
+  const result: T[] = [];
+  function append(id: string) {
+    const field = remaining.get(id);
+    if (!field) return;
+    remaining.delete(id);
+    if (field.showWhen) append(field.showWhen.fieldId);
+    result.push(field);
+  }
+  for (const id of planned) append(id);
+  for (const field of page) append(field.id);
+  return result;
 }
 
 function Drawing({ shapes, className, background }: {

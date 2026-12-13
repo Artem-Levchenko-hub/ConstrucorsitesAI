@@ -107,7 +107,7 @@ from yleum_api.services.max_module_interface import (
     design_json_text,
     has_custom_module_styles,
     has_design_renderer,
-    introduces_form_steps,
+    introduces_form_layout,
     parse_design_ideas,
     parse_design_suggestion,
     read_design,
@@ -187,7 +187,15 @@ _VISUAL_DESIGN_INSTRUCTIONS = (
     'Для изменения стиля сохрани исходные тексты, переходы, порядок и действия, '
     'если пользователь не попросил их изменить. Не добавляй лишние тексты. '
     'Когда просят поменять композицию, можно использовать home_blocks: порядок блоков '
-    '"intro", "artwork", "cards", "sections". home_cards: до четырёх ссылок-карточек '
+    '"intro", "artwork", "cards", "sections". Блок "action" отделяет существующую '
+    'главную кнопку от intro и переносит её целиком, сохраняя подпись и переход. '
+    'Указывай action, только если кнопку просят расположить отдельно. '
+    'В screens.<раздел>.screen_blocks можно переставлять существующие блоки экрана: '
+    'top (верхние декоративные блоки), intro (заголовок), body (вводные блоки), '
+    'artwork (иллюстрация), module (рабочее содержимое), bottom (нижние блоки). '
+    'В списке порядок отображения, без повторов. Пропущенные блоки остаются, '
+    'null восстанавливает исходный порядок. Сохрани доступы и действия внутри блоков. '
+    'home_cards: до четырёх ссылок-карточек '
     '{"section":"forms","title":"Оформить доставку","description":"Короткая анкета",'
     '"tone":"accent"} с разными доступными разделами; tone также может быть plain. '
     'В home_artwork или screens.<раздел>.artwork создай собственную декоративную иллюстрацию '
@@ -222,12 +230,26 @@ _IDEAS_RESPONSE = (
     'Измени силуэт, композицию или стиль иллюстрации, одной смены цвета мало. '
     'Каждый design применяется к одному и тому же исходному экрану независимо. '
 )
-_FORM_STEP_INSTRUCTIONS = (
+_FORM_LAYOUT_INSTRUCTIONS = (
     'Если просят шаги, добавь screens.forms.form_steps или screens.calculator.form_steps '
     'только для customer. Каждый шаг содержит title, необязательное description и fields '
-    '(сколько следующих полей в исходном порядке показать, от 1 до 16). '
-    'Последний шаг показывает оставшиеся поля. Не выдумывай вопросы и не меняй их смысл. '
-    'Чтобы убрать шаги, передай null. Меняй шаги, порядок и тексты только по просьбе пользователя. '
+    '(сколько следующих полей показать, от 1 до 16). Последний шаг показывает оставшиеся поля. '
+    'В этих же двух разделах клиента form_blocks задаёт порядок полей (fields), итога '
+    '(total) и существующих кнопок формы (actions). Для отдельных полей используй '
+    'field_order: непустой список до 16 элементов в нужном порядке, без повторов. '
+    'Для запроса по названиям копируй точные заголовки полей из запроса пользователя. '
+    'Используй целые номера от 1 до 16 только если пользователь явно указал исходные номера '
+    'полей до применения условий показа. '
+    'Не смешивай заголовки и номера. Определения анкет в контексте отсутствуют, '
+    'поэтому не угадывай названия и номера и не вычисляй их по примеру в предпросмотре. '
+    'Порядок действует в выбранном разделе только на анкеты, где найдены все перечисленные '
+    'заголовки однозначно либо существуют все указанные исходные номера. '
+    'Если пользователь просит изменить только одну конкретную анкету, не добавляй '
+    'общее правило для всех совпавших анкет. При наличии шагов '
+    'сохрани состав каждого шага и переставляй поля только внутри него. '
+    'Пропущенные элементы остаются, null сбрасывает настройку. Сохрани сами поля, их '
+    'условия показа, проверки, расчёт, подписи и все действия. '
+    'Меняй шаги и порядок только по просьбе пользователя. '
 )
 
 
@@ -559,7 +581,7 @@ def _interface_source(project_id: UUID, commit_sha: str) -> _InterfaceSource:
         raise ApiError("conflict", "Не удалось прочитать текущие настройки экранов", 409) from exc
     requires_update = not has_design_renderer(files)
     visuals = not requires_update and visual_renderer_overlay(files) is not None
-    steps = visuals and visual_renderer_overlay(files, with_form_steps=True) is not None
+    steps = visuals and visual_renderer_overlay(files, with_form_layout=True) is not None
     return _InterfaceSource(
         design, requires_update, visuals, steps, has_custom_module_styles(files),
     )
@@ -630,8 +652,8 @@ async def suggest_module_interface(
         validate_image_project(design, project_id)
         if uses_visual_design(design) and not state.supports_visual_design:
             raise ValueError("Этот черновик поддерживает только стандартную компоновку")
-        if introduces_form_steps(state.design, design) and not state.supports_form_steps:
-            raise ValueError("Этот черновик не поддерживает разделение анкеты на шаги")
+        if introduces_form_layout(state.design, design) and not state.supports_form_steps:
+            raise ValueError("Этот черновик не поддерживает шаги и перестановку полей анкеты")
         return design
 
     base = state.design
@@ -735,7 +757,7 @@ async def suggest_module_interface(
         if images.enabled:
             instructions += IMAGE_INSTRUCTIONS
     if state.supports_form_steps:
-        instructions += _FORM_STEP_INSTRUCTIONS
+        instructions += _FORM_LAYOUT_INSTRUCTIONS
 
     return await _suggest_appearance(
         session, project_id, owner, payload,

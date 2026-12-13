@@ -70,6 +70,12 @@ const components = z.array(z.object({
   background: hex.nullish(), ink: hex.nullish(), align, span: columns.optional(),
   radius: integer(0, 40), tilt: integer(-5, 5),
 }).strict()).min(1).max(6).nullish();
+const uniqueOrder = (entries: unknown[]) => new Set(entries).size === entries.length;
+const fieldOrder = z.union([
+  z.array(z.number().int().min(1).max(16)).min(1).max(16).refine(uniqueOrder),
+  z.array(z.string().trim().min(1).max(120)).min(1).max(16)
+    .refine(entries => uniqueOrder(entries.map(title => title.toLocaleLowerCase("ru-RU")))),
+]).nullish();
 const screen = z.object({
   direction, components,
   title,
@@ -77,6 +83,9 @@ const screen = z.object({
   layout: z.enum(["list", "cards"]).nullable().optional(),
   artwork,
   form_steps: z.array(formStep).min(1).max(8).nullish(),
+  screen_blocks: z.array(z.enum(["top", "intro", "body", "artwork", "module", "bottom"])).min(1).max(6).refine(uniqueOrder).nullish(),
+  form_blocks: z.array(z.enum(["fields", "total", "actions"])).min(1).max(3).refine(uniqueOrder).nullish(),
+  field_order: fieldOrder,
 }).strict();
 const role = z.object({
   direction, components,
@@ -88,7 +97,7 @@ const role = z.object({
   primary: section.nullable().optional(),
   primary_label: title,
   primary_art: actionArt,
-  home_blocks: z.array(z.enum(["intro", "artwork", "cards", "sections"])).max(4).nullish(),
+  home_blocks: z.array(z.enum(["intro", "artwork", "cards", "sections", "action"])).max(5).refine(uniqueOrder).nullish(),
   home_artwork: artwork,
   home_cards: z.array(z.object({
     section, title: requiredTitle, description, tone: z.enum(["plain", "accent"]).optional(),
@@ -97,7 +106,17 @@ const role = z.object({
 }).strict();
 const design = z.object({
   roles: z.object({ admin: role.optional(), staff: role.optional(), customer: role.optional() }).strict().default({}),
-}).strict();
+}).strict().superRefine(({ roles }, ctx) => {
+  for (const [roleName, entry] of Object.entries(roles)) {
+    for (const [sectionName, layout] of Object.entries(entry?.screens ?? {})) {
+      if (roleName === "customer" && (sectionName === "forms" || sectionName === "calculator")) continue;
+      for (const key of ["form_blocks", "field_order"] as const) {
+        if (layout[key] != null) ctx.addIssue({ code: "custom", path: ["roles", roleName, "screens", sectionName, key],
+          message: "Порядок полей и блоков доступен в анкетах и калькуляторе для клиента" });
+      }
+    }
+  }
+});
 
 export type ScreenDesign = z.infer<typeof screen>;
 export type RoleDesign = z.infer<typeof role>;

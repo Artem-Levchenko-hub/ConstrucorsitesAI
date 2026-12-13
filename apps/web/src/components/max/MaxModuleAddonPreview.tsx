@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
+import type { InterfaceScreen } from "@/lib/api/max-module-projects";
 import type { ComposerRole, ModuleId } from "@/lib/max-composer";
-import { formPages, type VisualFormStep } from "@/lib/max-module-visual/interface-visual";
+import { formPages, orderedFields, orderedFormBlocks, type FormBlock } from "@/lib/max-module-visual/interface-visual";
 import visual from "@/lib/max-module-visual/interface-visual.module.css";
 import styles from "./max-module-composer.module.css";
 
@@ -54,20 +55,24 @@ function RentalPreview({ role, demo: d }: { role: ComposerRole; demo: ReturnType
   </>;
 }
 
-type Response = { id: number; answer: string; total?: number; status: "Черновик" | "Новая" | "В работе" | "Выполнена" | "Отменена" };
+type RequestAuthor = Exclude<ComposerRole, "admin">;
+type FormDraft = { step: number; answers: Record<string, string> };
+type DemoRequest = { id: number; author: RequestAuthor; answer: string; total?: number;
+  status: "Черновик" | "Новая" | "В работе" | "Выполнена" | "Отменена" };
+const emptyDraft: FormDraft = { step: 0, answers: {} };
 
 export function useAddonDemo() {
-  const [answer, setAnswer] = useState("");
-  const [units, setUnits] = useState(1);
+  const [drafts, setDrafts] = useState({ customer: emptyDraft, staff: emptyDraft });
+  const [units, setUnits] = useState({ customer: 1, staff: 1, admin: 1 });
   const [rate, setRate] = useState(500);
-  const [entries, setEntries] = useState<Response[]>([]);
+  const [entries, setEntries] = useState<DemoRequest[]>([]);
   const [reserved, setReserved] = useState<Rental[]>([]);
   const [daily, setDaily] = useState(1500);
   const [enabled, setEnabled] = useState(false);
   const [lead, setLead] = useState(60);
   const [subscribed, setSubscribed] = useState(false);
   const [example, setExample] = useState("");
-  return { answer, setAnswer, units, setUnits, rate, setRate, entries, setEntries,
+  return { drafts, setDrafts, units, setUnits, rate, setRate, entries, setEntries,
     reserved, setReserved, daily, setDaily, enabled, setEnabled, lead, setLead, subscribed, setSubscribed, example, setExample };
 }
 
@@ -78,111 +83,173 @@ const previewQuestions = [
   { id: "contact", label: "Как с вами связаться?" },
 ];
 
-function DesignedFormExample({ steps, action, onSave }: {
-  steps: VisualFormStep[]; action: string; onSave: (answer: string) => void;
+function exampleQuestions(order: InterfaceScreen["field_order"]) {
+  if (!order?.length) return previewQuestions;
+  const labels = order.filter((value): value is string => typeof value === "string");
+  if (labels.length) {
+    // Named plans example only the requested labels. No live form data is read here.
+    return labels.map(label => ({ id: `label:${label}`, label }));
+  }
+  const count = Math.max(previewQuestions.length, ...order.map(Number));
+  return Array.from({ length: count }, (_, i) =>
+    previewQuestions[i] ?? { id: `field:${i + 1}`, label: `Поле ${i + 1}` });
+}
+
+function FormContent({ order, ...blocks }: { order?: FormBlock[] | null } & Record<FormBlock, ReactNode>) {
+  return orderedFormBlocks(order).map(id => <Fragment key={id}>{blocks[id]}</Fragment>);
+}
+
+function DesignedFormExample({ screen, action, draft, total, quantity, onChange, onSave }: {
+  screen: InterfaceScreen; action: string; draft: FormDraft; total: ReactNode; quantity?: ReactNode;
+  onChange: (patch: Partial<FormDraft>) => void; onSave: (answer: string) => void;
 }) {
-  const [index, setIndex] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const groups = formPages(previewQuestions, previewQuestions, steps);
-  const step = Math.min(index, groups.length - 1);
+  const { answers } = draft;
+  const questions = exampleQuestions(screen.field_order);
+  const groups = formPages(questions, questions, screen.form_steps);
+  const step = Math.min(draft.step, groups.length - 1);
   const group = groups[step];
   const last = step === groups.length - 1;
   return <>
     <header className={visual.formStep} data-visual-card="">
+      {!!screen.field_order?.length && <small>Пример. Порядок меняется внутри шага, если в анкете есть все указанные поля.</small>}
       {groups.length > 1 && <small>Шаг {step + 1} из {groups.length}</small>}
-      <h4>{group.title}</h4>{group.description && <p>{group.description}</p>}
+      {group.title && <h4>{group.title}</h4>}{group.description && <p>{group.description}</p>}
     </header>
-    {group.fields.map(field => <label key={field.id}>{field.label}
-      <textarea value={answers[field.id] ?? ""} onChange={event => {
-        const value = event.target.value;
-        setAnswers(current => ({ ...current, [field.id]: value }));
-      }} />
-    </label>)}
-    {step > 0 && <button type="button" onClick={() => setIndex(step - 1)}>Назад</button>}
-    <button type="button" className={styles.previewPrimary} data-visual-primary=""
-      disabled={group.fields.some(field => !answers[field.id]?.trim())}
-      onClick={() => {
-        if (!last) { setIndex(step + 1); return; }
-        onSave(previewQuestions.map(field => answers[field.id]?.trim()).filter(Boolean).join(" · "));
-        setAnswers({});
-        setIndex(0);
-      }}>{last ? action : "Дальше"}</button>
+    <FormContent order={screen.form_blocks} total={last && total}
+      fields={<>{quantity}{orderedFields(questions, screen.field_order, group.fields).map(field =>
+        <label key={field.id}>{field.label}
+          <textarea value={answers[field.id] ?? ""} onChange={event =>
+            onChange({ answers: { ...answers, [field.id]: event.target.value } })} />
+        </label>)}</>}
+      actions={<>
+        {step > 0 && <button type="button" onClick={() => onChange({ step: step - 1 })}>Назад</button>}
+        <button type="button" className={styles.previewPrimary} data-visual-primary=""
+          disabled={group.fields.some(field => !answers[field.id]?.trim())}
+          onClick={() => {
+            if (!last) { onChange({ step: step + 1 }); return; }
+            onSave(questions.map(field => answers[field.id]?.trim()).filter(Boolean).join(" · "));
+          }}>{last ? action : "Дальше"}</button>
+      </>} />
   </>;
 }
 
-export function AddonPreview({ id, role, demo: d, has, navigate, formSteps }: {
+export function AddonPreview({ id, role, demo: d, has, navigate, screen, switchRequests }: {
   id: ModuleId; role: ComposerRole; demo: ReturnType<typeof useAddonDemo>;
   has: (id: ModuleId) => boolean; navigate: (id: ModuleId) => void;
-  formSteps?: VisualFormStep[] | null;
+  screen?: InterfaceScreen;
+  switchRequests?: () => void;
 }) {
   const customer = role === "customer";
+  const staff = role === "staff";
   const admin = role === "admin";
-  const latest = d.entries.at(-1);
-  const requests = d.entries.filter(row => customer || row.status !== "Черновик");
-  const [consultation, setConsultation] = useState(1);
-  const units = customer ? d.units : consultation;
-  const setUnits = customer ? d.setUnits : setConsultation;
+  const ownEntries = d.entries.filter(row => row.author === role);
+  const latest = ownEntries.at(-1);
+  const requests = d.entries.filter(row => row.author === role || (!customer && row.status !== "Черновик"));
+  if (!customer) requests.reverse();
+  const staffSent = requests.some(row => row.author === "staff" && row.status !== "Черновик");
+  const canFillForm = customer || (staff && has("requests"));
+  const draft = admin ? emptyDraft : d.drafts[role];
+  const answer = draft.answers.description ?? "";
+  const units = d.units[role];
   const amount = units * d.rate;
-  const formAction = "Сохранить ответы" + (has("calculator") ? ` · ${amount} ₽` : "");
+  const total = <strong data-visual-total="" data-visual-price="" aria-live="polite">Итого {amount} ₽</strong>;
+  const formTotal = has("calculator") && screen?.form_blocks?.length ? total : null;
+  const designed = screen && (screen.form_steps?.length || screen.field_order?.length);
+  const formAction = (staff ? "Сохранить черновик" : "Сохранить ответы") + (has("calculator") ? ` · ${amount} ₽` : "");
   const link = (target: ModuleId, label: string, primary = false) => has(target) &&
     <button type="button" data-visual-primary={primary ? "" : undefined}
       onClick={() => navigate(target)}>{label}</button>;
-  function advance(entry: Response, status: Response["status"]) {
+  function advance(entry: DemoRequest, status: DemoRequest["status"]) {
     d.setEntries(rows => rows.map(row => row.id === entry.id && row.status === entry.status ? { ...row, status } : row));
   }
+  function changeUnits(delta: number) {
+    d.setUnits(current => ({ ...current, [role]: Math.max(1, current[role] + delta) }));
+  }
+  function updateDraft(patch: Partial<FormDraft>) {
+    if (admin) return;
+    d.setDrafts(current => ({ ...current, [role]: { ...current[role], ...patch } }));
+  }
   function saveResponse(answer: string) {
-    d.setEntries(rows => [...rows, { id: rows.length + 1, answer, total: has("calculator") ? amount : undefined,
+    if (admin) return;
+    d.setEntries(rows => [...rows, { id: rows.length + 1, author: role, answer, total: has("calculator") ? amount : undefined,
       status: "Черновик" }]);
-    d.setAnswer("");
-    d.setExample("");
+    updateDraft(emptyDraft);
+    if (customer) d.setExample("");
+    if (staff) navigate("requests");
+    else if (id === "calculator") navigate("forms");
   }
   function content() {
     switch (id) {
       case "forms":
-        return customer ? <>
-          {formSteps?.length ? <DesignedFormExample steps={formSteps} action={formAction} onSave={saveResponse} /> : <>
-            <label>Что вам нужно?<textarea value={d.answer} placeholder="Опишите задачу"
-            onChange={e => d.setAnswer(e.target.value)} /></label>
-            <button type="button" className={styles.previewPrimary} data-visual-primary="" disabled={!d.answer.trim()}
-              onClick={() => saveResponse(d.answer.trim())}>{formAction}</button>
-          </>}
+        return canFillForm ? <>
+          {staff && <p>Здесь сотрудник может отправить тестовую заявку. В MAX заявку создаёт клиент.</p>}
+          {designed ? <DesignedFormExample screen={screen} action={formAction} total={formTotal}
+            draft={draft} onChange={updateDraft} onSave={saveResponse} /> :
+            <FormContent order={screen?.form_blocks} total={formTotal}
+              fields={<label>{staff ? "Что нужно сделать?" : "Что вам нужно?"}<textarea value={answer} placeholder="Опишите задачу"
+                onChange={event => updateDraft({ answers: { ...draft.answers, description: event.target.value } })} /></label>}
+              actions={<button type="button" className={styles.previewPrimary} data-visual-primary="" disabled={!answer.trim()}
+                onClick={() => saveResponse(answer.trim())}>{formAction}</button>} />}
           {link("calculator", "Рассчитать стоимость")}
-          {latest && <><p role="status" data-visual-status="">Анкета №{latest.id} сохранена в примере.</p>
+          {staff && latest && link("requests", "Открыть заявки")}
+          {customer && latest && <><p role="status" data-visual-status="">Анкета №{latest.id} сохранена в примере.</p>
             {link("requests", "Перейти к заявке")}{link("documents", "Открыть документ")}{link("ai_tasks", "Задача по анкете")}</>}
         </> : <>
           <p>{admin ? "В приложении вы задаёте вопросы, цены и условия показа." : "Помогите клиенту заполнить анкету на его экране."}</p>
-          <p>Личные ответы остаются у клиента. Команда видит только отправленные заявки.</p>
+          <p>Личные ответы остаются у авторов. Команда видит только отправленные заявки.</p>
           {link("requests", "Открыть заявки")}
         </>;
-      case "calculator":
+      case "calculator": {
+        const quantity = <>
+          <p>{units} × {d.rate} ₽</p>
+          <div className={styles.timeOptions}>
+            <button type="button" disabled={units <= 1} onClick={() => changeUnits(-1)}>Меньше</button>
+            <button type="button" onClick={() => changeUnits(1)}>Больше</button>
+          </div>
+        </>;
+        if (customer && designed) return <>
+          <DesignedFormExample screen={screen} action="Рассчитать и сохранить"
+            total={total} quantity={quantity} draft={draft} onChange={updateDraft} onSave={saveResponse} />
+          {link("forms", "К анкете")}
+        </>;
         return <>
           {admin && <label>Цена за единицу, ₽<input type="number" min="1" max="1000000" value={d.rate || ""}
             onChange={e => d.setRate(Math.min(1000000, Math.max(0, Math.floor(Number(e.target.value)))))} /></label>}
-          <p>{units} × {d.rate} ₽</p>
-          <div className={styles.timeOptions}>
-            <button type="button" disabled={units <= 1} onClick={() => setUnits(units - 1)}>Меньше</button>
-            <button type="button" onClick={() => setUnits(units + 1)}>Больше</button>
-          </div>
-          <strong data-visual-total="" data-visual-price="" aria-live="polite">Итого {amount} ₽</strong>{link("forms", "К анкете", true)}
+          <FormContent order={screen?.form_blocks} total={total} actions={link("forms", "К анкете", true)} fields={quantity} />
         </>;
+      }
       case "requests":
-        return <>{!requests.length && <p>Заявка начинается с заполненной анкеты.</p>}
-          {customer && link("forms", "Заполнить анкету", !requests.length)}
-          {requests.map(row => <article key={row.id} data-visual-card="">
-            <strong>№{row.id} · <span data-visual-status="">{row.status}</span></strong><p>{row.answer}</p>
-            {row.total !== undefined && <p data-visual-price="">{row.total} ₽</p>}
-            {customer && row.status === "Черновик" && <button data-visual-primary="" type="button" onClick={() => advance(row, "Новая")}>Отправить заявку</button>}
-            {!customer && row.status === "Новая" && <button data-visual-primary="" type="button" onClick={() => advance(row, "В работе")}>Взять в работу</button>}
-            {(row.status === "Новая" || (!customer && row.status === "В работе")) &&
-              <Confirm key={row.status} label={customer ? "Отозвать заявку" : "Отменить"}
-                confirm={customer ? "Да, отозвать" : "Да, отменить"} onConfirm={() => advance(row, "Отменена")} />}
-            {!customer && row.status === "В работе" && <Confirm label="Завершить" confirm="Да, завершить"
-              onConfirm={() => advance(row, "Выполнена")} />}
-          </article>)}</>;
+        return <>{!requests.length && <p>{admin ? "Отправленные заявки клиента и сотрудника появятся здесь."
+          : "Заявка начинается с заполненной анкеты."}</p>}
+          {canFillForm && link("forms", staff ? "Создать заявку" : "Заполнить анкету", !requests.length)}
+          {staff && ownEntries.some(row => row.status === "Черновик") &&
+            <p role="status">Нажмите «Отправить заявку», чтобы её увидел администратор.</p>}
+          {staffSent && switchRequests && <button type="button" onClick={switchRequests}>
+            {admin ? "Вернуться к заявкам сотрудника" : "Посмотреть у администратора"}
+          </button>}
+          {requests.map(row => {
+            const own = row.author === role;
+            const canManage = !customer && !own;
+            return <article key={row.id} data-visual-card="">
+              <strong>№{row.id} · <span data-visual-status="">{row.status}</span></strong><p>{row.answer}</p>
+              {!customer && <small>{own ? "Ваша заявка" : row.author === "staff" ? "От сотрудника" : "От клиента"}</small>}
+              {row.total !== undefined && <p data-visual-price="">{row.total} ₽</p>}
+              {own && row.status === "Черновик" && <button data-visual-primary="" type="button" onClick={() => advance(row, "Новая")}>Отправить заявку</button>}
+              {canManage && row.status === "Новая" && <button data-visual-primary="" type="button" onClick={() => advance(row, "В работе")}>Взять в работу</button>}
+              {(row.status === "Новая" || (canManage && row.status === "В работе")) &&
+                <Confirm key={row.status} label={own ? "Отозвать заявку" : "Отменить"}
+                  confirm={own ? "Да, отозвать" : "Да, отменить"} onConfirm={() => advance(row, "Отменена")} />}
+              {canManage && row.status === "В работе" && <Confirm label="Завершить" confirm="Да, завершить"
+                onConfirm={() => advance(row, "Выполнена")} />}
+            </article>;
+          })}</>;
       case "documents":
-        if (!customer) return <p>Здесь доступны только ваши собственные документы. Пример PDF клиента находится на его экране.</p>;
+        if (!customer) return <>
+          <p>Пример PDF клиента находится на его экране.</p>
+          {staff && has("requests") && link("forms", "Создать заявку", true)}
+        </>;
         return <>{!latest && <p>Сначала сохраните ответы клиента.</p>}
-          {d.entries.map(row => <article key={row.id} data-visual-card=""><strong>Образец документа №{row.id}</strong>
+          {ownEntries.map(row => <article key={row.id} data-visual-card=""><strong>Образец документа №{row.id}</strong>
             <p>{row.answer}</p>{row.total !== undefined && <p data-visual-price="">Итого {row.total} ₽</p>}
             <small>Скачать PDF можно в установленном приложении.</small></article>)}
           {link("forms", "К анкетам", !latest)}</>;
@@ -210,8 +277,8 @@ export function AddonPreview({ id, role, demo: d, has, navigate, formSteps }: {
           {link("forms", "К анкетам", !latest)}</>;
     }
   }
-  const singlePanel = id === "calculator" || id === "reminders" || id === "ai_tasks" ||
-    (id === "forms" && !(customer && formSteps?.length));
+  const singlePanel = (id === "calculator" && !(customer && designed)) || id === "reminders" || id === "ai_tasks" ||
+    (id === "forms" && !(canFillForm && designed));
   return <div className={styles.addonDemo} data-visual-card={singlePanel ? "" : undefined}>
     <small>Пример · изменения видны только в предпросмотре</small>{content()}
   </div>;

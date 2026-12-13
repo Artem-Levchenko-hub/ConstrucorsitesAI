@@ -13,6 +13,7 @@ from yleum_api.schemas.max_module_apps import (
     ModuleComposition,
     ModuleInterfaceDesign,
     ModuleInterfaceIdeas,
+    ModuleScreenDesign,
 )
 
 DESIGN_PATH = "src/lib/modular/interface.json"
@@ -30,6 +31,7 @@ _VISUAL_FILES = (
     "src/lib/modular/form-design-context.tsx",
 )
 _FORM_VIEW = "src/lib/modular/forms/respond.tsx"
+_FORM_LAYOUT_FIELDS = ("form_steps", "form_blocks", "field_order")
 _APP_STYLE = "src/app/module-app.module.css"
 INTERFACE_FILES = frozenset((DESIGN_PATH, *RENDERER_FILES, *_VISUAL_FILES, _FORM_VIEW))
 # The automatic update only replaces known stock presentation files.
@@ -46,6 +48,7 @@ _COMPATIBLE_SOURCES = {
         "216d100d612adac8c29dc7cc5d23613b1637339fa9fde5584b21c9cbf7297306",
         "58a3e89e40550a885b21ba8c70406a9b97fcaf3d19031f119547c07f4a6babce",
         "dfc65644e9de9bdb463cce503d737cf1bf825a338c5ad58af3a354ae421da963",
+        "e3ca8b677330b871430365faa5509d0db0fa3864ec4fc9f20464fd4373240242",
     ),
     "src/lib/modular/interface.ts": (
         "8f47980ff5d3c4c2708aaeb4e23c02d3f95755827bc7970a12970287f9f7491f",
@@ -54,10 +57,15 @@ _COMPATIBLE_SOURCES = {
         "ab50ff9f3dca740c990ff35bf38776ec6b05a0cfc38dca376daf28bc2c9f821b",
         "2fdf7d59492dcdb36611fc462886f2e1f462164b528dcbcf9d21b00dfc7afb97",
         "a3a969ffe55ca29ce701b51641bc93c3e4e6ba98eb5927b00ef106d24562f8e5",
+        "5e4b316591cfa529c05261110088ae4a2c3cf39e7c47244321120b56a29153df",
+    ),
+    "src/lib/modular/form-design-context.tsx": (
+        "67df8ffa028c6e3c173c3135b8af54d74a07fce5659f9eb9c02d62f6b5bf2167",
     ),
     "src/lib/modular/forms/respond.tsx": (
         "0bf95e49616cbf03f96e490c960556558f8f0e5bca5a32d36617eeaae3c7b673",
         "59c0b4f48336082e9e4b6ab8df77a0926424db9bf84775fbe3b9290d95361f4b",
+        "9f253d45eea31187f7d42b554236866a1a8af9340f95d97e13c93d4904e0ec9d",
     ),
     "src/lib/modular/interface-visual.tsx": (
         "d73bff935c09b6cb6981b75bd718d8fc1b2c1dbd09377f4d378a7df7ba54d37d",
@@ -66,6 +74,7 @@ _COMPATIBLE_SOURCES = {
         "64c2c61e9e22e947d73668b50576f7a4bc6b82ccc9705655e9e2ece052d9c769",
         "6d06826f67415b35a2a76c26a05e3f127fea02f1d11ef5b8f3ce3f39b9b47b7f",
         "b0fd59f400032d79e146e1aba6553c39ba1004d2486a347e555cd5a684bd1c5c",
+        "22651029a892e90f42fa6367357cb82d549242aaa5d69a7b7514b20e91699a3d",
     ),
     "src/lib/modular/interface-visual.module.css": (
         "46d78afa62515f6e9f0c30fa63c3a868dc27233498a09fad41031364fa4f17b7",
@@ -111,6 +120,10 @@ def available_sections(
     return {"customer": customer, "staff": work, "admin": work | {"team"}}
 
 
+def _has_form_layout(screen: ModuleScreenDesign) -> bool:
+    return any(getattr(screen, field) is not None for field in _FORM_LAYOUT_FIELDS)
+
+
 def validate_design(
     design: ModuleInterfaceDesign, composition: ModuleComposition,
 ) -> ModuleInterfaceDesign:
@@ -127,10 +140,13 @@ def validate_design(
         if layout.primary_label is not None and layout.primary is None:
             raise ValueError("Укажите раздел для главной кнопки")
         if any(
-            screen.form_steps and (role != "customer" or section not in {"forms", "calculator"})
+            _has_form_layout(screen)
+            and (role != "customer" or section not in {"forms", "calculator"})
             for section, screen in layout.screens.items()
         ):
-            raise ValueError("Шаги доступны только в анкете и расчёте цены для клиента")
+            raise ValueError(
+                "Шаги и порядок полей доступны только в анкете и расчёте цены для клиента",
+            )
     return design
 
 
@@ -147,20 +163,23 @@ def uses_visual_design(design: ModuleInterfaceDesign) -> bool:
         layout.direction or layout.components or layout.visual_style or layout.home_blocks
         or layout.home_artwork or layout.home_cards or layout.primary_art
         or any(
-            screen.direction or screen.components or screen.artwork or screen.form_steps
+            screen.direction or screen.components or screen.artwork
+            or screen.screen_blocks is not None or _has_form_layout(screen)
             for screen in layout.screens.values()
         )
         for layout in design.roles.values()
     )
 
 
-def introduces_form_steps(current: ModuleInterfaceDesign, proposed: ModuleInterfaceDesign) -> bool:
+def introduces_form_layout(current: ModuleInterfaceDesign, proposed: ModuleInterfaceDesign) -> bool:
     for role, layout in proposed.roles.items():
         existing = current.roles.get(role)
         for section, screen in layout.screens.items():
             before = existing.screens.get(section) if existing else None
-            if screen.form_steps and (before is None or before.form_steps != screen.form_steps):
-                return True
+            for field in _FORM_LAYOUT_FIELDS:
+                value = getattr(screen, field)
+                if value is not None and value != getattr(before, field, None):
+                    return True
     return False
 
 
@@ -177,12 +196,12 @@ def has_custom_module_styles(files: dict[str, str]) -> bool:
 
 
 def visual_renderer_overlay(
-    installed: dict[str, str], *, with_form_steps: bool = False, with_direction: bool = False,
+    installed: dict[str, str], *, with_form_layout: bool = False, with_direction: bool = False,
 ) -> dict[str, str] | None:
     paths = {path: "common" for path in (
         "src/app/page.tsx", "src/lib/modular/interface.ts", *_VISUAL_FILES,
     )}
-    if with_form_steps:
+    if with_form_layout:
         paths[_FORM_VIEW] = "modules/forms"
     if with_direction:
         paths[_APP_STYLE] = "common"
@@ -304,14 +323,14 @@ def design_overlay(
     if not has_design_renderer(installed):
         raise ValueError("Сначала обновите установленные модули приложения")
     current = read_design(installed)
-    with_form_steps = "forms" in composition.modules and introduces_form_steps(current, design)
+    with_form_layout = introduces_form_layout(current, design)
     with_direction = any(
         layout.direction or any(screen.direction for screen in layout.screens.values())
         for layout in design.roles.values()
     )
     changes = (
         visual_renderer_overlay(
-            installed, with_form_steps=with_form_steps, with_direction=with_direction,
+            installed, with_form_layout=with_form_layout, with_direction=with_direction,
         )
         if uses_visual_design(design) else {}
     )

@@ -268,7 +268,13 @@ InterfaceTitle = Annotated[
 InterfaceText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)
 ]
-HomeBlock = Literal["intro", "artwork", "cards", "sections"]
+HomeBlock = Literal["intro", "artwork", "cards", "sections", "action"]
+ScreenBlock = Literal["top", "intro", "body", "artwork", "module", "bottom"]
+FormBlock = Literal["fields", "total", "actions"]
+FormFieldNumber = Annotated[int, Field(strict=True, ge=1, le=16)]
+FormFieldName = Annotated[str, StringConstraints(
+    strict=True, strip_whitespace=True, min_length=1, max_length=120,
+)]
 InterfaceVisualStyle = Literal["editorial", "gallery", "poster"]
 ArtCoordinate = Annotated[int, Field(strict=True, ge=0, le=320)]
 ArtSize = Annotated[int, Field(strict=True, ge=1, le=320)]
@@ -506,7 +512,27 @@ class ModuleScreenDesign(InterfacePresentation):
     description: InterfaceText | None = None
     layout: Literal["list", "cards"] | None = None
     artwork: InterfaceArtwork | None = None
+    screen_blocks: list[ScreenBlock] | None = Field(
+        default=None, min_length=1, max_length=len(get_args(ScreenBlock)),
+    )
     form_steps: list[InterfaceFormStep] | None = Field(default=None, min_length=1, max_length=8)
+    form_blocks: list[FormBlock] | None = Field(
+        default=None, min_length=1, max_length=len(get_args(FormBlock)),
+    )
+    field_order: list[FormFieldNumber] | list[FormFieldName] | None = Field(
+        default=None, min_length=1, max_length=16,
+    )
+
+    @field_validator("screen_blocks", "form_blocks", "field_order")
+    @classmethod
+    def unique_screen_order(
+        cls, value: list[str] | list[int] | None,
+    ) -> list[str] | list[int] | None:
+        if value is not None:
+            keys = {item.lower() if isinstance(item, str) else item for item in value}
+            if len(keys) != len(value):
+                raise ValueError("Элементы в порядке отображения не должны повторяться")
+        return value
 
 
 class ModuleRoleDesign(InterfacePresentation):
@@ -520,7 +546,7 @@ class ModuleRoleDesign(InterfacePresentation):
     primary: InterfaceSection | None = None
     primary_label: InterfaceTitle | None = None
     primary_art: InterfaceActionArt | None = None
-    home_blocks: list[HomeBlock] | None = Field(default=None, max_length=4)
+    home_blocks: list[HomeBlock] | None = Field(default=None, max_length=len(get_args(HomeBlock)))
     home_artwork: InterfaceArtwork | None = None
     home_cards: list[InterfaceCard] | None = Field(default=None, max_length=4)
     screens: dict[InterfaceSection, ModuleScreenDesign] = Field(default_factory=dict)

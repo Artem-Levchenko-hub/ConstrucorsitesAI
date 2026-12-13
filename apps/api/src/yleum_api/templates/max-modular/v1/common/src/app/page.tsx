@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { ModuleSheet } from "./ModuleSheet";
 import cover from "./module-sheet.module.css";
 import { MemberProfile, MoreSections } from "@/lib/modular/controls";
@@ -9,7 +10,7 @@ import { getYleumServerAppConfig } from "@/lib/omnia/catalog-server";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { arrangeNavigation, readRoleDesign, type RoleDesign } from "@/lib/modular/interface";
 import {
-  ActionArt, Artwork, directionProps, hasVisualHome, orderedHomeBlocks, VisualCards, VisualComponents,
+  ActionArt, Artwork, directionProps, hasVisualHome, orderedHomeBlocks, orderedScreenBlocks, VisualCards, VisualComponents,
 } from "@/lib/modular/interface-visual";
 import visual from "@/lib/modular/interface-visual.module.css";
 import { FormDesignProvider } from "@/lib/modular/form-design-context";
@@ -141,11 +142,16 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
     : customer && featured === "booking" ? "Выбрать время" : primary?.label;
   const primaryLabel = design.primary_label ?? defaultAction;
   const primaryArt = design.primary_art;
-  const primaryAction = primary && (customer || design.primary || primaryArt) &&
+  const separateAction = design.home_blocks?.includes("action");
+  const primaryAction = primary && (customer || design.primary || primaryArt || separateAction) &&
     <a className={primaryArt ? visual.actionControl : styles.primary} href={sectionHref(primary.id)} data-visual-primary="">
       {primaryArt ? <ActionArt art={primaryArt} label={primaryLabel} />
         : <>{primaryLabel}{customer && <ArrowRight aria-hidden="true" size={16} />}</>}
     </a>;
+  const embeddedAction = !separateAction && primaryAction;
+  const bookingAction = primaryAction && booking && <a className={styles.secondary} href={sectionHref("booking")}>
+    {cafe ? "Забронировать столик" : "Выбрать время"}
+  </a>;
   const description = design.home_description ?? (booking && cafe && featured === "catalog"
     ? "Посмотрите меню или выберите свободное время для столика."
     : featured === "catalog" && customer && beauty ? "Посмотрите услуги и выберите подходящую." : null);
@@ -154,18 +160,16 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
       <div>
         <h1>{homeTitle}</h1>
         {description && <p>{description}</p>}
-        {primaryAction && <div className={styles.heroActions}>
-          {primaryAction}
-          {booking && <a className={styles.secondary} href={sectionHref("booking")}>
-            {cafe ? "Забронировать столик" : "Выбрать время"}
-          </a>}
+        {(embeddedAction || bookingAction) && <div className={styles.heroActions}>
+          {embeddedAction}
+          {bookingAction}
         </div>}
       </div>
       {cafe && featured === "catalog" && !primaryArt && <span className={styles.heroCoffee} aria-hidden="true" />}
     </header> : <header key="intro" className={styles.workIntro} data-visual-intro="" data-home-block="intro">
       <h1 className={styles.workTitle}>{homeTitle}</h1>
       {description && <p>{description}</p>}
-      {primaryAction}
+      {embeddedAction}
     </header>;
   const links = shortcuts.length > 0 && <section className={styles.shortcuts} aria-labelledby="shortcuts-title">
       <h2 id="shortcuts-title">{customer ? "Ещё в приложении" : "Рабочие разделы"}</h2>
@@ -184,6 +188,7 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
   if (hasVisualHome(design)) {
     const cards = (design.home_cards ?? []).filter(card => available.some(entry => entry.id === card.section));
     const blocks = {
+      action: primaryAction,
       artwork: design.home_artwork && <Artwork art={design.home_artwork} />,
       cards: cards.length > 0 && <VisualCards cards={cards}
         render={(card, content) => <a href={sectionHref(card.section)}>{content}</a>} />,
@@ -251,6 +256,43 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const components = productDetail ? undefined : [
     ...(landingActive ? design.components ?? [] : []), ...(screen?.components ?? []),
   ];
+  const screenPlan = screen?.screen_blocks?.length ? orderedScreenBlocks(screen.screen_blocks) : null;
+  const top = <VisualComponents items={components} slot="top" />;
+  const body = <VisualComponents items={components} slot="body" />;
+  const bottom = <VisualComponents items={components} slot="bottom" />;
+  const artwork = screen?.artwork && <Artwork art={screen.artwork} />;
+  const intro = salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading} data-visual-intro="">
+    <h1>{screen?.title || (sheet === "catalog" ? "Услуги" : "Запись")}</h1>
+    {screen?.description && <p>{screen.description}</p>}
+  </div> : sheet ? <ModuleSheet id={sheet} title={screen?.title} description={screen?.description}
+    label={cafe && sheet === "catalog" ? "Меню" : cafe && sheet === "booking" ? "Бронь столика" : entry?.label} />
+    : section === "home" || section === "catalog" ? null
+    : screen?.title || screen?.description ? <header className={styles.screenIntro}>
+      <h1 className={styles.workTitle}>{screen.title ?? entry?.label}</h1>
+      {screen.description && <p>{screen.description}</p>}
+    </header> : <h1 className={styles.srOnly}>{entry?.label}</h1>;
+  const place = <>
+    {cafe && actor.role === "customer" && <CafePlace edit={false} />}
+    {cafe && actor.role === "admin" && !taskHome && section === "home" && <CafePlace edit status={query.place} />}
+  </>;
+  const formOrder = actor.role === "customer" && (section === "forms" || section === "calculator")
+    ? { blocks: screen?.form_blocks, fields: screen?.field_order } : null;
+  const work = section === "home" && salonOverview ? <div className={styles.homeLayout}>
+    <div className={styles.serviceHeading} data-visual-intro=""><h1>Сегодня</h1></div>
+    {body}
+    <ModuleViews actor={actor} section="booking" query={{ compact: "home" }} />
+    {entries.some(item => item.id === "analytics") && <ModuleViews actor={actor} section="analytics" query={{ compact: "home" }} />}
+  </div> : section === "home" && taskHome ? <CafeHome actor={actor} query={query} entries={entries} design={design}
+    components={sheet || screenPlan ? undefined : components} />
+    : section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} preset={installed.composition.preset} design={design} />
+    : section === "catalog" ? <ModuleViews actor={actor} query={query} section={section} catalogPage={sheet ? {} : screen ?? {}} />
+    : section === "team" ? query.clients === "1" ? <Clients actor={actor} query={query} /> : <>
+      {actor.role === "admin" && <ClientLink />}
+      <ModuleTeam actor={actor} status={query.team} page={query.page} />
+    </> : <FormDesignProvider steps={screen?.form_steps ?? null} order={formOrder}>
+      <ModuleViews actor={actor} query={query} section={section} />
+    </FormDesignProvider>;
+  const blocks = { top, intro, body, artwork, module: <>{place}{work}</>, bottom };
   return <div className={`${styles.main} ${visual.surface}`} data-sheet={sheet} data-salon={salon}
     {...direction}
     data-visual-style={design.visual_style ?? undefined}
@@ -275,40 +317,16 @@ export default async function ModuleAppPage({ searchParams }: Props) {
         {query.admission === "closed" && <p role="status">Приём новых заказов и записей временно закрыт. Уже оформленные остаются в приложении.</p>}
         {query.admission === "unavailable" && <p role="status">Сейчас не удалось подтвердить оформление. Попробуйте ещё раз. Данные не изменились.</p>}
         {actor.role === "customer" && <IncomingInvite/>}
-        <VisualComponents items={components} slot="top" />
-        {salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading} data-visual-intro="">
-          <h1>{screen?.title || (sheet === "catalog" ? "Услуги" : "Запись")}</h1>
-          {screen?.description && <p>{screen.description}</p>}
-        </div> : sheet && <ModuleSheet id={sheet}
-          title={screen?.title} description={screen?.description}
-          label={cafe && sheet === "catalog" ? "Меню" : cafe && sheet === "booking" ? "Бронь столика" : entry?.label} />}
-        {(sheet || section === "catalog") &&
-          <VisualComponents items={components} slot="body" />}
-        {screen?.artwork && <Artwork art={screen.artwork} />}
-        {cafe && actor.role === "customer" && <CafePlace edit={false} />}
-        {cafe && actor.role === "admin" && !taskHome && section === "home" && <CafePlace edit status={query.place} />}
-        {section === "home" && salonOverview ? <div className={styles.homeLayout}>
-          <div className={styles.serviceHeading} data-visual-intro=""><h1>Сегодня</h1></div>
-          <VisualComponents items={components} slot="body" />
-          <ModuleViews actor={actor} section="booking" query={{ compact: "home" }} />
-          {entries.some(item => item.id === "analytics") && <ModuleViews actor={actor} section="analytics" query={{compact:"home"}} />}
-        </div> : section === "home" && taskHome ? <CafeHome actor={actor} query={query} entries={entries}
-            design={design} components={sheet ? undefined : components} />
-          : section === "home" ? <AppHome actor={actor} query={query} entries={entries} name={config.app_name} preset={installed.composition.preset} design={design} />
-          : section === "catalog" ? <ModuleViews actor={actor} query={query} section={section} catalogPage={sheet ? {} : screen ?? {}} />
-          : <>
-            {sheet ? null : screen?.title || screen?.description ? <header className={styles.screenIntro}>
-              <h1 className={styles.workTitle}>{screen.title ?? entry?.label}</h1>
-              {screen.description && <p>{screen.description}</p>}
-            </header> : <h1 className={styles.srOnly}>{entry?.label}</h1>}
-            {!sheet && <VisualComponents items={components} slot="body" />}
-            {section === "team" && actor.role==="admin" && query.clients!=="1" && <ClientLink />}
-            {section === "team" && query.clients==="1" ? <Clients actor={actor} query={query}/> : section === "team" ? <ModuleTeam actor={actor} status={query.team} page={query.page} />
-              : <FormDesignProvider steps={screen?.form_steps ?? null}>
-                <ModuleViews actor={actor} query={query} section={section} />
-              </FormDesignProvider>}
-          </>}
-        <VisualComponents items={components} slot="bottom" />
+        {screenPlan ? screenPlan.map(id => <Fragment key={id}>{blocks[id]}</Fragment>) : <>
+          {top}
+          {sheet && intro}
+          {(sheet || section === "catalog") && body}
+          {artwork}
+          {place}
+          {!sheet && section !== "home" && section !== "catalog" && <>{intro}{body}</>}
+          {work}
+          {bottom}
+        </>}
       </main>
     </div>
   </div>;

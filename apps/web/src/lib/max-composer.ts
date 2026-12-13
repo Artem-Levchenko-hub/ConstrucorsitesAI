@@ -60,7 +60,7 @@ export const modules: readonly ModuleDefinition[] = [
     views: { customer: "Бронь ресурсов", staff: "Брони ресурсов", admin: "Ресурсы и брони" } },
   { id: "ai_tasks", name: "ИИ по анкете", summary: "Задача для ИИ и сохранение результата", addon: true, requires: ["forms", "assistant"],
     views: { customer: "ИИ по анкете", staff: "ИИ по анкете", admin: "Настройка ИИ-задачи" } },
-  { id: "reminders", name: "Напоминания", summary: "Сообщение в MAX перед записью или возвратом", addon: true, requires: [],
+  { id: "reminders", name: "Напоминания", summary: "Бот сам напомнит о визите или возврате аренды", addon: true, requires: [],
     views: { customer: "Напоминания", staff: "Напоминания", admin: "Настройка напоминаний" } },
 ];
 
@@ -74,7 +74,7 @@ type IntegrationDefinition = {
 };
 
 export const integrations: readonly IntegrationDefinition[] = [
-  { id: "max-notifications", name: "Уведомления MAX", summary: "Сообщения по заказам и записям", requires: [] },
+  { id: "max-notifications", name: "Уведомления MAX", summary: "Клиент может запросить статус заказа или записи в чате", requires: [] },
   { id: "yookassa", name: "ЮKassa", summary: "Онлайн-оплата заказов и записей", requires: ["payments"] },
   { id: "moysklad", name: "МойСклад", summary: "Импорт товаров в каталог", requires: ["catalog"] },
   { id: "iiko", name: "iiko", summary: "Импорт меню в каталог", requires: ["catalog"] },

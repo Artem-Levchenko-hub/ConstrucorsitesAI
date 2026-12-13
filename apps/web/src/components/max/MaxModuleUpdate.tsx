@@ -54,9 +54,9 @@ export function useModuleUpdate(projectId: string, target: "composition" | "inte
   return { current, operation, blocked, finish, remember, projectId };
 }
 
-export function ModuleUpdateProgress({ update, busy, error, allowApply = true, applyAction = "apply_update", applyLabel = "Применить обновление" }: {
+export function ModuleUpdateProgress({ update, busy, error, allowApply = true, showCompletion = true, applyAction = "apply_update", applyLabel = "Применить обновление" }: {
   update: ReturnType<typeof useModuleUpdate>; busy: boolean; error?: unknown; allowApply?: boolean;
-  applyAction?: "apply_design" | "apply_update"; applyLabel?: string;
+  applyAction?: "apply_design" | "apply_update"; applyLabel?: string; showCompletion?: boolean;
 }) {
   const { current, operation, blocked, finish, projectId } = update;
   const state = operation?.state;
@@ -68,7 +68,7 @@ export function ModuleUpdateProgress({ update, busy, error, allowApply = true, a
     {current.isPending && <p role="status">Проверяем состояние обновления…</p>}
     {isWorking(state) && <p role="status">{waiting[state]}…</p>}
     {state === "ready" && canApply && <p role="status">Проверка пройдена. Можно применить обновление.</p>}
-    {state === "completed" && <>
+    {state === "completed" && showCompletion && <>
       <p role="status">Обновление применено.</p>
       <p>Изменения готовы в черновике. Чтобы их увидели клиенты, опубликуйте новую версию.</p>
       <Button asChild variant="outline"><Link href={moduleLink(projectId, "publish")}>К публикации</Link></Button>
@@ -148,12 +148,16 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
             disabled={Boolean(compiled.requiredBy.get(item.id)?.size)}
             onChange={event => setSelection(value => ({ ...value, modules: event.target.checked
               ? [...value.modules, item.id] : value.modules.filter(id => id !== item.id) }))} />
-          <span>{item.name}{item.addon && <small className={styles.depends}>{item.summary}</small>}</span>
+          <span>{item.name}{item.addon && <small>{item.summary}{item.id === "reminders" &&
+            ". Вы выбираете время, например за час до визита. Нужны «Уведомления MAX» и согласие клиента."}</small>}</span>
         </label>) : group.values.map(item => <label className={styles.inlineCheck} key={item.id}>
           <input type="checkbox" checked={selection.integrations.includes(item.id)}
             onChange={event => setSelection(value => ({ ...value, integrations: event.target.checked
               ? [...value.integrations, item.id] : value.integrations.filter(id => id !== item.id) }))} />
-          {item.name}
+          <span>{item.name}{item.id === "max-notifications" && <small>
+            Клиент нажимает «Получить статус в чате» и сразу получает сообщение о заказе или записи.
+            Чтобы бот сам написал заранее, добавьте «Напоминания» в дополнительных модулях.
+          </small>}</span>
         </label>)}
       </fieldset>)}
       {compiled.warnings.map(warning => <p role="status" key={warning}>{warning}</p>)}

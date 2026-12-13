@@ -85,6 +85,83 @@ def test_module_interface_does_not_accept_source_or_duplicate_routes():
         design({"customer": {"navigation": ["cart", "cart"]}})
 
 
+@pytest.mark.parametrize("field_order", ([4, 2, 16], ["Компания", "Комментарий"]))
+def test_control_order_round_trips_and_reset_preserves_existing_actions_and_screens(field_order):
+    composition = ModuleComposition(preset="retail", modules=["forms", "calculator", "requests"])
+    current = design({
+        "customer": {
+            "primary": "calculator", "primary_label": "Узнать цену",
+            "navigation": ["requests", "calculator"],
+            "screens": {"calculator": {
+                "title": "Расчёт", "form_steps": [{"title": "Детали", "fields": 2}],
+            }},
+        },
+        "admin": {"primary": "requests"},
+    })
+    order = {
+        "screen_blocks": ["module", "intro"], "form_blocks": ["actions", "total"],
+        "field_order": field_order,
+    }
+    patch = design({"customer": {
+        "home_blocks": ["action", "sections", "intro", "artwork", "cards"],
+        "screens": {"calculator": order},
+    }})
+    result = apply_design_patch(current, patch, composition)
+    role = result.roles["customer"]
+    before = current.roles["customer"]
+    assert role.primary == before.primary and role.primary_label == before.primary_label
+    assert role.navigation == before.navigation
+    assert result.roles["admin"] == current.roles["admin"]
+    assert role.screens["calculator"].model_dump(exclude_defaults=True) == {
+        "title": "Расчёт", "form_steps": [{"title": "Детали", "fields": 2}], **order,
+    }
+
+    package = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Демо"), composition,
+    ).files
+    overlay = design_overlay(package, result, composition)
+    assert set(overlay) == {DESIGN_PATH}
+    assert read_design(package | overlay) == result
+
+    reset = design({"customer": {
+        "home_blocks": None, "screens": {"calculator": dict.fromkeys(order)},
+    }})
+    assert apply_design_patch(result, reset, composition) == current
+
+
+@pytest.mark.parametrize("order", (
+    {"screen_blocks": ["module", "module"]}, {"screen_blocks": ["script"]}, {"screen_blocks": []},
+    {"form_blocks": ["actions", "actions"]}, {"form_blocks": ["hide"]}, {"form_blocks": []},
+    {"field_order": [2, 2]}, {"field_order": [0]}, {"field_order": [17]},
+    {"field_order": [True]}, {"field_order": [2.0]}, {"field_order": []},
+    {"field_order": [2, "Компания"]}, {"field_order": ["Компания", " компания "]},
+    {"field_order": [" "]}, {"field_order": ["А" * 121]},
+    {"field_order": [*range(1, 17), 1]}, {"screen_blocks": ["module"], "onClick": "changeAction()"},
+))
+def test_control_order_rejects_invalid_names_numbers_and_empty_orders(order):
+    with pytest.raises(ValidationError):
+        design({"customer": {"screens": {"forms": order}}})
+
+
+def test_form_field_order_accepts_actual_label_length_and_preserves_case():
+    label = "А" * 120
+    parsed = design({"customer": {"screens": {"forms": {"field_order": [f" {label} "]}}}})
+    assert parsed.roles["customer"].screens["forms"].field_order == [label]
+
+
+@pytest.mark.parametrize(("role", "section", "order"), (
+    ("admin", "forms", {"field_order": [1]}),
+    ("staff", "calculator", {"form_blocks": ["fields"]}),
+    ("customer", "requests", {"field_order": [1]}),
+))
+def test_form_control_order_requires_customer_form_or_calculator(role, section, order):
+    composition = ModuleComposition(preset="retail", modules=["forms", "calculator", "requests"])
+    with pytest.raises(ValueError, match="только в анкете"):
+        apply_design_patch(
+            ModuleInterfaceDesign(), design({role: {"screens": {section: order}}}), composition,
+        )
+
+
 HAT = {
     "shapes": [
         {"kind": "path", "color": "#272336",
@@ -347,6 +424,78 @@ def test_visual_design_updates_only_the_renderer_and_keeps_form_actions(monkeypa
     legacy["src/app/page.tsx"] = "custom source"
     with pytest.raises(ValueError, match="обновите редактор экранов"):
         design_overlay(legacy, proposal, composition)
+
+
+@pytest.mark.parametrize("form_order", (
+    {"form_blocks": ["actions"]}, {"field_order": [2]}, {"field_order": ["Компания"]},
+))
+def test_form_order_replaces_only_the_compatible_form_renderer(monkeypatch, form_order):
+    composition = ModuleComposition(preset="retail", modules=["forms", "calculator"])
+    package = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Демо"), composition,
+    ).files
+    path = "src/lib/modular/forms/respond.tsx"
+    previous = "stock form renderer"
+    approved_hash = hashlib.sha256(previous.encode()).hexdigest()
+    monkeypatch.setitem(max_module_interface._COMPATIBLE_SOURCES, path, (approved_hash,))
+    proposal = design({"customer": {"screens": {"calculator": form_order}}})
+    changes = design_overlay(package | {path: previous}, proposal, composition)
+    assert set(changes) == {DESIGN_PATH, path}
+    assert changes[path] == package[path]
+    assert read_design(changes) == proposal
+
+    customized = package | {path: "custom form renderer"}
+    with pytest.raises(ValueError, match="обновите редактор экранов"):
+        design_overlay(customized, proposal, composition)
+    screen = design({"admin": {"screens": {"calculator": {"screen_blocks": ["module"]}}}})
+    assert set(design_overlay(customized, screen, composition)) == {DESIGN_PATH}
+
+
+@pytest.mark.parametrize("supports_form_layout", [True, False])
+@pytest.mark.parametrize(("field_order", "brief"), (
+    ([2], "Покажи поле №2 первым"), (["Компания"], "Покажи поле «Компания» первым"),
+))
+async def test_suggestion_gates_form_order_by_renderer(
+    monkeypatch, supports_form_layout, field_order, brief,
+):
+    composition = ModuleComposition(preset="retail", modules=["forms", "calculator"])
+    owner, project_id, snapshot = uuid4(), uuid4(), uuid4()
+    private_answer = "Private customer answer fixture"
+    state = ModuleInterfaceState(
+        snapshot_id=snapshot, editable=True, design=ModuleInterfaceDesign(),
+        supports_visual_design=True, supports_form_steps=supports_form_layout,
+    )
+    monkeypatch.setattr(max_module_projects, "_owned", AsyncMock(return_value=(
+        SimpleNamespace(id=project_id, owner_id=owner, name="Демо"),
+        SimpleNamespace(composition=composition, answers=[private_answer]),
+        None,
+    )))
+    monkeypatch.setattr(max_module_projects, "_interface_state", AsyncMock(return_value=state))
+    patch = design({"customer": {
+        "home_blocks": ["action"],
+        "screens": {"calculator": {"screen_blocks": ["module"], "field_order": field_order}},
+    }})
+
+    async def fake_suggestion(_session, _project, _owner, _request, prompt, parse, *_args, **_kw):
+        assert private_answer not in prompt
+        assert "screen_blocks" in prompt
+        assert ("field_order" in prompt) is supports_form_layout
+        if supports_form_layout:
+            assert "точные заголовки полей из запроса пользователя" in prompt
+            assert "только если пользователь явно указал исходные номера" in prompt
+            assert "сохрани состав каждого шага" in prompt
+        return parse(patch.model_dump_json(exclude_unset=True))
+
+    monkeypatch.setattr(max_module_projects, "_suggest_appearance", fake_suggestion)
+    request = SuggestModuleInterface(
+        brief=brief, expected_snapshot_id=snapshot, request_id=uuid4(),
+    )
+    args = (project_id, request, AsyncMock(), SimpleNamespace(id=owner))
+    if supports_form_layout:
+        assert await max_module_projects.suggest_module_interface(*args) == patch
+    else:
+        with pytest.raises(ValueError, match="не поддерживает шаги и перестановку"):
+            await max_module_projects.suggest_module_interface(*args)
 
 
 @pytest.mark.asyncio

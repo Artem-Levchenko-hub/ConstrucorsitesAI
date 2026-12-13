@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { ArrowRight, Sparkles } from "lucide-react";
 import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
@@ -111,13 +112,14 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
         { value: "serif", label: "С засечками", style: { fontFamily: "serif" } },
       ]} onChange={font => changeManual("font", { font })} />
     </div>
-    <DesignPrompt label="Пожелания к оформлению" value={brief} onChange={setBrief} maxLength={600}
-      placeholder="Сдержанная палитра, тёмно-зелёные кнопки, мягкие углы" />
-    <p>ИИ меняет цвета, скругление и шрифт заголовков. Откройте нужный экран в превью, чтобы увидеть изменения.</p>
-    <MaxDesignSuggestion editor={editor} brief={brief} busy={pending} label="Предложить стиль с ИИ" showPrevious={!draft} />
   </fieldset>;
 
   return <MaxModuleAppearanceLayout preview={renderPreview(theme, catalog.data)}>
+    <Link href={moduleLink(id, "app", "interface")} className={styles.designChatLink}>
+      <Sparkles aria-hidden="true" />
+      <span>Доработать дизайн с ИИ<small>В чате можно изменить экраны, кнопки и иллюстрации.</small></span>
+      <ArrowRight aria-hidden="true" />
+    </Link>
     {supported ? <MaxModuleAppearancePicker catalog={catalog} selection={theme} disabled={pending} manual={legacy} choices={initial.catalog_choices}
       onChange={({ palette_id, typography_id }) => change({ palette_id, typography_id })} />
       : catalogStatus === "unavailable" ? <section className={styles.workPanel} aria-label="Доступность каталога">
@@ -129,9 +131,18 @@ function ThemeForm({ id, initial, renderPreview, updateHref, retrying, retry }: 
       </section>}
     {!locked && <form className={styles.projectForm} data-product-action="save_settings" onSubmit={save}>
       {supported ? <details className={styles.appearanceManual}>
-        <summary>Ручные настройки и ИИ</summary>
+        <summary>Ручные настройки</summary>
         {manualSettings}
       </details> : <div className={styles.appearanceManual}>{manualSettings}</div>}
+      <details className={styles.appearanceManual} open={!supported || undefined}>
+        <summary>Подобрать цвета и шрифт с ИИ</summary>
+        <fieldset className={styles.appearanceManualFields} disabled={pending}>
+          <DesignPrompt label="Пожелания к оформлению" value={brief} onChange={setBrief} maxLength={600}
+            placeholder="Сдержанная палитра, тёмно-зелёные кнопки, мягкие углы" />
+          <p>ИИ предложит цвета, скругление и шрифт заголовков. Результат появится в предпросмотре.</p>
+          <MaxDesignSuggestion editor={editor} brief={brief} busy={pending} label="Предложить стиль с ИИ" showPrevious={!draft} />
+        </fieldset>
+      </details>
       <div className={styles.createRow}>
         <Button type="submit" disabled={pending || !draft}>Сохранить оформление</Button>
         <Button type="button" variant="outline" disabled={pending || !draft} onClick={() => {

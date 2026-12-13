@@ -16,10 +16,14 @@ export type ModuleDraft = {
   name: string; description: string; headline: string; interfaceBrief: string; stage: ModuleDraftStage;
   selection?: ComposerSelection; appearance?: ModuleProjectAppearance;
 };
+export type ModuleDraftRow = { id: string; name: string; snapshot: string } & ReturnType<typeof moduleDraftProgress>;
+export type ModuleDraftDeletionResult = "deleted" | "changed" | "unavailable";
 export const emptyModuleDraft: ModuleDraft = { name: "", description: "", headline: "", interfaceBrief: "", stage: "basics" };
 
 const draftPrefix = (owner: string) => `yleum:module-composer:v1:${owner}:draft:`;
 const completedDraft = "completed";
+const deletionKey = (key: string) => `${key}:deleted`;
+const deletionAttemptPrefix = (key: string) => `${key}:deleting:`;
 export const moduleDraftKey = (owner: string, id: string) => `${draftPrefix(owner)}${id}`;
 export const validModuleDraftId = (id: unknown): id is string => typeof id === "string" && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id);
 export const isCompletedModuleDraft = (value: string | null) => value === completedDraft;
@@ -39,18 +43,23 @@ export function subscribeToModuleStorage(listener: () => void) {
 }
 
 export function readModuleStorage(key: string) {
-  try { return window.localStorage.getItem(key); } catch { return null; }
+  try {
+    const storage = window.localStorage;
+    return storage.getItem(deletionKey(key)) ?? storage.getItem(key);
+  } catch { return null; }
 }
 
 export function readModuleDraftRows(owner: string): string {
   try {
     const prefix = draftPrefix(owner);
-    return JSON.stringify(Object.keys(window.localStorage).filter(key => key.startsWith(prefix)).flatMap(key => {
+    const rows = Object.keys(window.localStorage).filter(key => key.startsWith(prefix)).flatMap((key): ModuleDraftRow[] => {
       const id = key.slice(prefix.length);
       if (!validModuleDraftId(id)) return [];
-      const draft = parseModuleDraft(readModuleStorage(key));
-      return draft ? [{ id, name: draft.name, ...moduleDraftProgress(draft) }] : [];
-    }));
+      const snapshot = readModuleStorage(key);
+      const draft = parseModuleDraft(snapshot);
+      return snapshot && draft ? [{ id, name: draft.name, snapshot, ...moduleDraftProgress(draft) }] : [];
+    });
+    return JSON.stringify(rows);
   } catch { return "[]"; }
 }
 
@@ -98,13 +107,27 @@ export function readLegacyModuleDraft(key: string) {
   return serializeDraft({ ...emptyModuleDraft, selection, appearance });
 }
 
+function writeModuleStorage(key: string, snapshot: string) {
+  window.localStorage.setItem(key, snapshot);
+  window.dispatchEvent(new Event("storage"));
+}
+
 export function saveModuleDraft(key: string, value: ModuleDraft) {
   try {
-    if (isCompletedModuleDraft(window.localStorage.getItem(key))) return null;
+    const storage = window.localStorage;
+    const deleted = deletionKey(key);
+    if (isCompletedModuleDraft(storage.getItem(deleted)) || isCompletedModuleDraft(storage.getItem(key))) return null;
     const snapshot = serializeDraft(value);
-    window.localStorage.setItem(key, snapshot);
+    storage.setItem(key, snapshot);
+    // An overlapping deletion either sees this saved edit and stops, or has
+    // already accepted deletion and keeps its marker even if this write ran late.
+    const deletionPending = Object.keys(storage).some(entry => entry.startsWith(deletionAttemptPrefix(key)));
+    if (isCompletedModuleDraft(storage.getItem(deleted))) {
+      writeModuleStorage(key, completedDraft);
+      return null;
+    }
     window.dispatchEvent(new Event("storage"));
-    return snapshot;
+    return deletionPending ? null : snapshot;
   } catch { return null; }
 }
 
@@ -112,9 +135,42 @@ export function completeModuleDraft(key: string, expected: ModuleDraft) {
   try {
     const saved = parseModuleDraft(window.localStorage.getItem(key));
     if (!saved || serializeDraft(saved) !== serializeDraft(expected)) return;
-    window.localStorage.setItem(key, completedDraft);
-    window.dispatchEvent(new Event("storage"));
+    writeModuleStorage(key, completedDraft);
   } catch { /* Browser storage is optional. */ }
+}
+
+export function deleteModuleDraft(owner: string, id: string, expectedSnapshot: string): ModuleDraftDeletionResult {
+  if (!owner || !validModuleDraftId(id)) return "changed";
+  try {
+    const storage = window.localStorage;
+    const key = moduleDraftKey(owner, id);
+    const deleted = deletionKey(key);
+    if (storage.getItem(deleted) || !parseModuleDraft(expectedSnapshot)) return "changed";
+    const attempt = `${deletionAttemptPrefix(key)}${crypto.randomUUID()}`;
+    try {
+      storage.setItem(attempt, "1");
+      if (storage.getItem(key) !== expectedSnapshot) return "changed";
+      // Keep the guard separate from the draft so a save that began before
+      // deletion cannot overwrite it. Only this attempt removes its reservation.
+      storage.setItem(deleted, completedDraft);
+      writeModuleStorage(key, completedDraft);
+      return "deleted";
+    } catch (error) {
+      if (!(error instanceof DOMException) || error.name !== "QuotaExceededError") throw error;
+      // With no free space, shrink this exact draft before adding the cross-tab guard.
+      if (storage.getItem(key) !== expectedSnapshot) return "changed";
+      storage.setItem(key, completedDraft);
+      try { storage.setItem(deleted, completedDraft); } catch { /* The existing key also blocks later saves. */ }
+      window.dispatchEvent(new Event("storage"));
+      return "deleted";
+    } finally {
+      storage.removeItem(attempt);
+    }
+  } catch { return "unavailable"; }
+}
+
+export function moduleDraftLabel(name: string, id?: string) {
+  return name.trim() || (id ? `Без названия (${id.slice(-8)})` : "Без названия");
 }
 
 export function moduleDraftProgress(draft: ModuleDraft) {

@@ -873,6 +873,15 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .updateBlockers { margin: 0; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
 .projectActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .formGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; }
+.designChatLink {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+  border-radius: 12px; color: var(--composer-accent); background: var(--composer-selected);
+  font-weight: 650; line-height: 1.35;
+}
+.designChatLink svg { flex: none; width: 20px; height: 20px; }
+.designChatLink svg:last-child { margin-inline-start: auto; }
+.designChatLink small { display: block; margin-top: 2px; color: var(--composer-muted); font-weight: 400; }
+.designChatLink:is(:hover, :focus-visible) { outline: 2px solid var(--composer-accent); }
 .appearanceManual { padding: 14px; border: 1px solid var(--composer-line); border-radius: 12px; background: var(--composer-paper); }
 .appearanceManual summary { min-height: 44px; align-content: center; font-weight: 650; cursor: pointer; }
 .appearanceManual[open] summary { margin-bottom: 8px; }
@@ -1155,9 +1164,13 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
 .flowHead > a { justify-content: center; width: 38px; min-height: 42px; flex: none; }
 .flowHead svg { width: 18px; }
 .flowHead h1 { min-width: 0; flex: 1; font-size: 1rem; font-weight: 660; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.flowHead nav, .sections { min-width: 0; overflow-x: auto; scrollbar-width: thin; padding: 3px; }
+.flowHead nav, .sections {
+  min-width: 0; max-width: 100%; padding: 3px;
+  flex-wrap: wrap; justify-content: center; row-gap: 2px;
+}
 .flowHead nav a, .sections a {
-  flex: none; min-height: 40px; padding: 5px 10px; border-radius: 9px;
+  flex: none; max-width: 100%; min-height: 40px; padding: 5px 10px; border-radius: 9px;
+  overflow-wrap: anywhere;
   color: var(--composer-muted); font-size: .84rem; font-weight: 580;
 }
 .flowHead nav span { padding: 4px 6px; background: #eeece9; border-radius: 7px; font-size: .72rem; }
@@ -1188,6 +1201,10 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
 .flow .previewHeader { padding: 6px 14px; align-items: center; }
 .flow .previewHeader h2 { font-size: 1rem; }
 .flow .previewHeader p { font-size: .78rem; }
+.previewHeader .previewSecondary {
+  color: var(--composer-accent); font-size: .82rem; line-height: 1.35;
+  min-height: 36px; padding-block: 4px;
+}
 .flow .sceneOptions button { min-height: 36px; }
 .flow .preview[data-preview-layout="project"] { display: flex; flex-direction: column; height: 100%; min-height: 350px; }
 .flow .preview[data-preview-layout="project"] .canvas {
@@ -1216,17 +1233,11 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   height: 100%; inline-size: 100%; min-height: 0; grid-template-rows: minmax(0,1fr);
 }
 .flow:has(.flowBody > [data-design-chat]) > .flowFooter { display: none; }
-.flow:has(.flowBody > [data-design-chat]) :is(.flowHead nav, .sections) { scrollbar-width: none; }
-@media (min-width: 860px) and (max-width: 1140px) {
-  .flow:has(.flowBody > [data-design-chat]) .flowHead { flex-wrap: nowrap; }
-  .flow:has(.flowBody > [data-design-chat]) .flowHead nav { flex-basis: auto; gap: 2px; }
-  .flow:has(.flowBody > [data-design-chat]) .flowHead nav a { padding-inline: 7px; }
-}
-@media (max-height: 750px) {
-  .workspace.flow:has(.flowBody > [data-design-chat]), .flowStage:has(.flowBody > [data-design-chat]) { gap: 2px; }
-  .flowStage:has(.flowBody > [data-design-chat]) > .sections a { min-height: 34px; }
-}
 .flowBody:has(> [data-design-chat]) { padding-bottom: 12px; scrollbar-width: none; }
+@media (max-height: 750px) {
+  .workspace.flow:has(> .flowStage[data-step="app"]), .flowStage[data-step="app"] { gap: 2px; }
+  .flowStage[data-step="app"] > .sections a { min-height: 34px; }
+}
 .deviceSlot {
   container-type: size; display: grid; place-items: center;
   width: 100%; height: 100%; min-width: 0; min-height: 0;
@@ -1257,16 +1268,22 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
 .flow .createRow { position: sticky; bottom: 0; background: #faf9f7; padding-block: 8px; z-index: 1; }
 .flow .projectForm > button[type="submit"] { position: sticky; bottom: 4px; }
 @media (max-width: 1140px) {
-  .flowHead { flex-wrap: wrap; gap: 0 5px; }
-  .flowHead nav { flex-basis: 100%; justify-content: safe center; }
-  .flowHead > a { min-height: 30px; }
+  .flowHead nav { gap: 2px; }
+  .flowHead nav a { padding-inline: 7px; }
   .flowHead nav span { display: none; }
 }
+@media (max-width: 959px) {
+  .flowHead { flex-wrap: wrap; gap: 0 5px; }
+  .flowHead nav { flex-basis: 100%; }
+  .flowHead > a { min-height: 30px; }
+}
 @media (max-width: 700px) {
+  .flowHead nav { padding-inline: 0; }
+  .flowHead nav a { padding-inline: 5px; font-size: .78rem; min-height: 36px; }
   .workspace.flow, .flowStage { gap: 4px; }
   .flow .previewHeader { padding: 6px 10px; }
   .flow .previewHeader h2 { display: none; }
-  .flow .sceneOptions { flex-wrap: nowrap; overflow: auto; }
+  .flow .sceneOptions { flex-wrap: wrap; }
   .flow .sceneOptions button { flex: none; }
   .flow .preview[data-preview-layout="project"] .previewHeader {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px;

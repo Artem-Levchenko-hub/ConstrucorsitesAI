@@ -17,7 +17,7 @@ import { peekLandingPrompt, takeLandingPrompt } from "@/lib/landing-prompt";
 import { createProject, listProjects } from "@/lib/api/projects";
 import { MAX_DEFAULT_SUMMARY, availableManagementModules, briefManagementModuleOptOuts, briefSupportEmail, buildMaxProjectPrompt, newProjectManagementModules, selectedMaxAppTypes, serializeMaxProjectFeatures, type MaxProjectBrief } from "@/lib/max-brief";
 import { completeMaxProjectDraft, dismissEmptyMaxProjectDraft, emptyMaxProjectDraft, hasMaxProjectDraftAnswers, readMaxProjectDraft, saveMaxProjectDraft, startMaxProjectDraft, type MaxProjectDraft } from "@/lib/max-project-draft";
-import { emptyStorageSnapshot, readModuleDraftRows, subscribeToModuleStorage } from "@/lib/max-module-draft";
+import { deleteModuleDraft, emptyStorageSnapshot, moduleDraftLabel, readModuleDraftRows, subscribeToModuleStorage, type ModuleDraftRow } from "@/lib/max-module-draft";
 import { containsChatSecret, resolveChatCredential } from "@/lib/max-chat-credentials";
 import { extractInitialCatalog } from "@/lib/max-catalog-brief";
 import { newMaxContentItem } from "@/lib/max-catalog";
@@ -269,14 +269,15 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
   }
 
   const legacyStep = draft.wizardStep ?? 0;
-  const moduleDrafts = JSON.parse(rawModuleDrafts ?? "[]") as { id: string; name: string; done: number; total: number; next: string }[];
+  const moduleDrafts = JSON.parse(rawModuleDrafts ?? "[]") as ModuleDraftRow[];
   const drafts = [
     ...moduleDrafts,
     ...(draftReady && !create.isSuccess && legacyExists ? [{
       id: "wizard", name: draft.name, done: legacyStep, total: legacyDraftSteps.length, next: legacyDraftSteps[legacyStep],
     }] : []),
   ];
-  const visibleDrafts = drafts.filter(item => (item.name.trim() || "Без названия").toLocaleLowerCase("ru-RU").includes(needle));
+  const visibleDrafts = drafts.map(item => ({ ...item, label: moduleDraftLabel(item.name, "snapshot" in item ? item.id : undefined) }))
+    .filter(item => item.label.toLocaleLowerCase("ru-RU").includes(needle));
   const visibleCount = maxProjects.length + visibleDrafts.length;
   const totalCount = allMaxProjects.length + drafts.length;
   const projectLoadError = <section role="alert" className="max-projects-empty">
@@ -337,8 +338,11 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
               <div className="max-projects-list-heading" aria-hidden="true">
                 <span>Приложение</span><span>Состояние</span><span>Следующее действие</span>
               </div>
-              {visibleDrafts.map(({ id, ...item }) => <MaxStudioDraftCard key={id} {...item}
-                action={id === "wizard" ? { open: resumeDraft } : { href: `/max/modules?draft=${id}` }} />)}
+              {visibleDrafts.map(item => <MaxStudioDraftCard key={item.id} label={item.label} done={item.done} total={item.total} next={item.next}
+                fallbackFocus={searchField} action={"snapshot" in item ? {
+                  href: `/max/modules?draft=${item.id}`,
+                  remove: () => deleteModuleDraft(ownerKey, item.id, item.snapshot),
+                } : { open: resumeDraft }} />)}
               {maxProjects.map((project) => <MaxStudioProjectCard key={project.id} project={project} fallbackFocus={searchField} />)}
             </section>
           )}

@@ -6,11 +6,13 @@ import { ArrowRight, Copy, FileText, MoreVertical, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { DeleteProjectDialog } from "@/components/projects/DeleteProjectDialog";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { getMaxIntegration } from "@/lib/api/max-integration";
 import { getMaxReadiness } from "@/lib/api/max-studio";
 import type { Project } from "@/lib/api/types";
 import { getMaxJourney } from "@/lib/max-journey";
+import type { ModuleDraftDeletionResult } from "@/lib/max-module-draft";
 import { maxProjectStateView } from "@/lib/max-project-state";
 import { relativeDateLabel } from "@/lib/relative-date";
 import { toast } from "sonner";
@@ -39,11 +41,60 @@ function JourneyProgress({ done, total, draft }: { done: number; total: number; 
   );
 }
 
-export function MaxStudioDraftCard({ name, done, total, next, action }: {
-  name: string; done: number; total: number; next: string;
-  action: { href: string } | { open: () => void };
+function DeleteModuleDraftButton({ label, step, remove, fallbackFocus }: {
+  label: string; step: string; remove: () => ModuleDraftDeletionResult;
+  fallbackFocus: RefObject<HTMLInputElement | null>;
 }) {
-  const label = name.trim() || "Без названия";
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [confirmation, setConfirmation] = useState<{ label: string; step: string; remove: typeof remove } | null>(null);
+  const [failure, setFailure] = useState<Exclude<ModuleDraftDeletionResult, "deleted"> | null>(null);
+
+  function changeOpen(open: boolean) {
+    setFailure(null);
+    setConfirmation(open ? { label, step, remove } : null);
+  }
+
+  function confirm() {
+    if (!confirmation) return;
+    const result = confirmation.remove();
+    if (result === "deleted") {
+      changeOpen(false);
+      toast.success("Черновик удалён");
+    } else setFailure(result);
+  }
+
+  return <Dialog open={confirmation !== null} onOpenChange={changeOpen}>
+    <DialogTrigger asChild><Button ref={trigger} type="button" variant="ghost" size="icon" className="size-11 shrink-0"
+      aria-label={`Удалить черновик «${label}»`} title="Удалить черновик"><Trash2 aria-hidden="true" /></Button></DialogTrigger>
+    <DialogContent data-max-studio onCloseAutoFocus={event => {
+      if (!trigger.current?.isConnected && fallbackFocus.current) {
+        event.preventDefault();
+        fallbackFocus.current.focus();
+      }
+    }}>
+      <DialogHeader className="pr-8">
+        <DialogTitle>Удалить черновик?</DialogTitle>
+        <DialogDescription className="break-words">
+          Черновик «{confirmation?.label ?? label}», шаг {confirmation?.step ?? step}, будет удалён из этого браузера.
+        </DialogDescription>
+      </DialogHeader>
+      {failure && <p role="alert" className="text-sm text-danger-fg">{failure === "changed"
+        ? "Черновик изменился. Закройте окно и откройте его снова, чтобы подтвердить удаление актуальной версии."
+        : "Не удалось удалить черновик из этого браузера. Попробуйте ещё раз."}</p>}
+      <DialogFooter>
+        <Button type="button" variant="ghost" size="lg" onClick={() => changeOpen(false)} autoFocus>Отмена</Button>
+        <Button type="button" variant="danger" size="lg" onClick={confirm} disabled={failure === "changed"}>Удалить черновик</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>;
+}
+
+export function MaxStudioDraftCard({ label, done, total, next, action, fallbackFocus }: {
+  label: string; done: number; total: number; next: string;
+  action: { href: string; remove: () => ModuleDraftDeletionResult } | { open: () => void };
+  fallbackFocus: RefObject<HTMLInputElement | null>;
+}) {
+  const step = `${done + 1} из ${total}`;
   const openLabel = `Открыть черновик «${label}»`;
   const open = <>Открыть черновик <ArrowRight className="size-4 shrink-0" aria-hidden="true" /></>;
   return <article className="max-project-row" data-project-draft oai-annotatable={label}>
@@ -52,12 +103,13 @@ export function MaxStudioDraftCard({ name, done, total, next, action }: {
       <div className="min-w-0"><h2>{label}</h2><p>Черновик</p></div>
     </div>
     <div className="max-project-state">
-      <strong>Шаг {done + 1} из {total}</strong>
+      <strong>Шаг {step}</strong>
       <JourneyProgress done={done} total={total} draft />
       <small>{next}</small>
     </div>
     <div className="max-project-actions">
-      {"href" in action ? <Link className="max-project-next" aria-label={openLabel} data-product-action="open_project" href={action.href}>{open}</Link>
+      {"href" in action ? <><Link className="max-project-next" aria-label={openLabel} data-product-action="open_project" href={action.href}>{open}</Link>
+        <DeleteModuleDraftButton label={label} step={step} remove={action.remove} fallbackFocus={fallbackFocus} /></>
         : <button className="max-project-next" aria-label={openLabel} type="button" onClick={action.open}>{open}</button>}
     </div>
   </article>;

@@ -597,6 +597,69 @@ it("moves the graphic and action cards around the same installed form", async ()
   });
 });
 
+it("moves only the main cafe action and keeps booking in the intro", async () => {
+  await preview(<MaxModulePreview preset="cafe" composition={composition} design={{ roles: { customer: {
+    primary: "catalog", primary_label: "Смотреть блюда", home_blocks: ["action", "artwork", "intro"],
+  } } }} />, async ({ customer }) => {
+    expect(customer.querySelector("[data-home-block=action]")?.textContent).toBe("Смотреть блюда");
+    expect(customer.querySelector("[data-home-block=intro]")?.textContent).toContain("Забронировать столик");
+    await press(customer, "Забронировать столик");
+    expect(customer.textContent).toContain("Бронь столика");
+  });
+});
+
+it.each([
+  { field_order: ["Телефон", "Адрес"], first: "Телефон" },
+  { field_order: [5, 2], first: "Поле 5" },
+])("shows a proposed order beyond the four sample questions ($first)", async ({ field_order, first }) => {
+  const plan = compileComposition({ preset: "retail", modules: ["forms"], integrations: [] });
+  await preview(<MaxModulePreview preset="retail" composition={plan} design={{ roles: { customer: {
+    home_blocks: ["intro"], primary: "forms", primary_label: "Заполнить",
+    screens: { forms: { field_order, form_steps: [{ title: "Доставка", fields: 5 }] } },
+  } } }} />, async ({ customer }) => {
+    await press(customer, "Заполнить");
+    expect(customer.querySelector("textarea")?.closest("label")?.textContent).toBe(first);
+    expect(customer.textContent).toContain("Порядок меняется внутри шага");
+  });
+});
+
+it("moves the working action, questions and total without changing answer keys or request handling", async () => {
+  const plan = compileComposition({ preset: "retail", modules: ["forms", "calculator", "requests"], integrations: [] });
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    home_blocks: ["action", "intro"], primary: "forms", primary_label: "Оформить доставку",
+    screens: { forms: {
+      title: "Анкета для доставки", screen_blocks: ["module", "intro"],
+      form_blocks: ["actions", "total", "fields"], field_order: [2, 1],
+      form_steps: [{ title: "Перевозка", fields: 2 }],
+    } },
+  } } };
+  await preview(<MaxModulePreview preset="retail" composition={plan} design={design} />,
+    async ({ customer, admin }) => {
+      const home = [...customer.querySelectorAll("[data-home-block]")];
+      expect(home[0].getAttribute("data-home-block")).toBe("action");
+      expect(home[0].textContent).toBe("Оформить доставку");
+      expect(home[1].textContent).not.toContain("Оформить доставку");
+      await press(customer, "Оформить доставку");
+      const inputs = [...customer.querySelectorAll("textarea")];
+      expect(inputs.map(input => input.closest("label")?.textContent))
+        .toEqual(["Детали задачи", "Что вам нужно?", "Удобное время", "Как с вами связаться?"]);
+      const action = customer.querySelector<HTMLButtonElement>("button[data-visual-primary]")!;
+      expect(action.disabled).toBe(true);
+      expect(customer.textContent!.indexOf("Сохранить ответы")).toBeLessThan(customer.textContent!.indexOf("Итого 500 ₽"));
+      expect(customer.textContent!.indexOf("Итого 500 ₽")).toBeLessThan(customer.textContent!.indexOf("Детали задачи"));
+      expect(customer.textContent!.indexOf("Детали задачи")).toBeLessThan(customer.textContent!.indexOf("Анкета для доставки"));
+      for (const [index, answer] of ["Хрупкое", "Коробка", "Утро", "Чат"].entries()) {
+        await fillTextarea(inputs[index].closest("label")!, answer);
+      }
+      await press(customer, "Сохранить ответы · 500 ₽");
+      await press(customer, "Перейти к заявке");
+      await press(customer, "Отправить заявку");
+      await press(admin, "Управление заявками");
+      expect(admin.textContent).toContain("Коробка · Хрупкое · Утро · Чат");
+      expect(admin.textContent).toContain("500 ₽");
+    });
+});
+
 it("keeps the drawn action on the authored cafe home and opens the existing sections for each role", async () => {
   const hat = { kind: "path", d: "M25 120 Q65 101 97 102 L115 37 Q160 21 205 37 L223 102 Q255 101 295 120 Q160 151 25 120Z", color: "#573b88" } as const;
   const design: ModuleInterfaceDesign = { roles: {
@@ -718,6 +781,85 @@ it("keeps private drafts and calculations separate and shares only submitted req
     await press(admin, "Да, завершить");
     expect(customer.textContent).toContain("Выполнена");
   });
+});
+
+it("takes a staff request from the project preview to the owner and returns to its updated status", async () => {
+  const plan = compileComposition({ preset: "retail", modules: ["forms", "calculator", "requests", "documents"], integrations: [] });
+  await preview(<MaxModulePreview preset="retail" projectName="Ворса" composition={plan} layout="project" />,
+    async ({ customer, staff, admin, host }) => {
+      const roleTabs = host.querySelector<HTMLElement>('[aria-label="Чей экран показать"]')!;
+      await press(customer, "Анкеты");
+      await fillTextarea(customer, "Личный черновик клиента");
+      await press(host, "Создать заявку как сотрудник");
+      expect(staff.getAttribute("data-current-phone")).toBe("true");
+      expect(staff.querySelector("textarea")?.value).toBe("");
+      expect(staff.textContent).toContain("изменения видны только в предпросмотре");
+      await fillTextarea(staff, "Нужно подготовить смету");
+      await press(staff, "Рассчитать стоимость");
+      await press(staff, "Больше");
+      await press(staff, "К анкете");
+      expect(staff.querySelector("textarea")?.value).toBe("Нужно подготовить смету");
+      await press(staff, "Сохранить черновик · 1000 ₽");
+      expect(staff.querySelector('article[data-visual-card]')?.textContent).toContain("Черновик");
+      expect(staff.textContent).toContain("Нажмите «Отправить заявку»");
+
+      await press(roleTabs, "Администратор");
+      await press(admin, "Управление заявками");
+      expect(admin.textContent).toContain("Отправленные заявки клиента и сотрудника появятся здесь");
+      expect(admin.textContent).not.toContain("Нужно подготовить смету");
+      await press(admin, "Документы");
+      await press(roleTabs, "Сотрудник");
+      await press(staff, "Отправить заявку");
+      await press(staff, "Посмотреть у администратора");
+      expect(admin.getAttribute("data-current-phone")).toBe("true");
+      const ownerRequest = admin.querySelector('article[data-visual-card]')!;
+      expect(ownerRequest.textContent).toContain("Нужно подготовить смету");
+      expect(ownerRequest.textContent).toContain("От сотрудника");
+      expect(ownerRequest.textContent).toContain("1000 ₽");
+      await press(admin, "Взять в работу");
+      await press(admin, "Завершить");
+      await press(admin, "Да, завершить");
+      await press(roleTabs, "Сотрудник");
+      await press(staff, "Создать заявку");
+      await press(roleTabs, "Администратор");
+      await press(admin, "Вернуться к заявкам сотрудника");
+      expect(staff.getAttribute("data-current-phone")).toBe("true");
+      expect(staff.querySelector('article [data-visual-status]')?.textContent).toBe("Выполнена");
+
+      await press(roleTabs, "Клиент");
+      await press(customer, "Мои заявки");
+      expect(customer.textContent).not.toContain("Нужно подготовить смету");
+      await press(customer, "Заполнить анкету");
+      expect(customer.querySelector("textarea")?.value).toBe("Личный черновик клиента");
+      await press(customer, "Сохранить ответы · 500 ₽");
+      await press(customer, "Открыть документ");
+      expect(customer.textContent).toContain("Личный черновик клиента");
+      expect(customer.textContent).not.toContain("Нужно подготовить смету");
+      expect(admin.textContent).not.toContain("Личный черновик клиента");
+    });
+});
+
+it("remembers the employee's form step and answers while switching to another screen", async () => {
+  const plan = compileComposition({ preset: "retail", modules: ["forms", "requests"], integrations: [] });
+  const design: ModuleInterfaceDesign = { roles: { staff: { screens: { forms: { form_steps: [
+    { title: "Задача", fields: 1 }, { title: "Уточнения", fields: 3 },
+  ] } } } } };
+  await preview(<MaxModulePreview preset="retail" composition={plan} layout="project" design={design} />,
+    async ({ customer, staff, host }) => {
+      await press(host, "Создать заявку как сотрудник");
+      await fillTextarea(staff, "Подготовить договор");
+      await press(staff, "Дальше");
+      expect(staff.textContent).toContain("Шаг 2 из 2");
+      await fillTextarea(staff, "Договор поставки");
+      await press(staff, "Заявки");
+      await press(customer, "Анкеты");
+      expect(customer.querySelector("textarea")?.value).toBe("");
+      await press(staff, "Создать заявку");
+      expect(staff.textContent).toContain("Шаг 2 из 2");
+      expect(staff.querySelector("textarea")?.value).toBe("Договор поставки");
+      await press(staff, "Назад");
+      expect(staff.querySelector("textarea")?.value).toBe("Подготовить договор");
+    });
 });
 
 it("reserves dates, retains the original total and lets the guest and owner cancel with confirmation", async () => {

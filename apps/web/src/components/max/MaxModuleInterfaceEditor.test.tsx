@@ -54,7 +54,7 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
   client.setQueryData(moduleInterfaceQuery(project).queryKey, {
     snapshot_id: project.snapshot_id, design: { roles: {} }, editable: true,
   });
-  client.setQueryData(["max-module-interface-update", project.id], null);
+  client.setQueryData(["max-module-interface-update", project.id], { id: "earlier", state: "completed" });
   vi.mocked(suggestModuleInterface).mockResolvedValueOnce(design);
   const prepare = vi.mocked(prepareModuleInterface);
   prepare.mockResolvedValueOnce({ id: "op", state: "ready", can_apply: true, can_cancel: true,
@@ -76,6 +76,7 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
     expect(suggestModuleInterface).not.toHaveBeenCalled();
     expect(button("Предложить 2 идеи")).toBeUndefined();
     expect(button("Предложить интерфейс")?.disabled).toBe(false);
+    expect(host.textContent).toContain("Обновление применено.");
     expect(host.textContent).toContain("ИИ-правок доступно 1 из 1");
     quota.mockResolvedValue({ ...allowance, remaining: 0, used: 1 });
     await act(async () => button("Предложить интерфейс")?.click());
@@ -94,6 +95,7 @@ it("shows proposed navigation, then checks the draft before exposing apply", asy
     expect(button("Предложить интерфейс")?.disabled).toBe(true);
     expect(host.querySelector("textarea")?.value).toBe("");
     expect(prepare).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain("Обновление применено.");
     await act(async () => button("Проверить сборку")?.click());
     await act(async () => {
       await vi.waitFor(() => expect(button("Применить интерфейс")).toBeDefined());

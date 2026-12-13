@@ -138,6 +138,11 @@ it("keeps installed appearance drafts separate until save and applies the saved 
       await act(async () => {});
       expect(host.querySelector('input[value="graphite"]')).not.toBeNull();
     });
+    const manual = host.querySelector("input[type=color]")?.closest("details");
+    expect(manual?.querySelector("summary")?.textContent).toBe("Ручные настройки");
+    expect(manual?.querySelector("textarea")).toBeNull();
+    const designChat = [...host.querySelectorAll("a")].find(link => link.textContent?.includes("Доработать дизайн с ИИ"));
+    expect(designChat?.getAttribute("href")).toBe("/max/modules/appearance?view=app&section=interface");
     expect(retryTheme).toHaveBeenCalledExactlyOnceWith(`/api/max/module-projects/${project.id}/theme`, expect.any(Object));
     expect(preview()?.style.getPropertyValue("--preview-accent")).toBe("");
     expect(preview()?.style.getPropertyValue("--preview-heading-font")).toBe("");

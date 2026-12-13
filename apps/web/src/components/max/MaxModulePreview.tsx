@@ -1,7 +1,7 @@
 "use client";
 
 import { matchesSection } from "./section-search";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import {
   Maximize2, Minimize2, ArrowLeft, ArrowRight, BarChart3, BatteryFull, Bell, Calculator, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard, FileText,
   Ellipsis, House, MessageCircle, Package, Plus, ShoppingBag, Signal, Coffee, Sparkles, UsersRound, Wifi,
@@ -17,7 +17,7 @@ import {
 } from "@/lib/max-composer-demo";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
 import {
-  ActionArt, Artwork, directionProps, hasVisualHome, orderedHomeBlocks, VisualCards, VisualComponents,
+  ActionArt, Artwork, directionProps, hasVisualHome, orderedHomeBlocks, orderedScreenBlocks, type ScreenBlock, VisualCards, VisualComponents,
 } from "@/lib/max-module-visual/interface-visual";
 import visual from "@/lib/max-module-visual/interface-visual.module.css";
 import { MaxPhoneFrame } from "./MaxPhoneFrame";
@@ -40,6 +40,8 @@ const dockLabels: Partial<Record<InterfaceSection, string>> = {
   cart: "Корзина", orders: "Заказы", booking: "Записи", payments: "Оплата", analytics: "Статистика", assistant: "Чат",
 };
 type PreviewPage = InterfaceSection | "home" | "more";
+type RequestPreviewRole = "staff" | "admin";
+type RequestPreviewNavigation = { open: (page: "forms" | "requests") => void };
 const teamDestination = {
   id: "team", addon: false, views: { customer: "Команда", staff: "Команда", admin: "Команда и доступы" },
 } as const;
@@ -151,6 +153,8 @@ export function MaxModulePreview(props: Props) {
   const projectData = project || props.projectData;
   const fitted = project || (props.projectData && props.appearanceStage) || Boolean(props.review && props.phoneDevice);
   const preview = useRef<HTMLElement>(null);
+  const staffRequests = useRef<RequestPreviewNavigation>(null);
+  const adminRequests = useRef<RequestPreviewNavigation>(null);
   const [fullscreen, setFullscreen] = useState<boolean | null>(null);
   const [expandError, setExpandError] = useState(false);
   useEffect(() => {
@@ -169,7 +173,13 @@ export function MaxModulePreview(props: Props) {
   const themeStyle = previewTheme(props.theme, palette, typography, props.appearance?.custom_colors);
   const reviewDefaultColors = props.review && !palette && !props.appearance?.custom_colors &&
     (!props.theme || !legacyThemeAxes(props.theme).colors);
-  const roles = props.review ? [props.review.role] : draft ? (["customer"] as const) : team ? (["staff", "admin"] as const) : composerRoles;
+  const roles: readonly ComposerRole[] = props.review ? [props.review.role] : draft ? ["customer"] : team ? ["staff", "admin"] : composerRoles;
+  const requestDemo = roles.includes("staff") && roles.includes("admin") &&
+    props.composition.selectedModules.some(module => module.id === "requests");
+  function openRequestPage(role: RequestPreviewRole, page: "forms" | "requests") {
+    setPhone(role);
+    (role === "staff" ? staffRequests : adminRequests).current?.open(page);
+  }
   return <section ref={preview} className={styles.preview} aria-labelledby={headingId} data-preset={props.preset}
     data-project-preview={project} data-preview-layout={props.layout} data-preview-palette={palette?.id}
     data-interface-review={props.review ? "" : undefined} data-review-default-colors={reviewDefaultColors ? "" : undefined}
@@ -180,6 +190,10 @@ export function MaxModulePreview(props: Props) {
         <h2 id={headingId}>{props.review?.title ?? (props.phoneDevice ? "Живое превью" : draft ? "Живой предпросмотр" : "Предпросмотр")}</h2>
         {!props.review && <p>{projectData ? (props.catalog ? "Каталог из проекта. Записи, заказы и оплаты здесь тестовые." : "Действия в предпросмотре тестовые.")
           : draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>}
+        {project && requestDemo && scene === "app" && <button type="button" className={styles.previewSecondary}
+          onClick={() => openRequestPage("staff", "forms")}>
+          Создать заявку как сотрудник <ArrowRight aria-hidden="true" />
+        </button>}
       </div>
       {props.appearanceStage && !props.phoneDevice && <span className={styles.appearancePreviewBadge}>Экран MAX</span>}
       {project && <div className={styles.sceneOptions} role="group" aria-label="Состояние макета">
@@ -209,13 +223,15 @@ export function MaxModulePreview(props: Props) {
       {roles.map(role => <section key={role} data-current-phone={draft || phone === role} className={styles.rolePreview} aria-labelledby={`${roleHeadingPrefix}-${role}`}>
         {!draft && <div className={styles.roleHeading}>
           <h3 id={`${roleHeadingPrefix}-${role}`}>{roleLabel[role]}</h3>
-          {project && <p>{roleDescription[role]}</p>}
+          {project && <p>{requestDemo && role === "staff" ? "Создание и обработка заявок" : roleDescription[role]}</p>}
         </div>}
         {draft && <h3 id={`${roleHeadingPrefix}-${role}`} className="sr-only">{roleLabel[role]}</h3>}
         <div data-metrics-ignore className={fitted ? styles.deviceSlot : styles.deviceContents}>
           <DemoScreen key={props.review && cafeTaskHome(props.preset, props.design?.roles[role]) ? "menu" : "default"}
             {...props} themeStyle={themeStyle} phoneDevice={fitted ? "iphone-15-pro" : props.phoneDevice}
-            role={role} business={business} scene={project ? scene : "app"} restoreScene={() => setScene("app")} />
+            role={role} business={business} scene={project ? scene : "app"} restoreScene={() => setScene("app")}
+            requestNavigation={role === "staff" ? staffRequests : role === "admin" ? adminRequests : undefined}
+            switchRequests={requestDemo && role !== "customer" ? () => openRequestPage(role === "staff" ? "admin" : "staff", "requests") : undefined} />
         </div>
       </section>)}
     </div>
@@ -237,12 +253,21 @@ function PreviewPhone({ children, device }: { children: ReactNode; device: Props
   </MaxPhoneFrame>;
 }
 
-function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, phoneDevice, projectData, catalog, manageHref, catalogHref, review, role, business, scene, restoreScene, themeStyle }: Props & {
+function ScreenContent({ order, children, ...blocks }: {
+  order?: ScreenBlock[] | null; children: ReactNode;
+} & Record<Exclude<ScreenBlock, "module">, ReactNode>) {
+  const content = { ...blocks, module: children };
+  return orderedScreenBlocks(order).map(id => <Fragment key={id}>{content[id]}</Fragment>);
+}
+
+function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, phoneDevice, projectData, catalog, manageHref, catalogHref, review, role, business, scene, restoreScene, themeStyle, requestNavigation, switchRequests }: Props & {
   themeStyle: CSSProperties;
   role: ComposerRole;
   business: ReturnType<typeof useDemoBusiness>;
   scene: PreviewScene;
   restoreScene: () => void;
+  requestNavigation?: Ref<RequestPreviewNavigation>;
+  switchRequests?: () => void;
 }) {
   const [selected, setSelected] = useState<PreviewPage>("home");
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -423,6 +448,11 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     if (module !== selected || detail) resetViewport();
   }
 
+  useImperativeHandle(requestNavigation, () => ({ open(page) {
+    navigate(page);
+    window.requestAnimationFrame(() => scrollport.current?.focus());
+  } }));
+
   function chooseTime(item: DemoItem) {
     navigate("booking");
     setServiceId(item.id);
@@ -526,7 +556,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     type="button" onClick={() => navigate(primary.id)}>
     {primaryArt ? <ActionArt art={primaryArt} label={primaryLabel} /> : <>{primaryLabel}<ArrowRight aria-hidden="true" /></>}
   </button> : <p>Выберите модули для этого приложения.</p>;
-  const actionInHeader = primary && (primaryArt || roleDesign?.visual_style || roleDesign?.direction);
+  const separateAction = roleDesign?.home_blocks?.includes("action");
+  const actionInHeader = !separateAction && primary && (primaryArt || roleDesign?.visual_style || roleDesign?.direction);
   const bookingAction = isCustomer && primary?.id !== "booking" && has("booking") &&
     <button className={styles.previewSecondary} type="button" onClick={() => navigate("booking")}>
       {cafe ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
@@ -538,9 +569,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       : isAdmin ? "Сводка" : "Моя смена")}</h4>
     {homeDescription && <p>{homeDescription}</p>}
     {actionInHeader && primaryAction}
-    {primaryArt && bookingAction}
+    {visualHome && bookingAction}
   </header>;
-  const externalAction = actionInHeader ? null : primaryAction;
+  const externalAction = actionInHeader || separateAction ? null : primaryAction;
   const homeSections = nav.length > 0 && <div className={styles.homeSections}>
     <h5>{isCustomer ? "Разделы приложения" : "Рабочие разделы"}</h5>
     <ul className={styles.moreSections}>{nav.filter(module => !salonOverview || module !== primary).map(module => {
@@ -553,6 +584,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const homeCards = (roleDesign?.home_cards ?? []).filter(card => visible.some(module => module.id === card.section));
   const homeBlocks = {
     intro: <>{homeHeader}{externalAction}{bodyComponents}</>,
+    action: separateAction && primaryAction,
     artwork: roleDesign?.home_artwork && <Artwork art={roleDesign.home_artwork} />,
     cards: homeCards.length > 0 && <VisualCards cards={homeCards}
       render={({ section }, content) =>
@@ -579,8 +611,12 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       {scene === "error" && <button className={styles.previewPrimary} type="button" onClick={restoreScene}>Попробовать ещё раз</button>}
     </div> : <div ref={scrollport} data-visual-content={active?.id ?? selected} className={styles.appBody} role="region" aria-label={`Экран · ${roleLabel[role]}`} tabIndex={0}
       data-home-layout={homeActive || fromHome ? roleDesign?.home_layout : undefined}>
-      <VisualComponents items={components} slot="top" />
-      {showMore ? <>
+      <ScreenContent order={screen?.screen_blocks}
+        top={<VisualComponents items={components} slot="top" />}
+        bottom={<VisualComponents items={components} slot="bottom" />}
+        body={active && bodyComponents}
+        artwork={screen?.artwork && !detail && <Artwork art={screen.artwork} />}
+        intro={showMore ? <>
         <header className={styles.screenHeadline}><h4>{guided ? "Ещё" : "Все разделы"}</h4></header>
         <input type="search" aria-label="Найти раздел" placeholder="Поиск по всем разделам"
           value={sectionQuery} onChange={event => setSectionQuery(event.target.value)} />
@@ -657,9 +693,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           <MenuSample items={productSamples} />
         </div>}
         {roleDesign?.home_layout !== "sections-first" && homeSections}
-      </>}
-      {active && bodyComponents}
-      {screen?.artwork && !detail && <Artwork art={screen.artwork} />}
+      </>}>
       {active?.id === "team" && <p data-visual-card="">Приглашения и роли сотрудников доступны в установленном приложении.</p>}
       {detail ? <div className={styles.productDetail} data-visual-card="">
         {cafe || salon ? <ProductPhoto key={detail.photo} url={detail.photo} /> :
@@ -806,9 +840,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         <p>После установки владелец выбирает провайдера, добавляет ключ и задаёт инструкцию для ответов.</p>
       </> : <PreviewChat role={assistantRole} />)}
       {active?.addon && <AddonPreview id={active.id} role={role} demo={business.addons}
-        has={has} navigate={navigate} formSteps={screen?.form_steps} />}
+        has={has} navigate={navigate} screen={screen} switchRequests={switchRequests} />}
       {notice && <p className={styles.demoNotice} role="status" data-visual-status=""><Check aria-hidden="true" />{notice}</p>}
-      <VisualComponents items={components} slot="bottom" />
+      </ScreenContent>
     </div>}
     <footer>
     {showBasket && <div className={styles.basketBar}><button type="button" className={styles.previewPrimary} data-visual-primary=""

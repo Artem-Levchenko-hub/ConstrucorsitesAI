@@ -225,8 +225,11 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign }: {
       <div ref={thread} role="log" aria-label="Диалог о дизайне" className={ui.thread} tabIndex={0}>
         {!review && !update.blocked && <DesignerMessage>
           <p>Каким будет «{project.name}»?</p>
-          <p>{supportsIdeas ? "Назовите стиль или опишите один экран. Могу предложить две идеи на выбор."
+          <p>{supportsIdeas ? "Назовите стиль или попросите переместить блоки. Могу предложить две идеи на выбор."
             : "Расскажите, как расположить разделы и основные действия."}</p>
+          {supportsIdeas && <p>{current.supports_form_steps
+            ? "Например, «Поставь кнопку перед фото. В анкете покажи сначала „Телефон“, затем „Адрес“»."
+            : "Например, «Подними главную кнопку над иллюстрацией»."}</p>}
         </DesignerMessage>}
         {current.requires_module_update ? <p>
           Сначала <Link className={styles.inlineLink} href={moduleLink(project.id, "modules")}>
@@ -298,6 +301,7 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign }: {
           }}>Обновить состояние интерфейса</Button>}
         </>}
         <ModuleUpdateProgress update={update} busy={busy} error={update.blocked ? undefined : preparation.error}
+          showCompletion={!pendingRequest && !suggestion.error && !suggestion.pending && !preparation.isPending && (!draft || restored)}
           allowApply={Boolean(checkedDesign)} applyAction="apply_design" applyLabel="Применить интерфейс" />
       </div>
       {canEdit ? <DesignComposer editor={suggestion} busy={busy} brief={brief} change={changeBrief}
