@@ -188,6 +188,23 @@ def business_relay_origin(origin: str) -> tuple[str, int]:
     return parse_authority(parsed.netloc, 443)
 
 
+def _connect_pinned(
+    addresses: list[str], port: int, timeout: float,
+) -> tuple[socket.socket, float]:
+    """Share one deadline across validated numeric answers without resolving the host again."""
+    deadline = time.monotonic() + timeout
+    connect_timeout: float = timeout
+    for index, address in enumerate(addresses):
+        try:
+            share = connect_timeout / (len(addresses) - index)
+            return socket.create_connection((address, port), timeout=share), deadline
+        except OSError:
+            connect_timeout = deadline - time.monotonic()
+            if index == len(addresses) - 1 or connect_timeout <= 0:
+                raise
+    raise OSError("no public upstream address")
+
+
 @contextmanager
 def pinned_https(
     host: str, port: int, denied_cidrs: list[str], timeout: int,
@@ -197,20 +214,7 @@ def pinned_https(
         denied_cidrs,
     )
     connection = http.client.HTTPSConnection(host, port, timeout=timeout)
-    deadline = time.monotonic() + timeout
-    connect_timeout: float = timeout
-    for index, address in enumerate(addresses):
-        try:
-            # Reserve part of the shared budget if the first network family is unreachable.
-            share = connect_timeout / (len(addresses) - index)
-            raw = socket.create_connection((address, port), timeout=share)
-            break
-        except OSError:
-            connect_timeout = deadline - time.monotonic()
-            if index == len(addresses) - 1 or connect_timeout <= 0:
-                raise
-    else:
-        raise OSError("no public upstream address")
+    raw, deadline = _connect_pinned(addresses, port, timeout)
     try:
         if len(addresses) > 1:
             tls_timeout = deadline - time.monotonic()
@@ -656,16 +660,9 @@ class _Handler(socketserver.BaseRequestHandler):
                 [str(item[4][0]) for item in answers],
                 server.denied_cidrs,
             )
-            last_error = None
-            for address in addresses:
-                try:
-                    # Numeric address: never resolve the hostname again after validation.
-                    remote = socket.create_connection((address, port), timeout=20)
-                    break
-                except OSError as exc:
-                    last_error = exc
-            if remote is None:
-                raise OSError("public destination unavailable") from last_error
+            remote, _ = _connect_pinned(addresses, port, 20)
+            # The short per-address connect timeout must not throttle the data transfer.
+            remote.settimeout(20)
             if method == "CONNECT":
                 self.request.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
             send_upstream = (

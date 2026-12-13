@@ -118,6 +118,39 @@ def test_connect_delivers_intact_stream_over_sensitive_startup(monkeypatch, left
     assert peer.timeout == 20.0 and peer.nodelay == 0
 
 
+def test_connect_falls_back_before_the_installers_deadline(monkeypatch):
+    clock, peer = Clock(), Peer()
+    monkeypatch.setattr(egress.time, "monotonic", clock.monotonic)
+    lookups = []
+    attempts = []
+
+    def resolve(host, port, **kwargs):
+        lookups.append(host)
+        return [(None, None, None, "", (ip, port)) for ip in ("1.1.1.1", "8.8.8.8")]
+
+    def connect(address, *, timeout):
+        attempts.append(address)
+        if address[0] == "1.1.1.1":
+            clock.now += timeout
+            raise TimeoutError
+        peer.settimeout(timeout)
+        return peer
+
+    monkeypatch.setattr(egress.socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(egress.socket, "create_connection", connect)
+    client = Client([b"CONNECT pypi.org:443 HTTP/1.1\r\n\r\n"])
+    handler = object.__new__(egress._Handler)
+    handler.request = client
+    handler.server = SimpleNamespace(denied_cidrs=[], relay_only=False)
+    monkeypatch.setattr(egress.select, "select", lambda *args: ([client], [], []))
+    handler.handle()
+    assert lookups == ["pypi.org"]
+    assert attempts == [("1.1.1.1", 443), ("8.8.8.8", 443)]
+    assert clock.now - 100.0 < 20
+    assert client.received.startswith(b"HTTP/1.1 200 ")
+    assert peer.timeout == 20 and peer.closed
+
+
 def test_tiny_client_reads_cannot_multiply_startup_delay(monkeypatch):
     clock, peer = Clock(), Peer(sensitive=False)
     monkeypatch.setattr(egress.time, "monotonic", clock.monotonic)
