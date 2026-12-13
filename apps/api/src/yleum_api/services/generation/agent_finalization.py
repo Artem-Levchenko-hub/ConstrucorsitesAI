@@ -490,7 +490,15 @@ async def run_native_source_repair(
             directed_path = None
     kimi_repair_paths = source_failure.allowed_paths if kimi_repair and source_failure else ()
     try:
-        if is_sol_model(plan.model):
+        if getattr(runtime, "opencode", False):
+            from yleum_api.services.generation.opencode_agent import author_in_cell
+
+            result = await author_in_cell(
+                task=f"{plan.user}\n\nCorrect these final verification failures:\n{feedback}",
+                ids=ids, operations=operations, execute=repair_execute, check=guarded_completion,
+                free=is_free, deadline=edit_deadline, repair=True,
+            )
+        elif is_sol_model(plan.model):
             # Same authorized executor, checkpoint and completion check; Sol
             # keeps its text action protocol through finalization and recovery.
             result = await agent_builder.run_agent_build(

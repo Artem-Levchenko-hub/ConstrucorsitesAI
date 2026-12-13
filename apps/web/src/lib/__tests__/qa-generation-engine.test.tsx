@@ -38,10 +38,10 @@ afterEach(async () => {
   sessionStorage.clear();
 });
 
-async function mount(allowed: boolean) {
+async function mount(allowed: boolean, openCodeDemo = false) {
   mocks.profile.mockResolvedValue({ id: "owner", can_choose_generation_engine: allowed });
   await act(async () => root.render(<QueryClientProvider client={client}>
-    <ChatPanel projectId="p" projectSlug="p" />
+    <ChatPanel projectId="p" projectSlug="p" openCodeDemo={openCodeDemo} />
   </QueryClientProvider>));
   await act(async () => vi.waitFor(() => expect(client.getQueryState(["messages", "p"])?.status).toBe("success")));
 }
@@ -115,6 +115,26 @@ it.each([true, false])("auto-submits the completed wizard once with a stable key
   expect(sessionStorage.getItem("omnia:max:starter:p")).toBeNull();
   expect(location.search).toBe("");
   expect(host.querySelector("select")).toBeNull();
+});
+
+it("uses the advertised demo model for the automatic starter and later text edits", async () => {
+  const brief = "Создай дневник растений";
+  window.history.replaceState(null, "", "/max/p?starter=1");
+  sessionStorage.setItem("omnia:max:starter:p", brief);
+
+  await mount(true, true);
+  await act(async () => vi.waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1)));
+  expect(mocks.submit).toHaveBeenNthCalledWith(1, brief, "gpt-6.2-sol", [], {
+    generationEngine: "sol", skipClarify: true, idempotencyKey: "max-starter-p",
+  });
+  expect(host.querySelector('[aria-label="Модель gpt-6.2-sol"]')).not.toBeNull();
+  expect(host.querySelector('select, button[aria-label="Прикрепить изображения"]')).toBeNull();
+
+  await typePrompt("Добавь напоминания о поливе");
+  await clickSend();
+  expect(mocks.submit).toHaveBeenNthCalledWith(2, "Добавь напоминания о поливе", "gpt-6.2-sol", [], {
+    generationEngine: "sol", idempotencyKey: expect.any(String),
+  });
 });
 
 it.each(["sol", "claude", undefined] as const)("a queued submit retains its exact %s engine identity across reload", generationEngine => {

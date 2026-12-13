@@ -6,12 +6,14 @@ from uuid import UUID
 
 from yleum_gateway.core.errors import BillingReconciliationRequiredError
 from yleum_gateway.services.generation_identity import GenerationProviderIdentity
+from yleum_gateway.services.output_budget import SOL_MODEL
 
 KIMI_PILOT_STAGES = frozenset({"build_plan", "native_agent", "verification"})
 KIMI_REPAIR_STAGE = "source_repair"
 
 _STAGES = {
     None,
+    "agent",
     "native_agent",
     "build_plan",
     "verification",
@@ -28,10 +30,9 @@ _STAGES = {
 }
 
 
-async def _read_coverage(conn: Any, run_id: UUID, *, initial_build: bool) -> Any:
-    # Only the explicitly pinned initial-build pilot reads frozen dispatch
-    # fields. Keep submitted request metadata out of this authority check.
-    build_fields = """
+async def _read_coverage(conn: Any, run_id: UUID, *, include_dispatch: bool) -> Any:
+    # Check frozen dispatch for scoped MAX engines that accept tool turns.
+    dispatch_fields = """
         , r.response_mode, pr.template AS project_template, r.prompt_hash AS run_prompt_hash,
         r.user_message_id, r.assistant_message_id,
         r.agent_state #>> '{dispatch,force_model}' AS frozen_model,
@@ -41,11 +42,11 @@ async def _read_coverage(conn: Any, run_id: UUID, *, initial_build: bool) -> Any
          AND r.agent_state #> '{dispatch,is_free}' = to_jsonb(p.is_free)) AS dispatch_policy_eligible,
         (r.agent_state #>> '{recovery_v1,execution,stage}' = 'finalization'
          AND r.agent_state #> '{recovery_v1,execution,budget,repair_calls}' = '2'::jsonb) AS repair_window
-    """ if initial_build else ""
+    """ if include_dispatch else ""
     return await conn.fetchrow(
         "SELECT p.version,p.is_free,r.user_id,r.project_id,pr.owner_id AS project_owner,"
         "r.status,h.billing_account_id,h.user_id AS hold_user,h.project_id AS hold_project,"
-        f"h.kind,h.state,h.units,h.allocations {build_fields} "
+        f"h.kind,h.state,h.units,h.allocations {dispatch_fields} "
         "FROM generation_runs r JOIN projects pr ON pr.id=r.project_id "
         "JOIN generation_billing_policies p ON p.run_id=r.id "
         "LEFT JOIN generation_credit_reservations h ON h.run_id=r.id WHERE r.id=$1",
@@ -115,7 +116,7 @@ async def kimi_pilot_allowed(
     *, requested_free: bool, message_id: UUID | None = None,
 ) -> bool:
     if stage == KIMI_REPAIR_STAGE:
-        row = await _read_coverage(conn, identity.run_id, initial_build=True)
+        row = await _read_coverage(conn, identity.run_id, include_dispatch=True)
         if (
             not row or row["status"] != "running" or row["response_mode"] not in {"build", "edit"}
             or row["repair_window"] is not True
@@ -138,13 +139,27 @@ async def kimi_pilot_allowed(
             initial_build_model=model, initial_build_message_id=message_id,
         )
 
-    row = await _read_coverage(conn, identity.run_id, initial_build=True)
+    row = await _read_coverage(conn, identity.run_id, include_dispatch=True)
     return bool(
         row and row["version"] == "accepted-build-v1" and row["is_free"] is True
         and row["status"] == "running" and row["kind"] is None
         and _initial_build_matches(row, identity, model, message_id)
         and await _attempt_matches(conn, identity)
         and await _has_active_qa_plan(conn, identity.user_id)
+    )
+
+
+async def demo_opencode_allowed(
+    conn: Any, identity: GenerationProviderIdentity, *, message_id: UUID, requested_free: bool,
+) -> bool:
+    # The signed request digest omits transport metadata. Match the message
+    # and free flag against the immutable run and billing admission.
+    row = await _read_coverage(conn, identity.run_id, include_dispatch=True)
+    return bool(
+        row and row["status"] == "running" and row["response_mode"] in {"build", "edit"}
+        and row["version"] in {"accepted-build-v1", "accepted-units-v2"}
+        and row["frozen_model"] == SOL_MODEL and row["assistant_message_id"] == message_id
+        and row["is_free"] is requested_free and _max_dispatch_matches(row, identity)
     )
 
 
@@ -162,7 +177,7 @@ async def covered(
 ) -> bool:
     if run_id is None:
         return False
-    row = await _read_coverage(conn, run_id, initial_build=initial_build_model is not None)
+    row = await _read_coverage(conn, run_id, include_dispatch=initial_build_model is not None)
     if row is None or row["version"] == "accepted-build-v1":
         return False
     if row["version"] != "accepted-units-v2":

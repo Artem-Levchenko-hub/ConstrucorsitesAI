@@ -266,6 +266,17 @@ async def precheck_kimi_pilot(
         )
 
 
+async def precheck_demo_opencode(
+    identity: GenerationProviderIdentity, *, message_id: UUID, requested_free: bool,
+) -> bool:
+    from yleum_gateway.services.generation_credit_guard import demo_opencode_allowed
+
+    async with get_pool().acquire() as conn:
+        return await demo_opencode_allowed(
+            conn, identity, message_id=message_id, requested_free=requested_free,
+        )
+
+
 async def precheck_balance(user_id: UUID, estimated_cost_rub: Decimal) -> None:
     """Raise WalletEmptyError if balance is below threshold + estimate.
 

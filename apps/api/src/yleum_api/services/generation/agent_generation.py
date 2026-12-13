@@ -534,7 +534,28 @@ async def execute_agent_turn(
 
         _completion_check = _max_completion_check
 
-    if _agent_res is None and _native_agent:
+    if _agent_res is None and getattr(runtime, "opencode", False):
+        from yleum_api.services.generation.agent_runtime import guard_native_source_contract
+        from yleum_api.services.generation.opencode_agent import author_in_cell
+        from yleum_api.services.generation.prompt_entry_evidence import observe_coder_entry
+
+        if not runtime.legacy_coordinator_handoff() or not snapshot_reader or not source_checkpoint:
+            raise ProjectCellInfrastructureError("OpenCode requires a checkpointed Project Cell")
+        cell_execute, cell_check = await guard_native_source_contract(
+            runtime, ids, observed_execute, _completion_check, report_managed_build_gap=True,
+        )
+        cell_execute = checkpoint_source_actions(
+            execute=cell_execute, snapshot=snapshot_reader, checkpoint=source_checkpoint,
+        )
+        await observe_coder_entry(record_prompt_entry, plan.user, "opencode")
+        try:
+            _agent_res = await author_in_cell(
+                task=plan.user, ids=ids, operations=operations, execute=cell_execute,
+                check=cell_check, free=is_free, deadline=operations.edit_deadline,
+            )
+        except SourceCheckpointError as exc:
+            _agent_res = exc.candidate
+    elif _agent_res is None and _native_agent:
         # Native tool-use path (owner «как Claude Code, только на сервере»): one
         # GenerationRun/Project Cell, with bounded fresh provider segments
         # while verified product progress continues. Each segment preserves
@@ -883,6 +904,7 @@ async def complete_empty_legacy_build(
     if (
         not _is_edit
         and not files
+        and not getattr(runtime, "opencode", False)
         and not _agent_res.requires_verification_only
         and get_settings().use_agentic_builder
         and not get_settings().use_native_agent

@@ -4,6 +4,7 @@ import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { PRELOADED_FONTS } from "./font-preload";
 import "./fonts.css";
 import "./globals.css";
+import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 import { publicOrigin } from "@/lib/public-origin";
 import { Providers } from "./providers";
 
@@ -136,6 +137,10 @@ export default async function RootLayout({
   const locale = await getLocale();
   const messages = await getMessages();
   const orgJsonLd = organizationJsonLd(publicOrigin());
+  const openCodeDemo = isMaxOpenCodeDemo();
+  const appJsonLd = openCodeDemo
+    ? { ...APP_JSON_LD, description: "Конструктор мини-приложений для MAX с редактором и ИИ-агентом" }
+    : APP_JSON_LD;
 
   return (
     <html lang={locale}>
@@ -151,12 +156,12 @@ export default async function RootLayout({
         />
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(APP_JSON_LD) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(appJsonLd) }}
         />
       </head>
       <body className="text-fg-primary font-sans antialiased">
         <NextIntlClientProvider messages={messages}>
-          <Providers>{children}</Providers>
+          <Providers productMetricsEnabled={!openCodeDemo}>{children}</Providers>
         </NextIntlClientProvider>
       </body>
     </html>

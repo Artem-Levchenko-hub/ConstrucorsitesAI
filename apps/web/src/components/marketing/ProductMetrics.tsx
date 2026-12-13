@@ -1,13 +1,21 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { choosePreference, collect, preference, preferenceKey, topLevel, type MetricRoute, type Preference } from "@/lib/product-metrics";
 import styles from "./product-metrics.module.css";
 
+const ProductMetricsEnabled = createContext(true);
+
+export function ProductMetricsProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+  return <ProductMetricsEnabled.Provider value={enabled}>{children}</ProductMetricsEnabled.Provider>;
+}
+
 function useChoice() {
+  const enabled = useContext(ProductMetricsEnabled);
   const [choice, set] = useState<Preference | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     const refresh = () => set(preference());
     refresh();
     window.addEventListener(preferenceKey, refresh);
@@ -18,8 +26,8 @@ function useChoice() {
       window.removeEventListener("storage", refresh);
       window.removeEventListener("pageshow", refresh);
     };
-  }, []);
-  return choice;
+  }, [enabled]);
+  return enabled ? choice : null;
 }
 
 function ChoiceButtons() {
@@ -49,7 +57,9 @@ export function ProductMetricsScreen({ route, showNotice = true }: { route: Metr
 }
 
 export function ProductMetricsSettings() {
+  const enabled = useContext(ProductMetricsEnabled);
   const choice = useChoice();
+  if (!enabled) return <p>На демонстрационном сайте продуктовая аналитика отключена.</p>;
   if (choice === null || !topLevel()) return null;
   return <div data-metrics-ignore className={styles.settings}>
     <p aria-live="polite">{choice === "blocked" ? "Аналитика отключена настройками приватности браузера."

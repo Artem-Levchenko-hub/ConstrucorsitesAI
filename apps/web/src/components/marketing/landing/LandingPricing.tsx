@@ -31,14 +31,26 @@ function orderedCatalog(plans: BillingPlan[] | null): BillingPlan[] | null {
   return catalog.sort((left, right) => PLAN_CODES.indexOf(left.code) - PLAN_CODES.indexOf(right.code));
 }
 
+type PlanRow = { key: string; label: string; value: string | number };
+
+function PlanRows({ rows }: { rows: readonly PlanRow[] }) {
+  return <ul role="list">
+    {rows.map((row) => <li key={row.key}>
+      <span>{row.label} <strong>{row.value}</strong></span>
+    </li>)}
+  </ul>;
+}
+
 export function LandingPricing({
   plans,
   signedIn = false,
   standalone = false,
+  openCodeDemo = false,
 }: {
   plans: BillingPlan[] | null;
   signedIn?: boolean;
   standalone?: boolean;
+  openCodeDemo?: boolean;
 }) {
   const catalog = orderedCatalog(plans);
   const planPath = "/billing/plan";
@@ -46,15 +58,13 @@ export function LandingPricing({
   return (
     <section
       id="pricing"
-      className="yl yl-section yl-pricing ym-pricing"
+      className={openCodeDemo ? "yl yl-section yl-section--tint yl-pricing" : "yl yl-section yl-pricing ym-pricing"}
       data-marketing-section="pricing"
       aria-labelledby="landing-pricing-heading"
     >
-      <div className={standalone ? "sr-only" : "yl-wrap yl-head"}>
-        <h2 id="landing-pricing-heading">Тарифы Yleum</h2>
-        <p>
-          Выберите, сколько приложений вы будете вести и как часто хотите менять их оформление с ИИ.
-        </p>
+      <div className={standalone ? "sr-only" : openCodeDemo ? "yl-wrap yl-head yl-head--center" : "yl-wrap yl-head"}>
+        <h2 id="landing-pricing-heading">{openCodeDemo ? "Тарифы для вашего приложения" : "Тарифы Yleum"}</h2>
+        {!openCodeDemo && <p>Выберите, сколько приложений вы будете вести и как часто хотите менять их оформление с ИИ.</p>}
       </div>
       <div className="yl-wrap yl-plans" oai-annotation-container="">
         {catalog ? (
@@ -80,8 +90,15 @@ export function LandingPricing({
                     },
                   ];
             };
-            const rows = [...LIMIT_ROWS.flatMap(([key, label]) => limitRow(key, label)), ...modulePlanRows(plan)];
+            const projectLimits = LIMIT_ROWS.flatMap(([key, label]) => limitRow(key, label));
             const allowances = planAllowanceRows(plan);
+            const integrations = typeof entitlements.integrations === "boolean"
+              ? [{ key: "integrations", label: "Интеграции", value: entitlements.integrations ? "Да" : "Нет" }]
+              : [];
+            const rows = openCodeDemo
+              ? [...projectLimits, ...limitRow("team_seats", "Мест в команде"), ...allowances, ...integrations,
+                ...limitRow("always_on_slots", "Постоянно работающих приложений")]
+              : [...projectLimits, ...modulePlanRows(plan)];
             const description = {
               free: "Чтобы попробовать на первых клиентах",
               pro: "Для нескольких проектов",
@@ -90,43 +107,19 @@ export function LandingPricing({
             return (
               <article key={plan.id} className="yl-plan" oai-annotatable={name}>
                 <h3 className="yl-plan-top">{name}</h3>
-                <p>{description}</p>
+                {!openCodeDemo && <p>{description}</p>}
                 <p className="yl-price">
                   {formatPrice(Number(plan.price_rub))}
                   <span> в месяц</span>
                 </p>
-                <ul role="list">
-                  {rows.map((row) => (
-                    <li key={row.key}>
-                      <span>
-                        {row.label} <strong>{row.value}</strong>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <details>
+                <PlanRows rows={rows} />
+                {openCodeDemo ? <p className="yl-note">{planPeriodDescription(plan)}</p> : <details>
                   <summary>Интеграции и лимиты генератора</summary>
-                  <ul role="list">
-                    {typeof entitlements.integrations === "boolean" && (
-                      <li>
-                        <span>
-                          Интеграции <strong>{entitlements.integrations ? "Да" : "Нет"}</strong>
-                        </span>
-                      </li>
-                    )}
-                  </ul>
+                  {!!integrations.length && <PlanRows rows={integrations} />}
                   {!!allowances.length && (
                     <>
                       <strong>Генератор приложений</strong>
-                      <ul role="list">
-                        {allowances.map((row) => (
-                          <li key={row.key}>
-                            <span>
-                              {row.label} <strong>{row.value}</strong>
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
+                      <PlanRows rows={allowances} />
                       <p>{planPeriodDescription(plan)}</p>
                     </>
                   )}
@@ -136,7 +129,7 @@ export function LandingPricing({
                       ежемесячной оплаты
                     </p>
                   )}
-                </details>
+                </details>}
                 <p className="yl-note">
                   {isFree
                     ? "Бесплатная публикация закрепляется за одним проектом. Удаление её не освобождает."
@@ -165,7 +158,7 @@ export function LandingPricing({
           </div>
         )}
       </div>
-      {catalog && (
+      {catalog && !openCodeDemo && (
         <div className="yl-wrap ym-terms">
           <p>
             Сборка из модулей обходится без генерации кода. Лимиты генератора указаны отдельно. Для

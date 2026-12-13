@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PublicPageShell } from "@/components/marketing/PublicPageShell";
 import { LandingPricing } from "@/components/marketing/landing/LandingPricing";
 import { getSession } from "@/lib/auth-mock";
+import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 import { getPublicBillingPlans } from "@/lib/public-billing-plans";
 import "@/components/marketing/landing.css";
 import "@/components/marketing/module-landing.css";
@@ -15,13 +16,16 @@ export const metadata = {
 export default async function PricingPage() {
   const [session, plans] = await Promise.all([getSession(), getPublicBillingPlans()]);
   const signedIn = !!session && !session.isAnon;
+  const openCodeDemo = isMaxOpenCodeDemo();
   return (
     <PublicPageShell metricRoute="pricing"
       eyebrow="Подписка"
       title="Сколько стоит запуск в MAX"
-      lead="Попробуйте на первых заказах и записях. В Pro и Business можно принимать больше клиентов и чаще менять оформление с ИИ."
+      lead={openCodeDemo
+        ? "Сравните лимиты проектов, генераций, правок и публикаций."
+        : "Попробуйте на первых заказах и записях. В Pro и Business можно принимать больше клиентов и чаще менять оформление с ИИ."}
     >
-      <LandingPricing plans={plans} signedIn={signedIn} standalone />
+      <LandingPricing plans={plans} signedIn={signedIn} openCodeDemo={openCodeDemo} standalone />
       <Link
         data-product-action={signedIn ? "open_plan_account" : "open_login"} href={signedIn ? "/billing/plan" : "/login?next=/billing/plan"}
         className="max-public-button max-public-button--primary"

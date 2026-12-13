@@ -10,6 +10,7 @@ emits SSE chunks and bills based on what the wire actually delivered.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from typing import Any, Literal
@@ -21,11 +22,13 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
+from yleum_gateway.core.config import get_settings
 from yleum_gateway.core.errors import (
     BillingReconciliationRequiredError,
     DispatchDeadlineError,
     GatewayError,
     ModelNotFoundError,
+    ValidationFailedError,
     WalletEmptyError,
 )
 from yleum_gateway.providers import llmgw
@@ -47,13 +50,24 @@ from yleum_gateway.services import (
 from yleum_gateway.services import model_router as router_module
 from yleum_gateway.services import provider_calls as provider_calls
 from yleum_gateway.services.cache_pricing import anthropic_cache_write_factor
+from yleum_gateway.services.generation_identity import GenerationProviderIdentity
+from yleum_gateway.services.native_request_validation import (
+    NativeRequestValidationError,
+    validate_chat_completion_tool_calls,
+    validate_native_chat_request,
+)
 from yleum_gateway.services.output_budget import (
     SOL_LATEST_MODEL,
+    SOL_MODEL,
     is_sol_model,
     same_model_selection,
     uses_provider_output_default,
 )
-from yleum_gateway.services.output_stop import completion_finish_reason, output_stop_error
+from yleum_gateway.services.output_stop import (
+    ProviderOutputError,
+    completion_finish_reason,
+    output_stop_error,
+)
 from yleum_gateway.services.pricing import (
     calculate_cost_rub,
     read_reported_cost,
@@ -62,20 +76,26 @@ from yleum_gateway.services.pricing import (
 from yleum_gateway.services.provider_receipt_cleanup import await_provider_receipt
 from yleum_gateway.services.provider_validation_diagnostics import provider_validation_scope
 from yleum_gateway.services.receipt_evidence import receipt_evidence
-from yleum_gateway.services.token_counter import count_message_tokens
+from yleum_gateway.services.token_counter import count_message_tokens, count_text_tokens
 
 router = APIRouter(prefix="/v1", tags=["chat"])
 log = structlog.get_logger(__name__)
+_CHAT_ROUTE = "/v1/chat/completions"
+_DEMO_TOOLS = frozenset({
+    "cell_list_dir", "cell_read_file", "cell_grep",
+    "cell_write_file", "cell_edit_file", "cell_build",
+})
 
 
 class ChatMessage(BaseModel):
-    role: Literal["system", "user", "assistant"]
+    role: Literal["system", "user", "assistant", "tool"]
     # `str` for plain text; `list[dict]` for multimodal content — a list of
     # OpenAI-style blocks ({"type":"text",...} / {"type":"image_url",...}).
-    # LiteLLM forwards the blocks to Anthropic/OpenAI vision models as-is.
-    # Phase 11 acceptance gate uses this to send a screenshot for a quality
-    # verdict. Downstream string ops (safety, token counter) guard the type.
-    content: str | list[dict[str, Any]]
+    # Vision models receive these blocks unchanged. Null is reserved for
+    # assistant messages containing function calls.
+    content: str | list[dict[str, Any]] | None = None
+    tool_calls: list[dict[str, Any]] | None = None
+    tool_call_id: str | None = None
 
 
 class ChatMetadata(BaseModel):
@@ -104,6 +124,8 @@ class ChatCompletionRequest(BaseModel):
     temperature: float | None = None
     max_tokens: int | None = None
     metadata: ChatMetadata | None = None
+    tools: list[dict[str, Any]] | None = None
+    tool_choice: Any = None
 
 
 def _gateway_error_to_http(exc: GatewayError, *, retry_after: int | None = None) -> HTTPException:
@@ -153,14 +175,91 @@ def _cache_token_counts(usage: dict[str, Any], tokens_in: int) -> tuple[int, int
     return normalized["prompt_cache_hit_tokens"], normalized["cache_creation_input_tokens"]
 
 
-def _estimate_cost(model: str, messages: list[dict[str, str]]) -> Decimal:
+def _estimate_cost(
+    model: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None,
+) -> Decimal:
     """Conservative pre-flight estimate: input tokens + 25% as output guess."""
     tokens_in = count_message_tokens(model, messages)
+    if tools is not None:
+        history = [entry.get("tool_calls") or entry.get("tool_call_id") for entry in messages]
+        tokens_in += count_text_tokens(model, json.dumps([tools, history], ensure_ascii=False))
     estimated_out = max(64, tokens_in // 4)
     try:
         return calculate_cost_rub(model, tokens_in, estimated_out)
     except Exception:
         return Decimal("0")
+
+
+async def _prepare_demo_tools(
+    req: ChatCompletionRequest, meta: ChatMetadata, messages: list[dict[str, Any]],
+    identity: GenerationProviderIdentity | None,
+) -> list[dict[str, Any]] | None:
+    # Legacy Claude chat clients attach unused Anthropic tool definitions.
+    # Preserve their existing text request and cache-pricing behavior.
+    if req.tools is None or all(
+        "type" not in tool and "function" not in tool
+        and isinstance(tool.get("name"), str) and isinstance(tool.get("input_schema"), dict)
+        for tool in req.tools
+    ):
+        if any(m.role == "tool" or m.content is None or m.tool_calls is not None
+               or m.tool_call_id is not None for m in req.messages):
+            raise ValidationFailedError("Tool messages require a MAX demo tool request")
+        return None
+    if not get_settings().max_demo_opencode:
+        raise ValidationFailedError("Chat tools are disabled")
+    if req.model != SOL_MODEL or req.stream or meta.stage != "agent":
+        raise ValidationFailedError("Chat tools require a non-streaming MAX demo Sol turn")
+    if identity is None or req.user != identity.user_id or meta.message_id is None:
+        raise HTTPException(403, "MAX demo tool authentication required")
+    if not req.tools or len(req.tools) > len(_DEMO_TOOLS) or req.tool_choice not in (None, "auto"):
+        raise ValidationFailedError("Unsupported MAX demo tool configuration")
+    if any(isinstance(m.content, list) for m in req.messages):
+        raise ValidationFailedError("MAX demo tool turns accept text messages")
+    try:
+        validate_native_chat_request({"messages": messages, "tools": req.tools})
+    except NativeRequestValidationError:
+        raise ValidationFailedError("Invalid MAX demo tool transcript") from None
+    functions = [tool["function"] for tool in req.tools]
+    calls = [call for message in messages for call in (message.get("tool_calls") or [])]
+    if (any(function["name"] not in _DEMO_TOOLS for function in functions)
+            or any(call["function"]["name"] not in _DEMO_TOOLS for call in calls)):
+        raise ValidationFailedError("Unsupported MAX demo tool")
+    tools = [{
+        "type": "function",
+        "function": {key: function[key] for key in ("name", "description", "parameters") if key in function},
+    } for function in functions]
+    if not safety.tool_definitions_safe(tools):
+        raise ValidationFailedError("MAX demo tool definitions were filtered")
+    try:
+        allowed = await billing.precheck_demo_opencode(
+            identity, message_id=meta.message_id, requested_free=meta.free,
+        )
+    except Exception as exc:
+        log.warning("chat.demo_opencode_admission_unavailable", error_type=type(exc).__name__)
+        raise _billing_unavailable() from None
+    if not allowed:
+        raise HTTPException(403, "MAX demo tool generation binding conflicts")
+    return tools
+
+
+def _completion_output_error(
+    response: dict[str, Any], tools: list[dict[str, Any]] | None,
+) -> ProviderOutputError | None:
+    reason = completion_finish_reason(response)
+    error = output_stop_error(reason)
+    if error is not None or tools is None:
+        return error
+    message = response["choices"][0].get("message") or {}
+    calls = message.get("tool_calls")
+    if reason != "tool_calls":
+        return ProviderOutputError() if calls else None
+    try:
+        validate_chat_completion_tool_calls(
+            calls, allowed_names={tool["function"]["name"] for tool in tools},
+        )
+    except NativeRequestValidationError:
+        return ProviderOutputError()
+    return None
 
 
 def _remaining_provider_budget(request: Request, received_at: float, *, reserve: float) -> float:
@@ -181,8 +280,9 @@ async def _finish_failed_provider(identity: Any, call_id: UUID, **receipt: Any) 
 
 
 async def _dispatch_chat_provider(
-    req: ChatCompletionRequest, request: Request, *, identity: Any,
+    req: ChatCompletionRequest, request: Request, *, identity: GenerationProviderIdentity | None,
     filtered_messages: list[dict[str, Any]], received_at: float,
+    tools: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], UUID, str]:
     from yleum_gateway.services.generation_response_capture import confirm_response_accounting
 
@@ -192,21 +292,23 @@ async def _dispatch_chat_provider(
         request.headers.get("x-yleum-provider-timeout-seconds"), received_at,
         reserve=RECEIPT_RESERVE_SECONDS,
     )
-    try:
-        provider_scope = await text_failover.select_scope(
-            identity, req.model, run_id=meta.run_id, project_id=meta.project_id, user_id=req.user,
-            deadline=shared_deadline,
-        )
-    except GatewayError as exc:
-        raise _gateway_error_to_http(exc) from exc
+    provider_scope = "llmgw"
+    if tools is None:
+        try:
+            provider_scope = await text_failover.select_scope(
+                identity, req.model, run_id=meta.run_id, project_id=meta.project_id, user_id=req.user,
+                deadline=shared_deadline,
+            )
+        except GatewayError as exc:
+            raise _gateway_error_to_http(exc) from exc
     attempts: dict[str, int] = {}
     primary_retry_at: float | None = None
-    backup_enabled = text_failover.enabled(req.model)
+    backup_enabled = tools is None and text_failover.enabled(req.model)
     generation_retries = backup_enabled and meta.run_id is not None and meta.project_id is not None
-    timed_generation = backup_enabled and (
+    timed_generation = tools is not None or (backup_enabled and (
         identity is not None or generation_retries
         or request.headers.get("x-yleum-provider-timeout-seconds") is not None
-    )
+    ))
     while True:
         deadline = shared_deadline if provider_scope == "aitunnel" or attempts or timed_generation else None
         attempts[provider_scope] = attempts.get(provider_scope, 0) + 1
@@ -214,7 +316,7 @@ async def _dispatch_chat_provider(
             if deadline is not None and loop.time() >= deadline:
                 raise DispatchDeadlineError()
             call_id = await generation_attempts.dispatch(identity,
-                route="/v1/chat/completions", model=req.model, user_id=req.user,
+                route=_CHAT_ROUTE, model=req.model, user_id=req.user,
                 project_id=meta.project_id, run_id=meta.run_id, message_id=meta.message_id,
                 stage=meta.stage, free=meta.free, **text_failover.scope_options(provider_scope),
             )
@@ -245,6 +347,8 @@ async def _dispatch_chat_provider(
                 completion_options["retry_preconnect"] = False
                 if not provider_default:
                     completion_options["timeout"] = min(240.0, _remaining_provider_budget(request, received_at, reserve=0))
+            if tools is not None:
+                completion_options["tools"] = tools
             with provider_validation_scope(project_id=meta.project_id, run_id=meta.run_id, call_id=call_id):
                 response = await completion(
                     model=req.model,
@@ -288,7 +392,7 @@ async def _dispatch_chat_provider(
                 if delay is not None:
                     confirm_response_accounting()
                     raise _gateway_error_to_http(text_failover.primary_rate_limit_error(delay)) from exc
-            if identity is None and status == "failed":
+            if tools is None and identity is None and status == "failed":
                 alternate = text_failover.next_retry_scope(
                     req.model, provider_scope, reason, attempts,
                     generation_retries=generation_retries,
@@ -341,17 +445,24 @@ async def _dispatch_chat_provider(
         return response, call_id, provider_scope
 
 
-async def _chat_completions_impl(req: ChatCompletionRequest, request: Request) -> Any:
+async def _chat_completions_impl(
+    req: ChatCompletionRequest, request: Request, *, identity: GenerationProviderIdentity | None,
+    signed_identity: GenerationProviderIdentity | None,
+) -> Any:
     received_at = asyncio.get_running_loop().time()
+    meta = req.metadata or ChatMetadata()
+    fields = {"role", "content"} if req.tools is None else None
+    raw_messages = [m.model_dump(exclude_unset=True, include=fields) for m in req.messages]
     try:
-        identity = generation_attempts.parse_attempt(await request.body(), "/v1/chat/completions")
+        tools = await _prepare_demo_tools(req, meta, raw_messages, signed_identity)
     except GatewayError as exc:
         raise _gateway_error_to_http(exc) from exc
-    raw_messages = [m.model_dump() for m in req.messages]
-    filtered_messages = safety.sanitize_messages(raw_messages)
-
-    meta = req.metadata or ChatMetadata()
-    unit_covered = await billing.precheck_generation_units(req.user,meta.project_id,meta.run_id,meta.stage,identity) if req.user is not None and meta.run_id is not None else False
+    filtered_messages = safety.sanitize_messages(raw_messages, include_tool_results=tools is not None)
+    unit_covered = False
+    if req.user is not None and meta.run_id is not None:
+        unit_covered = await billing.precheck_generation_units(
+            req.user, meta.project_id, meta.run_id, meta.stage, identity,
+        )
     if unit_covered and meta.free:
         raise _billing_unavailable()
 
@@ -367,7 +478,7 @@ async def _chat_completions_impl(req: ChatCompletionRequest, request: Request) -
         # Cached answers cost nothing, but cannot bypass the owner's wallet
         # availability check. Do this once, before cache or provider access.
         try:
-            await billing.precheck_balance(req.user, _estimate_cost(req.model, filtered_messages))
+            await billing.precheck_balance(req.user, _estimate_cost(req.model, filtered_messages, tools))
         except WalletEmptyError as exc:
             raise _gateway_error_to_http(exc) from exc
         except Exception as exc:
@@ -409,7 +520,7 @@ async def _chat_completions_impl(req: ChatCompletionRequest, request: Request) -
             if provider_deadline is not None and provider_deadline <= asyncio.get_running_loop().time():
                 raise DispatchDeadlineError()
             provider_call_id = await generation_attempts.dispatch(identity,
-                route="/v1/chat/completions", model=req.model, user_id=req.user,
+                route=_CHAT_ROUTE, model=req.model, user_id=req.user,
                 project_id=meta.project_id, run_id=meta.run_id, message_id=meta.message_id,
                 stage=meta.stage, free=meta.free, **text_failover.scope_options(provider_scope),
             )
@@ -436,19 +547,20 @@ async def _chat_completions_impl(req: ChatCompletionRequest, request: Request) -
         )
 
     # ---- non-streaming path ----
-    cache_key = cache.make_cache_key(
-        req.model,
-        filtered_messages,
-        user_id=str(req.user) if req.user is not None else None,
-        project_id=str(meta.project_id) if meta.project_id is not None else None,
-        temperature=req.temperature,
-        max_tokens=req.max_tokens,
-    )
     # Each new editor intent requests a new alternative. Replays of the same
     # intent already return its persisted, validated proposal at the API boundary.
-    cacheable = identity is None and meta.stage != "module_design"
+    cache_key = None
+    if identity is None and meta.stage != "module_design":
+        cache_key = cache.make_cache_key(
+            req.model,
+            filtered_messages,
+            user_id=str(req.user) if req.user is not None else None,
+            project_id=str(meta.project_id) if meta.project_id is not None else None,
+            temperature=req.temperature,
+            max_tokens=req.max_tokens,
+        )
     try:
-        cached = await cache.get(cache_key) if cacheable else None
+        cached = await cache.get(cache_key) if cache_key is not None else None
     except Exception:
         cached = None
         log.exception("cache.get_failed", key=cache_key)
@@ -484,16 +596,18 @@ async def _chat_completions_impl(req: ChatCompletionRequest, request: Request) -
     # Cache miss — pre-check balance (free generations skip the floor check).
     if req.user is not None and not meta.free and not meta.require_billing and not unit_covered:
         try:
-            await billing.precheck_balance(req.user, _estimate_cost(req.model, filtered_messages))
+            await billing.precheck_balance(req.user, _estimate_cost(req.model, filtered_messages, tools))
         except WalletEmptyError as exc:
             raise _gateway_error_to_http(exc) from exc
-        except Exception:
+        except Exception as exc:
             log.exception("precheck.db_unavailable", user=str(req.user))
+            if tools is not None:
+                raise _billing_unavailable() from exc
 
     if not llmgw.is_llmgw_model(req.model):
         raise _gateway_error_to_http(ModelNotFoundError(f"Unknown model: {req.model}"))
     response, call_id, provider_scope = await _dispatch_chat_provider(
-        req, request, identity=identity, filtered_messages=filtered_messages, received_at=received_at,
+        req, request, identity=identity, filtered_messages=filtered_messages, received_at=received_at, tools=tools,
     )
 
     async def settle_response() -> dict[str, Any]:
@@ -502,7 +616,9 @@ async def _chat_completions_impl(req: ChatCompletionRequest, request: Request) -
             remember_json_response,
         )
 
-        remember_json_response(response)
+        output_error = _completion_output_error(response, tools)
+        if tools is None or output_error is None:
+            remember_json_response(response)
         known_receipt = receipt_evidence(response, **text_failover.scope_options(provider_scope))
         try:
             usage = response.get("usage") or {}
@@ -594,7 +710,6 @@ async def _chat_completions_impl(req: ChatCompletionRequest, request: Request) -
         confirm_response_accounting()
         # Paid output may be unusable. Settlement errors remain authoritative;
         # rejected output must never reach consumers or the response cache.
-        output_error = output_stop_error(completion_finish_reason(response))
         if output_error is not None:
             raise _gateway_error_to_http(output_error)
 
@@ -606,7 +721,7 @@ async def _chat_completions_impl(req: ChatCompletionRequest, request: Request) -
         response["metadata"]["cache_hit"] = False
 
         try:
-            if cacheable:
+            if cache_key is not None:
                 await cache.set(cache_key, response)
         except Exception:
             log.exception("cache.set_failed", key=cache_key)
@@ -658,11 +773,13 @@ async def chat_completions(req: ChatCompletionRequest, request: Request) -> Any:
     from yleum_gateway.services.generation_response_capture import authenticate_record, run_retained
 
     try:
-        identity = await authenticate_record(request, "/v1/chat/completions")
-        if identity is not None:
+        signed_identity = await authenticate_record(request, _CHAT_ROUTE)
+        if signed_identity is not None:
             return await run_retained(
-                identity, "/v1/chat/completions", lambda: _chat_completions_impl(req, request),
+                signed_identity, _CHAT_ROUTE,
+                lambda: _chat_completions_impl(req, request, identity=signed_identity, signed_identity=signed_identity),
             )
-        return await _chat_completions_impl(req, request)
+        identity = generation_attempts.parse_attempt(await request.body(), _CHAT_ROUTE)
+        return await _chat_completions_impl(req, request, identity=identity, signed_identity=None)
     except GatewayError as exc:
         raise _gateway_error_to_http(exc) from exc

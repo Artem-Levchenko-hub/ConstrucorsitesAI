@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yleum_api.services.generation.contracts import GenerationIds, SourceBaseline
 
-EntryKind = Literal["legacy", "native"]
+EntryKind = Literal["legacy", "native", "opencode"]
 EntryRecorder = Callable[[str, EntryKind], Awaitable[None]]
 KEY = "coder_entry_plan_v1"
 _OBSERVATION_SECONDS = 2.0

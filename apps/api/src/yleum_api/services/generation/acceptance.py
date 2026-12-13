@@ -199,6 +199,14 @@ class PromptAcceptance:
         # Both closed choices use the normal phone, budget and admission gates.
         if self.project.owner_id != self.current_user.id:
             raise ApiError("forbidden", "not your project", 403)
+        if not getattr(self.settings, "max_demo_opencode", False):
+            return
+        if self.project.template != "max_miniapp" or self.generation_engine != "sol":
+            raise ApiError("unsupported", "В демоверсии доступен только MAX с GPT-6.2 Sol.", 422)
+        if self.payload.reference_image_ids:
+            raise ApiError(
+                "unsupported", "Опишите интерфейс текстом. Изображения пока недоступны.", 422,
+            )
 
     async def reserve_or_replay(self) -> PromptResponse | None:
         from yleum_api.services.font_assets import pin_named_request, resolve_selections

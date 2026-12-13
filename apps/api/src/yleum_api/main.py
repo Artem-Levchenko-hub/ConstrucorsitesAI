@@ -299,7 +299,8 @@ def create_app() -> FastAPI:
     app.include_router(integration_orders_router.router)
     app.include_router(max_analytics_router.router)
     app.include_router(max_booking_router.router)
-    app.include_router(max_module_projects_router.router)
+    if not settings.max_demo_opencode:
+        app.include_router(max_module_projects_router.router)
     app.include_router(account_router.legal_router)
     app.include_router(projects_router.router)
     app.include_router(product_advice_router.router)

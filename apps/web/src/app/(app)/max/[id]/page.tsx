@@ -10,6 +10,7 @@ import { mockApi, USE_MOCKS } from "@/lib/api/mocks";
 import { serverApiFetchResult, type ServerFetchResult } from "@/lib/api/server";
 import type { Project } from "@/lib/api/types";
 import { legacyMaxEditorDestination, type MaxProjectSearch } from "@/lib/max-editor-entry";
+import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 
 export const metadata: Metadata = {
   title: "Редактор MAX Mini App",
@@ -45,19 +46,26 @@ export default async function MaxWorkspacePage({
     notFound();
   }
   const project = result.data;
+  const openCodeDemo = isMaxOpenCodeDemo();
   // Only MAX Mini Apps have an editor here; anything else goes back to the cabinet.
   if (project.template !== "max_miniapp") redirect("/max");
-  if (project.source === "modules") redirect(`/max/modules/${encodeURIComponent(project.id)}`);
+  if (project.source === "modules") {
+    redirect(openCodeDemo ? "/max" : `/max/modules/${encodeURIComponent(project.id)}`);
+  }
   const query = (await searchParams) ?? {};
   const destination = legacyMaxEditorDestination(project.id, query);
   if (destination) redirect(destination);
 
   return (
-    <><ProductMetricsScreen route="project" /><MaxWorkspaceShell
-      initialPreview={query.preview === "1"}
-      project={project}
-      email={session.email}
-      release={normalizeReleaseSha(process.env.OMNIA_RELEASE_SHA)}
-    /></>
+    <>
+      <ProductMetricsScreen route="project" />
+      <MaxWorkspaceShell
+        initialPreview={query.preview === "1"}
+        openCodeDemo={openCodeDemo}
+        project={project}
+        email={session.email}
+        release={normalizeReleaseSha(process.env.OMNIA_RELEASE_SHA)}
+      />
+    </>
   );
 }

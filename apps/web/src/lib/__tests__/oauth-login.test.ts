@@ -111,6 +111,13 @@ describe("listOAuthProviders", () => {
     await expect(listOAuthProviders()).resolves.toEqual([]);
   });
 
+  it("keeps the main site's OAuth providers out of the demo login", async () => {
+    vi.stubEnv("MAX_DEMO_OPENCODE", "1");
+    const fetchMock = expectFetch("never", json(200, {}));
+    await expect(listOAuthProviders()).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("never calls the api in mock mode", async () => {
     vi.stubEnv("NEXT_PUBLIC_USE_MOCKS", "true");
     const fetchMock = expectFetch("never", json(200, {}));

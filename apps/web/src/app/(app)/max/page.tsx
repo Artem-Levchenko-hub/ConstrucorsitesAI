@@ -5,6 +5,7 @@ import { MaxStudio } from "@/components/max/MaxStudio";
 
 import { normalizeReleaseSha } from "@/lib/release";
 import { getMaxAccessServer, getSession } from "@/lib/auth-mock";
+import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 
 export const metadata: Metadata = {
   title: "Yleum — конструктор мини-приложений",
@@ -21,5 +22,12 @@ export default async function MaxStudioPage() {
   const access = await getMaxAccessServer();
   if (!access?.can_create_project) redirect("/max/onboarding");
 
-  return <MaxStudio email={session.email} ownerKey={session.id} release={normalizeReleaseSha(process.env.OMNIA_RELEASE_SHA)} />;
+  return (
+    <MaxStudio
+      email={session.email}
+      ownerKey={session.id}
+      release={normalizeReleaseSha(process.env.OMNIA_RELEASE_SHA)}
+      openCodeDemo={isMaxOpenCodeDemo()}
+    />
+  );
 }

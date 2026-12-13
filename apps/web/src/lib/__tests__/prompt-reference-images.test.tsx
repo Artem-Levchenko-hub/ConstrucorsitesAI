@@ -19,8 +19,8 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => "blob:reference"); URL.revokeObjectURL = vi.fn();
 });
 afterEach(async () => { await act(async () => root.unmount()); useInspectorStore.getState().clear(); host.remove(); vi.unstubAllGlobals(); });
-async function mount(onSubmit = vi.fn().mockResolvedValue(false)) {
-  await act(async () => root.render(<PromptInput projectId="p" onSubmit={onSubmit} onCancel={() => {}} onCancelPending={() => {}} isStreaming={false} pendingPrompt={null} />));
+async function mount(onSubmit = vi.fn().mockResolvedValue(false), referenceImagesEnabled = true) {
+  await act(async () => root.render(<PromptInput projectId="p" referenceImagesEnabled={referenceImagesEnabled} onSubmit={onSubmit} onCancel={() => {}} onCancelPending={() => {}} isStreaming={false} pendingPrompt={null} />));
   return onSubmit;
 }
 async function add(kind: "picker" | "paste" | "drop", file = new File(["png!"], "screen.png", { type: "image/png" })) {
@@ -85,6 +85,16 @@ for (const kind of ["picker", "paste", "drop"] as const) {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 }
+it("blocks the image picker, pasted images and dropped images when disabled", async () => {
+  const submit = await mount(vi.fn(), false);
+  expect(host.querySelector('input[aria-label="Выбрать изображения"]')).toBeNull();
+  await add("paste");
+  await add("drop");
+  expect(host.querySelector('img[alt="screen.png"]')).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
+});
+
 it("rejects unsupported images without uploading and leaves text paste untouched", async () => {
   await mount(); await add("paste", new File(["<svg/>"], "bad.svg", { type: "image/svg+xml" }));
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("PNG");

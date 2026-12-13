@@ -370,6 +370,17 @@ async def run_agent_generation(
         capacity_dispatch_token=capacity_dispatch_token,
     )
     fresh_max = _resume_state is None and project_info.template == "max_miniapp"
+    # Engine choice belongs to the isolated worker, never to an HTTP header.
+    # Restorations and already-issued legacy requests keep their own protocol.
+    demo = fresh_max and not project_info.restoration_context and getattr(
+        get_settings(), "max_demo_opencode", False,
+    )
+    if demo:
+        from yleum_api.services.generation_engines import SOL_MODEL
+
+        if force_model != SOL_MODEL or execution_enabled(ids.project_id):
+            raise RecoveryContractError("OpenCode requires a dedicated Sol dispatch")
+        runtime.opencode = True
     prepared_runtime = None
 
     async def initialize_entry(ensure_operation_id: UUID | None = None) -> RecoveryStateV2 | None:
@@ -518,7 +529,7 @@ async def run_agent_generation(
         else bootstrap_preparation.design_contract if bootstrap_preparation is not None
         else None
     )
-    if (prepared_entry is None and bootstrap_preparation is None and orchestrate
+    if (not demo and prepared_entry is None and bootstrap_preparation is None and orchestrate
         and get_settings().use_design_intelligence_plugin):
         try:
             from yleum_api.services.design_plugin import build_design_contract
@@ -704,7 +715,16 @@ async def run_agent_generation(
     # The prepared prompt is executable data. A cold continuation reuses it
     # exactly; current runtime/secret/proof authority is rebuilt independently.
     rendered_entry_brief: str | None = None
-    if prepared_entry is not None:
+    if demo:
+        from yleum_api.services.generation.opencode_agent import max_agent_plan
+
+        if not runtime.legacy_coordinator_handoff():
+            raise ProjectCellInfrastructureError("OpenCode requires a portable Project Cell")
+        _prompt_plan = max_agent_plan(
+            prompt_text, selection=selected_elements, editing=_is_edit, continuing=_is_continue,
+        )
+        _build_plan = None
+    elif prepared_entry is not None:
         _prompt_plan, _build_plan = prepared_entry.prompt_plan, None
     else:
         async def prepare_prompt_plan() -> tuple[AgentPromptPlan, BuildPlan | None]:
@@ -738,7 +758,7 @@ async def run_agent_generation(
             continuation, "prompt_prepare", prepare_prompt_plan, handle=runtime.handle,
         )
 
-    if rendered_entry_brief is None and project_info.template == "max_miniapp":
+    if not demo and rendered_entry_brief is None and project_info.template == "max_miniapp":
         from yleum_api.services.prompt_preparation import (
             render_prepared_brief,
             reuse_ready_prompt_brief,
@@ -1009,7 +1029,7 @@ async def run_agent_generation(
             project_info=project_info,
             runtime=runtime,
             operations=_operations,
-            allow_source_repair=single_max_repair or autonomous_max_repair,
+            allow_source_repair=not demo and (single_max_repair or autonomous_max_repair),
         )
 
 
@@ -1042,7 +1062,7 @@ async def run_agent_generation(
             runtime=runtime,
             plan=_prompt_plan,
             operations=_operations,
-            verification_only=_agent_res.requires_verification_only,
+            verification_only=demo or _agent_res.requires_verification_only,
         ))
 
         # Honest chat: never surface the raw internal summary on a non-done exit
@@ -1067,7 +1087,7 @@ async def run_agent_generation(
 
         # Managed MAX checks consume the same repair allowance as finalization.
         # Keep the older edit fallback only for flows outside that contract.
-        if not (single_max_repair or autonomous_max_repair):
+        if not (demo or single_max_repair or autonomous_max_repair):
             (
                 accumulated,
                 _runtime_ok,
@@ -1172,7 +1192,7 @@ async def run_agent_generation(
         project_info=project_info,
         plan=_prompt_plan,
         operations=_operations,
-        verification_only=_agent_res.requires_verification_only,
+        verification_only=demo or _agent_res.requires_verification_only,
     ))
 
     # Coverage gate (тезис 2 — «не на зелёном минимуме»). STACK-AGNOSTIC:
@@ -1200,7 +1220,7 @@ async def run_agent_generation(
         runtime=runtime,
         plan=_prompt_plan,
         operations=_operations,
-        verification_only=_agent_res.requires_verification_only,
+        verification_only=demo or _agent_res.requires_verification_only,
     ))
 
     _catalog_runtime = _stack.orchestrator_template == "max-miniapp-nextjs"

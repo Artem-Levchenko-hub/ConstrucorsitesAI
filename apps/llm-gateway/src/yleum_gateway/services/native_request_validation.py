@@ -184,3 +184,18 @@ def validate_native_chat_request(payload: dict[str, Any]) -> None:
         raise
     except (ValueError, TypeError, RecursionError):
         _invalid("invalid_transcript_structure", "payload")
+
+
+def validate_chat_completion_tool_calls(calls: Any, *, allowed_names: set[str]) -> None:
+    """Check a completed provider turn before exposing tool calls to the runner."""
+    if not isinstance(calls, list) or not calls:
+        _invalid("invalid_tool_calls", "tool_calls")
+    seen: set[str] = set()
+    for index, call in enumerate(calls):
+        field = f"tool_calls[{index}]"
+        call_id = _tool_call_id(call, field)
+        if call_id in seen:
+            _invalid("duplicate_tool_call_id", f"{field}.id")
+        if call["function"]["name"] not in allowed_names:
+            _invalid("unsupported_tool_name", f"{field}.function.name")
+        seen.add(call_id)

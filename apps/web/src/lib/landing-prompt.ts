@@ -99,7 +99,11 @@ export function takeLandingPrompt(now: number = Date.now()): string | null {
  * зарегистрироваться. Переход происходит ВСЕГДА, сохранение — только если есть
  * что сохранять, и неудача сохранения переходу не мешает.
  */
-export function startWithPrompt(value: string, navigate: (href: string) => void): void {
+export function startWithPrompt(
+  value: string,
+  navigate: (href: string) => void,
+  destination: "/max" | "/max/register" = "/max/register",
+): void {
   if (value.trim()) saveLandingPrompt(value);
-  navigate("/max/register");
+  navigate(destination);
 }

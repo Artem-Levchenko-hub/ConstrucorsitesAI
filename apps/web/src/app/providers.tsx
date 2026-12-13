@@ -5,6 +5,7 @@ import { MotionConfig } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 import { Toaster, toast, useSonner } from "sonner";
 import "./notifications.css";
+import { ProductMetricsProvider } from "@/components/marketing/ProductMetrics";
 import { SupportWidget } from "@/components/support/SupportWidget";
 
 function Notifications() {
@@ -32,7 +33,7 @@ function Notifications() {
   return <Toaster theme="light" position="top-right" richColors closeButton visibleToasts={3} duration={8000} className="max-notifications" containerAriaLabel="Уведомления" />;
 }
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({ children, productMetricsEnabled = true }: { children: React.ReactNode; productMetricsEnabled?: boolean }) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -53,7 +54,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           CSS transitions, not framer's JS-driven animations — this closes that
           gap so every micro-interaction degrades gracefully. */}
       <MotionConfig reducedMotion="user">
-        {children}
+        <ProductMetricsProvider enabled={productMetricsEnabled}>{children}</ProductMetricsProvider>
         <Notifications />
         <SupportWidget />
       </MotionConfig>

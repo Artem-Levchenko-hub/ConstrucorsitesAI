@@ -1,16 +1,17 @@
-"""Prompt-injection guard — regex filter applied to user messages only.
+"""Prompt-injection guard for input to the provider.
 
 R-10 fail fast: rather than refusing the request, we replace the offending
 substring with `[фильтровано]` so the request still completes — but we log so
 the security team sees attack patterns.
 
-Only user-role messages are filtered; system prompts come from the gateway and
-are trusted. Disable globally with `SAFETY_FILTER_ENABLED=false`.
+The default chat policy filters user text. The MAX demo also checks tool input
+from the workspace and tool definitions. System prompts are trusted.
 """
 
 from __future__ import annotations
 
 import re
+from typing import Any
 
 import structlog
 
@@ -40,14 +41,17 @@ def sanitize(content: str) -> tuple[str, list[str]]:
     return cleaned, triggered
 
 
-def sanitize_messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
-    """Apply sanitize() to user-role messages only. No-op if filter is disabled."""
+def sanitize_messages(
+    messages: list[dict[str, Any]], *, include_tool_results: bool = False,
+) -> list[dict[str, Any]]:
+    """Filter user text and, when requested, text returned by tools."""
     if not get_settings().safety_filter_enabled:
         return messages
 
-    out: list[dict[str, str]] = []
+    roles = {"user", "tool"} if include_tool_results else {"user"}
+    out: list[dict[str, Any]] = []
     for m in messages:
-        if m.get("role") != "user":
+        if m.get("role") not in roles:
             out.append(m)
             continue
         content = m.get("content", "")
@@ -63,3 +67,23 @@ def sanitize_messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
             log.warning("safety.injection_detected", patterns=triggered)
         out.append({**m, "content": cleaned})
     return out
+
+
+def tool_definitions_safe(value: Any) -> bool:
+    """Reject suspect text in schema values without mutating a tool's contract."""
+    if not get_settings().safety_filter_enabled:
+        return True
+
+    def check(node: Any) -> bool:
+        if isinstance(node, str):
+            _, triggered = sanitize(node)
+            if triggered:
+                log.warning("safety.injection_detected", patterns=triggered)
+                return False
+        if isinstance(node, dict):
+            return all(check(key) and check(item) for key, item in node.items())
+        if isinstance(node, list):
+            return all(check(item) for item in node)
+        return True
+
+    return check(value)

@@ -12,6 +12,7 @@ import {
 import Link from "next/link";
 
 import { MaxHelpHeader } from "@/components/max/MaxHelpHeader";
+import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 import { getMaxHelpBrandProps } from "@/lib/max-help-brand";
 import "@/components/max/max-studio.css";
 import "@/components/marketing/max-public.css";
@@ -23,53 +24,61 @@ export const metadata: Metadata = {
   alternates: { canonical: "/max/start" },
 };
 
-const steps = [
+type Step = { number: string; title: string; text: string; demoText?: string; chapter: string; icon: typeof Smartphone };
+
+const steps: readonly Step[] = [
   {
     number: "01",
     title: "Создайте проект",
     text: "Выберите салон, кафе или магазин. Назовите проект и отметьте нужные модули.",
-    href: "/max/guide#modules-project",
+    demoText: "Назовите приложение и одним предложением опишите, что сможет делать пользователь.",
+    chapter: "project",
     icon: Smartphone,
   },
   {
     number: "02",
     title: "Проверьте сборку",
     text: "Выберите оформление, посмотрите три роли в предпросмотре и запустите сборку из модулей.",
-    href: "/max/guide#modules-builder",
+    demoText: "Откройте основные экраны в мобильном предпросмотре и попросите агента исправить найденное.",
+    chapter: "builder",
     icon: Check,
   },
   {
     number: "03",
     title: "Заполните данные",
     text: "Добавьте товары или услуги, цены, сотрудников и расписание. Укажите владельца, контакты поддержки и проверьте документы.",
-    href: "/max/guide#modules-settings",
+    demoText: "Добавьте сведения о продукте, владельце, поддержке, контенте и реальных функциях.",
+    chapter: "settings",
     icon: FileCheck2,
   },
   {
     number: "04",
     title: "Подключите безопасный вход MAX",
     text: "Создайте и промодерируйте бота в MAX Partner, затем один раз добавьте его секрет через защищённую форму Yleum.",
-    href: "/max/guide#modules-max-bot",
+    chapter: "max-bot",
     icon: Bot,
   },
   {
     number: "05",
     title: "Опубликуйте",
     text: "Проверьте готовность в разделе публикации, опубликуйте проект и скопируйте адрес приложения.",
-    href: "/max/guide#modules-publish",
+    demoText: "Запустите production-развёртывание и дождитесь постоянного HTTPS-адреса.",
+    chapter: "publish",
     icon: Rocket,
   },
   {
     number: "06",
     title: "Проверьте запуск в MAX",
     text: "Укажите адрес приложения в кабинете MAX. Откройте его из бота и пройдите путь клиента.",
-    href: "/max/guide#modules-acceptance",
+    demoText: "Вставьте production URL в MAX Partner и откройте приложение в реальном клиенте. Webhook Yleum подготовит автоматически.",
+    chapter: "acceptance",
     icon: ShieldCheck,
   },
-] as const;
+];
 
 export default async function MaxQuickStartPage() {
   const brand = await getMaxHelpBrandProps("/max/product");
+  const openCodeDemo = isMaxOpenCodeDemo();
   return (
     <main data-max-studio className="max-docs max-help-page max-quick-start min-h-screen">
       <ProductMetricsScreen route="help" />
@@ -83,7 +92,7 @@ export default async function MaxQuickStartPage() {
           </h1>
           <p className="mt-5 max-w-[700px] text-sm leading-7 text-white/55 sm:text-base">
             Идите по порядку от создания проекта до проверки приложения в MAX.
-            Для онлайн-оплаты отдельно подключите магазин ЮKassa и проверьте чеки.
+            {!openCodeDemo && " Для онлайн-оплаты отдельно подключите магазин ЮKassa и проверьте чеки."}
           </p>
         </div>
       </section>
@@ -102,9 +111,9 @@ export default async function MaxQuickStartPage() {
                 </div>
                 <div className="max-start-copy">
                   <h2>{step.title}</h2>
-                  <p>{step.text}</p>
+                  <p>{openCodeDemo ? step.demoText ?? step.text : step.text}</p>
                 </div>
-                <Link href={step.href} className="max-start-instruction" aria-label={`Подробная инструкция: ${step.title}`}>
+                <Link href={`/max/guide#${openCodeDemo ? "" : "modules-"}${step.chapter}`} className="max-start-instruction" aria-label={`Подробная инструкция: ${step.title}`}>
                   Подробная инструкция
                   <ArrowRight size={17} aria-hidden="true" />
                 </Link>

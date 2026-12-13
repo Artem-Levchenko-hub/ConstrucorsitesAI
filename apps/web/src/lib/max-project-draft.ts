@@ -10,7 +10,10 @@ export type MaxProjectDraft = Omit<MaxProjectBrief, "catalogItemCount"> & {
   managementModuleOptOuts: ManagementModule[];
   catalogDraft: { source: string; items: MaxContentItem[]; tooManyItems: boolean } | null;
 };
-const ownerKey = (owner: string) => `yleum:max-project-draft:v1:${encodeURIComponent(owner.trim().toLowerCase())}`;
+export type MaxProjectDraftOwner = string | { email: string; source: "landing" };
+const ownerEmail = (owner: MaxProjectDraftOwner) => (typeof owner === "string" ? owner : owner.email).trim().toLowerCase();
+const ownerKey = (owner: MaxProjectDraftOwner) =>
+  `yleum:max-project-draft:v1:${encodeURIComponent(ownerEmail(owner))}${typeof owner === "string" ? "" : ":landing"}`;
 const texts = ["name", "idea", "audience", "primaryAction", "brandColors"] as const;
 type Envelope = { version: 1; owner: string; id: string; savedAt: number; completed?: true; draft?: MaxProjectDraft };
 
@@ -57,31 +60,31 @@ function validDraft(value: unknown): value is MaxProjectDraft {
       && item.options.every(option => typeof option === "string" && option.length <= 10_000));
 }
 
-function envelope(owner: string): Envelope | null {
+function envelope(owner: MaxProjectDraftOwner): Envelope | null {
   try {
     const raw = localStorage.getItem(ownerKey(owner));
     if (!raw || raw.length > 2_000_000) return null;
     const value = JSON.parse(raw) as Envelope;
-    return value?.version === 1 && value.owner === owner.trim().toLowerCase()
+    return value?.version === 1 && value.owner === ownerEmail(owner)
       && typeof value.id === "string" && typeof value.savedAt === "number" && Number.isFinite(value.savedAt)
       && (value.completed === undefined || value.completed === true) ? value : null;
   } catch { return null; }
 }
 
-export function readMaxProjectDraft(owner: string): MaxProjectDraft | null {
+export function readMaxProjectDraft(owner: MaxProjectDraftOwner): MaxProjectDraft | null {
   const saved = envelope(owner);
   return saved && !saved.completed && validDraft(saved.draft) && saved.id === saved.draft.id ? saved.draft : null;
 }
 
-export function dismissEmptyMaxProjectDraft(owner: string, draft: MaxProjectDraft) {
+export function dismissEmptyMaxProjectDraft(owner: MaxProjectDraftOwner, draft: MaxProjectDraft) {
   if (hasMaxProjectDraftAnswers(draft)) return;
   const saved = readMaxProjectDraft(owner);
   if (!saved || saved.id !== draft.id || hasMaxProjectDraftAnswers(saved)) return;
   try { localStorage.removeItem(ownerKey(owner)); } catch { /* Storage may have become unavailable. */ }
 }
 
-function persist(owner: string, draft: MaxProjectDraft, now: number, start: boolean, expectedOldId?: string): boolean {
-  if (!owner.trim() || !validDraft(draft)) return false;
+function persist(owner: MaxProjectDraftOwner, draft: MaxProjectDraft, now: number, start: boolean, expectedOldId?: string): boolean {
+  if (!ownerEmail(owner) || !validDraft(draft)) return false;
   const previous = envelope(owner);
   // An old tab cannot resurrect a successfully created draft or overwrite a
   // different in-progress idea. A genuinely new draft may replace a tombstone.
@@ -97,31 +100,31 @@ function persist(owner: string, draft: MaxProjectDraft, now: number, start: bool
     catalogDraft: draft.catalogDraft ? { ...draft.catalogDraft, source: publicMaxBriefText(draft.catalogDraft.source),
       items: publicInitialCatalog(draft.catalogDraft.items) } : null };
   try {
-    localStorage.setItem(ownerKey(owner), JSON.stringify({ version: 1, owner: owner.trim().toLowerCase(),
+    localStorage.setItem(ownerKey(owner), JSON.stringify({ version: 1, owner: ownerEmail(owner),
       id: draft.id, savedAt: now, draft: clean }));
     return true;
   } catch { return false; }
 }
 
-export function saveMaxProjectDraft(owner: string, draft: MaxProjectDraft, now = Date.now()): boolean {
+export function saveMaxProjectDraft(owner: MaxProjectDraftOwner, draft: MaxProjectDraft, now = Date.now()): boolean {
   return persist(owner, draft, now, false);
 }
 
 /** Only an explicit new wizard/idea or verified landing handoff starts a new draft. */
-export function startMaxProjectDraft(owner: string, draft: MaxProjectDraft, now = Date.now()): boolean {
+export function startMaxProjectDraft(owner: MaxProjectDraftOwner, draft: MaxProjectDraft, now = Date.now()): boolean {
   return persist(owner, draft, now, true);
 }
 
-export function replaceMaxProjectDraft(owner: string, expectedOldId: string, replacement: MaxProjectDraft, now = Date.now()): boolean {
+export function replaceMaxProjectDraft(owner: MaxProjectDraftOwner, expectedOldId: string, replacement: MaxProjectDraft, now = Date.now()): boolean {
   return persist(owner, replacement, now, false, expectedOldId);
 }
 
-export function completeMaxProjectDraft(owner: string, id: string, now = Date.now()): boolean {
+export function completeMaxProjectDraft(owner: MaxProjectDraftOwner, id: string, now = Date.now()): boolean {
   const previous = envelope(owner);
   if (previous && previous.id !== id) return false;
   try {
     // Keep a small completion tombstone so a stale tab's save is refused.
-    localStorage.setItem(ownerKey(owner), JSON.stringify({ version: 1, owner: owner.trim().toLowerCase(),
+    localStorage.setItem(ownerKey(owner), JSON.stringify({ version: 1, owner: ownerEmail(owner),
       id, savedAt: now, completed: true }));
     return true;
   } catch { return false; }

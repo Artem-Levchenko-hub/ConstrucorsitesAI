@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 import { MaxModuleComposer } from "@/components/max/MaxModuleComposer";
 import { getMaxAccessServer, getSession } from "@/lib/auth-mock";
 import { presets } from "@/lib/max-composer";
@@ -11,6 +12,8 @@ export const metadata: Metadata = {
 };
 
 export default async function MaxModulesPage({ searchParams }: { searchParams: Promise<{ preset?: string | string[]; draft?: string | string[] }> }) {
+  if (isMaxOpenCodeDemo()) redirect("/max");
+
   const { preset, draft } = await searchParams;
   const selectedPreset = presets.find(item => item.id === preset)?.id;
   const draftId = validModuleDraftId(draft) ? draft : undefined;

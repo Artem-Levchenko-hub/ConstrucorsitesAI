@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 import { oauthTicketBinding } from "@/lib/oauth-browser-binding-server";
 
 import {
@@ -28,7 +29,8 @@ function mocksEnabled(): boolean {
  * вход по email остаётся, страница не падает.
  */
 export async function listOAuthProviders(): Promise<OAuthProviderOption[]> {
-  if (mocksEnabled()) return [];
+  // OAuth browser proofs are host-only; shared providers return to the main site's configured origin.
+  if (mocksEnabled() || isMaxOpenCodeDemo()) return [];
   try {
     const response = await fetch(`${apiBaseUrl()}/api/auth/oauth/providers`, {
       cache: "no-store",

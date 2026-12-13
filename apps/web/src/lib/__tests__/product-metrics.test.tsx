@@ -1,7 +1,7 @@
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ProductMetricsScreen, ProductMetricsSettings } from "@/components/marketing/ProductMetrics";
+import { ProductMetricsProvider, ProductMetricsScreen, ProductMetricsSettings } from "@/components/marketing/ProductMetrics";
 import { collect, choosePreference, preferenceKey, type MetricRoute } from "@/lib/product-metrics";
 
 type Packet = { consent: true; session_id: string; events: {id:string;route:string;action:string;target:string}[] };
@@ -27,6 +27,21 @@ describe("consented first-party product metrics", () => {
     delete (navigator as {doNotTrack?:string}).doNotTrack;
     localStorage.clear(); sessionStorage.clear();
   });
+  it("does not collect demo activity even with consent already in storage", async () => {
+    choosePreference("allow");
+    await act(async () => root.render(
+      <ProductMetricsProvider enabled={false}>
+        <ProductMetricsScreen route="landing" />
+        <ProductMetricsSettings />
+      </ProductMetricsProvider>,
+    ));
+    document.body.click();
+    await flush();
+    expect(document.querySelector("aside")).toBeNull();
+    expect(host.textContent).toContain("аналитика отключена");
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("sends nothing before a choice or after refusal, including clicks on the consent panel", async () => {
     await render("landing"); expect(document.querySelector("aside")?.textContent).toContain("Не разрешать");
     expect(sessionStorage.length).toBe(0);

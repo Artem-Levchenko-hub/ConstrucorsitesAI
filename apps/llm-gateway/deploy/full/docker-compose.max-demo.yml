@@ -1,0 +1,69 @@
+# Production overlay, always with -p yleum-max-demo and a dedicated environment.
+x-demo: &demo
+  MAX_DEMO_OPENCODE: "1"
+  GENERATION_RECOVERY_INVENTORY_DIR: ""
+  GENERATION_RECOVERY_READER_ROLE: ""
+  GENERATION_RECOVERY_MODE: "off"
+  GENERATION_RECOVERY_EXECUTION_ENABLED: "false"
+  USE_DESIGN_INTELLIGENCE_PLUGIN: "false"
+  PROMPT_PREPARATION_ENABLED: "false"
+  USE_NATIVE_AGENT: "false"
+  USE_PROJECT_MEMORY: "false"
+  USE_PROJECT_CELL_ACTIVITY_WATCHDOG: "false"
+  USE_GENERATION_WORKER: "true"
+  USE_MAX_FINALIZATION_COORDINATOR: "true"
+  USE_AGENTIC_BUILDER: "true"
+  PROJECT_CELL_GENERAL_AVAILABILITY_ENABLED: "true"
+  BILLING_LIFECYCLE_ENABLED: "false"
+  USE_IMAGE_GEN: "false"
+  MOCK_LLM: "false"
+
+services:
+  postgres:
+    container_name: yleum-demo-postgres
+  redis:
+    container_name: yleum-demo-redis
+    ports: !reset []
+  minio:
+    container_name: yleum-demo-minio
+    ports: !override ["127.0.0.1:9017:9000"]
+  minio-init:
+    container_name: yleum-demo-minio-init
+  gateway:
+    container_name: yleum-demo-gw
+    image: yleum-demo-gateway:${OMNIA_RELEASE_SHA:?missing release}
+    ports: !reset []
+    environment:
+      MAX_DEMO_OPENCODE: "1"
+      AITUNNEL_TEXT_FALLBACK_ENABLED: "false"
+  api:
+    container_name: yleum-demo-api
+    volumes: !reset []
+    ports: !override ["127.0.0.1:8207:8000"]
+    environment: *demo
+  generation-worker:
+    container_name: yleum-demo-generation-worker
+    environment:
+      <<: *demo
+      SMTP_PASSWORD: ""
+      GENERATION_WORKER_MAX_CONCURRENT: "1"
+    volumes: !override
+      - type: bind
+        source: /opt/yleum-max-demo/vendor/opencode-2.5.1
+        target: /usr/local/bin/opencode
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: !override [yleum-prod]
+  worker:
+    container_name: yleum-demo-worker
+    volumes: !reset []
+    networks: !override [yleum-prod]
+    environment:
+      <<: *demo
+      SMTP_PASSWORD: ""
+  web:
+    container_name: yleum-demo-web
+    environment:
+      MAX_DEMO_OPENCODE: "1"
+    ports: !override ["127.0.0.1:3107:3000"]

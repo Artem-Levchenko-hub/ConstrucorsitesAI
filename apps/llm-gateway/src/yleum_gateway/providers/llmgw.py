@@ -50,6 +50,7 @@ from yleum_gateway.providers import inflight_budget, native_stream
 from yleum_gateway.providers.rate_limit import bounded_error_body, refusal_retry_candidate
 from yleum_gateway.services.output_budget import (
     SOL_LATEST_MODEL,
+    SOL_MODEL,
     is_sol_model,
     output_tokens,
     uses_provider_output_default,
@@ -57,6 +58,7 @@ from yleum_gateway.services.output_budget import (
 from yleum_gateway.services.provider_calls import ReceiptFailure
 from yleum_gateway.services.provider_failure_diagnostics import record_provider_failure
 from yleum_gateway.services.receipt_evidence import aitunnel_request_id, receipt_evidence
+from yleum_gateway.services.text_failover import decoded_body_headers
 
 # Retry only failures before the POST can be accepted. A missing response can
 # still mean a paid generation; replaying it may create a second provider bill.
@@ -197,17 +199,25 @@ def _flatten_content(content: Any) -> str:
     return str(content)
 
 
-def _to_messages(messages: list[dict[str, Any]], *, vision: bool = False) -> list[dict[str, Any]]:
+def _to_messages(
+    messages: list[dict[str, Any]], *, vision: bool = False, tool_turn: bool = False,
+) -> list[dict[str, Any]]:
+    roles = {"system", "user", "assistant", "tool"} if tool_turn else {"system", "user", "assistant"}
     out: list[dict[str, Any]] = []
     for m in messages:
         role = m.get("role")
-        if role not in ("system", "user", "assistant"):
+        if role not in roles:
             raise ValidationFailedError(f"unsupported role: {role}")
         raw = m.get("content", "")
         # Vision models keep the OpenAI multimodal array (text + image_url blocks);
         # text-only models flatten images away.
         content = raw if vision else _flatten_content(raw)
-        out.append({"role": role, "content": content})
+        message = {"role": role, "content": content}
+        if tool_turn and "tool_calls" in m:
+            message["tool_calls"] = m["tool_calls"]
+        if tool_turn and role == "tool":
+            message["tool_call_id"] = m["tool_call_id"]
+        out.append(message)
     return out
 
 
@@ -219,12 +229,13 @@ def _chat_payload(
     temperature: float | None,
     max_tokens: int | None,
     stream: bool,
+    tools: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Keep ingress identity stable; translate model parameters only upstream."""
     budget = output_tokens(model, max_tokens, fallback=_DEFAULT_MAX_TOKENS)
     payload: dict[str, Any] = {
         "model": slug,
-        "messages": _to_messages(messages, vision=_is_vision(model)),
+        "messages": _to_messages(messages, vision=_is_vision(model), tool_turn=tools is not None),
         "stream": stream,
     }
     if is_sol_model(model):
@@ -238,6 +249,8 @@ def _chat_payload(
     if stream:
         # The final chunk is the provider's usage receipt, including reasoning.
         payload["stream_options"] = {"include_usage": True}
+    if tools is not None:
+        payload["tools"] = tools
     return payload
 
 
@@ -728,6 +741,7 @@ async def acompletion(
     retry_preconnect: bool = True,
     provider_scope: str = "llmgw",
     provider_deadline: float | None = None,
+    tools: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Call llmgw's chat surface and return an OpenAI-shaped completion dict.
 
@@ -736,7 +750,9 @@ async def acompletion(
         UpstreamProviderError on transport, 4xx/5xx, or empty response.
     """
     deadline = provider_deadline
-    if provider_scope == "aitunnel" and deadline is None:
+    if tools is not None and (model != SOL_MODEL or provider_scope != "llmgw"):
+        raise ValidationFailedError("Unsupported model or provider for chat tools")
+    if (provider_scope == "aitunnel" or tools is not None) and deadline is None:
         deadline = asyncio.get_running_loop().time() + (response_budget or timeout)
     slug = _chat_slug(model, provider_scope)
     def failure_details(data: object, headers: object = None, **details: Any) -> dict[str, Any]:
@@ -745,7 +761,7 @@ async def acompletion(
     key, url = _key_and_url(provider_scope)
 
     payload = _chat_payload(
-        model, slug, messages, temperature=temperature, max_tokens=max_tokens, stream=False,
+        model, slug, messages, temperature=temperature, max_tokens=max_tokens, stream=False, tools=tools,
     )
     headers = {
         "Authorization": f"Bearer {key}",
@@ -760,7 +776,7 @@ async def acompletion(
     evidence.pop("upstream_http_status", None)
 
     def _decode_response(response: httpx.Response) -> dict[str, Any]:
-        provider_headers = _receipt_headers(response.headers)
+        provider_headers = _receipt_headers(response.headers, provider_scope=provider_scope)
         evidence["transport_stage"] = "body"
         response.raise_for_status()
         try:
@@ -809,8 +825,8 @@ async def acompletion(
         raise last  # type: ignore[misc]  # unreachable — loop returns or raises
 
     try:
-        if (provider_scope == "aitunnel" or model == SOL_LATEST_MODEL
-                or uses_provider_output_default(model, max_tokens)):
+        if tools is None and (provider_scope == "aitunnel" or model == SOL_LATEST_MODEL
+                              or uses_provider_output_default(model, max_tokens)):
             stream_options: dict[str, Any] = {}
             if provider_scope == "aitunnel" or deadline is not None:
                 stream_options.update(provider_scope=provider_scope, deadline=deadline)
@@ -824,8 +840,22 @@ async def acompletion(
         elif deadline is not None:
             async with native_stream.open_timed_response(
                 url, payload, headers, deadline=deadline, evidence=evidence, provider_scope=provider_scope,
+                read_until_deadline=tools is not None,
             ) as response:
-                await response.aread()
+                if tools is None:
+                    await response.aread()
+                else:
+                    raw = bytearray()
+                    limit = 16_384 if response.is_error else native_stream.MAX_WIRE_BYTES
+                    async for chunk in response.aiter_bytes():
+                        evidence["transport_stage"] = "body"
+                        if len(raw) + len(chunk) > limit:
+                            raise native_stream.StreamReceiptError(ReceiptFailure.SIZE_LIMIT)
+                        raw.extend(chunk)
+                    response = httpx.Response(
+                        response.status_code, headers=decoded_body_headers(response),
+                        content=bytes(raw), request=response.request,
+                    )
             data = _decode_response(response)
         else:
             data = await asyncio.to_thread(_completion_sync)
@@ -875,7 +905,10 @@ async def acompletion(
     error_receipt = failure_details(data, transport_stage=evidence.get("transport_stage"))
     try:
         choice = (data.get("choices") or [])[0]
-        content = (choice.get("message") or {}).get("content")
+        message = choice.get("message") or {}
+        raw_content = message.get("content")
+        calls = message.get("tool_calls")
+        content = raw_content
         if content is None:
             content = ""
         if not isinstance(content, str):
@@ -908,10 +941,15 @@ async def acompletion(
             },
             "choices": [{
                 "index": 0,
-                "message": {"role": "assistant", "content": content,
-                            **({"tool_calls": choice["message"]["tool_calls"]}
-                               if choice.get("message", {}).get("tool_calls") else {})},
-                "finish_reason": choice.get("finish_reason"),
+                "message": {
+                    "role": "assistant",
+                    "content": None if tools is not None and calls and raw_content is None else content,
+                    **({"tool_calls": calls} if calls else {}),
+                },
+                "finish_reason": (
+                    "content_filter" if tools is not None and message.get("refusal")
+                    else choice.get("finish_reason")
+                ),
             }],
             "usage": usage,
         }

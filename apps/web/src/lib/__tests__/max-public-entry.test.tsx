@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import HomePage from "@/app/page";
+import HomePage, { generateMetadata } from "@/app/page";
 import MaxProductPage from "@/app/max/product/page";
 
 vi.mock("@/lib/public-billing-plans", () => ({ getPublicBillingPlans: vi.fn(async () => null) }));
@@ -10,6 +10,8 @@ vi.mock("@/lib/auth-mock", () => ({ getSession: vi.fn(async () => null) }));
 function render(page: Awaited<ReturnType<typeof HomePage>>) {
   return renderToStaticMarkup(page);
 }
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("public MAX entry", () => {
   it.each([
@@ -26,4 +28,19 @@ describe("public MAX entry", () => {
     expect(html).not.toContain("Лендинги");
     expect(html).not.toContain('href="/max/new"');
   });
+
+  it.each([["/", HomePage], ["/max/product", MaxProductPage]])(
+    "offers the real free-form landing and standard authentication on %s for the demo",
+    async (_route, Page) => {
+      vi.stubEnv("MAX_DEMO_OPENCODE", "1");
+
+      const host = document.createElement("div");
+      host.innerHTML = render(await Page());
+      expect(host.querySelector("form textarea#yl-hero-prompt")).not.toBeNull();
+      expect(host.querySelector(".yl-actions a")?.getAttribute("href")).toBe("/max/register");
+      expect(host.querySelector(".yl-login")?.getAttribute("href")).toBe("/login?next=%2Fmax");
+      expect(host.querySelector('a[href*="/max/modules"]')).toBeNull();
+      expect(generateMetadata().description).toContain("Опишите свою идею");
+    },
+  );
 });

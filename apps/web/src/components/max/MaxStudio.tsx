@@ -1,7 +1,7 @@
 "use client";
 
 import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, FolderKanban, Plus, Search } from "lucide-react";
 import Link from "next/link";
@@ -16,7 +16,7 @@ import { describeApiError } from "@/lib/api/errors";
 import { peekLandingPrompt, takeLandingPrompt } from "@/lib/landing-prompt";
 import { createProject, listProjects } from "@/lib/api/projects";
 import { MAX_DEFAULT_SUMMARY, availableManagementModules, briefManagementModuleOptOuts, briefSupportEmail, buildMaxProjectPrompt, newProjectManagementModules, selectedMaxAppTypes, serializeMaxProjectFeatures, type MaxProjectBrief } from "@/lib/max-brief";
-import { completeMaxProjectDraft, dismissEmptyMaxProjectDraft, emptyMaxProjectDraft, hasMaxProjectDraftAnswers, readMaxProjectDraft, saveMaxProjectDraft, startMaxProjectDraft, type MaxProjectDraft } from "@/lib/max-project-draft";
+import { completeMaxProjectDraft, dismissEmptyMaxProjectDraft, emptyMaxProjectDraft, hasMaxProjectDraftAnswers, readMaxProjectDraft, replaceMaxProjectDraft, saveMaxProjectDraft, startMaxProjectDraft, type MaxProjectDraft, type MaxProjectDraftOwner } from "@/lib/max-project-draft";
 import { deleteModuleDraft, emptyStorageSnapshot, moduleDraftLabel, readModuleDraftRows, subscribeToModuleStorage, type ModuleDraftRow } from "@/lib/max-module-draft";
 import { containsChatSecret, resolveChatCredential } from "@/lib/max-chat-credentials";
 import { extractInitialCatalog } from "@/lib/max-catalog-brief";
@@ -29,13 +29,20 @@ import { useLearningGate } from "@/components/learning/LearningProvider";
 import { MaxStudioDraftCard, MaxStudioProjectCard } from "./MaxStudioProjectCard";
 import { MaxStudioHeader } from "./MaxStudioHeader";
 import { MAX_STATUS_COPY } from "@/lib/max-status-copy";
-import { MaxStudioIdeas } from "./MaxStudioIdeas";
+import { MaxAgentIdeas, MaxStudioIdeas, type MaxStudioIdea } from "./MaxStudioIdeas";
 import { MaxProjectWizard } from "./MaxProjectWizard";
 import { MaxInitialCatalog } from "./MaxInitialCatalog";
 import { useStudioActivity } from "@/lib/use-studio-activity";
 import "./max-studio.css";
 
-type StudioProps = { email: string; ownerKey?: string; release?: string };
+const draftSources = ["wizard", "landing"] as const;
+type DraftSource = typeof draftSources[number];
+
+function ownerOfDraft(email: string, source: DraftSource): MaxProjectDraftOwner {
+  return source === "wizard" ? email : { email, source };
+}
+
+type StudioProps = { email: string; ownerKey?: string; release?: string; openCodeDemo?: boolean };
 const legacyDraftSteps = ["Описать приложение", "Указать аудиторию и главное действие", "Выбрать функции и оформление", "Проверить описание и создать приложение"];
 
 export function MaxStudio(props: StudioProps) {
@@ -43,7 +50,7 @@ export function MaxStudio(props: StudioProps) {
   return <OwnedMaxStudio key={props.ownerKey ?? props.email.trim().toLowerCase()} {...props} />;
 }
 
-function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
+function OwnedMaxStudio({ email, ownerKey = email, release, openCodeDemo = false }: StudioProps) {
   useStudioActivity(release);
   const router = useRouter();
   const quota = useOwnerChatQuota();
@@ -57,9 +64,16 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
   const completedDraft = useRef(false);
   const mounted = useRef(false);
   const [draftReady, setDraftReady] = useState(false);
-  const [legacyExists, setLegacyExists] = useState(false);
-  const [draftStorageFailed, setDraftStorageFailed] = useState(false);
-  const rawModuleDrafts = useSyncExternalStore(subscribeToModuleStorage, () => readModuleDraftRows(ownerKey), emptyStorageSnapshot);
+  const [draftSource, setDraftSource] = useState<DraftSource>("wizard");
+  const [draftsBySource, setDraftsBySource] = useState<Record<DraftSource, MaxProjectDraft | null>>({ wizard: null, landing: null });
+  const [draftFailures, setDraftFailures] = useState<Partial<Record<DraftSource, boolean>>>({});
+  const [waitingBrief, setWaitingBrief] = useState(false);
+  const draftStorageFailed = draftFailures[draftSource];
+  const rawModuleDrafts = useSyncExternalStore(
+    subscribeToModuleStorage,
+    () => openCodeDemo ? emptyStorageSnapshot() : readModuleDraftRows(ownerKey),
+    emptyStorageSnapshot,
+  );
   const needle = search.trim().toLocaleLowerCase("ru-RU");
   const { name, idea, appTypes, audience, primaryAction, features, brandColors, managementModules,
     managementModuleOptOuts, catalogDraft } = draft;
@@ -83,37 +97,50 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
   const catalogError = reviewCatalog ? initialCatalogError(publicInitialCatalog(initialContent), tooManyItems) : null;
 
   const projects = useQuery({ queryKey: learning ? ["projects", learning.userKey] : ["projects"], queryFn: listProjects });
-  const allMaxProjects = useMemo(() => (projects.data ?? []).filter(project => project.template === "max_miniapp"), [projects.data]);
+  const allMaxProjects = useMemo(() => (projects.data ?? []).filter(project =>
+    project.template === "max_miniapp" && !(openCodeDemo && project.source === "modules"),
+  ), [openCodeDemo, projects.data]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   function updateDraft(patch: Partial<MaxProjectDraft>) {
     if (completedDraft.current) return;
     const next = { ...draftRef.current, ...patch };
     draftRef.current = next;
     setDraft(next);
-    setLegacyExists(true);
-    setDraftStorageFailed(!saveMaxProjectDraft(email, next));
+    setDraftsBySource(current => ({ ...current, [draftSource]: next }));
+    const saved = saveMaxProjectDraft(ownerOfDraft(email, draftSource), next);
+    setDraftFailures(current => ({ ...current, [draftSource]: !saved }));
   }
 
-  // Persist the destination before consuming the registration handoff. Strict
-  // mode cleanup only cancels the frame; it never consumes or rewrites the draft.
+  // Save the incoming brief in its own slot when the ordinary draft exists.
+  // Consume the handoff only after writing that slot, and show both in the cabinet.
   useEffect(() => {
-    const saved = readMaxProjectDraft(email);
-    const pending = saved ? null : peekLandingPrompt();
-    const next = saved ?? { ...draftRef.current, ...(pending ? { idea: pending } : {}) };
     const frame = window.requestAnimationFrame(() => {
+      const wizard = readMaxProjectDraft(email);
+      const landingOwner = ownerOfDraft(email, "landing");
+      const landing = openCodeDemo ? readMaxProjectDraft(landingOwner) : null;
+      const recovered = { wizard, landing };
+      const pending = !wizard || openCodeDemo ? peekLandingPrompt() : null;
+      const source = wizard ? "landing" : "wizard";
+      if (pending && !recovered[source]) {
+        const next = { ...emptyMaxProjectDraft(), idea: pending };
+        recovered[source] = next;
+        const persisted = startMaxProjectDraft(ownerOfDraft(email, source), next);
+        setDraftFailures({ [source]: !persisted });
+        if (persisted && peekLandingPrompt() === pending) takeLandingPrompt();
+      } else if (pending) {
+        setWaitingBrief(true);
+      }
+      const active = recovered.wizard ? "wizard" : "landing";
+      const next = recovered[active] ?? draftRef.current;
       draftRef.current = next;
       setDraft(next);
-      setLegacyExists(Boolean(saved || pending));
-      if (pending) {
-        const persisted = startMaxProjectDraft(email, next);
-        setDraftStorageFailed(!persisted);
-        if (persisted && peekLandingPrompt() === pending) takeLandingPrompt();
-      }
-      setDialogOpen(Boolean(pending));
+      setDraftSource(active === "landing" && !recovered.landing ? "wizard" : active);
+      setDraftsBySource(recovered);
+      setDialogOpen(!(recovered.wizard && recovered.landing) && Boolean(pending || (openCodeDemo && (wizard || landing))));
       setDraftReady(true);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [email]);
+  }, [email, openCodeDemo]);
   const maxProjects = useMemo(() => {
     return allMaxProjects.filter(project => !needle || project.name.toLocaleLowerCase("ru-RU").includes(needle));
   }, [allMaxProjects, needle]);
@@ -122,6 +149,7 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
     mutationFn: async () => {
       const submittedDraftId = draft.id;
       const submittedOwner = email;
+      const submittedSource = draftSource;
       if (quota.initialExhausted) throw new Error(FREE_CHAT_UPGRADE_MESSAGE);
       const content = reviewCatalog ? publicInitialCatalog(initialContent) : [];
       if (catalogError) throw new Error(catalogError);
@@ -200,14 +228,15 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
           credentialReady = false;
         }
       }
-      return { project, prompt, credentialReady, submittedDraftId, submittedOwner };
+      return { project, prompt, credentialReady, submittedDraftId, submittedOwner, submittedSource };
     },
-    onSuccess: ({ project, prompt, credentialReady, submittedDraftId, submittedOwner }) => {
-      completeMaxProjectDraft(submittedOwner, submittedDraftId);
+    onSuccess: ({ project, prompt, credentialReady, submittedDraftId, submittedOwner, submittedSource }) => {
+      completeMaxProjectDraft(ownerOfDraft(submittedOwner, submittedSource), submittedDraftId);
       // An old owner's accepted creation remains theirs after navigation. Do
       // not route or mutate the visible state of a remounted/different owner.
       if (!mounted.current || submittedOwner !== email) return;
       completedDraft.current = true;
+      setDraftsBySource(current => ({ ...current, [submittedSource]: null }));
       qc.invalidateQueries({ queryKey: ["projects"] });
       if (!credentialReady) {
         toast.warning("Проект создан, но ключ не подключён", {
@@ -233,23 +262,70 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
     },
   });
 
-  function resumeDraft() {
+  function showDraft(next: MaxProjectDraft, source: DraftSource) {
+    draftRef.current = next;
+    setDraft(next);
+    setDraftSource(source);
+    setDraftsBySource(current => ({ ...current, [source]: next }));
+    setDialogOpen(true);
+  }
+
+  function openWizard() {
+    if (!draftReady || completedDraft.current) return;
+    if (draftsBySource.wizard || readMaxProjectDraft(email)) {
+      resumeDraft("wizard");
+      return;
+    }
+    const current = draftSource === "wizard" ? draftRef.current : emptyMaxProjectDraft();
+    const persisted = startMaxProjectDraft(email, current);
+    setDraftFailures(previous => ({ ...previous, wizard: !persisted }));
+    showDraft(current, "wizard");
+  }
+
+  function applyIdea(idea: MaxStudioIdea) {
+    if (!draftReady || completedDraft.current) return;
+    const saved = readMaxProjectDraft(email);
+    const current = draftsBySource.wizard;
+    const dirty = (current && hasMaxProjectDraftAnswers(current)) || (saved && hasMaxProjectDraftAnswers(saved));
+    if (dirty && !window.confirm("Заменить текущий черновик выбранной идеей?")) return;
+    const replacement: MaxProjectDraft = {
+      ...emptyMaxProjectDraft(),
+      name: idea.title,
+      idea: idea.idea,
+      appType: idea.appType,
+      appTypes: [idea.appType],
+      audience: idea.audience,
+      primaryAction: idea.primaryAction,
+    };
+    const persisted = saved
+      ? replaceMaxProjectDraft(email, saved.id, replacement)
+      : startMaxProjectDraft(email, replacement);
+    if (!persisted) {
+      toast.warning("Не удалось заменить черновик", {
+        description: "Обновите страницу и проверьте сохранённую идею.",
+      });
+      return;
+    }
+    setDraftFailures(current => ({ ...current, wizard: false }));
+    showDraft(replacement, "wizard");
+  }
+
+  function resumeDraft(source: DraftSource) {
     if (completedDraft.current) return;
-    const saved = draftStorageFailed ? draftRef.current : readMaxProjectDraft(email);
+    const saved = draftFailures[source] ? draftsBySource[source] : readMaxProjectDraft(ownerOfDraft(email, source));
     if (!saved) {
       toast.warning("Сохранённый черновик недоступен", { description: "Обновите страницу и проверьте его ещё раз." });
       return;
     }
-    draftRef.current = saved;
-    setDraft(saved);
-    setDialogOpen(true);
+    showDraft(saved, source);
   }
 
   function changeWizardOpen(open: boolean) {
     if (!open && !hasMaxProjectDraftAnswers(draftRef.current)) {
-      dismissEmptyMaxProjectDraft(email, draftRef.current);
-      const saved = readMaxProjectDraft(email);
-      setLegacyExists(Boolean(saved));
+      const owner = ownerOfDraft(email, draftSource);
+      dismissEmptyMaxProjectDraft(owner, draftRef.current);
+      const saved = readMaxProjectDraft(owner);
+      setDraftsBySource(current => ({ ...current, [draftSource]: saved }));
       if (saved) {
         draftRef.current = saved;
         setDraft(saved);
@@ -272,14 +348,26 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
   const moduleDrafts = JSON.parse(rawModuleDrafts ?? "[]") as ModuleDraftRow[];
   const drafts = [
     ...moduleDrafts,
-    ...(draftReady && !create.isSuccess && legacyExists ? [{
-      id: "wizard", name: draft.name, done: legacyStep, total: legacyDraftSteps.length, next: legacyDraftSteps[legacyStep],
-    }] : []),
+    ...draftSources.flatMap(source => {
+      const saved = draftsBySource[source];
+      if (!draftReady || !saved) return [];
+      const step = saved.wizardStep ?? 0;
+      return [{ id: source, name: saved.name || (source === "landing" ? "Новый бриф с главной" : ""),
+        done: step, total: legacyDraftSteps.length, next: legacyDraftSteps[step] }];
+    }),
   ];
   const visibleDrafts = drafts.map(item => ({ ...item, label: moduleDraftLabel(item.name, "snapshot" in item ? item.id : undefined) }))
     .filter(item => item.label.toLocaleLowerCase("ru-RU").includes(needle));
   const visibleCount = maxProjects.length + visibleDrafts.length;
   const totalCount = allMaxProjects.length + drafts.length;
+  function createAction(content: ReactNode, props: ComponentProps<typeof Button> & { "data-learning"?: string }) {
+    if (openCodeDemo) {
+      return <Button {...props} type="button" data-product-action="start_builder" onClick={openWizard}
+        disabled={!draftReady || quota.initialExhausted || create.isPending || create.isSuccess}>{content}</Button>;
+    }
+    return <Button asChild {...props}><Link data-product-action="start_builder" href="/max/modules">{content}</Link></Button>;
+  }
+
   const projectLoadError = <section role="alert" className="max-projects-empty">
     <CircleAlert className="mx-auto size-7 text-danger-fg" />
     <h2>{MAX_STATUS_COPY.projects.title}</h2>
@@ -298,13 +386,21 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
               <p className="omnia-kicker text-accent">Ваша студия</p>
               <h1><span className="max-projects-title-prefix">Мои </span>приложения</h1>
             </div>
-            <Button asChild size="lg" className="shrink-0 max-[600px]:h-12 max-[600px]:gap-1.5 max-[600px]:rounded-2xl max-[600px]:px-3.5">
-              <Link data-product-action="start_builder" href="/max/modules" data-learning="create-project" aria-label="Создать приложение">
-                <Plus aria-hidden="true" className="size-4" /><span>Создать<span className="max-projects-action-suffix"> приложение</span></span>
-              </Link>
-            </Button>
+            {createAction(
+              <><Plus aria-hidden="true" className="size-4" /><span>Создать<span className="max-projects-action-suffix"> приложение</span></span></>,
+              { size: "lg", "aria-label": "Создать приложение", "data-learning": "create-project",
+                className: "shrink-0 max-[600px]:h-12 max-[600px]:gap-1.5 max-[600px]:rounded-2xl max-[600px]:px-3.5" },
+            )}
           </div>
 
+          {openCodeDemo && !dialogOpen && <OwnerChatQuotaNotice {...quota} initialOnly />}
+          {draftsBySource.wizard && draftsBySource.landing && !dialogOpen && (
+            <p role="status" className="text-sm text-fg-secondary">
+              {waitingBrief
+                ? "С главной поступил ещё один бриф. Завершите один из открытых черновиков, чтобы продолжить с ним."
+                : "Сохранены черновик и новый бриф с главной. Выберите, с чего продолжить."}
+            </p>
+          )}
           <div className="max-projects-toolbar">
             <label data-learning="projects-search" className="max-projects-search">
               <Search className="size-4 shrink-0" aria-hidden="true" />
@@ -330,8 +426,8 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
             <section className="max-projects-empty">
               <FolderKanban className="mx-auto size-7 text-accent" />
               <h2>Первого приложения ещё нет</h2>
-              <p>Соберите приложение из готовых блоков.</p>
-              <Button asChild className="max-[600px]:h-12"><Link data-product-action="start_builder" href="/max/modules">Создать первое приложение</Link></Button>
+              <p>{openCodeDemo ? "Опишите задачу своими словами или возьмите за основу одну из идей ниже." : "Соберите приложение из готовых блоков."}</p>
+              {createAction("Создать первое приложение", { className: "max-[600px]:h-12" })}
             </section>
           ) : (
             <section className="max-projects-list" aria-label="Приложения" oai-annotation-container="">
@@ -342,13 +438,15 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
                 fallbackFocus={searchField} action={"snapshot" in item ? {
                   href: `/max/modules?draft=${item.id}`,
                   remove: () => deleteModuleDraft(ownerKey, item.id, item.snapshot),
-                } : { open: resumeDraft }} />)}
+                } : { open: () => resumeDraft(item.id) }} />)}
               {maxProjects.map((project) => <MaxStudioProjectCard key={project.id} project={project} fallbackFocus={searchField} />)}
             </section>
           )}
           {projects.isError && visibleCount > 0 && projectLoadError}
 
-          {!projects.isPending && !projects.isError && !needle && <MaxStudioIdeas />}
+          {!projects.isPending && !projects.isError && !needle && (openCodeDemo
+            ? <MaxAgentIdeas onPick={applyIdea} disabled={!draftReady || create.isPending || create.isSuccess} />
+            : <MaxStudioIdeas />)}
         </div>
       </main>
       <MaxProjectWizard

@@ -63,7 +63,7 @@ function ScenarioScreen({ scenario, now, onClockRefresh }: { scenario: Scenario;
  * По отправке текст сохраняется у посетителя и происходит переход на регистрацию.
  * Подхватывает его кабинет: см. `takeLandingPrompt`.
  */
-function PromptComposer({ demo }: { demo: string }) {
+function PromptComposer({ demo, signedIn }: { demo: string; signedIn: boolean }) {
   const reduced = useReducedMotion();
   const [value, setValue] = useState("");
   const [shown, setShown] = useState(0);
@@ -89,7 +89,7 @@ function PromptComposer({ demo }: { demo: string }) {
   // Переход обычный, а не через маршрутизатор: витрина и кабинет — разные части
   // приложения, а хук маршрутизатора требует смонтированного роутера и ломает
   // статический рендер витрины в тестах и в предпросмотре.
-  const submit = () => startWithPrompt(value, (href) => { window.location.assign(href); });
+  const submit = () => startWithPrompt(value, (href) => { window.location.assign(href); }, signedIn ? "/max" : "/max/register");
 
   const length = Array.from(value.trim()).length;
   const tooLong = length > LANDING_PROMPT_MAX_LENGTH;
@@ -139,7 +139,7 @@ function PromptComposer({ demo }: { demo: string }) {
   );
 }
 
-export function HeroStage({ initialNow }: { initialNow: number }) {
+export function HeroStage({ initialNow, signedIn = false }: { initialNow: number; signedIn?: boolean }) {
   const [scenario, setScenario] = useState<Scenario>("cafe");
   const [now, setNow] = useState(initialNow);
   const carousel = useRef<HTMLElement>(null);
@@ -169,7 +169,7 @@ export function HeroStage({ initialNow }: { initialNow: number }) {
 
   return (
     <div className="ys-stage" data-testid="landing-example">
-      <PromptComposer demo={scenarios[scenario].prompt} />
+      <PromptComposer demo={scenarios[scenario].prompt} signedIn={signedIn} />
       <div className="ys-tabs" role="group" aria-label="Пример приложения">
         {order.map((key, i) => (
           <div key={key}>

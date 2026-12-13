@@ -44,6 +44,15 @@ describe("поле запроса на первом экране", () => {
     expect(takeLandingPrompt()).toBe("Нужен магазин растений с самовывозом");
   });
 
+  it("переносит запрос в кабинет после входа", () => {
+    const visited: string[] = [];
+    const prompt = "Бот с подборкой книг и отзывами";
+    startWithPrompt(prompt, (href) => visited.push(href), "/max");
+
+    expect(visited).toEqual(["/max"]);
+    expect(takeLandingPrompt()).toBe(prompt);
+  });
+
   it("пустое поле — не ошибка: человек просто идёт регистрироваться", () => {
     const visited: string[] = [];
 

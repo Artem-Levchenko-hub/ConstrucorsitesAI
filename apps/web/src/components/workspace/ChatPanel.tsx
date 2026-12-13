@@ -78,6 +78,7 @@ type DiscoveryChoices = {
 export function ChatPanel({
   projectId,
   projectSlug,
+  openCodeDemo = false,
   ownerId,
   basePath = `/max/${projectId}`,
   currentSnapshotId,
@@ -86,6 +87,7 @@ export function ChatPanel({
 }: {
   projectId: string;
   projectSlug: string;
+  openCodeDemo?: boolean;
   ownerId?: string;
   basePath?: string;
   currentSnapshotId?: string | null;
@@ -93,7 +95,7 @@ export function ChatPanel({
   adaptationRef?: Ref<ChatPanelAdaptationHandle>;
 }) {
   // This historical optimistic label is separate from the captured coding engine.
-  const modelId = "topmix-v1";
+  const modelId = openCodeDemo ? "gpt-6.2-sol" : "topmix-v1";
   const quota = useOwnerChatQuota();
   const engine = DEFAULT_GENERATION_ENGINE;
   const authoredPending = useRef(false);
@@ -197,6 +199,11 @@ export function ChatPanel({
       composer?: { replay: boolean; checkQuestion: boolean },
     ): Promise<boolean> => {
       const replay = composer?.replay ?? Boolean(opts?.idempotencyKey);
+      if (openCodeDemo) {
+        opts = { ...opts, generationEngine: "sol" };
+        delete opts.referenceImages;
+        delete opts.onReferenceImagesExpired;
+      }
       const plainText = !selections.length && !opts?.referenceImages?.length && !opts?.fontSelections?.length;
       const command = composer && plainText ? getAitunnelSettingsCommand(text) : null;
       // Capture fresh choices before async work. A legacy stable-key replay with
@@ -309,7 +316,7 @@ export function ChatPanel({
       try { return await submit(safePrompt, modelId, safeSelections, opts); }
       finally { authoredPending.current = false; }
     },
-    [modelId, projectId, qc, submit, engine, askQuestion, readProjectStreaming],
+    [modelId, projectId, qc, submit, engine, askQuestion, readProjectStreaming, openCodeDemo],
   );
 
   // Only an explicit button calls this handle. Restoring its durable attachment
@@ -624,6 +631,8 @@ export function ChatPanel({
           projectId={projectId}
           snapshotId={adviceSnapshotId}
           generationEngine={engine}
+          modelLabel={openCodeDemo ? modelId : undefined}
+          referenceImagesEnabled={!openCodeDemo}
           contextVersion={currentConfig?.config_version}
           onSubmit={handleSubmit}
           sendDisabled={quota.exhausted || (quota.limited && isStreaming)}

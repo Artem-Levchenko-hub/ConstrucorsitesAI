@@ -60,6 +60,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql://omnia:omnia@localhost:5432/omnia"
     generation_provider_attempts_enabled: bool = False
+    max_demo_opencode: bool = False
     # At most two explicit projects can use signed, retained Kimi turns.
     max_kimi_pilot_project_ids: Annotated[tuple[UUID, ...], NoDecode] = Field(default=(), validate_default=False)
     max_kimi_repair_project_ids: Annotated[tuple[UUID, ...], NoDecode] = Field(default=(), validate_default=False)

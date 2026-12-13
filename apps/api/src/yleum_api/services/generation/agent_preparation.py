@@ -192,6 +192,9 @@ async def prepare_stack_prompt(
         if runtime.handle is not None
         else []
     )
+    if getattr(runtime, "opencode", False):
+        # The managed SDK is in the cell. OpenCode reads it there as needed.
+        return StackPrompt("", _orch_name, None, None, "", False)
     _seed_block = (
         (
             "\n\nPROJECT CONTEXT (already gathered — do NOT re-explore these):\n"

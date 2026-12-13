@@ -6,7 +6,7 @@ import { MaxStudio } from "@/components/max/MaxStudio";
 import { LearningProvider } from "@/components/learning/LearningProvider";
 import { ProductLearning } from "@/components/learning/ProductLearning";
 import { saveLandingPrompt } from "@/lib/landing-prompt";
-import { emptyMaxProjectDraft, startMaxProjectDraft } from "@/lib/max-project-draft";
+import { emptyMaxProjectDraft, readMaxProjectDraft, startMaxProjectDraft } from "@/lib/max-project-draft";
 import { deleteModuleDraft, emptyModuleDraft, isCompletedModuleDraft, moduleDraftKey, readModuleStorage, saveModuleDraft } from "@/lib/max-module-draft";
 import type { Project } from "@/lib/api/types";
 
@@ -45,7 +45,14 @@ async function change(selector: string, value: string) {
   });
 }
 async function settle(check: () => void) { await act(async () => { await vi.waitFor(check); }); }
-async function render() { await act(async () => { root.render(<QueryClientProvider client={client}><MaxStudio email="owner@example.ru" /></QueryClientProvider>); }); await flushHydration(); }
+async function render(openCodeDemo = false) {
+  await act(async () => {
+    root.render(<QueryClientProvider client={client}>
+      <MaxStudio email="owner@example.ru" openCodeDemo={openCodeDemo} />
+    </QueryClientProvider>);
+  });
+  await flushHydration();
+}
 async function openLegacyDraft() {
   const control = container.querySelector<HTMLButtonElement>("[data-project-draft] button");
   expect(control).not.toBeNull();
@@ -269,6 +276,86 @@ it("distinguishes loading, query failure, retry and a real empty workspace", asy
   await settle(() => expect(container.textContent).toContain("Первого приложения ещё нет"));
   expect(container.textContent).not.toContain("Продолжите работу или запустите новую идею в MAX.");
   expect(link("Создать первое приложение")?.getAttribute("href")).toBe("/max/modules");
+});
+
+it("creates a native MAX project from a free brief on the demo without a module selection", async () => {
+  mocks.list.mockResolvedValue([{ ...project, id: "modular", name: "Установленное решение", source: "modules" }]);
+  const prompt = "Сделай поиск мероприятий с картой и списком участников";
+  await render(true);
+  await settle(() => expect(button("Создать первое приложение")).toBeDefined());
+  expect(container.textContent).not.toContain("Установленное решение");
+  expect(container.querySelector('a[href*="/max/modules"]')).toBeNull();
+  await click("Создать приложение");
+  expect(document.activeElement?.textContent).toBe("Что создаём?");
+  await change("#max-project-name", "События рядом");
+  await change("#max-project-idea", prompt);
+  await click("Далее");
+  await click("Далее");
+  expect(document.querySelectorAll('.max-project-wizard input[type="checkbox"]:checked')).toHaveLength(0);
+  await click("Далее");
+  expect(mocks.create).not.toHaveBeenCalled();
+  await click("Создать проект");
+  await settle(() => expect(mocks.push).toHaveBeenCalledWith("/max/coffee?starter=1"));
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    name: "События рядом",
+    template: "max_miniapp",
+    max_config: expect.objectContaining({ app_type: "custom", content: [], features: [] }),
+    staff_settings: expect.objectContaining({ leads_enabled: false, orders_mode: null }),
+  }));
+  expect(sessionStorage.getItem("omnia:max:starter:coffee")).toContain(prompt);
+});
+
+it("keeps unsaved demo answers when the owner closes and reopens the wizard", async () => {
+  await render(true);
+  await click("Создать приложение");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage full"); });
+  await change("#max-project-name", "Дневник");
+  await change("#max-project-idea", "Дневник наблюдений за птицами");
+  await click("Закрыть");
+  await click("Создать приложение");
+  expect(document.querySelector<HTMLTextAreaElement>("#max-project-idea")?.value)
+    .toBe("Дневник наблюдений за птицами");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Не удалось сохранить черновик");
+});
+
+it("lets the demo owner choose between a saved draft and a new landing brief, including after reload", async () => {
+  const owner = "owner@example.ru";
+  const saved = { ...emptyMaxProjectDraft(), name: "Старый проект", idea: "Записи по существующему проекту" };
+  const brief = "Создать дневник наблюдений с главной страницы";
+  expect(startMaxProjectDraft(owner, saved)).toBe(true);
+  expect(saveLandingPrompt(brief)).toBe(true);
+  await render(true);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(container.textContent).toContain("Сохранены черновик и новый бриф");
+  expect(localStorage.getItem("yleum:landing-prompt")).toBeNull();
+
+  await click("Открыть черновик «Старый проект»");
+  expect(document.querySelector<HTMLTextAreaElement>("#max-project-idea")?.value).toBe(saved.idea);
+  await click("Закрыть");
+  await act(async () => root.render(null));
+  await render(true);
+
+  await click("Открыть черновик «Новый бриф с главной»");
+  expect(document.querySelector<HTMLTextAreaElement>("#max-project-idea")?.value).toBe(brief);
+  await change("#max-project-name", "Дневник");
+  await click("Далее"); await click("Далее"); await click("Далее");
+  await click("Создать проект");
+  await settle(() => expect(mocks.push).toHaveBeenCalledWith("/max/coffee?starter=1"));
+  expect(readMaxProjectDraft(owner)).toMatchObject(saved);
+  expect(readMaxProjectDraft({ email: owner, source: "landing" })).toBeNull();
+  expect(sessionStorage.getItem("omnia:max:starter:coffee")).toContain(brief);
+});
+
+it("resumes a demo wizard with the exact free text from the public entry", async () => {
+  const prompt = "Дневник наблюдений с заметками по дням";
+  expect(saveLandingPrompt(prompt)).toBe(true);
+  await render(true);
+  expect(document.querySelector<HTMLTextAreaElement>("#max-project-idea")?.value).toBe(prompt);
+  expect(localStorage.getItem("yleum:landing-prompt")).toBeNull();
+  await act(async () => root.render(null));
+  await render(true);
+  expect(document.querySelector<HTMLTextAreaElement>("#max-project-idea")?.value).toBe(prompt);
+  expect(mocks.create).not.toHaveBeenCalled();
 });
 
 it("validates the name, retains optional details through Back, and creates only after review", async () => {

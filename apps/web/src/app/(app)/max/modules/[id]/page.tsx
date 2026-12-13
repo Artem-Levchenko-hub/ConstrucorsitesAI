@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 import { MaxModuleProjectWorkspace } from "@/components/max/MaxModuleProjectWorkspace";
 import { getSession } from "@/lib/auth-mock";
 
@@ -9,6 +10,8 @@ export const metadata: Metadata = {
 };
 
 export default async function MaxModuleProjectPage({ params }: { params: Promise<{ id: string }> }) {
+  if (isMaxOpenCodeDemo()) redirect("/max");
+
   const { id } = await params;
   const session = await getSession();
   if (!session) redirect(`/login?next=${encodeURIComponent(`/max/modules/${id}`)}`);

@@ -25,11 +25,13 @@ export function MaxWorkspaceShell({
   project,
   email,
   initialPreview = false,
+  openCodeDemo = false,
   release,
 }: {
   project: Project;
   email: string;
   initialPreview?: boolean;
+  openCodeDemo?: boolean;
   release?: string;
 }) {
   useStudioActivity(release, project.id);
@@ -225,6 +227,7 @@ export function MaxWorkspaceShell({
         key={`${project.owner_id}:${project.id}`}
         adaptationRef={MAX_CUSTOMER_VERSIONING ? adaptationRef : undefined}
         projectId={project.id}
+        openCodeDemo={openCodeDemo}
         projectSlug={project.slug}
         ownerId={project.owner_id}
         currentSnapshotId={currentSnapshotId}

@@ -52,6 +52,8 @@ function ProjectPromptInput({
   projectId,
   compact = false,
   generationEngine,
+  modelLabel,
+  referenceImagesEnabled = true,
 }: {
   onSubmit: (
     text: string,
@@ -82,6 +84,8 @@ function ProjectPromptInput({
   projectId?: string;
   compact?: boolean;
   generationEngine?: GenerationEngine;
+  modelLabel?: string;
+  referenceImagesEnabled?: boolean;
 }) {
   const [value, setValue] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -93,7 +97,7 @@ function ProjectPromptInput({
   // same still-captured textarea value.
   const sendLockRef = useRef(false);
   const filesRef = useRef<HTMLInputElement>(null);
-  const references = useReferenceImages(projectId);
+  const references = useReferenceImages(referenceImagesEnabled ? projectId : undefined);
   const fonts = useFontAttachments(projectId);
   const [fontPanelOpen, setFontPanelOpen] = useState(false);
   const fontPanelId = useId();
@@ -110,7 +114,7 @@ function ProjectPromptInput({
     if (isSubmitting) return;
     const fontFiles = files.filter(isFontFile);
     const imageFiles = files.filter(file => !isFontFile(file));
-    if (imageFiles.length) void references.add(imageFiles);
+    if (referenceImagesEnabled && imageFiles.length) void references.add(imageFiles);
     if (fontFiles.length) void fonts.addFiles(fontFiles);
   };
 
@@ -256,7 +260,7 @@ function ProjectPromptInput({
     void send();
   };
 
-  const imagesDisabled = isSubmitting || references.busy || references.items.length >= REFERENCE_IMAGE_LIMITS.count;
+  const imagesDisabled = !referenceImagesEnabled || isSubmitting || references.busy || references.items.length >= REFERENCE_IMAGE_LIMITS.count;
   const fontsDisabled = isSubmitting || fonts.busy || fonts.items.length >= FONT_LIMITS.count;
   const pickImages = () => filesRef.current?.click();
   const toggleFonts = () => setFontPanelOpen(open => !open);
@@ -356,7 +360,7 @@ function ProjectPromptInput({
           onPaste={(event) => {
             if (!projectId) return;
             const files = Array.from(event.clipboardData.items).filter(item => item.kind === "file")
-              .flatMap(item => { const file = item.getAsFile(); return file && (file.type.startsWith("image/") || isFontFile(file)) ? [file] : []; });
+              .flatMap(item => { const file = item.getAsFile(); return file && (isFontFile(file) || (referenceImagesEnabled && file.type.startsWith("image/"))) ? [file] : []; });
             if (!files.length) return;
             event.preventDefault(); event.stopPropagation();
             addAttachments(files);
@@ -374,7 +378,7 @@ function ProjectPromptInput({
 
         <div className="prompt-input-toolbar flex items-center justify-between px-2.5 pb-2.5 gap-2">
           <div className="prompt-input-tools flex min-w-0 flex-wrap items-center gap-2">
-          {projectId && <><input ref={filesRef} type="file" multiple accept={REFERENCE_IMAGE_ACCEPT} className="sr-only" tabIndex={-1} aria-label="Выбрать изображения"
+          {projectId && referenceImagesEnabled && <><input ref={filesRef} type="file" multiple accept={REFERENCE_IMAGE_ACCEPT} className="sr-only" tabIndex={-1} aria-label="Выбрать изображения"
             onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; void references.add(files); }} />
             <Button type="button" variant="secondary" size="sm" aria-label="Прикрепить изображения" title={`PNG, JPEG, WebP · до ${REFERENCE_IMAGE_LIMITS.count} файлов по ${REFERENCE_IMAGE_LIMITS.bytes / 1024 / 1024} МБ`} className="prompt-input-attachment h-11 px-2.5 sm:h-8"
               disabled={imagesDisabled} onClick={pickImages}>
@@ -393,9 +397,9 @@ function ProjectPromptInput({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent side="top" align="start" data-product-shell data-max-editor className="max-chat-attachment-menu">
-                <DropdownMenuItem disabled={imagesDisabled} onSelect={pickImages}>
+                {referenceImagesEnabled && <DropdownMenuItem disabled={imagesDisabled} onSelect={pickImages}>
                   <ImagePlus aria-hidden="true" className="size-4" />Изображения
-                </DropdownMenuItem>
+                </DropdownMenuItem>}
                 <DropdownMenuItem disabled={fontsDisabled} onSelect={toggleFonts}>
                   <Type aria-hidden="true" className="size-4" />Шрифт
                 </DropdownMenuItem>
@@ -408,6 +412,7 @@ function ProjectPromptInput({
             </DropdownMenu>
           )}
           {toolbarAction}
+          {modelLabel && <span className="text-[11px] text-fg-secondary" aria-label={`Модель ${modelLabel}`}>{modelLabel}</span>}
           {voice.state === "recording" ? (
             <span className="prompt-input-voice-status flex min-w-0 items-center gap-1.5 text-[11px] text-danger">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger animate-pulse" />
