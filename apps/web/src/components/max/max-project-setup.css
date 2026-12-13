@@ -21,7 +21,7 @@
 .max-setup-description { max-width: 620px; font-size: 13px; line-height: 1.6; color: var(--color-fg-secondary); }
 .max-setup-loading { display: flex; flex: 1; min-height: 176px; align-items: center; justify-content: center; gap: 12px; padding: 24px; color: var(--color-fg-secondary); font-size: 14px; text-align: center; }
 .max-setup-tabs { flex-shrink: 0; padding-inline: 28px; border-block: 1px solid var(--color-border-default); background: var(--color-surface-base); }
-.max-project-setup .max-setup-tabs [role=tablist] { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; overflow: visible; }
+.max-project-setup .max-setup-tabs [role=tablist] { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; overflow: visible; }
 .max-project-setup .max-setup-tab { position: relative; width: 100%; min-width: 0; min-height: 50px; padding: 12px 8px; border: 0; border-radius: 0; color: var(--color-fg-secondary); font-size: 13px; font-weight: 500; transition: color .15s, background .15s; }
 .max-project-setup .max-setup-tab:hover { color: var(--color-fg-primary); background: var(--color-surface); }
 .max-project-setup [role=tablist] .max-setup-tab[aria-selected=true] { color: var(--color-accent-secondary); background: var(--color-surface); }
@@ -133,8 +133,9 @@
   .max-setup-title { font-size: 20px; }
   .max-setup-description { font-size: 12px; }
   .max-setup-tabs { padding-inline: 12px; }
-  .max-project-setup .max-setup-tabs [role=tablist] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
-  .max-project-setup .max-setup-tab { min-height: 44px; }
+  .max-project-setup .max-setup-tabs [role=tablist] { gap: 0; }
+  .max-project-setup .max-setup-tabs [role=tablist]:has(> :nth-child(4)) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .max-project-setup .max-setup-tab { min-height: 44px; padding: 8px 3px; white-space: normal; overflow-wrap: anywhere; }
   .max-setup-body { padding: 22px 18px 28px; }
   .max-setup-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .max-setup-content-heading { flex-direction: column; gap: 16px; }

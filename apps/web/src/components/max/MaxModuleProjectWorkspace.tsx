@@ -103,6 +103,7 @@ function Sections({ id, step, choices, selected }: {
   const navigation = useActiveNavigation(selected);
   return <nav ref={navigation} className={styles.sections} aria-label="Разделы шага">
     {choices.map(([key, label]) => <Link key={key} href={moduleLink(id, step, key)}
+      scroll={step === "app" ? false : undefined} data-app-tab={step === "app" ? key : undefined}
       aria-current={key === selected ? "page" : undefined}>{label}</Link>)}
   </nav>;
 }
@@ -138,6 +139,23 @@ function SavedModuleProjectPreview({ record }: { record: ModuleProject }) {
       </Button>
     </div>}
     <ModuleProjectPreview record={record} theme={theme} appearanceCatalog={appearance.data} />
+  </>;
+}
+
+type AppSection = "preview" | "interface";
+
+function ModuleAppSections({ record, selected }: { record: ModuleProject; selected: AppSection }) {
+  const [visited, setVisited] = useState(() => new Set([selected]));
+  if (!visited.has(selected)) setVisited(new Set([...visited, selected]));
+  return <>
+    <Sections id={record.id} step="app" choices={[["preview", "Три экрана"], ["interface", "ИИ-фронтенд"]]} selected={selected} />
+    <div className={styles.flowBody} data-app-pane="preview" hidden={selected !== "preview"}>
+      {visited.has("preview") && <SavedModuleProjectPreview key={record.snapshot_id} record={record} />}
+    </div>
+    <div className={styles.flowBody} data-app-pane="interface" hidden={selected !== "interface"}>
+      {visited.has("interface") && <MaxModuleInterfaceEditor key={record.snapshot_id} project={record}
+        active={selected === "interface"} preserveAppTabs />}
+    </div>
   </>;
 }
 
@@ -234,6 +252,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
     return () => window.removeEventListener("hashchange", read);
   }, [step, searchParams]);
   const section = searchParams.get("section") ?? (step === "app" && legacyEditor ? "interface" : "");
+  const appSection = section === "interface" ? "interface" : "preview";
   const key = moduleProjectQueryKey(id);
   const project = useQuery({
     queryKey: key,
@@ -274,6 +293,8 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
         <h1 title={record?.name}>{record?.name ?? "Модульное приложение"}</h1>
         {state === "ready" && <nav ref={navigation} aria-label="Этапы настройки приложения">
           {moduleSteps.map(([key, label], i) => <Link key={key} data-product-action={stepAction[key]} href={moduleLink(id, key)}
+            scroll={step === "app" && key === "app" ? false : undefined}
+            data-app-tab={step === "app" && key === "app" ? "preview" : undefined}
             aria-current={step === key ? "step" : undefined}>
             <span aria-hidden="true">0{i + 1}</span>{label}
           </Link>)}
@@ -290,15 +311,8 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
         Временно не удаётся проверить статус. Попробуем снова автоматически.
       </p>}
       {record && state === "ready" && <>
-        <div key={step} className={styles.flowStage} data-step={step}>
-          {step === "app" && <>
-            <Sections id={id} step="app" choices={[["preview", "Три экрана"], ["interface", "ИИ-фронтенд"]]}
-              selected={section === "interface" ? "interface" : "preview"} />
-            <div className={styles.flowBody} key={section}>
-              {section === "interface" ? <MaxModuleInterfaceEditor key={record.snapshot_id} project={record} />
-                : <SavedModuleProjectPreview key={record.snapshot_id} record={record} />}
-            </div>
-          </>}
+        <div key={step} className={styles.flowStage} data-step={step} data-app-view={step === "app" ? appSection : undefined}>
+          {step === "app" && <ModuleAppSections key={record.id} record={record} selected={appSection} />}
           {step === "appearance" && <div className={styles.flowBody}>
             <MaxModuleAppearance key={record.snapshot_id} id={id} updateHref={moduleLink(id, "modules")}
               renderPreview={(theme, appearanceCatalog) => <ModuleProjectPreview record={record} theme={theme}

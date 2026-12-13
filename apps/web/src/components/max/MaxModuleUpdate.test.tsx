@@ -93,3 +93,70 @@ it("refreshes the saved appearance capability after applying a module update", a
     client.clear();
   }
 });
+
+it("runs a sample request without submitting the update and previews locked dependencies", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.clearAllMocks();
+  const project: ModuleProject = {
+    id: "preview-update", name: "Ворса", state: "ready", snapshot_id: "current",
+    composition: { preset: "retail", modules: ["catalog"], integrations: [] },
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(["max-module-update", project.id], null);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const submit = vi.fn();
+  host.addEventListener("submit", submit);
+  const root = createRoot(host);
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const button = (scope: ParentNode, name: string) => [...scope.querySelectorAll("button")].find(item =>
+    item.getAttribute("aria-label") === name || item.textContent?.trim() === name);
+  const click = async (scope: ParentNode, name: string) => {
+    const item = button(scope, name);
+    expect(item?.disabled).toBe(false);
+    await act(async () => item!.click());
+  };
+  const checkboxes = () => [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  const option = (name: string) => checkboxes().find(input => input.getAttribute("aria-label") === name ||
+    input.labels?.[0]?.textContent?.trim().startsWith(name));
+  const selection = () => checkboxes().map(input => input.checked);
+
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}>
+      <MaxModuleUpdate project={project} />
+    </QueryClientProvider>));
+    await click(host, "Дополнительные модули");
+    expect(option("Заявки")?.checked).toBe(false);
+    const initialSelection = selection();
+    await click(host, "Как работает модуль «Заявки»");
+    const titleId = dialog()?.getAttribute("aria-labelledby");
+    expect(document.getElementById(titleId ?? "")?.textContent).toContain("Заявки");
+    expect(selection()).toEqual(initialSelection);
+    await click(dialog()!, "Взять в работу");
+    expect(dialog()?.textContent).toContain("В работе");
+    await click(dialog()!, "Закрыть");
+    expect(dialog()).toBeNull();
+    expect(selection()).toEqual(initialSelection);
+
+    await click(host, "Как работает модуль «Заявки»");
+    await click(dialog()!, "Добавить модуль");
+    expect(dialog()).toBeNull();
+    expect(option("Заявки")?.checked).toBe(true);
+    expect(option("Анкеты")?.checked).toBe(true);
+    expect(option("Анкеты")?.disabled).toBe(true);
+
+    const updatedSelection = selection();
+    await click(host, "Как работает модуль «Анкеты»");
+    expect(dialog()?.textContent).toContain("Анкеты");
+    expect(button(dialog()!, "Добавить модуль")).toBeUndefined();
+    await click(dialog()!, "Закрыть");
+    expect(selection()).toEqual(updatedSelection);
+    expect(submit).not.toHaveBeenCalled();
+    expect(prepareModuleUpdate).not.toHaveBeenCalled();
+    expect(actOnModuleUpdate).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    client.clear();
+  }
+});

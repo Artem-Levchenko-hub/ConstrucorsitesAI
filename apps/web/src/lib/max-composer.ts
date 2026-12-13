@@ -96,10 +96,9 @@ export function selectionForPreset(preset: PresetDefinition): ComposerSelection 
   return { preset: preset.id, modules: [...preset.recommended], integrations: [] };
 }
 
-export function compileComposition(selection: ComposerSelection) {
-  const enabled = new Set(selection.modules);
+export function resolveModules(ids: readonly ModuleId[], selectedIntegrations: readonly IntegrationDefinition[] = []) {
+  const enabled = new Set(ids);
   const requiredBy = new Map<ModuleId, Set<string>>();
-  const selectedIntegrations = integrations.filter(entry => selection.integrations.includes(entry.id));
 
   function requireModules(ids: readonly ModuleId[], name: string) {
     for (const id of ids) {
@@ -119,7 +118,12 @@ export function compileComposition(selection: ComposerSelection) {
     }
   }
 
-  const selectedModules = modules.filter(entry => enabled.has(entry.id));
+  return { enabled, requiredBy, selectedModules: modules.filter(entry => enabled.has(entry.id)) };
+}
+
+export function compileComposition(selection: ComposerSelection) {
+  const selectedIntegrations = integrations.filter(entry => selection.integrations.includes(entry.id));
+  const { enabled, requiredBy, selectedModules } = resolveModules(selection.modules, selectedIntegrations);
   const warnings = [];
   if (enabled.has("payments") && !enabled.has("cart") && !enabled.has("booking")) {
     warnings.push("Для оплаты добавьте корзину или бронирование.");

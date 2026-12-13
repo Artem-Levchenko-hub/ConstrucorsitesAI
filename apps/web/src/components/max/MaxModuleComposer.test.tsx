@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createModuleProject, installModuleProject, type ModuleProject } from "@/lib/api/max-module-projects";
-import { readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
+import { modules, readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { emptyModuleDraft, moduleDraftKey, moduleDraftRequestId, parseModuleDraft, readModuleDraftRows, readModuleStorage, saveModuleDraft } from "@/lib/max-module-draft";
 import { testAppearanceCatalog } from "@/lib/__tests__/fixtures/module-appearance-catalog";
 import { MaxModuleComposer } from "./MaxModuleComposer";
@@ -106,15 +106,30 @@ it.each([false, true])("opens the installation workspace with interface brief=%s
   }
 });
 
-it("offers add-ons separately and selects only the required form with the calculator", async () => {
+it("previews modules without changing the creation draft and adds the calculator explicitly", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.clearAllMocks();
   const client = new QueryClient();
   const host = document.createElement("div");
   document.body.append(host);
+  const submit = vi.fn();
+  host.addEventListener("submit", submit);
   const root = createRoot(host);
   const owner = "composer-addons-fixture";
   const originalUrl = window.location.href;
   const originalState = window.history.state;
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const previewLabel = (name: string) => `Как работает модуль «${name}»`;
+  const previewLabels = (scope: ParentNode) => [...scope.querySelectorAll('button[aria-label^="Как работает модуль «"]')]
+    .map(button => button.getAttribute("aria-label")).sort();
+  const click = async (scope: ParentNode, name: string) => {
+    const button = [...scope.querySelectorAll("button")].find(item =>
+      item.getAttribute("aria-label") === name || item.textContent?.trim() === name);
+    expect(button?.disabled).toBe(false);
+    await act(async () => button!.click());
+  };
+  const prices = () => [...(dialog()?.textContent ?? "").matchAll(/(\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?)\s*₽/g)]
+    .map(([, value]) => Number(value.replace(/\s/g, "").replace(",", ".")));
   window.history.replaceState(null, "", "/max/modules?preset=retail");
   try {
     await act(async () => root.render(<QueryClientProvider client={client}>
@@ -124,18 +139,41 @@ it("offers add-ons separately and selects only the required form with the calcul
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Модули"]')?.click());
     const savedId = new URLSearchParams(window.location.search).get("draft");
     expect(savedId).toBeTruthy();
-    expect(parseModuleDraft(readModuleStorage(moduleDraftKey(owner, savedId!)))?.selection?.preset).toBe("retail");
+    const key = moduleDraftKey(owner, savedId!);
+    expect(parseModuleDraft(readModuleStorage(key))?.selection?.preset).toBe("retail");
+    expect(previewLabels(host)).toEqual(modules.filter(module => !module.addon).map(module => previewLabel(module.name)).sort());
     expect(host.querySelector('[aria-labelledby="composer-addons-title"]')).toBeNull();
     expect(host.querySelector('[aria-labelledby="composer-integrations-title"]')).toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Дополнения"]')?.click());
     const addons = host.querySelector('[aria-labelledby="composer-addons-title"]')!;
     const checkbox = (name: string) => addons.querySelector<HTMLInputElement>(`[aria-label="${name}"]`)!;
+    expect(previewLabels(addons)).toEqual(modules.filter(module => module.addon).map(module => previewLabel(module.name)).sort());
     expect(addons.querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(0);
-    await act(async () => checkbox("Расчёт цены").click());
+    const before = readModuleStorage(key);
+    await click(addons, previewLabel("Расчёт цены"));
+    const titleId = dialog()?.getAttribute("aria-labelledby");
+    expect(document.getElementById(titleId ?? "")?.textContent).toContain("Расчёт цены");
+    const initialPrices = prices();
+    expect(initialPrices.length).toBeGreaterThan(0);
+    await click(dialog()!, "+1 м²");
+    expect(prices().some((price, index) => price > (initialPrices[index] ?? Infinity))).toBe(true);
+    expect(checkbox("Расчёт цены").checked).toBe(false);
+    expect(readModuleStorage(key)).toBe(before);
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(dialog()).toBeNull();
+    expect(readModuleStorage(key)).toBe(before);
+
+    await click(addons, previewLabel("Расчёт цены"));
+    await click(dialog()!, "Добавить модуль");
+    expect(dialog()).toBeNull();
+    expect(checkbox("Расчёт цены").checked).toBe(true);
     expect(checkbox("Анкеты").checked).toBe(true);
     expect(checkbox("Анкеты").disabled).toBe(true);
     expect(checkbox("Заявки").checked).toBe(false);
     expect(checkbox("PDF").checked).toBe(false);
+    expect(submit).not.toHaveBeenCalled();
+    expect(createModuleProject).not.toHaveBeenCalled();
+    expect(installModuleProject).not.toHaveBeenCalled();
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Модули"]')?.click());
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Дополнения"]')?.click());
     const restored = host.querySelector('[aria-labelledby="composer-addons-title"]')!;
@@ -152,7 +190,7 @@ it("offers add-ons separately and selects only the required form with the calcul
 
     await act(async () => card.click());
     expect(payment.checked).toBe(true);
-    expect(parseModuleDraft(readModuleStorage(moduleDraftKey(owner, savedId!)))?.selection?.integrations).toEqual(["yookassa"]);
+    expect(parseModuleDraft(readModuleStorage(key))?.selection?.integrations).toEqual(["yookassa"]);
   } finally {
     await act(async () => root.unmount());
     const id = new URLSearchParams(window.location.search).get("draft");

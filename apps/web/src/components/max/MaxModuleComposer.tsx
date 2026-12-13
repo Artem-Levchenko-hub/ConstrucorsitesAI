@@ -4,8 +4,8 @@ import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, CreditCard, ImagePlus, Link2, LockKeyhole, MessageSquare, Plus, X } from "lucide-react";
-import { SheetTile } from "./ModuleSheet";
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, CreditCard, ImagePlus, Link2, MessageSquare, Plus, X } from "lucide-react";
+import { ModuleChoice } from "./ModuleChoice";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errors";
 import {
@@ -28,8 +28,8 @@ import styles from "./max-module-composer.module.css";
 
 const stages = [
   { id: "basics", title: "Основное", heading: "Начнём с основ", lead: "Выберите готовое решение и расскажите о своём приложении.", action: "" },
-  { id: "modules", title: "Модули", heading: "Выберите модули", lead: "Добавьте блоки для нужных действий в приложении.", action: "К модулям" },
-  { id: "addons", title: "Дополнения", heading: "Добавьте нужные функции", lead: "Выберите дополнительные модули и сервисы для вашего приложения.", action: "К дополнениям" },
+  { id: "modules", title: "Модули", heading: "Выберите модули", lead: "Нажмите «Как работает», чтобы попробовать модуль до добавления.", action: "К модулям" },
+  { id: "addons", title: "Дополнения", heading: "Добавьте нужные функции", lead: "Попробуйте дополнения на примерах и выберите подходящие.", action: "К дополнениям" },
   { id: "appearance", title: "Оформление", heading: "Настройте стиль", lead: "Подберите палитру и шрифты. Изменения видны в превью.", action: "К оформлению" },
   { id: "preview", title: "Предпросмотр", heading: "Ваше приложение в действии", lead: "Проверьте клиентский экран перед сборкой.", action: "К предпросмотру" },
 ] as const;
@@ -51,26 +51,24 @@ function toggled<T>(items: T[], id: T, enabled: boolean) {
   return enabled ? [...items, id] : items.filter(item => item !== id);
 }
 
-function ComposerChoice({ icon, name, summary, checked, requiredBy, onChange, action }: {
+function IntegrationChoice({ icon, name, summary, checked, onChange, action }: {
   icon: ReactNode;
   name: string;
   summary: string;
   action: string;
   checked: boolean;
-  requiredBy?: Set<string>;
   onChange: (enabled: boolean) => void;
 }) {
   const descriptionId = useId();
-  const Indicator = requiredBy ? LockKeyhole : checked ? Check : Plus;
+  const Indicator = checked ? Check : Plus;
   return <label className={styles.choice} oai-annotatable={name}>
     <input data-product-action={action} className={styles.choiceControl} type="checkbox" aria-label={name} aria-describedby={descriptionId}
-      checked={checked} disabled={Boolean(requiredBy)} onChange={event => onChange(event.target.checked)} />
+      checked={checked} onChange={event => onChange(event.target.checked)} />
     <span className={styles.choiceMark} aria-hidden="true"><Indicator /></span>
     <span className={styles.choiceArt} aria-hidden="true">{icon}</span>
     <strong>{name}</strong>
     <span id={descriptionId} className={styles.choiceDescription}>
       <small>{summary}</small>
-      {requiredBy && <small className={styles.depends}>Нужен для {Array.from(requiredBy).join(", ")}</small>}
     </span>
   </label>;
 }
@@ -346,18 +344,15 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
                       const start = scrollLeft < 1;
                       const end = scrollLeft + clientWidth >= scrollWidth - 1;
                       setAddonEdges(current => current.start === start && current.end === end ? current : { start, end });
-                    } : undefined}>{moduleGroup.items.map(module => {
-                    const requiredBy = composition.requiredBy.get(module.id);
-                    return <ComposerChoice action={`module_${module.id}`} key={module.id} icon={<SheetTile id={module.id} />} name={module.name}
-                      summary={module.summary} checked={Boolean(requiredBy) || selection.modules.includes(module.id)}
-                      requiredBy={requiredBy} onChange={enabled => updateModule(module.id, enabled)} />;
-                  })}</div>
+                    } : undefined}>{moduleGroup.items.map(item => <ModuleChoice key={item.id} item={item}
+                      action={`module_${item.id}`} checked={composition.selectedModules.includes(item)}
+                      requiredBy={composition.requiredBy.get(item.id)} onChange={enabled => updateModule(item.id, enabled)} />)}</div>
                 </section>
                 {stage === "addons" && connectionGroups.map(({ id, heading, icon: Icon, integration: key }) => (
                   <section key={id} aria-labelledby={id} className={styles.settings}>
                     <header><h2 id={id}>{heading}</h2></header>
                     <div className={`${styles.choiceGrid} ${styles.integrationChoices}`} oai-annotation-container="">
-                      {availableIntegrations.filter(item => item.id === key).map(item => <ComposerChoice action={`integration_${item.id.replace("-", "_")}`} key={item.id}
+                      {availableIntegrations.filter(item => item.id === key).map(item => <IntegrationChoice action={`integration_${item.id.replace("-", "_")}`} key={item.id}
                         icon={<Icon />} name={item.name} summary={item.summary} checked={selection.integrations.includes(item.id)}
                         onChange={enabled => updateIntegration(item.id, enabled)} />)}
                     </div>
@@ -368,7 +363,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
                     <header><h2 id="composer-saved-connections">Ранее выбранные подключения</h2></header>
                     <div className={`${styles.choiceGrid} ${styles.integrationChoices}`} oai-annotation-container="">
                       {savedConnections.map(item => (
-                        <ComposerChoice action={`integration_${item.id.replace("-", "_")}`} key={item.id} icon={<Link2 />} name={item.name} summary={item.summary}
+                        <IntegrationChoice action={`integration_${item.id.replace("-", "_")}`} key={item.id} icon={<Link2 />} name={item.name} summary={item.summary}
                           checked onChange={enabled => updateIntegration(item.id, enabled)} />
                       ))}
                     </div>

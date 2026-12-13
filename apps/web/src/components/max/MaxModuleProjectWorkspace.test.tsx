@@ -9,6 +9,7 @@ import {
 } from "@/lib/api/max-module-projects";
 import { testAppearanceCatalog } from "@/lib/__tests__/fixtures/module-appearance-catalog";
 import { MaxModuleProjectWorkspace } from "./MaxModuleProjectWorkspace";
+import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 
 const navigation = vi.hoisted(() => ({ view: "", section: "" }));
 
@@ -17,7 +18,7 @@ vi.mock("./MaxStudioHeader", () => ({ MaxStudioHeader: () => null }));
 vi.mock("./MaxProjectConnections", () => ({ MaxProjectConnections: () => null }));
 vi.mock("./MaxProjectSetupDialog", () => ({ MaxProjectSetupDialog: () => null }));
 vi.mock("./MaxLaunchPanel", () => ({ MaxLaunchPanel: () => null }));
-vi.mock("./MaxModuleInterfaceEditor", () => ({ MaxModuleInterfaceEditor: () => null }));
+vi.mock("./MaxModuleInterfaceEditor", () => ({ MaxModuleInterfaceEditor: () => <section data-design-chat=""><input aria-label="Черновик диалога" /></section> }));
 vi.mock("./MaxModuleUpdate", () => ({ MaxModuleUpdate: () => null }));
 vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
@@ -27,6 +28,98 @@ vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
   getModuleCatalog: vi.fn(),
   saveModuleTheme: vi.fn(),
 }));
+
+it("keeps the tabs, each working pane, its focus and draft mounted when switching app views", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const project: ModuleProject = {
+    id: "app-tabs", name: "Пекарня", state: "ready", snapshot_id: "tab-fixture",
+    composition: { preset: "cafe", modules: ["catalog"], integrations: [] },
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(moduleProjectQueryKey(project.id), project);
+  client.setQueryData(moduleInterfaceQuery(project).queryKey, { snapshot_id: project.snapshot_id, editable: true, design: { roles: {} } });
+  client.setQueryData(moduleThemeQuery(project.id).queryKey, { theme: {} });
+  vi.mocked(getModuleCatalog).mockResolvedValue({ items: [], next_cursor: null });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = async (section: string) => {
+    navigation.view = "app";
+    navigation.section = section;
+    await act(async () => root.render(<QueryClientProvider client={client}>
+      <MaxModuleProjectWorkspace id={project.id} email="owner@example.test" />
+    </QueryClientProvider>));
+  };
+  try {
+    await render("preview");
+    const stage = host.querySelector('[data-step="app"]');
+    const projectNav = host.querySelector('nav[aria-label="Этапы настройки приложения"]');
+    const previewPane = host.querySelector<HTMLDivElement>('[data-app-pane="preview"]')!;
+    const preview = previewPane.querySelector('[data-preview-layout="project"]');
+    const talk = host.querySelector<HTMLAnchorElement>('[data-app-tab="interface"]')!;
+    expect(preview).toBeTruthy();
+    expect(host.querySelector("[data-design-chat]")).toBeNull();
+    previewPane.scrollTop = 30;
+    talk.focus();
+
+    await render("interface");
+    expect(host.querySelector('[data-step="app"]')).toBe(stage);
+    expect(host.querySelector('nav[aria-label="Этапы настройки приложения"]')).toBe(projectNav);
+    expect(projectNav?.querySelector('[data-app-tab="preview"]')?.getAttribute("href")).toBe("/max/modules/app-tabs?view=app");
+    expect(document.activeElement).toBe(talk);
+    expect(previewPane.hidden).toBe(true);
+    const chatPane = host.querySelector<HTMLDivElement>('[data-app-pane="interface"]')!;
+    const draft = chatPane.querySelector("input")!;
+    expect(chatPane.hidden).toBe(false);
+    draft.value = "Сделай плакат";
+    chatPane.scrollTop = 18;
+
+    await render("preview");
+    expect(chatPane.hidden).toBe(true);
+    expect(previewPane.hidden).toBe(false);
+    expect(previewPane.querySelector('[data-preview-layout="project"]')).toBe(preview);
+    expect(previewPane.scrollTop).toBe(30);
+    await render("interface");
+    expect(chatPane.querySelector("input")).toBe(draft);
+    expect(draft.value).toBe("Сделай плакат");
+    expect(chatPane.scrollTop).toBe(18);
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    host.remove();
+    navigation.view = "";
+    navigation.section = "";
+  }
+});
+
+it("lets a retained design draft switch tabs while still guarding an exit from the project step", async () => {
+  const oldUrl = location.href;
+  history.replaceState(history.state, "", "/max/modules/app-tabs?view=app&section=interface");
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  function Links() {
+    useMaxWorkspaceDraftGuard(true, false, "app");
+    return <div data-module-flow onClick={event => event.preventDefault()}>
+      <a data-app-tab="preview" href="?view=app&section=preview">Три экрана</a>
+      <a data-app-tab="preview" href="?view=app">Приложение</a>
+      <a href="?view=modules">Модули</a>
+    </div>;
+  }
+  try {
+    await act(async () => root.render(<Links />));
+    for (const tab of host.querySelectorAll<HTMLAnchorElement>("[data-app-tab]")) tab.click();
+    expect(confirm).not.toHaveBeenCalled();
+    host.querySelector<HTMLAnchorElement>('a[href="?view=modules"]')?.click();
+    expect(confirm).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    confirm.mockRestore();
+    history.replaceState(history.state, "", oldUrl);
+  }
+});
 
 it("waits through an active install and only offers continuation when it was interrupted", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -51,8 +144,11 @@ it("waits through an active install and only offers continuation when it was int
     expect(install).not.toHaveBeenCalled();
 
     await act(async () => { client.setQueryData(key, { ...project, state: "interrupted" }); });
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(host.querySelector("button")?.textContent).toBe("Продолжить установку");
+    });
     const resume = host.querySelector("button");
-    expect(resume?.textContent).toBe("Продолжить установку");
     await act(async () => { resume?.click(); });
     await act(async () => {
       await vi.waitFor(() => expect(host.querySelector("button")).toBeNull());

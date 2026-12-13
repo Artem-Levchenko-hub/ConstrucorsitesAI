@@ -428,11 +428,17 @@ it("continues the visible phone, keeps the cover, and retries only the same desi
     await wait(() => expect(button("Повторить запрос")?.disabled).toBe(false));
     expect(suggest.mock.calls[2][1].chat).toEqual({ role: "customer", section: "catalog", base: blue });
     await click("Сейчас");
+    const roleMenu = host.querySelector<HTMLButtonElement>('button[aria-label^="Чей экран показать"]')!;
     await act(async () => {
-      const role = host.querySelector("select")!;
-      role.value = "staff";
-      role.dispatchEvent(new Event("change", { bubbles: true }));
+      roleMenu.focus();
+      roleMenu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
     });
+    const choice = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+      .find(item => item.textContent?.trim() === "Сотрудник");
+    expect(choice).toBeTruthy();
+    await act(async () => choice?.click());
+    await wait(() => expect(document.activeElement).toBe(roleMenu));
+    expect(roleMenu.textContent?.trim()).toBe("Сотрудник");
     expect(button("Повторить предыдущий запрос")).toBeDefined();
     await click("Предложить интерфейс");
     const fresh = suggest.mock.calls[3][1];
@@ -441,6 +447,29 @@ it("continues the visible phone, keeps the cover, and retries only the same desi
     expect(fresh.chat?.base).toBeUndefined();
     await wait(() => expect(host.textContent).toContain("Смена"));
     expect(host.querySelectorAll("[data-interface-review]")).toHaveLength(1);
+
+    const expand = host.querySelector<HTMLButtonElement>('button[aria-label="Увеличить превью"]')!;
+    const mobile = button("Превью")!;
+    let desktopWidth = 40;
+    let mobileWidth = 0;
+    Object.defineProperty(expand, "offsetWidth", { get: () => desktopWidth });
+    Object.defineProperty(mobile, "offsetWidth", { get: () => mobileWidth });
+    await act(async () => expand.click());
+    const dialog = host.querySelector('aside[role="dialog"]')!;
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await act(async () => {
+      roleMenu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    });
+    const expandedMenu = dialog.querySelector('[role="menu"]');
+    expect(expandedMenu).toBeTruthy();
+    await act(async () => expandedMenu?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    await wait(() => expect(dialog.querySelector('[role="menu"]')).toBeNull());
+    expect(host.querySelector('aside[role="dialog"]')).toBe(dialog);
+    desktopWidth = 0;
+    mobileWidth = 52;
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    expect(host.querySelector('aside[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(mobile);
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 
-export function useMaxWorkspaceDraftGuard(dirty: boolean, saving = false, scope: "project" | "chat" = "project") {
+export function useMaxWorkspaceDraftGuard(dirty: boolean, saving = false, scope: "project" | "chat" | "app" = "project") {
   useEffect(() => {
     if (!dirty && !saving) return;
     const chat = scope === "chat";
@@ -21,6 +21,8 @@ export function useMaxWorkspaceDraftGuard(dirty: boolean, saving = false, scope:
 
       // Editor query links select a dialog without leaving the chat.
       if (link.origin !== location.origin || (link.pathname === location.pathname && (chat || link.search === location.search))) return;
+      // Both app tabs remain mounted within this project.
+      if (scope === "app" && link.pathname === location.pathname && link.hasAttribute("data-app-tab")) return;
       if (saving) {
         event.preventDefault();
         toast.info(chat ? "Дождитесь подтверждения отправки" : "Дождитесь завершения сохранения");

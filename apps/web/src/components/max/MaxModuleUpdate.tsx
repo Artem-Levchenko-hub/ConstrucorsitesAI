@@ -10,6 +10,7 @@ import {
 } from "@/lib/api/max-module-projects";
 import type { RestoreOperation } from "@/lib/api/restorations";
 import { availableIntegrations, compileComposition, modules } from "@/lib/max-composer";
+import { ModuleChoice } from "./ModuleChoice";
 import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { moduleLink } from "@/lib/max-module-navigation";
 import styles from "./max-module-composer.module.css";
@@ -143,14 +144,11 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
       </div>}
       {groups.map(group => <fieldset hidden={group !== active} className={styles.updateOptions} key={group.label} disabled={busy}>
         <legend className="sr-only">{group.label}</legend>
-        {group.group === "modules" ? group.values.map(item => <label className={styles.inlineCheck} key={item.id}>
-          <input type="checkbox" checked={compiled.selectedModules.some(module => module.id === item.id)}
-            disabled={Boolean(compiled.requiredBy.get(item.id)?.size)}
-            onChange={event => setSelection(value => ({ ...value, modules: event.target.checked
-              ? [...value.modules, item.id] : value.modules.filter(id => id !== item.id) }))} />
-          <span>{item.name}{item.addon && <small>{item.summary}{item.id === "reminders" &&
-            ". Вы выбираете время, например за час до визита. Нужны «Уведомления MAX» и согласие клиента."}</small>}</span>
-        </label>) : group.values.map(item => <label className={styles.inlineCheck} key={item.id}>
+        {group.group === "modules" ? group.values.map(item => <ModuleChoice key={item.id} item={item}
+          checked={compiled.selectedModules.includes(item)} requiredBy={compiled.requiredBy.get(item.id)}
+          onChange={enabled => setSelection(value => ({ ...value, modules: enabled
+            ? [...value.modules, item.id] : value.modules.filter(id => id !== item.id) }))} />
+        ) : group.values.map(item => <label className={styles.inlineCheck} key={item.id}>
           <input type="checkbox" checked={selection.integrations.includes(item.id)}
             onChange={event => setSelection(value => ({ ...value, integrations: event.target.checked
               ? [...value.integrations, item.id] : value.integrations.filter(id => id !== item.id) }))} />

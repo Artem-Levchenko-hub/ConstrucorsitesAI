@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Expand, MessageCircle, Smartphone, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, Expand, MessageCircle, ShieldCheck, Smartphone, UserRound, UsersRound, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { describeApiError } from "@/lib/api/errors";
 import {
   moduleInterfaceQuery, moduleThemeQuery, prepareModuleInterface, suggestModuleInterface,
@@ -25,6 +26,7 @@ import { useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
 import styles from "./max-module-composer.module.css";
 
 const roleLabel = { customer: "Клиент", staff: "Сотрудник", admin: "Администратор" };
+const roleIcon = { customer: UserRound, staff: UsersRound, admin: ShieldCheck };
 const defaultIdeasBrief = "Предложи две разные идеи оформления для этого бизнеса. Учти назначение приложения, сохрани его разделы и действия.";
 const firstScreens = [{ id: "menu", label: "Сразу меню" }, { id: "cover", label: "Сначала обложка" }] as const;
 type ReviewSelection = { index: number; firstScreen: (typeof firstScreens)[number]["id"] };
@@ -50,31 +52,46 @@ function readReviewSelection(key: string, requestId: string, count: number, sour
 type IdeaPreview = { title: string; key: string };
 type PreparedCandidate = { design: ModuleInterfaceDesign; idea?: IdeaPreview };
 
-function DesignPhone({ project, design, role, title, onSection }: {
+function DesignPhone({ project, design, role, title, onSection, onWidth }: {
   project: ModuleProject; design: ModuleInterfaceDesign; role: InterfaceRole; title: string;
-  onSection: (section?: InterfaceSection) => void;
+  onSection: (section?: InterfaceSection) => void; onWidth: (width: number) => void;
 }) {
   const savedTheme = useQuery(moduleThemeQuery(project.id));
   const products = useModulePreviewCatalog(project);
   const theme = savedTheme.data?.theme;
   const hasCatalogTheme = Boolean(theme?.palette_id || theme?.typography_id);
   const catalog = useModuleAppearanceCatalog(hasCatalogTheme);
-  if (savedTheme.isPending || (hasCatalogTheme && catalog.isPending)) {
+  const waiting = savedTheme.isPending || (hasCatalogTheme && catalog.isPending);
+  const viewport = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const frame = viewport.current?.querySelector<HTMLElement>(`.${styles.previewPhone}`);
+    if (!frame) return;
+    const sync = () => { if (frame.offsetWidth > 0) onWidth(frame.offsetWidth); };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [waiting, role, onWidth]);
+  if (waiting) {
     return <p role="status">Загружаем цвета и шрифты проекта…</p>;
   }
   return <>
     {(savedTheme.isError || (hasCatalogTheme && catalog.isError)) &&
       <p role="status">Не удалось загрузить оформление. В превью цвета шаблона.</p>}
-    <MaxModulePreview preset={project.composition.preset} composition={compileComposition(project.composition)}
-      layout="draft" projectName={project.name} phoneDevice="iphone-15-pro" design={design} projectData
-      catalog={products} theme={theme} appearanceCatalog={catalog.data} review={{ title, role, onSection }} />
+    <div className={ui.phonePreview} ref={viewport}>
+      <MaxModulePreview preset={project.composition.preset} composition={compileComposition(project.composition)}
+        layout="draft" projectName={project.name} phoneDevice="iphone-15-pro" design={design} projectData
+        catalog={products} theme={theme} appearanceCatalog={catalog.data} review={{ title, role, onSection }} />
+    </div>
   </>;
 }
 
 type Turn = { id: string; brief: string; answer: string };
 
-function InterfaceForm({ project, current, refreshDesign, refreshingDesign }: {
+function InterfaceForm({ project, current, refreshDesign, refreshingDesign, active, preserveAppTabs }: {
   project: ModuleProject; current: ModuleInterfaceState; refreshDesign: () => Promise<unknown>; refreshingDesign: boolean;
+  active: boolean; preserveAppTabs: boolean;
 }) {
   const [brief, setBrief] = useState(() => readModuleInterfaceBrief(project.id));
   const [role, setRole] = useState<InterfaceRole>("customer");
@@ -83,9 +100,23 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign }: {
   const [original, setOriginal] = useState(false);
   const [section, setSection] = useState<InterfaceSection>();
   const thread = useRef<HTMLDivElement>(null);
-  const phone = useRef<HTMLElement>(null);
-  const mobileTrigger = useRef<HTMLButtonElement>(null);
+  const [phone, setPhone] = useState<HTMLElement | null>(null);
+  const previewTrigger = useRef<HTMLButtonElement>(null);
+  const chatPreviewButton = useRef<HTMLButtonElement>(null);
+  const expandButton = useRef<HTMLButtonElement>(null);
+  const roleTrigger = useRef<HTMLButtonElement>(null);
+  const roleMenuOutside = useRef(false);
   const [expanded, setExpanded] = useState(false);
+  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  if (!active && expanded) setExpanded(false);
+  if (!active && roleMenuOpen) setRoleMenuOpen(false);
+  const updatePhoneWidth = useCallback((width: number) => {
+    phone?.style.setProperty("--phone-frame-width", `${width}px`);
+  }, [phone]);
+  function openPreview(trigger: HTMLButtonElement) {
+    previewTrigger.current = trigger;
+    setExpanded(true);
+  }
   function changeBrief(value: string) {
     setBrief(value);
     saveModuleInterfaceBrief(project.id, value);
@@ -166,7 +197,7 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign }: {
   const menuFirst = proposal && keepCafeMenuLanding(project.composition.preset, current.design, proposal);
   const selected = firstScreen === "cover" ? proposal : menuFirst;
   const restored = !!selected && JSON.stringify(selected.roles) === JSON.stringify(current.design.roles);
-  useMaxWorkspaceDraftGuard(Boolean(selected) && !restored && !update.blocked, locked);
+  useMaxWorkspaceDraftGuard(Boolean(selected) && !restored && !update.blocked, locked, preserveAppTabs ? "app" : "project");
   const operation = update.operation;
   const checkedLocally = operation && preparation.isSuccess && operation.id === preparation.data.id ? preparation.variables : undefined;
   const sourceSnapshot = operation?.source_snapshot_id;
@@ -189,36 +220,37 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign }: {
     if (log && !expanded) log.scrollTop = log.scrollHeight;
   }, [review, pendingRequest, suggestion.activity, suggestion.error, operationState, expanded, waitingForDesign, preparation.error]);
   useEffect(() => {
-    const panel = phone.current;
+    const panel = phone;
     if (!expanded || !panel) return;
     // Leave the interactive phone mounted so its navigation and form state survive zoom.
     const muted: HTMLElement[] = [];
     for (let node = panel; node.parentElement; node = node.parentElement) {
       for (const other of node.parentElement.children) {
-        if (other !== node && other instanceof HTMLElement && !other.inert) {
+        if (other !== node && other instanceof HTMLElement && !other.hasAttribute("inert")) {
           muted.push(other);
-          other.inert = true;
+          other.setAttribute("inert", "");
         }
       }
     }
-    const focusControl = () => panel.querySelector<HTMLElement>("button[aria-label]")?.focus({ preventScroll: true });
     panel.focus({ preventScroll: true });
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setExpanded(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) setExpanded(false); };
     window.addEventListener("keydown", escape);
-    const trigger = mobileTrigger.current;
+    const focusTargets = [previewTrigger.current, chatPreviewButton.current, expandButton.current];
     return () => {
       window.removeEventListener("keydown", escape);
-      for (const other of muted) other.inert = false;
-      if (trigger?.offsetWidth) trigger.focus({ preventScroll: true });
-      else focusControl();
+      for (const other of muted) other.removeAttribute("inert");
+      if (panel.closest("[hidden]")) return;
+      const visible = focusTargets.find(button => button?.isConnected && button.offsetWidth > 0);
+      visible?.focus({ preventScroll: true });
     };
-  }, [expanded]);
+  }, [expanded, phone]);
 
+  const RoleIcon = roleIcon[role];
   return <div className={ui.studio} data-expanded={expanded}>
     <div className={ui.chat}>
       <div className={ui.chatHead}>
         <strong><MessageCircle aria-hidden="true" />Чат с дизайнером</strong>
-        <button type="button" ref={mobileTrigger} className={ui.mobile} onClick={() => setExpanded(true)}>
+        <button type="button" ref={chatPreviewButton} className={ui.mobile} onClick={event => openPreview(event.currentTarget)}>
           <Smartphone aria-hidden="true" />Превью
         </button>
       </div>
@@ -308,43 +340,71 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign }: {
         ideasBrief={ideasBrief} chat={{ role, section, base: showOriginal ? undefined : draft }} open={!!proposal} />
         : <DesignAllowanceStatus editor={suggestion} supportsIdeas={supportsIdeas} />}
     </div>
-    <aside ref={phone} className={ui.phone} aria-label="Превью приложения"
+    <aside ref={setPhone} className={ui.phone} aria-label="Превью приложения"
       role={expanded ? "dialog" : undefined} aria-modal={expanded || undefined} tabIndex={-1}>
       <div className={ui.phoneBar}>
         <button type="button" className={ui.mobile} onClick={() => setExpanded(false)}>
           <ArrowLeft aria-hidden="true" />Чат
         </button>
-        <select aria-label="Чей экран показать" value={role} onChange={event => setRole(event.target.value as InterfaceRole)}>
-          {composerRoles.map(id => <option key={id} value={id}>{roleLabel[id]}</option>)}
-        </select>
-        {draft && !restored && !update.blocked && <div className={ui.toggle} role="group" aria-label="Сравнить оформление">
-          <button type="button" aria-pressed={showOriginal} onClick={() => setOriginal(true)}>Сейчас</button>
-          <button type="button" aria-pressed={!showOriginal} onClick={() => setOriginal(false)}>Предложение</button>
-        </div>}
-        <button type="button" aria-label={expanded ? "Свернуть превью" : "Увеличить превью"}
-          className={ui.expand} onClick={() => setExpanded(!expanded)}>
+        <DropdownMenu modal={false} open={roleMenuOpen} onOpenChange={open => {
+          if (open) roleMenuOutside.current = false;
+          setRoleMenuOpen(open);
+        }}>
+          <DropdownMenuTrigger asChild>
+            <button ref={roleTrigger} type="button" className={ui.roleTrigger} aria-label={`Чей экран показать · ${roleLabel[role]}`}>
+              <RoleIcon aria-hidden="true" /> <span>{roleLabel[role]}</span>
+              <ChevronDown className={ui.chevron} aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className={ui.roleMenu} data-max-studio align="start" portalContainer={expanded ? phone ?? undefined : undefined}
+            onEscapeKeyDown={event => event.stopPropagation()}
+            onInteractOutside={() => { roleMenuOutside.current = true; }}
+            onCloseAutoFocus={event => {
+              event.preventDefault();
+              if (active && !roleMenuOutside.current) roleTrigger.current?.focus({ preventScroll: true });
+            }}>
+            <DropdownMenuRadioGroup aria-label="Чей экран показать" value={role} onValueChange={value => setRole(value as InterfaceRole)}>
+              {composerRoles.map(id => {
+                const Icon = roleIcon[id];
+                return <DropdownMenuRadioItem className={ui.roleItem} key={id} value={id}>
+                  <Icon aria-hidden="true" /> {roleLabel[id]}
+                </DropdownMenuRadioItem>;
+              })}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <button type="button" ref={expandButton} aria-label={expanded ? "Свернуть превью" : "Увеличить превью"}
+          aria-expanded={expanded} className={ui.expand} onClick={event => {
+            if (expanded) setExpanded(false);
+            else openPreview(event.currentTarget);
+          }}>
           {expanded ? <X aria-hidden="true" /> : <Expand aria-hidden="true" />}
         </button>
       </div>
+      {draft && !restored && !update.blocked && <div className={ui.toggle} role="group" aria-label="Сравнить оформление">
+        <button type="button" aria-pressed={showOriginal} onClick={() => setOriginal(true)}>Сейчас</button>
+        <button type="button" aria-pressed={!showOriginal} onClick={() => setOriginal(false)}>Предложение</button>
+      </div>}
       <DesignPhone project={project} design={showOriginal || !draft ? current.design : draft}
-        role={role} title={previewTitle} onSection={setSection} />
+        role={role} title={previewTitle} onSection={setSection} onWidth={updatePhoneWidth} />
       <p className={ui.caption}>{!showOriginal && activeIdea ? activeIdea.title : "Превью"} · Действия тестовые</p>
     </aside>
   </div>;
 }
 
-export function MaxModuleInterfaceEditor({ project }: { project: ModuleProject }) {
+export function MaxModuleInterfaceEditor({ project, active = true, preserveAppTabs = false }: {
+  project: ModuleProject; active?: boolean; preserveAppTabs?: boolean;
+}) {
   const current = useQuery(moduleInterfaceQuery(project));
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (window.location.hash === "#module-interface-title") {
+    if (active && window.location.hash === "#module-interface-title") {
       heading.current?.focus({ preventScroll: true });
-      heading.current?.scrollIntoView({ block: "start" });
     }
-  }, []);
+  }, [active]);
   return <section className={ui.editor} data-design-chat="" aria-labelledby="module-interface-title">
     <h2 id="module-interface-title" ref={heading} tabIndex={-1} className="sr-only">ИИ-фронтенд</h2>
-    {current.data ? <InterfaceForm key={current.data.snapshot_id} project={project} current={current.data}
+    {current.data ? <InterfaceForm key={current.data.snapshot_id} project={project} current={current.data} active={active} preserveAppTabs={preserveAppTabs}
       refreshDesign={current.refetch} refreshingDesign={current.isFetching} />
       : current.error ? <p role="alert">{describeApiError(current.error)}</p>
         : <p role="status">Загружаем настройки экранов…</p>}

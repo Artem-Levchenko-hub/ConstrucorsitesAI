@@ -255,21 +255,18 @@
 .choice:has(.choiceControl:focus-visible) { outline: 2px solid var(--composer-accent); outline-offset: 2px; }
 .choice:has(.choiceControl:disabled) { cursor: default; }
 .choiceControl { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
-.choiceArt, .choiceArt > span {
+.choiceArt {
   display: grid;
   place-items: center;
-  width: 37px;
-  height: 37px;
-  min-height: 0;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 2px;
   border-radius: 10px;
   background: var(--choice-tint, var(--composer-selected));
   color: var(--choice-ink, var(--composer-accent));
 }
-.choiceArt { margin-bottom: 2px; }
-/* Compact choices override the shared SheetTile artwork regardless of CSS import order. */
-.choice .choiceArt svg { width: 21px; height: 21px; stroke-width: 1.65; }
-.choiceArt svg[viewBox="0 0 128 106"] { width: 37px; height: 31px; stroke-width: 3.7; }
-.choice > strong { font-size: .89rem; line-height: 1.22; font-weight: 690; }
+.choiceArt svg { width: 18px; height: 18px; stroke-width: 1.65; }
+.choice > strong, .moduleLabel > strong { font-size: .89rem; line-height: 1.22; font-weight: 690; }
 .choiceDescription { display: grid; gap: 4px; color: var(--composer-muted); }
 .choiceDescription small { font-size: .77rem; line-height: 1.34; }
 .choiceDescription .depends { color: #224e8c; }
@@ -289,13 +286,64 @@
 .choiceMark svg { width: 14px; height: 14px; stroke-width: 2; }
 .choiceControl:checked + .choiceMark { border-color: #0758ce; background: #0758ce; color: white; }
 .choiceControl:disabled + .choiceMark { border-color: #c3d6f5; background: #dceaff; color: #244e8a; }
-.integrationChoices .choiceArt { width: 32px; height: 32px; }
-.integrationChoices .choiceArt svg { width: 18px; height: 18px; }
+.moduleChoice {
+  grid-template-rows: 1fr auto;
+  padding: 60px 7px 3px;
+  gap: 1px;
+  cursor: default;
+}
+.moduleChoice .moduleLabel { display: grid; align-content: start; gap: 4px; min-width: 0; cursor: pointer; }
+.moduleChoice .moduleLabel:has(:disabled) { cursor: default; }
+.moduleChoice .choiceControl { z-index: 2; inset: 9px 3px auto auto; width: 44px; height: 44px; }
+.moduleLabel > strong, .moduleLabel > .choiceDescription { padding-inline: 3px; }
+.moduleChoice .choiceMark { z-index: 1; inset: 18px 12px auto auto; }
+.moduleChoice .choiceDescription { gap: 2px; }
+.moduleChoice .choiceDescription small { line-height: 1.25; }
+.exampleTrigger {
+  position: static;
+  justify-self: start;
+  display: flex;
+  padding: 3px;
+  min-height: 30px;
+  border-radius: 6px;
+  color: var(--color-accent, #065fd9);
+  background: transparent;
+  font-size: .79rem;
+  font-weight: 580;
+  cursor: pointer;
+}
+.examplePoster { position: absolute; inset: 7px 7px auto; border-radius: 8px; text-align: left; }
+.exampleLink { display: inline-flex; align-items: center; gap: 5px; }
+.exampleTrigger:is(:hover, :focus-visible) .examplePoster { box-shadow: 0 0 0 1px currentColor; }
+.exampleTrigger:hover .exampleLink { text-decoration: underline; text-underline-offset: 3px; }
+.exampleLink svg, .exampleFooter svg { width: 16px; height: 16px; }
+.exampleDialog[data-max-studio] {
+  gap: 14px;
+  max-block-size: calc(100dvh - 32px);
+  padding: clamp(16px, 4vw, 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.exampleKicker { color: var(--color-accent, #065fd9); font-weight: 620; font-size: .8rem; }
+.exampleSetup { display: grid; gap: 4px; color: var(--color-fg-secondary, #55555f); font-size: .83rem; line-height: 1.4; }
+.exampleFooter { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.exampleFooter > span { display: inline-flex; gap: 5px; align-items: center; font-size: .88rem; color: #246344; }
+@media (pointer: coarse) { .exampleTrigger { min-height: 40px; } }
+@media (max-width: 410px) { .exampleFooter > button { flex: 1 1 auto; padding-inline: 8px; } }
 .integrationChoices .choice:nth-child(2) { --choice-tint: #ede6fa; --choice-ink: #684094; }
 .integrationChoices .choice:nth-child(3) { --choice-tint: #e2f1e9; --choice-ink: #286451; }
 .integrationChoices .choice:nth-child(4) { --choice-tint: #eee8e2; --choice-ink: #765a48; }
 .demoSetting input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--composer-accent); cursor: pointer; }
 @media (min-width: 1080px) { .choiceGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 580px) {
+  .stageBody[data-stage="addons"] .builderFields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stageBody[data-stage="addons"] .settings:first-child,
+  .stageBody[data-stage="addons"] .settings:nth-child(n+4) { grid-column: 1 / -1; }
+  .integrationChoices { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+  .integrationChoices .choice { grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; padding-right: 42px; }
+  .integrationChoices .choiceArt { grid-row: span 2; margin: 0; }
+}
 @media (pointer: coarse) { .railControls button { width: 44px; height: 44px; } }
 @media (prefers-reduced-motion: no-preference) { .choiceRail { scroll-behavior: smooth; } }
 p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radius: 6px; }
@@ -868,8 +916,8 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .categoryBar { display: flex; flex-wrap: wrap; gap: 6px; }
 .updateOptions:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 8px; }
 .updateOptions label.inlineCheck { min-height: 46px; padding: 10px 12px; border: 1px solid var(--composer-line); border-radius: 9px; cursor: pointer; }
-.updateOptions label:has(:checked) { background: var(--composer-selected); border-color: var(--composer-accent); }
-.updateOptions label small { display: block; color: var(--composer-muted); font-weight: 400; }
+.updateOptions label.inlineCheck:has(:checked) { background: var(--composer-selected); border-color: var(--composer-accent); }
+.updateOptions .inlineCheck small { display: block; color: var(--composer-muted); font-weight: 400; }
 .updateBlockers { margin: 0; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
 .projectActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .formGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; }
@@ -1181,6 +1229,11 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
 .flowStage { display: flex; flex-direction: column; gap: 8px; }
 .flowStage > .sections { flex: none; align-self: center; max-width: 100%; }
 .flowBody { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .flowStage[data-step="app"] > .sections a { transition: color 140ms ease-out, background-color 140ms ease-out; }
+  .flowStage[data-step="app"] > .flowBody > :first-child { animation: sectionIn 150ms ease-out; }
+}
+@keyframes sectionIn { from { opacity: .28; } to { opacity: 1; } }
 .flowBody > .workPanel, .flowBody > :global(.max-project-connections) { max-width: 1000px; margin: 0 auto 12px; }
 .flowFooter { flex: none; justify-content: space-between; border-top: 1px solid var(--composer-line); padding: 9px 68px max(10px, env(safe-area-inset-bottom)) 0; }
 .flowFooter a { min-height: 44px; }
@@ -1232,7 +1285,8 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
 .preview[data-interface-review] .rolePreview {
   height: 100%; inline-size: 100%; min-height: 0; grid-template-rows: minmax(0,1fr);
 }
-.flow:has(.flowBody > [data-design-chat]) > .flowFooter { display: none; }
+.flow:has(.flowStage[data-app-view="interface"]) > .flowFooter { display: none; }
+.flowBody[data-app-pane][hidden] { display: none; }
 .flowBody:has(> [data-design-chat]) { padding-bottom: 12px; scrollbar-width: none; }
 @media (max-height: 750px) {
   .workspace.flow:has(> .flowStage[data-step="app"]), .flowStage[data-step="app"] { gap: 2px; }
