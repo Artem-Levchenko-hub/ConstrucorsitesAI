@@ -195,6 +195,8 @@ def create_app(*, cell_only: bool = False) -> FastAPI:
         app.include_router(module_catalog.router)
     app.include_router(cell_publication.router)
     app.include_router(publication_artifacts.router)
+    # A generation in an existing cell checks the owner's migration journal.
+    app.include_router(publication_migration.status_router)
     if not cell_only:
         app.include_router(publication_migration.router)
         app.include_router(code_restorations.router)

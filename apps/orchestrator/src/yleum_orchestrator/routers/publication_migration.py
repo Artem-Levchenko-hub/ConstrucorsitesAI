@@ -16,7 +16,9 @@ from yleum_orchestrator.schemas.publication_migration import (
 )
 from yleum_orchestrator.services.publication_migration import get_publication_migration_service
 
-router = APIRouter(prefix="/internal/projects", tags=["publication-migrations"])
+_PREFIX = "/internal/projects"
+status_router = APIRouter(prefix=_PREFIX, tags=["publication-migrations"])
+router = APIRouter(prefix=_PREFIX, tags=["publication-migrations"])
 
 
 def _conflict() -> OrchestratorError:
@@ -42,7 +44,9 @@ async def prepare_migration(
         raise _conflict() from None
 
 
-@router.get("/{project_id}/publication-migrations", response_model=PublicationMigrationLatest)
+@status_router.get(
+    "/{project_id}/publication-migrations", response_model=PublicationMigrationLatest,
+)
 async def get_migration(
     project_id: UUID,
     owner_id: UUID,

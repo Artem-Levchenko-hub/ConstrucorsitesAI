@@ -40,6 +40,47 @@ async def test_cell_only_controller_disables_host_jobs(monkeypatch, tmp_path, de
 
 
 @pytest.mark.parametrize("dedicated", [True, False])
+async def test_generation_can_check_migrations_without_granting_writes(monkeypatch, dedicated):
+    from yleum_orchestrator import main
+    from yleum_orchestrator.core.config import get_settings
+    from yleum_orchestrator.routers import publication_migration
+
+    monkeypatch.setenv("INTERNAL_TOKEN", "test-only-value")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/unused")
+    get_settings.cache_clear()
+    try:
+        app = main.create_app(cell_only=dedicated)
+        service = Mock()
+        service.get.return_value = None
+        monkeypatch.setattr(
+            publication_migration, "get_publication_migration_service", lambda: service,
+        )
+        project_id, owner_id = uuid4(), uuid4()
+        path = f"/internal/projects/{project_id}/publication-migrations"
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://controller.test"
+        ) as client:
+            params = {"owner_id": str(owner_id)}
+            assert (await client.get(path, params=params)).status_code == 401
+            service.get.assert_not_called()
+            client.headers["X-Internal-Token"] = "test-only-value"
+            result = await client.get(path, params=params)
+            assert result.status_code == 200 and result.json() == {"migration": None}
+            service.get.assert_called_once_with(project_id, owner_id)
+            if dedicated:
+                assert (await client.post(path)).status_code == 405
+                assert (await client.post(f"{path}/{uuid4()}/confirm")).status_code == 404
+            else:
+                paths = app.openapi()["paths"]
+                base = "/internal/projects/{project_id}/publication-migrations"
+                assert "post" in paths[base] and "post" in paths[base + "/{operation_id}/confirm"]
+            service.prepare.assert_not_called()
+            service.confirm.assert_not_called()
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("dedicated", [True, False])
 async def test_publication_reads_require_auth_on_both_controllers(monkeypatch, dedicated):
     from yleum_orchestrator import main
     from yleum_orchestrator.core.config import get_settings
