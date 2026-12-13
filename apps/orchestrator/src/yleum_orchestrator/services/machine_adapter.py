@@ -114,7 +114,7 @@ from yleum_orchestrator.services.react_effect_contract import (
     node_manifest_commands,
 )
 from yleum_orchestrator.services.restoration_database import close_controller_socket
-from yleum_orchestrator.services.studio_origins import studio_origins
+from yleum_orchestrator.services.studio_origins import platform_api_url, studio_origins
 
 MACHINE_APPLY_TIMEOUT_SECONDS = 900
 MACHINE_APPLY_CLEANUP_RESERVE_SECONDS = 30
@@ -1583,6 +1583,9 @@ class MachineAdapter:
         secret = (self._public_auth_secret(state, backend, runtime_env or {})
                   if public_mode else self.secret(state.workspace_id))
         core = backend._lookup(client.containers, core_name, "managed-max-core")
+        # Signed MAX login receipts belong to this controller's platform.
+        # A change of destination upgrades the trusted core, not the bot/session key.
+        platform_env = {"OMNIA_PLATFORM_API_URL": platform_api_url()} if public_mode else {}
         public_options = ""
         if compiled_core:
             # The trusted core never needs a dev compiler, including owner preview.
@@ -1596,6 +1599,7 @@ class MachineAdapter:
                     env.get("NODE_OPTIONS") != public_options
                         or config.get("Cmd") != list(_PUBLIC_CORE_COMMAND)
                         or core.attrs.get("Image") != image_tag
+                        or any(env.get(k) != v for k, v in platform_env.items())
                         or env.get("DATABASE_URL") != runtime_dsn
                         or any(key in env for key in _CORE_RESERVED_ENV - {"DATABASE_URL"})
                         or (config.get("Labels") or {}).get(_CORE_ROLE_PROTOCOL) != "1"
@@ -1636,6 +1640,7 @@ class MachineAdapter:
                     "OMNIA_PROJECT_ID": str(state.project_id),
                     "REDIS_URL": f"redis://{names.redis_container}:6379/0",
                     **(runtime_env or {}),
+                    **platform_env,
                     "DATABASE_URL": runtime_dsn,
                     **({"NODE_OPTIONS": public_options, "NODE_ENV": "production",
                         "HOSTNAME": "0.0.0.0", "PORT": "3000"} if compiled_core else {}),

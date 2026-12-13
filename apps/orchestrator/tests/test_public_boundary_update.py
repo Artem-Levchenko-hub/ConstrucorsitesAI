@@ -34,6 +34,7 @@ def test_public_gateway_reuses_current_code_and_replaces_outdated_code(
                                        postgres_container="qa-pg"),
     )
     network = {"isolated-public-test": {"IPAddress": "127.0.0.1"}}
+    monkeypatch.setenv("OMNIA_PLATFORM_API_URL", "https://studio.example.test")
     password = adapter.core_runtime_credentials.load_or_create(state.workspace_id).runtime_password
     core = SimpleNamespace(
         status="running", reload=lambda: None,
@@ -42,6 +43,7 @@ def test_public_gateway_reuses_current_code_and_replaces_outdated_code(
                           "Env": ["DATABASE_URL=postgresql://omnia_core_runtime:"
                                   + password + "@qa-pg:5432/postgres",
                                   "NODE_OPTIONS=--max-old-space-size=384",
+                                  "OMNIA_PLATFORM_API_URL=https://studio.example.test",
                                   "OMNIA_OWNER_PREVIEW=1", "AUTH_SECRET=same-test-secret",
                                   "OMNIA_PROJECT_ID=" + str(state.project_id)],
                           "Cmd": list(_PUBLIC_CORE_COMMAND)}},

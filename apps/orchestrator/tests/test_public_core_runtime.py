@@ -19,6 +19,8 @@ def test_core_upgrade_is_staged_and_preserves_project_data(
     from yleum_orchestrator.services import machine_business_config as config
     from yleum_orchestrator.services import nginx_writer
 
+    platform = "https://studio.example.test"
+    monkeypatch.setenv("OMNIA_PLATFORM_API_URL", platform)
     monkeypatch.setattr(nginx_writer, "dev_url", lambda slug: f"https://{slug}-dev.dev.example")
 
     image = "sha256:" + "a" * 64
@@ -180,6 +182,15 @@ def test_core_upgrade_is_staged_and_preserves_project_data(
         monkeypatch.setattr(adapter, "_wait_http", lambda *_a, **_kw: None)
         start()
         assert events.count("bootstrap") == 1
+        if public_mode:
+            # A pre-upgrade core lacks the signed login receipt destination.
+            # Replace it in place without invalidating the current session.
+            old, gateway = items["qa-max-core"], items["qa-gateway"]
+            binding = "OMNIA_PLATFORM_API_URL=" + platform
+            assert binding in old.attrs["Config"]["Env"]
+            old.attrs["Config"]["Env"].remove(binding)
+            start()
+            assert items["qa-max-core"] is not old and events.count("bootstrap") == 2
     assert items["qa-product"] is product and items["qa-pg"] is pg
     for created in creates:
         if created["name"] != "qa-max-core-candidate":
@@ -188,6 +199,7 @@ def test_core_upgrade_is_staged_and_preserves_project_data(
         assert env["DATABASE_URL"].startswith("postgresql://omnia_core_runtime:")
         assert not {"CORE_RUNTIME_PASSWORD", "POSTGRES_PASSWORD", "PGPASSWORD"} & env.keys()
         assert env["AUTH_SECRET"] == secret
+        assert env.get("OMNIA_PLATFORM_API_URL") == (platform if public_mode else None)
         assert created["command"] == ["node", "server.js"]
 
 
