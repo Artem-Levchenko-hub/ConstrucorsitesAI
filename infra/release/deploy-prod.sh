@@ -502,6 +502,7 @@ print("TARGET_SOURCE_B64 =", repr(base64.b64encode(source).decode()))
 print("TARGET_SOURCE_SHA256 =", repr(hashlib.sha256(source).hexdigest()))') || return
   {
     printf '%s\n' "$source_payload"
+    if [ -n "${FINALIZE_NONCE:-}" ]; then printf '%s\n' 'FINALIZING = True'; fi
     cat <<'READER_TARGET_PAIR'
 import argparse
 import base64
@@ -518,6 +519,44 @@ import types
 from contextlib import redirect_stdout
 from pathlib import PurePosixPath
 from uuid import UUID
+
+
+# A second operator retired the entire independent demo after capture.
+# Only this immutable, already replaced release can prove that transition.
+DEMO_RELEASE = "eb7904b9e3dc93b545f915ef16ce3ae622906729"
+DEMO_CAPTURE = "eddcfe4eaca4d9cdf74957c5527e59c5f78163f39798a499021395af41e0ba53"
+
+
+def verify_demo_departure(module, release, nonce):
+    need = module.need
+    need(release == DEMO_RELEASE)
+    owner = {"version": 1, "release_sha": release, "owner_nonce": nonce}
+    config = module.read_root_json(module.STATE / "config.json")
+    need(config["host"] == "core" and config["release_sha"] == release)
+    # Validate both original inhibits, the capture owner and the complete
+    # pre-deployment inventory. Never edit or reconstruct the capture.
+    need(module.capture_context(owner)["capture_sha256"] == DEMO_CAPTURE)
+    saved = module.read_root_json(module.STATE / module.capture_name(owner))
+    need(module.digest(saved) == DEMO_CAPTURE and saved["owner"] == owner)
+    before = saved["inventory"]
+    retired = before["retired"]
+    names = {"yleum-demo-api", "yleum-demo-worker", "yleum-demo-generation-worker"}
+    need(len(retired) == 3 and {row["name"] for row in retired} == names)
+    need(all(module.retired_dormant(row) for row in retired))
+    after = module.supervisor_inventory("core")
+    need(before["host"] == after["host"] == "core" and after["retired"] == [])
+    need(before["boot_id"] == after["boot_id"])
+    processes = module.process_inventory()
+    need(all(row["host_pid"] not in processes or
+             processes[row["host_pid"]]["start_ticks"] != row["start_ticks"]
+             for row in before["processes"]))
+    old_ids = {row["id"] for row in before["containers"] + retired}
+    need(len(old_ids) == 6 and not old_ids.intersection(row["id"] for row in after["containers"]))
+    need(all(cid not in process["cgroup"] for process in processes.values() for cid in old_ids))
+    census = module._docker_container_census()
+    need(not old_ids.intersection(census) and not names.intersection(row["name"] for row in census.values()))
+    current = module.verify_current(config, release)
+    return {"verified": True, "digest": current["digest"], "epoch": current["epoch"]}
 
 
 def verify_pair():
@@ -570,14 +609,21 @@ def verify_pair():
                     peer.stdin.close()
                     peer.stdin = None
                     phase = "core"
-                    output = io.StringIO()
-                    with redirect_stdout(output):
-                        # main() would reacquire the same exclusive flock and deadlock.
-                        module.run_action(argparse.Namespace(
-                            action="verify-target", host="core", release=release,
-                            owner_nonce=nonce, ssh_user="",
-                        ))
-                    left = json.loads(output.getvalue())
+                    if (globals().get("FINALIZING") and release == DEMO_RELEASE
+                            and module.capture_context({"version": 1, "release_sha": release,
+                                                        "owner_nonce": nonce})["capture_sha256"] == DEMO_CAPTURE):
+                        phase = "core_demo_retirement"
+                        left = verify_demo_departure(module, release, nonce)
+                        print("original core capture, demo removal and production retirement verified")
+                    else:
+                        output = io.StringIO()
+                        with redirect_stdout(output):
+                            # main() would reacquire the same exclusive flock and deadlock.
+                            module.run_action(argparse.Namespace(
+                                action="verify-target", host="core", release=release,
+                                owner_nonce=nonce, ssh_user="",
+                            ))
+                        left = json.loads(output.getvalue())
                     phase = "commerce"
                     raw, _stderr = peer.communicate(timeout=20)
                     if peer.returncode != 0:

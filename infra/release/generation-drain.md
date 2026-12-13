@@ -233,8 +233,9 @@ build, restart, merge remote source, edit environment, publish images, set GitHu
 variables, create a SQL drain, capture readers, install an inhibit, or derive a
 nonce. The canonical deployment mutex spans every live preflight and the shared
 final checks and ending sequence. All API, reader and ingress helpers remain
-loaded from the owning target. Only the standalone publication/physical helper
-is loaded from the explicitly reviewed control revision. The live controller
+loaded from the owning target. The reviewed control revision supplies the
+standalone publication/physical helper and the narrow Core retirement proof
+described below inside the deployment driver. The live controller
 continues supplying its exact installed application sources and dependencies;
 no product source is overlaid and no old command result or attestation is edited.
 
@@ -245,6 +246,24 @@ must already be the full target. The read-only capture classifier checks SQL
 quiescence, and both matching target inventories must prove all five readers
 and old-supervisor retirement. Missing authority fails closed; this mode never
 reconstructs it from checkpoint JSON or from the current processes.
+
+The original Core capture for release `eb7904b9` included three stopped
+`yleum-demo` containers with restart disabled. All three were removed during
+the move to a separate host after capture. In the documented
+`--finalize-owned-release` command above, only that full release and the exact
+SHA-256 of its complete original root capture admit a removal proof on Core.
+The driver rechecks the owner, both inhibits, the same host boot, the original
+three dormant demo identities, zero remaining dormant readers, the complete
+target supervisor inventory, and fresh matching host observations. All six
+old container IDs must be absent from Docker and process cgroups, all three
+demo names must be absent from the full Docker census, and every old production
+process identity must have retired. An incomplete removal, replacement by name,
+changed evidence or unreadable inventory blocks finalization. No capture,
+registration, marker or observation is rewritten by verification. Commerce
+and all normal releases retain the original retirement comparison.
+
+Keep demo on an independent host with its own Docker daemon and controllers.
+Separate Compose names on a shared reader host do not provide that isolation.
 
 Target reader verification uses one SSH invocation to core and holds the exact
 target module's canonical **exclusive** read-only observer lock across both

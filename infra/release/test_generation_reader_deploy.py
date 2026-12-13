@@ -18,10 +18,17 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 BASH = shutil.which("bash") or shutil.which("sh")
 PYTHON_BRIDGE = 'python3() { ' + shlex.quote(sys.executable.replace("\\", "/")) + ' "$@"; }\n'
+
+
+def reader_pair_source():
+    source = Path(__file__).with_name("deploy-prod.sh").read_text(encoding="utf-8")
+    marker = "<<'READER_TARGET_PAIR'\n"
+    return source.split(marker, 1)[1].split("\nREADER_TARGET_PAIR", 1)[0]
+
 
 @unittest.skipUnless(BASH, "bash required")
 class ReaderDeployTests(unittest.TestCase):
@@ -134,13 +141,8 @@ class PinnedReaderPairTests(unittest.TestCase):
     verified = {"verified": True, "digest": "b" * 64,
                 "epoch": "22222222-2222-4222-8222-222222222222"}
 
-    def wrapper(self):
-        source = Path(__file__).with_name("deploy-prod.sh").read_text()
-        marker = "<<'READER_TARGET_PAIR'\n"
-        self.assertTrue(marker in source, "target validation must share one canonical observer pin")
-        return source.split(marker, 1)[1].split("\nREADER_TARGET_PAIR", 1)[0]
-
-    def invoke(self, *, right=None, failure="", actor="1000", checksum=None):
+    def invoke(self, *, right=None, failure="", actor="1000", checksum=None,
+               finalizing=False, demo_target=False):
         source = b'''import json
 from contextlib import contextmanager
 from pathlib import Path
@@ -173,6 +175,11 @@ def read_root_json(path):
     assert path == DIRECTORY / "current.json" and fixture.pin.locked()
     return {"digest": fixture.left["digest"], "epoch": fixture.left["epoch"],
             "state": "ready", "release_sha": fixture.target}
+def capture_context(owner):
+    assert fixture.pin.locked()
+    assert owner == {"version": 1, "release_sha": fixture.target, "owner_nonce": fixture.nonce}
+    fixture.events.append("capture_context")
+    return {"capture_sha256": "0" * 64}
 def redis_connection():
     return object()
 def check_live(snapshot, redis):
@@ -262,8 +269,16 @@ def check_live(snapshot, redis):
                 "TARGET_SOURCE_B64": base64.b64encode(source).decode(),
                 "TARGET_SOURCE_SHA256": checksum or hashlib.sha256(source).hexdigest(),
             }
+            wrapper = ast.parse(reader_pair_source())
+            if demo_target:
+                assignment = next(node for node in wrapper.body if isinstance(node, ast.Assign)
+                                  and isinstance(node.targets[0], ast.Name)
+                                  and node.targets[0].id == "DEMO_RELEASE")
+                assignment.value = ast.copy_location(ast.Constant(self.target), assignment.value)
+            if finalizing:
+                namespace["FINALIZING"] = True
             try:
-                exec(compile(self.wrapper(), "reader-target-pair", "exec"), namespace)
+                exec(compile(wrapper, "reader-target-pair", "exec"), namespace)
             except SystemExit as result:
                 code = result.code
             else:
@@ -319,6 +334,140 @@ def check_live(snapshot, redis):
                 self.assertEqual(fixture.events, [])
                 if "checksum" in options:
                     self.assertFalse(fixture.imported)
+
+
+    def test_nonfinalizing_demo_target_and_unrelated_finalization_use_normal_verification(self):
+        for options in ({"demo_target": True}, {"finalizing": True}):
+            with self.subTest(options=options):
+                code, fixture, stdout, _ = self.invoke(**options)
+                self.assertEqual(code, 0)
+                self.assertEqual(fixture.events, ["pin", "spawn", "core", "peer", "live", "unpin"])
+                self.assertNotIn("demo removal", stdout)
+
+    def test_finalizing_demo_release_with_different_capture_uses_normal_verification(self):
+        code, fixture, stdout, _ = self.invoke(demo_target=True, finalizing=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(fixture.events.count("capture_context"), 1)
+        self.assertLess(fixture.events.index("capture_context"), fixture.events.index("core"))
+        self.assertIn("live", fixture.events)
+        self.assertNotIn("demo removal", stdout)
+
+
+class DemoDepartureTests(unittest.TestCase):
+    release = "a" * 40
+    nonce = "11111111-1111-4111-8111-111111111111"
+    boot = "22222222-2222-4222-8222-222222222222"
+
+    @staticmethod
+    def digest(value):
+        return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+    def fixture(self):
+        owner = {"version": 1, "release_sha": self.release, "owner_nonce": self.nonce}
+        config = {"host": "core", "release_sha": self.release}
+        retired = [
+            {"id": f"{i:064x}", "name": f"yleum-demo-{role}", "status": "exited",
+             "running": False, "paused": False, "dead": False, "pid": 0, "restart": "no"}
+            for i, role in enumerate(("api", "worker", "generation-worker"), 1)
+        ]
+        before = {"host": "core", "boot_id": self.boot, "retired": retired,
+                  "containers": [{"id": f"{i:064x}"} for i in range(4, 7)],
+                  "processes": [{"host_pid": i, "start_ticks": i * 10} for i in range(20, 24)]}
+        saved = {"owner": owner, "inventory": before}
+        after = before | {"retired": [], "containers": [{"id": f"{i:064x}"} for i in range(7, 10)],
+                          "processes": [{"host_pid": i, "start_ticks": i * 20} for i in range(20, 24)]}
+        processes = {p["host_pid"]: p | {"cgroup": "0::/current.scope"} for p in after["processes"]}
+        census = {row["id"]: {"name": "current-" + str(i)}
+                  for i, row in enumerate(after["containers"])}
+        state = Path("fixture-state")
+        capture_path = state / "fixture-capture.json"
+        capture_hash = self.digest(saved)
+
+        def need(condition):
+            if not condition:
+                raise ValueError("fixture observation denied")
+
+        module = SimpleNamespace(
+            STATE=state, need=need, digest=self.digest,
+            read_root_json=Mock(side_effect={state / "config.json": config, capture_path: saved}.__getitem__),
+            capture_context=Mock(return_value={"capture_sha256": capture_hash}),
+            capture_name=Mock(return_value=capture_path.name),
+            retired_dormant=Mock(side_effect=lambda row: not row["running"] and row["restart"] == "no"),
+            supervisor_inventory=Mock(return_value=after),
+            process_inventory=Mock(return_value=processes),
+            _docker_container_census=Mock(return_value=census),
+            verify_current=Mock(return_value=PinnedReaderPairTests.verified),
+        )
+        tree = ast.parse(reader_pair_source())
+        procedure = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                         and node.name == "verify_demo_departure")
+        scope = {"DEMO_RELEASE": self.release, "DEMO_CAPTURE": capture_hash}
+        exec(compile(ast.Module(body=[procedure], type_ignores=[]), "verify-demo-departure", "exec"), scope)
+        return SimpleNamespace(
+            verify=scope["verify_demo_departure"], scope=scope, module=module, owner=owner,
+            config=config, saved=saved, before=before, after=after, processes=processes, census=census,
+        )
+
+    def test_exact_saved_capture_still_requires_current_production_verification(self):
+        case = self.fixture()
+        self.assertEqual(case.verify(case.module, self.release, self.nonce), PinnedReaderPairTests.verified)
+        case.module.capture_context.assert_called_once_with(case.owner)
+        case.module.capture_name.assert_called_once_with(case.owner)
+        case.module.supervisor_inventory.assert_called_once_with("core")
+        case.module.verify_current.assert_called_once_with(case.config, self.release)
+        case.module.verify_current.side_effect = ValueError("production inventory lost authority")
+        with self.assertRaisesRegex(ValueError, "production inventory lost authority"):
+            case.verify(case.module, self.release, self.nonce)
+
+    def test_wrong_release_capture_hash_or_owner_never_verify_current(self):
+        for fault in ("release", "core config", "capture hash", "saved hash", "owner", "unexpected retired"):
+            with self.subTest(fault=fault):
+                case = self.fixture()
+                release = self.release
+                if fault == "release":
+                    release = "b" * 40
+                elif fault == "core config":
+                    case.config["release_sha"] = "b" * 40
+                elif fault == "capture hash":
+                    case.module.capture_context.return_value["capture_sha256"] = "c" * 64
+                elif fault == "saved hash":
+                    case.before["boot_id"] = "boot changed"
+                else:
+                    if fault == "owner":
+                        case.saved["owner"] = case.owner | {"owner_nonce": self.boot}
+                    else:
+                        case.before["retired"][0]["name"] = "unrecognized-retirement"
+                    new_hash = self.digest(case.saved)
+                    case.scope["DEMO_CAPTURE"] = new_hash
+                    case.module.capture_context.return_value["capture_sha256"] = new_hash
+                with self.assertRaises(ValueError):
+                    case.verify(case.module, release, self.nonce)
+                case.module.verify_current.assert_not_called()
+
+    def test_boot_old_production_or_remaining_demo_evidence_denies(self):
+        for fault in ("boot", "production pid", "production id", "demo id", "demo name",
+                      "demo cgroup", "unproved retirement"):
+            with self.subTest(fault=fault):
+                case = self.fixture()
+                demo = case.before["retired"][0]
+                if fault == "boot":
+                    case.after["boot_id"] = self.nonce
+                elif fault == "production pid":
+                    process = case.before["processes"][0]
+                    case.processes[process["host_pid"]]["start_ticks"] = process["start_ticks"]
+                elif fault == "production id":
+                    case.after["containers"][0]["id"] = case.before["containers"][0]["id"]
+                elif fault == "demo id":
+                    case.census[demo["id"]] = {"name": "renamed-fixture"}
+                elif fault == "demo name":
+                    case.census["f" * 64] = {"name": demo["name"]}
+                elif fault == "demo cgroup":
+                    case.processes[80] = {"start_ticks": 800, "cgroup": f"0::/docker/{demo['id']}"}
+                else:
+                    case.module.retired_dormant.side_effect = lambda _row: False
+                with self.assertRaises(ValueError):
+                    case.verify(case.module, self.release, self.nonce)
+                case.module.verify_current.assert_not_called()
 
 
 if __name__ == "__main__":
