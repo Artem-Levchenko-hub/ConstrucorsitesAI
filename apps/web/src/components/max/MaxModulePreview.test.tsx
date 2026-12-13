@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import type { ModuleInterfaceDesign } from "@/lib/api/max-module-projects";
 import { compileComposition, modules, type ModuleId } from "@/lib/max-composer";
 import { formatDemoPrice } from "@/lib/max-composer-demo";
-import { formPages } from "@/lib/max-module-visual/interface-visual";
+import { Artwork, formPages } from "@/lib/max-module-visual/interface-visual";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
 import { MaxModulePreview } from "./MaxModulePreview";
 import { keepCafeMenuLanding } from "./max-cafe-navigation";
@@ -636,6 +636,62 @@ it("keeps the drawn action on the authored cafe home and opens the existing sect
     expect(staff.querySelector("[data-action-art]")).toBeNull();
     expect(staff.querySelector("[data-visual-content] header h4")?.textContent).toBe("Брони");
   });
+});
+
+const imageFolder = "https://yleum.ru/minio/omnia-images/12345678-1234-1234-1234-123456789abc";
+const imageUrl = (symbol: string) => `${imageFolder}/${symbol.repeat(32)}.png`;
+const imageArtwork = { background: "#122334", shapes: [{ kind: "circle" as const, x: 45, y: 55, radius: 10, color: "#ffffff" }] };
+
+it("renders assets in every art slot and keeps the animated main action usable after an image error", async () => {
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    primary: "catalog", primary_label: "Открыть меню",
+    home_artwork: { ...imageArtwork, image: { url: imageUrl("a"), kind: "photo" } },
+    primary_art: { shapes: imageArtwork.shapes, image: { url: imageUrl("b"), kind: "cutout" },
+      motion: { rotate: -18, rise: 12, scale: 1.08, duration_ms: 560 } },
+    components: [{ slot: "body", title: "О выпечке", art_position: "right",
+      artwork: { ...imageArtwork, image: { url: imageUrl("c"), kind: "illustration" } } }],
+    screens: { catalog: { artwork: { ...imageArtwork, image: { url: imageUrl("d"), kind: "photo" } } } },
+  } } };
+  await preview(<MaxModulePreview preset="cafe" composition={composition} design={design} />, async ({ customer }) => {
+    const hero = customer.querySelector('[data-home-block="artwork"] [data-visual-image="photo"]')!;
+    const photo = hero.querySelector("img")!;
+    expect(photo.getAttribute("src")).toBe(imageUrl("a"));
+    expect(photo.alt).toBe("");
+    expect(photo.hidden).toBe(true);
+    expect(hero.querySelector("circle")).toBeTruthy();
+    await act(async () => photo.dispatchEvent(new Event("load")));
+    expect(photo.hidden).toBe(false);
+    expect(hero.querySelector("circle")).toBeNull();
+    expect(customer.querySelector('[data-art-position="right"] [data-visual-image="illustration"] img')?.getAttribute("src"))
+      .toBe(imageUrl("c"));
+
+    const action = customer.querySelector<HTMLElement>("button[data-visual-primary] [data-action-art]")!;
+    const cutout = action.querySelector('[data-visual-image="cutout"] img')!;
+    expect(cutout.getAttribute("src")).toBe(imageUrl("b"));
+    expect(action.style.getPropertyValue("--action-duration")).toBe("560ms");
+    await act(async () => cutout.dispatchEvent(new Event("error")));
+    expect(action.querySelector("img")).toBeNull();
+    expect(action.querySelector("circle")?.getAttribute("cx")).toBe("45");
+    await press(customer, "Открыть меню");
+    expect(customer.querySelector('[data-visual-content="catalog"] [data-visual-image="photo"] img')?.getAttribute("src"))
+      .toBe(imageUrl("d"));
+  });
+});
+
+it("keeps the vector and never requests image URLs outside the canonical image path", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const invalid = [imageUrl("a").replace("https:", "http:"), imageUrl("b").replace("yleum.ru", "yleum.ru.example"),
+    imageUrl("C"), `${imageUrl("d")}?raw=1`, `${imageUrl("e")}\n`, `${imageFolder}/one.png`];
+  try {
+    await act(async () => root.render(invalid.map(url =>
+      <Artwork key={url} art={{ ...imageArtwork, image: { url, kind: "photo" } }} />)));
+    expect(host.querySelectorAll("img")).toHaveLength(0);
+    expect(host.querySelectorAll("svg circle")).toHaveLength(invalid.length);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
 
 it("keeps conditional and newly added fields inside the same form as step groups change", () => {

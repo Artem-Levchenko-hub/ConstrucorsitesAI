@@ -25,6 +25,7 @@ RENDERER_FILES = (
 _TEMPLATES = Path(__file__).resolve().parent.parent / "templates" / "max-modular" / "v1"
 _VISUAL_FILES = (
     "src/lib/modular/interface-visual.tsx",
+    "src/lib/modular/interface-image.tsx",
     "src/lib/modular/interface-visual.module.css",
     "src/lib/modular/form-design-context.tsx",
 )
@@ -47,6 +48,7 @@ _COMPATIBLE_SOURCES = {
         "dfc65644e9de9bdb463cce503d737cf1bf825a338c5ad58af3a354ae421da963",
     ),
     "src/lib/modular/interface.ts": (
+        "8f47980ff5d3c4c2708aaeb4e23c02d3f95755827bc7970a12970287f9f7491f",
         "59b5fa89e67d6c0e75bdb8c7c4e7d3e0f6b300bb6e6a0cfeec4c8978359ff486",
         "88e826e82ae9aacb873eb8a2a456113d39aa86f499482f6e27f68f00340bee0a",
         "ab50ff9f3dca740c990ff35bf38776ec6b05a0cfc38dca376daf28bc2c9f821b",
@@ -58,6 +60,7 @@ _COMPATIBLE_SOURCES = {
         "59c0b4f48336082e9e4b6ab8df77a0926424db9bf84775fbe3b9290d95361f4b",
     ),
     "src/lib/modular/interface-visual.tsx": (
+        "d73bff935c09b6cb6981b75bd718d8fc1b2c1dbd09377f4d378a7df7ba54d37d",
         "e2ed09059731a3872562f02f3b7c62cf27d246d3bef29cae24dfd4cc1e40ff6e",
         "da25de40f97c4dca5487f105946fb4287c9887444c344099a7e798f0e24bd01f",
         "64c2c61e9e22e947d73668b50576f7a4bc6b82ccc9705655e9e2ece052d9c769",
@@ -65,6 +68,7 @@ _COMPATIBLE_SOURCES = {
         "b0fd59f400032d79e146e1aba6553c39ba1004d2486a347e555cd5a684bd1c5c",
     ),
     "src/lib/modular/interface-visual.module.css": (
+        "46d78afa62515f6e9f0c30fa63c3a868dc27233498a09fad41031364fa4f17b7",
         "efe54141bdba28674f2da805f58cd8791f9772c68e3a0cf3422238c868a4d44d",
         "9f355311eda05c3f7e6476aaee6bc44577f057c00adf3f7d2d2918e3b4aa58bf",
         "f28b29871b7561043a010e89c48ab2de62b9e2e5fa595a1a27b000b6a7bc5e0a",

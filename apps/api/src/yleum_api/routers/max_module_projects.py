@@ -94,6 +94,11 @@ from yleum_api.services.max_module_appearance import (
     font_stylesheet,
 )
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
+from yleum_api.services.max_module_images import (
+    IMAGE_INSTRUCTIONS,
+    ImagePlan,
+    validate_image_project,
+)
 from yleum_api.services.max_module_interface import (
     INTERFACE_FILES,
     MODULE_PRESENTATION,
@@ -264,6 +269,7 @@ async def _suggest_appearance[
     parse_cached: Callable[[str], Suggestion],
     confirm_applicable: Callable[[], Awaitable[None]],
     recovery_instructions: str,
+    images: ImagePlan | None = None,
 ) -> Suggestion:
     # Bind this ID to the owner's actual request, independent of the current
     # system prompt or model. A deployed prompt update must not break replay.
@@ -307,6 +313,14 @@ async def _suggest_appearance[
             )
             # A correction is part of the original proposal and shares its unit.
             result = await propose(f"{prompt}\n\n{recovery_instructions}", "retrying")
+        if images and images.jobs and isinstance(
+            result, ModuleInterfaceDesign | ModuleInterfaceIdeas,
+        ):
+            # Reject stale work before buying artwork. Never hold the row lock during I/O.
+            await confirm_applicable()
+            await session.rollback()
+            await module_design_allowance.record_progress(reservation, "images")
+            await images.render(result)
         await confirm_applicable()
     except Exception as exc:
         await session.rollback()
@@ -613,6 +627,7 @@ async def suggest_module_interface(
         raise ApiError("conflict", "Сначала обновите оформление через раздел «Модули»", 409)
 
     def validate_capability(design: ModuleInterfaceDesign) -> ModuleInterfaceDesign:
+        validate_image_project(design, project_id)
         if uses_visual_design(design) and not state.supports_visual_design:
             raise ValueError("Этот черновик поддерживает только стандартную компоновку")
         if introduces_form_steps(state.design, design) and not state.supports_form_steps:
@@ -633,6 +648,7 @@ async def suggest_module_interface(
     section = payload.chat.section if payload.chat else None
     if section and section not in allowed[role]:
         raise ApiError("validation_failed", "Откройте раздел, доступный выбранной роли", 422)
+    images = ImagePlan(project_id, payload.request_id, state.design)
     context = {
         "app_name": project.name,
         "preset": composition.preset,
@@ -641,7 +657,7 @@ async def suggest_module_interface(
             key: purpose for key, purpose in MODULE_PRESENTATION.items()
             if key in composition.modules or key == "team"
         },
-        "current": base.model_dump(mode="json", exclude_defaults=True),
+        "current": images.context(base),
         "preview": {"role": role, "section": section},
     }
 
@@ -653,6 +669,7 @@ async def suggest_module_interface(
         return state.design if design == state.design else design
 
     def parse_suggestion(answer: str) -> ModuleInterfaceDesign | ModuleInterfaceIdeas:
+        answer = images.parse(design_json_text(answer))
         if payload.ideas:
             return parse_design_ideas(answer, resolve)
         if payload.chat:
@@ -715,6 +732,8 @@ async def suggest_module_interface(
     )
     if state.supports_visual_design:
         instructions += _VISUAL_DESIGN_INSTRUCTIONS
+        if images.enabled:
+            instructions += IMAGE_INSTRUCTIONS
     if state.supports_form_steps:
         instructions += _FORM_STEP_INSTRUCTIONS
 
@@ -726,6 +745,7 @@ async def suggest_module_interface(
         "Модель не вернула корректную схему выбранных разделов после повторной попытки.",
         parse_cached=parse_cached,
         confirm_applicable=confirm_snapshot,
+        images=images,
         recovery_instructions=_INTERFACE_RECOVERY_INSTRUCTIONS + (
             " Верни ровно две разные идеи в choices, с разными названиями и рисунками. "
             "Проверь, что контуры целые, а разделы доступны." if payload.ideas else ""
@@ -1087,6 +1107,10 @@ async def prepare_module_interface(
     await _owned(session, project_id, current_user.id)
     if phone_verification_required(current_user):
         require_verified_phone(current_user)
+    try:
+        validate_image_project(payload.design, project_id)
+    except ValueError as exc:
+        raise ApiError("validation_failed", str(exc), 422) from exc
     return await max_module_update.prepare_module_update(
         session, project_id, current_user.id, payload.expected_snapshot_id,
         HttpRestorationRuntime(), design=payload.design, request_id=payload.request_id,

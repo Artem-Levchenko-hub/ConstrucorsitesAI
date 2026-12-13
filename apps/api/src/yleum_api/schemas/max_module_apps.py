@@ -252,7 +252,7 @@ class SuggestModuleTheme(StrictInput):
     request_id: UUID
 
 
-ModuleDesignWorkStage = Literal["generating", "checking", "retrying"]
+ModuleDesignWorkStage = Literal["generating", "checking", "retrying", "images"]
 
 
 class ModuleDesignProgress(StrictInput):
@@ -360,9 +360,21 @@ ArtShape = Annotated[ArtRectangle | ArtCircle | ArtLine | ArtPath, Field(discrim
 ArtShapes = Annotated[list[ArtShape], Field(min_length=1, max_length=28)]
 
 
+ImageKind = Literal["photo", "illustration", "cutout"]
+
+
+class InterfaceImage(StrictInput):
+    kind: ImageKind
+    url: Annotated[str, StringConstraints(pattern=(
+        r"^https://yleum\.ru/minio/omnia-images/"
+        r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/[0-9a-f]{32}\.png$"
+    ))]
+
+
 class InterfaceArtwork(StrictInput):
     background: Color
     shapes: ArtShapes
+    image: InterfaceImage | None = None
 
 
 class ActionMotion(StrictInput):
@@ -375,6 +387,7 @@ class ActionMotion(StrictInput):
 class InterfaceActionArt(StrictInput):
     shapes: ArtShapes
     motion: ActionMotion | None = None
+    image: InterfaceImage | None = None
 
     @field_validator("shapes")
     @classmethod

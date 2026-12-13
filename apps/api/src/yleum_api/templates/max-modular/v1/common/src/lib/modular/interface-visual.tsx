@@ -1,8 +1,10 @@
 import type { CSSProperties, ReactNode } from "react";
+import { InterfaceImage, type VisualImage } from "./interface-image";
 import styles from "./interface-visual.module.css";
 
 export type VisualArtwork = {
   background: string;
+  image?: VisualImage | null;
   shapes: Array<
     | { kind: "rect"; x: number; y: number; width: number; height: number; radius?: number; color: string }
     | { kind: "circle"; x: number; y: number; radius: number; color: string }
@@ -13,6 +15,7 @@ export type VisualArtwork = {
 
 export type VisualActionArt = {
   shapes: VisualArtwork["shapes"];
+  image?: VisualImage | null;
   motion?: { rotate: number; rise: number; scale: number; duration_ms: number } | null;
 };
 
@@ -342,8 +345,22 @@ function Drawing({ shapes, className, background }: {
   </svg>;
 }
 
+const visualImageUrl = /^https:\/\/yleum\.ru\/minio\/omnia-images\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{32}\.png(?![\s\S])/;
+const visualImageKinds: ReadonlySet<VisualImage["kind"]> = new Set(["photo", "illustration", "cutout"]);
+
+function trustedImage(image?: VisualImage | null) {
+  return image && visualImageUrl.test(image.url) && visualImageKinds.has(image.kind) ? image : undefined;
+}
+
+function Graphic({ image, shapes, className, background }: {
+  image?: VisualImage; shapes: VisualArtwork["shapes"]; className: string; background?: string;
+}) {
+  const drawing = <Drawing shapes={shapes} className={image ? styles.imageFallback : className} background={background} />;
+  return image ? <InterfaceImage key={image.url} image={image} className={className}>{drawing}</InterfaceImage> : drawing;
+}
+
 export function Artwork({ art }: { art: VisualArtwork }) {
-  return <Drawing shapes={art.shapes} className={styles.artwork} background={art.background} />;
+  return <Graphic image={trustedImage(art.image)} shapes={art.shapes} className={styles.artwork} background={art.background} />;
 }
 
 export function VisualComponents({ items, slot }: {
@@ -376,28 +393,29 @@ export function VisualComponents({ items, slot }: {
   </div>;
 }
 
-function actionMotionStyle({ rotate, rise, scale, duration_ms }: NonNullable<VisualActionArt["motion"]>): CSSProperties {
-  // Reserve space around the 2:1 drawing so rotation and lift leave the label clear.
+function actionMotionStyle({ rotate, rise, scale, duration_ms }: NonNullable<VisualActionArt["motion"]>, aspect: number): CSSProperties {
+  // Reserve space around the graphic so rotation and lift leave the label clear.
   const angle = Math.abs(rotate) * Math.PI / 180;
-  const widthRatio = Math.max(1, scale * (Math.cos(angle) + Math.sin(angle) / 2));
-  const heightRatio = Math.max(1, scale * (Math.cos(angle) + 2 * Math.sin(angle)));
+  const widthRatio = Math.max(1, scale * (Math.cos(angle) + Math.sin(angle) / aspect));
+  const heightRatio = Math.max(1, scale * (Math.cos(angle) + aspect * Math.sin(angle)));
   return {
     "--action-turn": `${rotate}deg`,
     "--action-rise": `${rise}px`,
     "--action-scale": scale,
     "--action-duration": `${duration_ms}ms`,
     "--action-width-ratio": widthRatio,
-    "--action-aspect": 2 * widthRatio / heightRatio,
+    "--action-aspect": aspect * widthRatio / heightRatio,
     "--action-gap": `${Math.abs(rise)}px`,
   } as CSSProperties;
 }
 
 export function ActionArt({ art, label }: { art: VisualActionArt; label: ReactNode }) {
   const { motion } = art;
+  const image = trustedImage(art.image);
   return <span className={styles.actionArt} data-action-art="" data-motion={motion ? "" : undefined}
-    style={motion ? actionMotionStyle(motion) : undefined}>
-    <span className={styles.actionStage}>
-      <Drawing shapes={art.shapes} className={styles.actionDrawing} />
+    style={motion ? actionMotionStyle(motion, image ? 16 / 9 : 2) : undefined}>
+    <span className={styles.actionStage} data-image={image ? "" : undefined}>
+      <Graphic image={image} shapes={art.shapes} className={styles.actionDrawing} />
     </span>
     <span className={styles.actionLabel}>{label}</span>
   </span>;

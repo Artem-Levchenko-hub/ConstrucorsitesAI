@@ -1,6 +1,9 @@
+import asyncio
+import base64
 import hashlib
 import json
 import re
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import get_args
@@ -9,6 +12,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from PIL import Image
 from pydantic import ValidationError
 
 from yleum_api.core.errors import ApiError
@@ -24,7 +28,7 @@ from yleum_api.schemas.max_module_apps import (
     SuggestModuleTheme,
 )
 from yleum_api.schemas.max_studio import MaxProjectConfigPayload
-from yleum_api.services import max_module_interface
+from yleum_api.services import image_resolver, max_module_images, max_module_interface
 from yleum_api.services.max_module_interface import (
     DESIGN_PATH,
     RENDERER_FILES,
@@ -298,7 +302,7 @@ def test_visual_design_updates_only_the_renderer_and_keeps_form_actions(monkeypa
         uuid4(), MaxProjectConfigPayload.default_for("Маршрут 24"), composition,
     ).files
     preview = Path(__file__).resolve().parents[2] / "web/src/lib/max-module-visual"
-    for name in ("interface-visual.tsx", "interface-visual.module.css"):
+    for name in ("interface-visual.tsx", "interface-visual.module.css", "interface-image.tsx"):
         assert package[f"src/lib/modular/{name}"] == (preview / name).read_text(encoding="utf-8")
     legacy = package.copy()
     old_sources = {
@@ -534,6 +538,172 @@ def allowance(monkeypatch):
         monkeypatch.setattr(max_module_projects.module_design_allowance, name, method)
     monkeypatch.setattr(max_module_projects.module_design_allowance, "record_progress", AsyncMock())
     return lease, reserve, finish, release
+
+
+def image_settings(monkeypatch):
+    config = SimpleNamespace(
+        minio_public_url="https://yleum.ru/minio", minio_bucket_images="omnia-images",
+        llm_gateway_url="http://gateway", use_image_gen=True, image_gen_max_unique=8,
+        image_optimize=True,
+    )
+    for module in (max_module_images, image_resolver):
+        monkeypatch.setattr(module, "get_settings", lambda: config)
+    locks = {}
+    monkeypatch.setattr(max_module_images, "get_redis", lambda: SimpleNamespace(
+        lock=lambda name, **_: locks.setdefault(name, asyncio.Lock()),
+    ))
+    return config
+
+
+def art(kind, prompt):
+    return {
+        "background": "#202020",
+        "shapes": [{"kind": "circle", "x": 160, "y": 80, "radius": 33, "color": "#fedcba"}],
+        "image": {"kind": kind, "prompt": prompt},
+    }
+
+
+async def test_generated_images_follow_validated_layout_and_replay_without_new_calls(monkeypatch):
+    image_settings(monkeypatch)
+    project, owner, snapshot = uuid4(), uuid4(), uuid4()
+    session = AsyncMock()
+    session.scalar.return_value = snapshot
+    monkeypatch.setattr(max_module_projects, "_owned", AsyncMock(return_value=(
+        SimpleNamespace(id=project, owner_id=owner, name="Студия"),
+        SimpleNamespace(composition=CAFE), None,
+    )))
+    state = ModuleInterfaceState(
+        snapshot_id=snapshot, editable=True, design=design({}), supports_visual_design=True,
+    )
+    monkeypatch.setattr(max_module_projects, "_interface_state", AsyncMock(return_value=state))
+    lease, reserve, finish, _ = allowance(monkeypatch)
+    cover = art("photo", "A folded wool rug")
+    button = art("cutout", "Brush")
+    del button["background"]
+    valid = {"roles": {"customer": {
+        "home_artwork": cover, "primary": "catalog", "primary_art": button,
+        "screens": {"catalog": {"artwork": cover}},
+        "components": [{"slot": "body", "title": "Ковры", "artwork": art("illustration", "Rug")}],
+    }}}
+    invalid = {"roles": {"customer": {"home_artwork": art("photo", "No"), "primary": "team"}}}
+    model = AsyncMock(side_effect=[
+        SimpleNamespace(answer=json.dumps(value)) for value in (invalid, valid)
+    ])
+    monkeypatch.setattr(max_module_projects, "_request_gateway_ai", model)
+    sent, stored = [], {}
+    buf = BytesIO()
+    image = Image.new("RGBA", (512, 512))
+    image.paste((45, 111, 42, 255), (100, 100, 410, 410))
+    image.save(buf, "PNG")
+
+    async def post(_client, url, *, json):
+        assert model.await_count == 2
+        sent.append(json)
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "data": [{"b64_json": base64.b64encode(buf.getvalue()).decode()}],
+            "metadata": {"cost_source": "provider", "cost_rub": "1.26"},
+        })
+
+    def upload(blob, project_id, key):
+        _, url = image_resolver.image_location(project_id, key)
+        stored[url] = image_resolver._optimize_image_bytes(blob)
+        return url
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    monkeypatch.setattr(image_resolver, "_cached_image_url", lambda *_, **kw: None)
+    monkeypatch.setattr(image_resolver, "_upload_image", upload)
+    request = SuggestModuleInterface(
+        brief="Фото, иллюстрация и фигурная кнопка", chat={}, request_id=uuid4(),
+        expected_snapshot_id=snapshot,
+    )
+    args = (project, request, session, SimpleNamespace(id=owner))
+    result = await max_module_projects.suggest_module_interface(*args)
+    customer = result.roles["customer"]
+    assert customer.home_artwork.image == customer.screens["catalog"].artwork.image
+    assert customer.components[0].artwork.image.kind == "illustration"
+    assert customer.primary_art.image.kind == "cutout"
+    data, mime = stored[customer.primary_art.image.url]
+    assert mime == "image/webp" and Image.open(BytesIO(data)).getpixel((0, 0))[3] == 0
+    assert {job["model"] for job in sent} == {
+        "flux-3-1-image", "gemini-nano-banana-3", "recraft-v4.1-flash-v2",
+    }
+    assert [j["model"] for j in sent if "background" in j] == ["gemini-nano-banana-3"]
+    assert all("user" not in job for job in sent)
+    max_module_projects.module_design_allowance.record_progress.assert_any_await(lease, "images")
+    reserve.return_value = finish.await_args.args[2]
+    assert "folded wool" not in reserve.return_value
+    assert await max_module_projects.suggest_module_interface(*args) == result
+    assert finish.await_count == 1 and model.await_count == 2 and len(sent) == len(stored) == 3
+    package = assemble_module_sources(
+        project, MaxProjectConfigPayload.default_for("Студия"), CAFE,
+    ).files
+    del package["src/lib/modular/interface-image.tsx"]
+    changes = design_overlay(package, design(result.roles), CAFE)
+    assert "src/lib/modular/interface-image.tsx" in changes
+    assert read_design(changes).roles == result.roles
+    with pytest.raises(ValueError, match="другому проекту"):
+        max_module_images.validate_image_project(result, uuid4())
+    next_plan = max_module_images.ImagePlan(project, uuid4())
+    context = json.dumps(next_plan.context(result))
+    assert "https:" not in context and "ref" in context
+    assert ModuleInterfaceDesign.model_validate_json(next_plan.parse(context)).roles == result.roles
+    assert not next_plan.jobs
+
+
+async def test_optional_graphics_fall_back_on_provider_failure_limit_or_bad_data(monkeypatch):
+    config = image_settings(monkeypatch)
+    config.image_gen_max_unique = 2
+    plan = max_module_images.ImagePlan(uuid4(), uuid4())
+    output = {"roles": {role: {"home_artwork": art("photo", role)}
+                        for role in ("customer", "admin", "staff")}}
+    proposal = ModuleInterfaceDesign.model_validate_json(plan.parse(json.dumps(output)))
+    monkeypatch.setattr(image_resolver, "_cached_image_url", lambda *_, **kw: None)
+    post = AsyncMock(side_effect=[httpx.ReadTimeout("provider timeout"), httpx.Response(
+        200, request=httpx.Request("POST", "http://gateway"), json={
+            "data": [{"b64_json": base64.b64encode(b"<svg/>").decode()}],
+        },
+    )])
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    await plan.render(proposal)
+    assert post.await_count == 2
+    for role in proposal.roles.values():
+        assert role.home_artwork.shapes and not role.home_artwork.image
+    with pytest.raises(ValueError):
+        plan.parse('{"image":{"kind":"photo","url":"https://example.org/track"}}')
+
+
+async def test_concurrent_images_share_cache_and_failed_replacement_preserves_art(monkeypatch):
+    image_settings(monkeypatch)
+    project = uuid4()
+    plans = [max_module_images.ImagePlan(project, uuid4()) for _ in range(2)]
+    raw = json.dumps({"roles": {"customer": {"home_artwork": art("photo", "Rug")}}})
+    designs = [ModuleInterfaceDesign.model_validate_json(plan.parse(raw)) for plan in plans]
+    cache = {}
+    buf = BytesIO()
+    Image.new("RGBA", (24, 24), "blue").save(buf, "PNG")
+    encoded = base64.b64encode(buf.getvalue()).decode()
+    with pytest.raises(ValueError, match="cutout"):
+        max_module_images._png(encoded, True)
+    post = AsyncMock(return_value=httpx.Response(
+        200, request=httpx.Request("POST", "http://gateway"),
+        json={"data": [{"b64_json": encoded}]},
+    ))
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    monkeypatch.setattr(image_resolver, "_cached_image_url", lambda _, k, **kw: cache.get(k))
+    monkeypatch.setattr(image_resolver, "_upload_image", lambda _, p, k: cache.setdefault(
+        k, image_resolver.image_location(p, k)[1],
+    ))
+    await asyncio.gather(*(p.render(d) for p, d in zip(plans, designs, strict=True)))
+    assert post.await_count == len(cache) == 1
+    replacement = max_module_images.ImagePlan(project, uuid4())
+    replacement.context(designs[0])
+    new_art = replacement.parse(raw.replace("Rug", "New"))
+    proposal = ModuleInterfaceDesign.model_validate_json(new_art)
+    post.side_effect = httpx.ReadTimeout("provider timeout")
+    with pytest.raises(ApiError) as error:
+        await replacement.render(proposal)
+    assert error.value.code == "integration_provider_unavailable"
+    assert proposal.roles == designs[0].roles
 
 
 @pytest.mark.parametrize("second", ["valid", "forbidden", "duplicate", "missing", "no-op"])

@@ -24,9 +24,13 @@ const shape = z.discriminatedUnion("kind", [
   }).strict(),
 ]);
 const shapes = z.array(shape).min(1).max(28);
-const artwork = z.object({ background: hex, shapes }).strict().nullish();
+const image = z.object({
+  url: z.string().regex(/^https:\/\/yleum\.ru\/minio\/omnia-images\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{32}\.png(?![\s\S])/),
+  kind: z.enum(["photo", "illustration", "cutout"]),
+}).strict().nullish();
+const artwork = z.object({ background: hex, shapes, image }).strict().nullish();
 const actionArt = z.object({
-  shapes,
+  shapes, image,
   motion: z.object({
     rotate: z.number().int().min(-35).max(35),
     rise: z.number().int().min(-16).max(16),

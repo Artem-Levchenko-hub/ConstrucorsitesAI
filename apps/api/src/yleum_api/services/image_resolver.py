@@ -363,8 +363,8 @@ def _optimize_image_bytes(data: bytes) -> tuple[bytes, str]:
                 (_IMAGE_MAX_WIDTH, round(h * _IMAGE_MAX_WIDTH / w)),
                 Image.Resampling.LANCZOS,
             )
-        if im.mode in ("RGBA", "P", "LA"):
-            im = im.convert("RGB")
+        if im.mode in ("P", "LA") or "transparency" in im.info:
+            im = im.convert("RGBA")
         buf = BytesIO()
         im.save(buf, "WEBP", quality=_IMAGE_WEBP_QUALITY, method=6)
         webp = buf.getvalue()
@@ -376,6 +376,15 @@ def _optimize_image_bytes(data: bytes) -> tuple[bytes, str]:
         return data, "image/png"
 
 
+def image_location(project_id: str, prompt: str) -> tuple[str, str]:
+    """Use the same stable object name for a plan, a cache hit and a new upload."""
+    settings = get_settings()
+    digest = hashlib.sha256(f"{project_id}|{prompt}".encode()).hexdigest()[:32]
+    key = f"{project_id}/{digest}.png"
+    base = settings.minio_public_url.rstrip("/")
+    return key, f"{base}/{settings.minio_bucket_images}/{key}"
+
+
 def _upload_image(image_bytes: bytes, project_id: str, prompt: str) -> str | None:
     """Upload the image to MinIO, WebP-optimized. Key is content-addressed by
     (project_id, prompt) so identical prompts within one project share one object."""
@@ -384,10 +393,7 @@ def _upload_image(image_bytes: bytes, project_id: str, prompt: str) -> str | Non
     bucket = settings.minio_bucket_images
     if not _ensure_bucket(client, bucket):
         return None
-    sha = hashlib.sha256(
-        f"{project_id}|{prompt}".encode()
-    ).hexdigest()[:32]
-    key = f"{project_id}/{sha}.png"  # `.png` kept for cache-key lineage; bytes=WebP
+    key, url = image_location(project_id, prompt)
     data, content_type = _optimize_image_bytes(image_bytes)
     try:
         client.put_object(
@@ -400,30 +406,30 @@ def _upload_image(image_bytes: bytes, project_id: str, prompt: str) -> str | Non
     except S3Error as exc:
         log.warning("image_resolver: upload failed key=%s err=%r", key, exc)
         return None
-    base = settings.minio_public_url.rstrip("/")
-    return f"{base}/{bucket}/{key}"
+    return url
 
 
-def _cached_image_url(project_id: str, prompt: str) -> str | None:
+def _cached_image_url(project_id: str, prompt: str, *, strict: bool = False) -> str | None:
     """Public URL of an ALREADY-generated image for (project_id, prompt), or
     None. Same content-addressed key as ``_upload_image``. Lets an
     acceptance/design-judge repair re-roll — and a re-generation of the same
-    site — REUSE the existing MinIO object instead of paying vsegpt for an
-    identical image again (the main image-cost leak). Fail-soft: any error or a
-    missing object → None, so the caller just generates as before."""
+    site — reuse the existing MinIO object. For paid module art, only a confirmed
+    miss is permission to generate. Legacy callers also tolerate storage outages."""
     settings = get_settings()
     try:
         client = get_minio_client()
         bucket = settings.minio_bucket_images
-        sha = hashlib.sha256(
-            f"{project_id}|{prompt}".encode()
-        ).hexdigest()[:32]
-        key = f"{project_id}/{sha}.png"
+        key, url = image_location(project_id, prompt)
         client.stat_object(bucket, key)  # raises if the object is absent
-    except Exception:
+    except S3Error as exc:
+        if strict and exc.code not in {"NoSuchKey", "NoSuchObject", "NotFound"}:
+            raise
         return None
-    base = settings.minio_public_url.rstrip("/")
-    return f"{base}/{bucket}/{key}"
+    except Exception:
+        if strict:
+            raise
+        return None
+    return url
 
 
 async def generate_and_store_image(project_id: str, prompt: str) -> str | None:

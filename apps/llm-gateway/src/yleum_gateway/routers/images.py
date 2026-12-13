@@ -1,23 +1,10 @@
-"""POST /v1/images/generations — image generation.
-
-ONE provider — aitunnel.ru, OpenAI-compatible `/images/generations` on the same
-key + surface as the chat models (`https://api.aitunnel.ru/v1`). Serves both the
-flux family (the live default) and OpenAI `gpt-image-1`.
-
-We don't go through the chat router — image endpoints are out of scope for it.
-A direct httpx call is simpler.
-
-Wallet billing follows the chat-completions contract: if `user` is provided,
-the caller is a real end-user and is debited; if `user` is null, the request
-is service-account (apps/api's image_resolver) and the cost comes out of
-Omnia's own balance.
-"""
+"""Generate images through AITunnel and debit the wallet when a user is supplied."""
 
 from __future__ import annotations
 
 import asyncio
 import time
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, cast
 from uuid import UUID
 
@@ -39,20 +26,27 @@ from yleum_gateway.services import billing, file_logger
 router = APIRouter(prefix="/v1", tags=["images"])
 log = structlog.get_logger(__name__)
 
-# Image model registry: exposed id → upstream aitunnel catalog id. Exposed ids
-# stay stable (apps/api's image_resolver + IMAGE_GEN_MODEL env reference them);
-# the upstream slugs use aitunnel's dotted naming (`flux.2-*`). The retired
-# img-google/* entries (nano-banana, imagen) are gone — aitunnel does not carry
-# them and they had zero call sites.
+_MAX_FLUX_MODEL = "flux-3-1-image"
+_MAX_GEMINI_MODEL = "gemini-nano-banana-3"
+
+# AITunnel's 1K estimates (2026-12-13). Recraft uses its native resolution.
+_MAX_IMAGE_ESTIMATES_RUB = {
+    _MAX_FLUX_MODEL: Decimal("1.35"),
+    "recraft-v4.1-flash-v2": Decimal("1.26"),
+    _MAX_GEMINI_MODEL: Decimal("6.50"),
+}
+_MAX_FLUX_HIGH_ESTIMATE_RUB = Decimal("2.70")
+
+# The legacy image resolver and IMAGE_GEN_MODEL refer to these aliases.
 _IMAGE_MODELS: dict[str, str] = {
     "gpt-image-1": "gpt-image-1",
     "img-flux/flux-2-klein-4b": "flux.2-klein-4b",
     "img-flux/flux-2-pro": "flux.2-pro",
+    **{model: model for model in _MAX_IMAGE_ESTIMATES_RUB},
 }
 
-# Per-image price (RUB), low quality 1024x1024. Conservative ceiling — the api side
-# enforces a 30-image-per-prompt cap so the worst case is ~₽45 per generation.
-_PRICE_PER_IMAGE_RUB = Decimal("1.50")
+# Legacy wallet tariff for the existing model aliases.
+_LEGACY_PRICE_PER_IMAGE_RUB = Decimal("1.50")
 
 # Hard timeout for one image call. Direct flux gens are ~4-6s warm; leave headroom
 # for an occasional cold model-load on the provider side.
@@ -65,6 +59,8 @@ class ImageGenerationRequest(BaseModel):
     n: int = Field(default=1, ge=1, le=4)
     size: Literal["1024x1024", "1536x1024", "1024x1536", "auto"] = "1024x1024"
     quality: Literal["low", "medium", "high", "auto"] = "low"
+    aspect_ratio: Literal["16:9", "1:1"] | None = None
+    background: Literal["transparent"] | None = None
     user: UUID | None = None
 
 
@@ -81,6 +77,74 @@ def _gateway_error_to_http(exc: GatewayError) -> HTTPException:
     )
 
 
+def _create_upstream_payload(req: ImageGenerationRequest, upstream_model: str) -> dict[str, Any]:
+    payload: dict[str, Any] = {"model": upstream_model, "prompt": req.prompt, "n": req.n}
+    if req.model in _MAX_IMAGE_ESTIMATES_RUB:
+        if req.n != 1:
+            raise HTTPException(status_code=422, detail="MAX image generation requires n=1")
+        if req.background is not None and req.model != _MAX_GEMINI_MODEL:
+            raise HTTPException(status_code=422, detail="Only Gemini supports a transparent background")
+
+        payload["aspect_ratio"] = req.aspect_ratio or "1:1"
+        if req.model in (_MAX_FLUX_MODEL, _MAX_GEMINI_MODEL):
+            payload["resolution"] = "1K"
+        if req.model == _MAX_FLUX_MODEL:
+            if req.quality not in ("low", "high"):
+                raise HTTPException(status_code=422, detail="FLUX 3.1 quality must be low or high")
+            payload["quality"] = req.quality
+        if req.background is not None:
+            payload["background"] = req.background
+        return payload
+
+    payload["size"] = req.size
+    if req.model == "gpt-image-1":
+        if req.quality != "auto":
+            payload["quality"] = req.quality
+    else:
+        payload["response_format"] = "b64_json"
+    return payload
+
+
+def _estimated_image_cost(req: ImageGenerationRequest) -> Decimal:
+    if req.model == _MAX_FLUX_MODEL and req.quality == "high":
+        return _MAX_FLUX_HIGH_ESTIMATE_RUB
+    return _MAX_IMAGE_ESTIMATES_RUB.get(req.model, _LEGACY_PRICE_PER_IMAGE_RUB)
+
+
+def _reported_image_cost(
+    body: dict[str, Any], metadata: dict[str, Any], headers: httpx.Headers,
+) -> Decimal | None:
+    usage = body.get("usage")
+    # AITunnel documents usage.cost_rub. Other explicitly RUB fields are fallback receipts.
+    for value in (
+        usage.get("cost_rub") if isinstance(usage, dict) else None,
+        headers.get("x-cost-rub"),
+        headers.get("x-aitunnel-cost-rub"),
+        body.get("cost_rub"),
+        metadata.get("cost_rub"),
+    ):
+        try:
+            amount = Decimal(str(value))
+        except InvalidOperation:
+            continue
+        if amount.is_finite() and amount >= 0:
+            return amount
+    return None
+
+
+def _image_request_id(
+    body: dict[str, Any], metadata: dict[str, Any], headers: httpx.Headers,
+) -> str | None:
+    for value in (
+        headers.get("x-request-id"), headers.get("request-id"), headers.get("x-aitunnel-request-id"),
+        body.get("request_id"), body.get("provider_request_id"),
+        metadata.get("request_id"), metadata.get("provider_request_id"), body.get("id"),
+    ):
+        if isinstance(value, str) and value.strip() and len(value) <= 512 and value.isprintable():
+            return value.strip()
+    return None
+
+
 @router.post("/images/generations")
 async def images_generations(req: ImageGenerationRequest) -> dict[str, Any]:
     if req.model not in _IMAGE_MODELS:
@@ -88,8 +152,9 @@ async def images_generations(req: ImageGenerationRequest) -> dict[str, Any]:
             ModelNotFoundError(f"Unknown image model: {req.model}")
         )
 
+    max_model = req.model in _MAX_IMAGE_ESTIMATES_RUB
+    payload = _create_upstream_payload(req, _IMAGE_MODELS[req.model])
     settings = get_settings()
-    upstream_model = _IMAGE_MODELS[req.model]
     if settings.aitunnel_api_key is None:
         raise _gateway_error_to_http(
             ModelUnavailableError("aitunnel_api_key not configured for image generation")
@@ -97,32 +162,16 @@ async def images_generations(req: ImageGenerationRequest) -> dict[str, Any]:
     api_key = settings.aitunnel_api_key.get_secret_value()
     base_url = settings.aitunnel_base_url.rstrip("/")
 
-    estimated_cost = _PRICE_PER_IMAGE_RUB * req.n
+    unit_estimate = _estimated_image_cost(req)
     if req.user is not None:
         try:
-            await billing.precheck_balance(req.user, estimated_cost)
+            await billing.precheck_balance(req.user, unit_estimate * req.n)
         except WalletEmptyError as exc:
             raise _gateway_error_to_http(exc) from exc
         except Exception:
-            log.exception("images.precheck_failed", user=str(req.user))
+            log.warning("images.precheck_failed", model=req.model)
 
     url = f"{base_url}/images/generations"
-    payload: dict[str, Any] = {
-        "model": upstream_model,
-        "prompt": req.prompt,
-        "n": req.n,
-        "size": req.size,
-    }
-    # `quality` is an OpenAI gpt-image knob; flux rejects unknown fields, so only
-    # send it on the gpt-image path. gpt-image always answers b64 and rejects
-    # `response_format`; flux needs b64_json requested explicitly (live-verified
-    # on aitunnel 15.07: data[0].b64_json, ~4s). The api resolver decodes b64_json.
-    if req.model == "gpt-image-1":
-        if req.quality != "auto":
-            payload["quality"] = req.quality
-    else:
-        payload["response_format"] = "b64_json"
-
     headers = {"Authorization": f"Bearer {api_key}"}
 
     # aitunnel is hit through a SYNC httpx.Client on a worker thread with
@@ -134,78 +183,90 @@ async def images_generations(req: ImageGenerationRequest) -> dict[str, Any]:
     # ~4-6s. Retry transient transport faults with a fresh client, and use a tight
     # connect timeout so a stalled handshake fails in ~15s and re-tries instead of
     # burning the ceiling.
-    _TRANSIENT = (
-        httpx.ConnectError,
-        httpx.ConnectTimeout,
-        httpx.ReadTimeout,
-        httpx.RemoteProtocolError,
-    )
+    # Once a MAX request is sent, a lost response can hide a completed paid image.
+    transient_errors: tuple[type[httpx.RequestError], ...] = (httpx.ConnectError, httpx.ConnectTimeout)
+    if not max_model:
+        transient_errors = (*transient_errors, httpx.ReadTimeout, httpx.RemoteProtocolError)
+
+    def _post_once() -> httpx.Response:
+        with httpx.Client(
+            timeout=httpx.Timeout(_IMAGE_TIMEOUT_SECONDS, connect=15.0),
+            trust_env=False,
+            mounts={"all://": httpx.HTTPTransport()},
+        ) as client:
+            return client.post(url, json=payload, headers=headers)
 
     def _aitunnel_post() -> httpx.Response:
-        last: Exception | None = None
-        for attempt in range(3):
+        for _ in range(2):
             try:
-                with httpx.Client(
-                    timeout=httpx.Timeout(_IMAGE_TIMEOUT_SECONDS, connect=15.0),
-                    trust_env=False,
-                    mounts={"all://": httpx.HTTPTransport()},
-                ) as c:
-                    r = c.post(url, json=payload, headers=headers)
-                    r.read()  # buffer the body before the client closes
-                    return r
-            except _TRANSIENT as exc:
-                last = exc
-                if attempt < 2:
-                    time.sleep(0.6)
-                    continue
-                raise
-        raise last  # type: ignore[misc]  # unreachable — loop returns or raises
-
-    async def _post() -> httpx.Response:
-        return await asyncio.to_thread(_aitunnel_post)
+                return _post_once()
+            except transient_errors:
+                time.sleep(0.6)
+        return _post_once()
 
     try:
-        resp = await _post()
+        resp = await asyncio.to_thread(_aitunnel_post)
         # flux/nano rate-limit ~1 req/sec → 429. The api resolver serialises, but
         # retry once after a beat so a burst (or a co-tenant) doesn't lose a tile.
         if resp.status_code == 429:
             await asyncio.sleep(1.5)
-            resp = await _post()
-    except httpx.TimeoutException as exc:
+            resp = await asyncio.to_thread(_aitunnel_post)
+    except httpx.TimeoutException:
         raise _gateway_error_to_http(
-            UpstreamProviderError(f"Image generation timed out: {exc}")
-        ) from exc
-    except httpx.RequestError as exc:
+            UpstreamProviderError("Image generation timed out")
+        ) from None
+    except httpx.RequestError:
         raise _gateway_error_to_http(
-            UpstreamProviderError(f"Image generation transport error: {exc}")
-        ) from exc
+            UpstreamProviderError("Image generation transport error")
+        ) from None
 
     if resp.status_code in (401, 403):
         raise _gateway_error_to_http(
             ModelUnavailableError(
-                f"Image provider auth failure ({resp.status_code}): {resp.text[:200]}"
+                f"Image provider auth failure ({resp.status_code})"
             )
         )
     if resp.status_code == 429:
         raise _gateway_error_to_http(
-            ModelUnavailableError(f"Image provider rate limited: {resp.text[:200]}")
+            ModelUnavailableError("Image provider rate limited")
         )
     if resp.status_code >= 400:
         raise _gateway_error_to_http(
-            UpstreamProviderError(
-                f"Image provider {resp.status_code}: {resp.text[:300]}"
-            )
+            UpstreamProviderError(f"Image provider returned HTTP {resp.status_code}")
         )
 
     try:
-        body = cast(dict[str, Any], resp.json())
-    except Exception as exc:
+        decoded = resp.json(parse_float=Decimal)
+    except (InvalidOperation, ValueError):
         raise _gateway_error_to_http(
-            UpstreamProviderError(f"Image provider returned non-JSON: {exc}")
-        ) from exc
+            UpstreamProviderError("Image provider returned non-JSON")
+        ) from None
+    if not isinstance(decoded, dict):
+        raise _gateway_error_to_http(UpstreamProviderError("Image provider returned invalid JSON"))
 
-    actual_n = len(body.get("data") or [])
-    cost_rub = _PRICE_PER_IMAGE_RUB * actual_n
+    body = cast(dict[str, Any], decoded)
+    data = body.get("data")
+    actual_n = len(data) if isinstance(data, list) else 0
+    cost_rub = unit_estimate * actual_n
+    raw_metadata = body.get("metadata")
+    metadata: dict[str, Any] = raw_metadata if isinstance(raw_metadata, dict) else {}
+    cost_source = None
+    if max_model:
+        if (
+            not isinstance(data, list) or actual_n != 1 or not isinstance(data[0], dict)
+            or not isinstance(data[0].get("b64_json"), str) or not data[0]["b64_json"]
+        ):
+            raise _gateway_error_to_http(UpstreamProviderError("Image provider returned no base64 image"))
+
+        reported_cost = _reported_image_cost(body, metadata, resp.headers)
+        if reported_cost is not None:
+            cost_rub = reported_cost
+        cost_source = "provider" if reported_cost is not None else "estimate"
+        request_id = _image_request_id(body, metadata, resp.headers)
+        metadata = {"cost_source": cost_source}
+        if request_id is not None:
+            metadata["request_id"] = request_id
+        body = {"data": data}
 
     if req.user is not None and actual_n > 0:
         try:
@@ -222,12 +283,10 @@ async def images_generations(req: ImageGenerationRequest) -> dict[str, Any]:
         except WalletEmptyError as exc:
             raise _gateway_error_to_http(exc) from exc
         except Exception:
-            log.exception("images.charge_failed", user=str(req.user))
+            log.warning("images.charge_failed", model=req.model)
 
-    body.setdefault("metadata", {})
-    body["metadata"]["actual_model_used"] = req.model
-    body["metadata"]["cost_rub"] = str(cost_rub)
-    body["metadata"]["images_returned"] = actual_n
+    metadata.update(actual_model_used=req.model, cost_rub=str(cost_rub), images_returned=actual_n)
+    body["metadata"] = metadata
 
     try:
         file_logger.log_request(
@@ -239,12 +298,13 @@ async def images_generations(req: ImageGenerationRequest) -> dict[str, Any]:
                 "tokens_in": 0,
                 "tokens_out": actual_n,
                 "cost_rub": cost_rub,
+                **({"cost_source": cost_source} if cost_source is not None else {}),
                 "cache_hit": False,
                 "fallback_used": False,
                 "stream": False,
             }
         )
     except Exception:
-        log.exception("images.file_log_failed")
+        log.warning("images.file_log_failed", model=req.model)
 
     return body

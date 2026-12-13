@@ -173,7 +173,7 @@ export function suggestModuleTheme(id: string, brief: string, requestId: string)
   });
 }
 
-export type ModuleDesignStage = "accepted" | "generating" | "checking" | "retrying" | "ready" | "ended";
+export type ModuleDesignStage = "accepted" | "generating" | "checking" | "retrying" | "images" | "ready" | "ended";
 
 export function getModuleDesignProgress(id: string, requestId: string, signal?: AbortSignal) {
   return apiFetch<{ stage: ModuleDesignStage | null; result_json?: string | null }>(
