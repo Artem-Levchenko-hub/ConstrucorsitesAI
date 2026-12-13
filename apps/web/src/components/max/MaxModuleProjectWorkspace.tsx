@@ -10,6 +10,7 @@ import { moduleLink, moduleSteps, type ModuleStep } from "@/lib/max-module-navig
 import { MaxProjectSetupDialog } from "./MaxProjectSetupDialog";
 import { MaxProjectConnections } from "./MaxProjectConnections";
 import { Button } from "@/components/ui/button";
+import { ApiError } from "@/lib/api/client";
 import { describeApiError } from "@/lib/api/errors";
 import {
   getModuleProject, installModuleProject, moduleInterfaceQuery, moduleProjectQueryKey, moduleThemeQuery, openModulePreview,
@@ -40,13 +41,13 @@ const installationStates = {
     detail: "Подготавливаем приложение на сервере. Можно закрыть вкладку и вернуться позже.",
   },
   capacity: {
-    title: "Пока нет свободной среды",
-    detail: "Проект сохранён. Попробуйте продолжить установку чуть позже.",
-    action: "Попробовать снова",
+    title: "Ждём свободную среду",
+    detail: "Проект сохранён. Пока вкладка активна, будем пробовать снова примерно каждые 30 секунд.",
+    action: "Попробовать сейчас",
   },
   interrupted: {
     title: "Установка приостановлена",
-    detail: "Продолжите установку в этом же проекте.",
+    detail: "Мы попробуем продолжить автоматически. Можно запустить установку и вручную.",
     action: "Продолжить установку",
   },
   failed: {
@@ -57,17 +58,23 @@ const installationStates = {
 };
 
 const installationKey = (id: string) => ["max-module-install", id] as const;
-const resumedInstallations = new Set<string>();
+const resumeAfter = new Map<string, number>();
 
-function claimInstallationResume(id: string) {
-  if (resumedInstallations.has(id)) return false;
-  resumedInstallations.add(id);
+function claimInstallationResume(id: string, interrupted: boolean, automatic: boolean) {
+  const key = `yleum:max:module-install-resumed:${id}`;
+  const now = Date.now();
+  let next = resumeAfter.get(id);
+  if (!next) {
+    try { next = Number(sessionStorage.getItem(key)); } catch { /* Private browsing. */ }
+  }
+  if (automatic && next && next > now) return false;
+  const due = now + 30_000;
+  resumeAfter.set(id, due);
   try {
-    const key = `yleum:max:module-install-resumed:${id}`;
-    if (sessionStorage.getItem(key)) return false;
-    sessionStorage.setItem(key, "1");
+    sessionStorage.setItem(key, String(due));
   } catch { /* Keep the limit in memory when storage is unavailable. */ }
-  return true;
+  // A stopped controller can resume immediately. A saturated host has just retried.
+  return !automatic || interrupted || Boolean(next);
 }
 
 function ModuleInstallation({ state, starting, start }: {
@@ -290,17 +297,23 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
   });
   const record = project.data;
   const state = record?.state;
+  const waiting = state === "interrupted" || state === "capacity";
   const startInstallation = useCallback((automatic: boolean) => {
     if (client.isMutating({ mutationKey: installationKey(id) })) return;
-    if (state === "interrupted" && !claimInstallationResume(id) && automatic) return;
+    if (waiting && !claimInstallationResume(id, state === "interrupted", automatic)) return;
     install(id);
-  }, [client, id, install, state]);
+  }, [client, id, install, state, waiting]);
 
   useEffect(() => {
-    if (state === "interrupted" && !installing && project.fetchStatus === "idle" && !project.isError) {
-      startInstallation(true);
+    // Reuse fresh status polls. Never replay a failed build or a rejected request.
+    if (!waiting || installing || project.fetchStatus !== "idle" || project.isError) return;
+    if (installTarget === id && installError instanceof ApiError) {
+      const { status } = installError;
+      if (status >= 400 && status < 500 && status !== 408 && status !== 429) return;
     }
-  }, [installing, project.fetchStatus, project.isError, startInstallation, state]);
+    startInstallation(true);
+  }, [id, installing, installError, installTarget, project.dataUpdatedAt, project.fetchStatus,
+    project.isError, startInstallation, waiting]);
 
   const cabinetChoices: [string, string][] = [["today", "Кабинет"]];
   if (record?.composition.modules.includes("catalog")) cabinetChoices.push(["catalog", "Каталог"]);

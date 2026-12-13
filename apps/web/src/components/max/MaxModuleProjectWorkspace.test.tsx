@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api/client";
 import {
   getLiveManagement, getModuleCatalog, getModuleProject, installModuleProject, moduleAppearanceCatalogQuery, moduleInterfaceQuery, moduleProjectQueryKey,
   moduleThemeQuery, openModulePreview, saveModuleTheme,
@@ -183,6 +184,54 @@ it("automatically resumes an interrupted installation once and waits for confirm
     });
     expect(install).toHaveBeenCalledTimes(2);
   } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    sessionStorage.removeItem(`yleum:max:module-install-resumed:${project.id}`);
+  }
+});
+
+it("continues after a long capacity gap without clicking or restarting a finished project", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const project: ModuleProject = {
+    id: "queued-shop", name: "Красота", state: "capacity", snapshot_id: "existing",
+    composition: { preset: "cafe", modules: ["catalog"], integrations: [] },
+  };
+  const client = new QueryClient();
+  const key = moduleProjectQueryKey(project.id);
+  const status = vi.mocked(getModuleProject).mockReset().mockResolvedValue(project);
+  const install = vi.mocked(installModuleProject).mockReset()
+    .mockRejectedValueOnce(new ApiError(0, { code: "internal_error", message: "Network error" }))
+    .mockResolvedValueOnce({ ...project, state: "ready" });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const refresh = async (seconds: number) => {
+    clock.mockReturnValue(now + seconds * 1000);
+    await act(async () => { await client.refetchQueries({ queryKey: key }); });
+  };
+  try {
+    navigation.view = "modules";
+    await act(async () => root.render(<StrictMode><QueryClientProvider client={client}>
+      <MaxModuleProjectWorkspace id={project.id} email="owner@example.test" />
+    </QueryClientProvider></StrictMode>));
+    await waitForWorkspace(() => expect(host.querySelector("[role=status] h2")?.textContent).toBe("Ждём свободную среду"));
+    await refresh(8);
+    expect(install).not.toHaveBeenCalled();
+    await refresh(32);
+    await waitForWorkspace(() => {
+      expect(install).toHaveBeenCalledExactlyOnceWith(project.id);
+      expect(host.querySelector("[role=alert]")).toBeTruthy();
+    });
+    await refresh(40);
+    expect(install).toHaveBeenCalledTimes(1);
+    await refresh(64);
+    await waitForWorkspace(() => expect(host.querySelector("nav[aria-label='Этапы настройки приложения']")).toBeTruthy());
+    status.mockResolvedValue({ ...project, state: "ready" });
+    await refresh(100);
+    expect(install).toHaveBeenCalledTimes(2);
+  } finally {
+    clock.mockRestore();
     await act(async () => root.unmount());
     client.clear();
     sessionStorage.removeItem(`yleum:max:module-install-resumed:${project.id}`);
