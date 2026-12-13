@@ -165,7 +165,8 @@ async def author_in_cell(
         turns += 1
         if turns > (12 if repair else 48):
             raise OpenCodeRunnerError("opencode_turn_limit")
-        return await _complete(ids, free, messages, tools, remaining())
+        with llm_client.provider_wait_events(operations.emit):
+            return await _complete(ids, free, messages, tools, remaining())
 
     async def tool(name: str, args: _StrMap) -> _StrMap:
         nonlocal verified, steps

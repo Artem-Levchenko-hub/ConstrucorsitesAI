@@ -55,6 +55,56 @@ async def _standalone_sol_capture(
     return dispatch.model_id == SOL_MODEL
 
 
+DEMO_RETRY_DELAYS = (2, 6, 18)
+
+
+def demo_tool_turn(body: dict[str, Any]) -> bool:
+    from yleum_api.services.agent_output_budget import SOL_MODEL
+
+    return bool(
+        body.get("tools") and body.get("model") == SOL_MODEL and body.get("stream") is False
+        and (body.get("metadata") or {}).get("stage") == "agent"
+        and get_settings().max_demo_opencode
+    )
+
+
+async def _require_demo_parent(
+    session: AsyncSession, parent: GenerationProviderIdentity, identity: GenerationProviderIdentity,
+) -> None:
+    """Every ancestor must have refused this exact Sol turn before any replay."""
+    from yleum_api.services.agent_output_budget import SOL_MODEL
+
+    verified = await session.scalar(text("""
+        WITH RECURSIVE chain AS (
+            SELECT attempt_id, parent_attempt_id, 1 AS depth FROM generation_provider_attempts
+            WHERE attempt_id=:parent
+            UNION ALL
+            SELECT p.attempt_id, p.parent_attempt_id, chain.depth + 1
+            FROM chain JOIN generation_provider_attempts p ON p.attempt_id=chain.parent_attempt_id
+            WHERE chain.depth < :limit
+        )
+        SELECT bool_or(chain.parent_attempt_id IS NULL) AND bool_and((
+            a.run_id=:run AND a.project_id=:project AND a.user_id=:owner
+            AND a.prompt_hash=:prompt AND a.request_sha256=:digest AND a.phase='closed'
+            AND c.run_id=a.run_id AND c.project_id=a.project_id AND c.user_id=a.user_id
+            AND c.requested_model=:model AND c.stage='agent' AND c.route='/v1/chat/completions'
+            AND c.status='failed' AND c.receipt_hash IS NOT NULL
+            AND ((c.provider_scope='llmgw'
+                  AND a.terminal_reason IN ('preconnect','rate_limit_refused','upstream_refused'))
+                 OR (c.provider_scope='aitunnel' AND a.terminal_reason='preconnect'))
+        ) IS TRUE)
+        FROM chain JOIN generation_provider_attempts a USING (attempt_id)
+        LEFT JOIN provider_calls c ON c.id=a.provider_call_id
+    """), {
+        "parent": parent.attempt_id, "run": identity.run_id, "project": identity.project_id,
+        "owner": identity.user_id, "prompt": identity.prompt_hash,
+        "digest": identity.request_sha256,
+        "limit": len(DEMO_RETRY_DELAYS), "model": SOL_MODEL,
+    })
+    if verified is not True:
+        raise ValueError("Demo provider retry chain is unconfirmed or exhausted")
+
+
 async def prepare_generation_attempt(
     body: dict[str, Any],
     route: str,
@@ -212,7 +262,10 @@ async def prepare_generation_attempt(
                 digest,
             )
             if parent is not None:
-                await require_closed_provider_parent(session, parent, identity)
+                if sol_capture and effect is None and demo_tool_turn(body):
+                    await _require_demo_parent(session, parent, identity)
+                else:
+                    await require_closed_provider_parent(session, parent, identity)
             if unit_registered and effect is None:
                 saved = await session.get(GenerationProviderAttempt, attempt_id)
                 if saved is not None:

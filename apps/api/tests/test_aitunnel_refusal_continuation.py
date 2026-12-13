@@ -194,6 +194,138 @@ async def test_chat_http_refusal_uses_one_child(monkeypatch, stream, repeat, mod
     assert sent[0]["model"] == sent[1]["model"] == model
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failures,budget,waits,header", [
+    (3, 90, [2, 6, 18], "0"), (5, 90, [2, 6, 18], "0"),
+    (1, 1, [], "0"), (1, 30, [11], "11"), (1, 30, [], "31"),
+])
+async def test_demo_sol_retries_only_current_step_with_one_deadline(
+    monkeypatch, failures, budget, waits, header,
+):
+    monkeypatch.setattr(llm_client.get_settings(), "max_demo_opencode", True)
+    parents, sent = [], []
+    sleep = AsyncMock()
+
+    async def prepare(body, route, *, parent=None):
+        parents.append(parent.attempt_id.int if parent else None)
+        return GenerationProviderIdentity(
+            UUID(int=1), UUID(int=2), UUID(int=3), UUID(int=len(parents)), "a" * 64, "b" * 64,
+        )
+
+    def reply(request):
+        sent.append(json.loads(request.content))
+        if len(sent) > failures:
+            return httpx.Response(200, json={"choices": []})
+        response = refusal(native=False, changes={
+            "retry_policy": "llmgw_unavailable_v1", "upstream_http_status": 503,
+        })
+        response.headers["retry-after"] = header
+        return response
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(reply), **kw),
+    )
+    monkeypatch.setattr(provider_attempts, "prepare_generation_attempt", prepare)
+    monkeypatch.setattr(llm_client.asyncio, "sleep", sleep)
+    payload = {
+        "model": "gpt-6.2-sol", "stream": False, "tools": [{"type": "function"}],
+        "messages": [{"role": "user", "content": "continue"}], "metadata": {"stage": "agent"},
+    }
+    pending = llm_client._chat_post(payload, URL, budget)
+    if failures > len(waits):
+        with pytest.raises(llm_client.LLMError):
+            await pending
+    else:
+        assert (await pending).status_code == 200
+    assert [call.args[0] for call in sleep.await_args_list] == waits
+    assert parents == [None, *range(1, len(waits) + 1)]
+    assert len(sent) == len(parents)
+    assert all(turn["messages"] == payload["messages"] for turn in sent)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget", [1, 10])
+async def test_demo_preconnect_deadline_never_waits_for_unsubmitted_response(monkeypatch, budget):
+    monkeypatch.setattr(llm_client.get_settings(), "max_demo_opencode", True)
+    item = GenerationProviderIdentity(*(UUID(int=i) for i in range(1, 5)), "a" * 64, "b" * 64)
+    readback = AsyncMock()
+    monkeypatch.setattr(llm_client, "_wait_for_captured_chat_response", readback)
+    monkeypatch.setattr(
+        provider_attempts, "prepare_generation_attempt", AsyncMock(return_value=item),
+    )
+
+    def offline(request):
+        raise httpx.ConnectError("offline", request=request)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(offline), **kw),
+    )
+    wait = AsyncMock(side_effect=TimeoutError)
+    with llm_client.provider_wait_events(wait), pytest.raises(llm_client.LLMError) as error:
+        await llm_client._chat_post({
+            "model": "gpt-6.2-sol", "stream": False, "tools": [{"type": "function"}],
+            "messages": [], "metadata": {"stage": "agent"},
+        }, URL, budget)
+    assert wait.await_count == int(budget > 2)
+    assert error.value.code == "preconnect" and not error.value.provider_charge_ambiguous
+    readback.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_demo_parent_requires_every_receipt_to_match_and_caps_depth(db_session):
+    from sqlalchemy import text
+
+    # Temporary tables keep this contract check independent of billing fixtures.
+    await db_session.execute(text("""
+        CREATE TEMP TABLE generation_provider_attempts (
+            attempt_id uuid PRIMARY KEY, parent_attempt_id uuid, provider_call_id uuid,
+            run_id uuid, project_id uuid, user_id uuid, prompt_hash text, request_sha256 text,
+            phase text, terminal_reason text
+        ) ON COMMIT DROP
+    """))
+    await db_session.execute(text("""
+        CREATE TEMP TABLE provider_calls (
+            id uuid PRIMARY KEY, run_id uuid, project_id uuid, user_id uuid,
+            requested_model text, stage text, route text, status text, receipt_hash text,
+            provider_scope text
+        ) ON COMMIT DROP
+    """))
+
+    def identity(index):
+        return GenerationProviderIdentity(
+            UUID(int=1), UUID(int=2), UUID(int=3), UUID(int=index), "a" * 64, "b" * 64,
+        )
+
+    for i in range(1, 5):
+        item = identity(i)
+        values = {
+            "id": item.attempt_id, "parent": identity(i - 1).attempt_id if i > 1 else None,
+            "run": item.run_id, "project": item.project_id, "owner": item.user_id,
+            "prompt": item.prompt_hash, "digest": item.request_sha256,
+        }
+        await db_session.execute(text("""
+            INSERT INTO generation_provider_attempts VALUES (
+                :id,:parent,:id,:run,:project,:owner,:prompt,:digest,'closed','upstream_refused'
+            )
+        """), values)
+        await db_session.execute(text("""
+            INSERT INTO provider_calls VALUES (
+                :id,:run,:project,:owner,'gpt-6.2-sol','agent','/v1/chat/completions',
+                'failed','verified','llmgw'
+            )
+        """), values)
+        if i < 4:
+            await provider_attempts._require_demo_parent(db_session, item, identity(i + 1))
+    with pytest.raises(ValueError):
+        await provider_attempts._require_demo_parent(db_session, identity(4), identity(5))
+    await db_session.execute(text("UPDATE provider_calls SET status='ambiguous' WHERE id=:id"),
+                             {"id": identity(1).attempt_id})
+    with pytest.raises(ValueError):
+        await provider_attempts._require_demo_parent(db_session, identity(2), identity(3))
+
+
 @pytest.mark.parametrize("native", [False, True])
 def test_duplicate_fields_and_redirect_never_grant_refusal(native):
     response = refusal(native=native)

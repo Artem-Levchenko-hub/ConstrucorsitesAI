@@ -55,6 +55,44 @@ async def test_durable_retry_cannot_revisit_provider_after_confirmed_alternate(
         assert await text_failover.select_scope(identity, text_failover.MODEL) == expected
 
 
+@pytest.mark.parametrize("count,scope,reason,expected", [
+    (0, "llmgw", "preconnect", "llmgw"),
+    (1, "llmgw", "upstream_refused", "llmgw"),
+    (2, "llmgw", "upstream_refused", "aitunnel"),
+    (2, "llmgw", "rate_limit_refused", "llmgw"),
+    (2, "llmgw", "preconnect", "aitunnel"),
+    (3, "aitunnel", "preconnect", "llmgw"),
+    (3, "aitunnel", "upstream_refused", None),
+    (2, "llmgw", "indeterminate", None),
+])
+async def test_demo_tools_route_only_on_the_same_closed_chain(
+    enabled, monkeypatch, count, scope, reason, expected,
+):
+    monkeypatch.setenv("MAX_DEMO_OPENCODE", "true")
+    identity = GenerationProviderIdentity(uuid4(), uuid4(), uuid4(), uuid4(), "a" * 64, "b" * 64)
+    parent = {
+        "phase": "closed", "status": "failed", "receipt_hash": "verified",
+        "terminal_reason": reason, "provider_scope": scope, "primary_failures": count,
+        "tried_scopes": ["llmgw", scope], "chain_complete": reason != "indeterminate",
+    }
+
+    @asynccontextmanager
+    async def acquire():
+        yield SimpleNamespace(fetchrow=AsyncMock(return_value=parent if count else None))
+
+    monkeypatch.setattr(text_failover, "get_pool", lambda: SimpleNamespace(acquire=acquire))
+    assert not text_failover.enabled(text_failover.MODEL)
+    assert not text_failover.enabled("gpt-6.2-sol")
+    with pytest.raises(ModelUnavailableError):
+        text_failover.credentials("aitunnel")
+    result = text_failover.select_scope(identity, "gpt-6.2-sol", demo_tools=True)
+    if expected is None:
+        with pytest.raises(ModelUnavailableError):
+            await result
+    else:
+        assert await result == expected
+
+
 async def test_durable_backup_preconnect_can_return_to_primary_after_committed_rate_limit(enabled, monkeypatch):
     backup_call = uuid4()
     identity = GenerationProviderIdentity(uuid4(), uuid4(), uuid4(), uuid4(), "a" * 64, "b" * 64)

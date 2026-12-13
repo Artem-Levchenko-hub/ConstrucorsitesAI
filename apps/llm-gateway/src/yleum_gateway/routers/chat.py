@@ -293,11 +293,11 @@ async def _dispatch_chat_provider(
         reserve=RECEIPT_RESERVE_SECONDS,
     )
     provider_scope = "llmgw"
-    if tools is None:
+    if tools is None or text_failover.demo_backup_enabled(req.model):
         try:
             provider_scope = await text_failover.select_scope(
                 identity, req.model, run_id=meta.run_id, project_id=meta.project_id, user_id=req.user,
-                deadline=shared_deadline,
+                deadline=shared_deadline, demo_tools=tools is not None,
             )
         except GatewayError as exc:
             raise _gateway_error_to_http(exc) from exc
@@ -361,6 +361,7 @@ async def _dispatch_chat_provider(
             details = exc.details if isinstance(exc, GatewayError) else {}
             retry_candidate = details.pop("_rate_limit_retry_candidate", None)
             retry_after = text_failover.primary_retry_after(retry_candidate)
+            demo_delay = details.pop("_demo_retry_after", None)
             overload = details.pop("_overload_retry_candidate", None) if provider_scope == "llmgw" else None
             balance_refused = details.pop("_primary_balance_refused", False)
             retry_deferred = details.pop("_primary_retry_deferred", False)
@@ -411,7 +412,9 @@ async def _dispatch_chat_provider(
             if isinstance(overload, dict) and status == "failed":
                 confirm_response_accounting()
                 refusal = text_failover.ProviderRefusedError("Primary provider refused the request", details=overload)
-                raise _gateway_error_to_http(refusal, retry_after=retry_after) from exc
+                raise _gateway_error_to_http(
+                    refusal, retry_after=demo_delay if tools is not None else retry_after,
+                ) from exc
             if isinstance(exc, GatewayError):
                 if status == "failed" and (
                     isinstance(retry_candidate, dict)

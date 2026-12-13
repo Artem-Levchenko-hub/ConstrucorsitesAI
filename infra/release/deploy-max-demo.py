@@ -69,6 +69,13 @@ def environment(revision, fixture):
         for key in ("LLMGW_API_KEY", "LLMGW_BASE_URL", "LLMGW_ORGANIZATION_ID"):
             if platform.get(key):
                 env[key] = platform[key]
+        if platform.get("AITUNNEL_TEXT_FALLBACK_ENABLED", "").lower() in ("1", "true"):
+            if not platform.get("AITUNNEL_TEXT_API_KEY", "").strip():
+                raise SystemExit("Missing AI Tunnel text credential")
+            env["AITUNNEL_TEXT_FALLBACK_ENABLED"] = "true"
+            for key in ("AITUNNEL_TEXT_API_KEY", "AITUNNEL_TEXT_ORGANIZATION_ID"):
+                if platform.get(key):
+                    env[key] = platform[key]
     if not env.get("LLMGW_API_KEY"):
         raise SystemExit("Missing model gateway")
     if not (int(env["GENERATION_RESPONSE_STORAGE_BUDGET_BYTES"]) > 0
@@ -112,6 +119,8 @@ def validate(rendered, revision):
                 raise SystemExit("Image or configuration mismatch")
             if name != "web" and "@postgres:5432/" not in env["DATABASE_URL"]:
                 raise SystemExit("Shared database")
+        if name != "gateway" and service.get("environment", {}).get("AITUNNEL_TEXT_API_KEY"):
+            raise SystemExit("Unexpected text provider credential outside gateway")
     network = rendered["networks"]["yleum-prod"]
     if (network["name"] != "yleum-max-demo_yleum-prod"
             or network["ipam"]["config"][0]["gateway"] != BRIDGE

@@ -1210,10 +1210,37 @@ async def _wait_for_captured_chat_response(
         ) from None
 
 
+async def _wait_for_demo_retry(
+    attempt: int, deadline: float, *, failure: LLMError | httpx.ConnectError | httpx.ConnectTimeout,
+    retry_after: str = "0",
+) -> None:
+    from yleum_api.services.generation.provider_attempts import DEMO_RETRY_DELAYS
+
+    loop = asyncio.get_running_loop()
+    delay = max(DEMO_RETRY_DELAYS[attempt], int(retry_after)) if (
+        0 < len(retry_after) <= 5 and retry_after.isascii() and retry_after.isdecimal()
+    ) else None
+    if isinstance(failure, LLMError):
+        failure.retry_safe = False  # Do not expose this internal retry to an outer author.
+    if delay is None or delay >= deadline - loop.time():
+        raise failure
+    observer = _provider_wait_observer.get()
+    if observer is not None:
+        await observer("agent.wait", {
+            "human": "Жду восстановления связи с моделью", "tool": "provider_request",
+            "detail": f"Повторю текущий запрос через {delay} с. Выполненные команды сохранены.",
+        })
+    if delay >= deadline - loop.time():
+        raise failure
+    await asyncio.sleep(delay)
+
+
 async def _chat_post(payload: dict[str, Any], url: str, budget: float) -> httpx.Response:
     from yleum_api.services.generation.provider_attempts import (
+        DEMO_RETRY_DELAYS,
         attach_identity,
         confirm_generation_preconnect,
+        demo_tool_turn,
         prepare_generation_attempt,
         reserve_generation_wire,
     )
@@ -1252,7 +1279,11 @@ async def _chat_post(payload: dict[str, Any], url: str, budget: float) -> httpx.
         identity is not None and is_sol_model(payload["model"])
         and not has_provider_effect_context()
     )
+    demo = capture_only_sol and demo_tool_turn(payload)
     allowance = _chat_dispatch_allowance(payload) if identity is not None else 1
+    if demo:
+        allowance = min(allowance, len(DEMO_RETRY_DELAYS) + 1)
+    last_refusal: LLMError | httpx.ConnectError | httpx.ConnectTimeout | None = None
     if start_attempt >= allowance:
         raise LLMError("Stored provider dispatch budget is exhausted",
                        code="generation_response_indeterminate", retry_safe=False,
@@ -1281,6 +1312,7 @@ async def _chat_post(payload: dict[str, Any], url: str, budget: float) -> httpx.
                             if timed_request else None
                         )
                         headers = record_headers(identity, headers)
+                        last_refusal = None
                         if not timed_request:
                             response = await client.post(url, json=payload, headers=headers)
                         else:
@@ -1292,10 +1324,14 @@ async def _chat_post(payload: dict[str, Any], url: str, budget: float) -> httpx.
                             ) as response:
                                 accepted_headers = True
                                 await response.aread()
-                except (httpx.ConnectError, httpx.ConnectTimeout):
+                except (httpx.ConnectError, httpx.ConnectTimeout) as connect_failure:
                     if accepted_headers:
                         raise
                     await confirm_generation_preconnect(wire, identity)
+                    if demo and attempt + 1 < allowance:
+                        last_refusal = connect_failure
+                        await _wait_for_demo_retry(attempt, deadline, failure=connect_failure)
+                        continue  # No gateway connection: reuse this exact identity.
                     if attempt + 1 >= legacy_allowance:
                         raise
                     await asyncio.sleep(0.5)
@@ -1315,13 +1351,23 @@ async def _chat_post(payload: dict[str, Any], url: str, budget: float) -> httpx.
                     )
                     accepted_headers = False
                     continue
-                if (
-                    identity is not None
-                    and attempt + 1 < allowance
-                    and _http_child_refusal(response, attempt, legacy_allowance, overload_used)
-                ):
+                if demo:
+                    retry = _response_preconnect_policy(response) is not None or (
+                        _response_overload_refused(response)
+                        and http_failure.upstream_http_status in {500, 502, 503, 504}
+                    )
+                else:
+                    retry = _http_child_refusal(response, attempt, legacy_allowance, overload_used)
+                if identity is not None and attempt + 1 < allowance and retry:
                     overload_used = overload_used or _response_overload_refused(response)
-                    await asyncio.sleep(0.5)
+                    if demo:
+                        last_refusal = http_failure
+                        await _wait_for_demo_retry(
+                            attempt, deadline, failure=http_failure,
+                            retry_after=response.headers.get("retry-after", "0"),
+                        )
+                    else:
+                        await asyncio.sleep(0.5)
                     identity = await prepare_generation_attempt(
                         payload,
                         "/v1/chat/completions",
@@ -1333,6 +1379,11 @@ async def _chat_post(payload: dict[str, Any], url: str, budget: float) -> httpx.
                     http_failure.retry_safe = False
                 raise http_failure
     except (LLMError, httpx.HTTPError, TimeoutError) as exc:
+        # An expired wait, event write or SQL reservation precedes the next POST.
+        if isinstance(exc, TimeoutError) and last_refusal is not None:
+            if isinstance(last_refusal, LLMError):
+                raise last_refusal from None
+            exc = last_refusal
         preconnect = (
             isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)) and not accepted_headers
         )

@@ -287,11 +287,11 @@ def _cached_tokens(usage: dict[str, Any]) -> int:
     )
 
 
-def _key_and_url(provider_scope: str = "llmgw") -> tuple[str, str]:
+def _key_and_url(provider_scope: str = "llmgw", *, demo_tools: bool = False) -> tuple[str, str]:
     if provider_scope != "llmgw":
         from yleum_gateway.services.text_failover import credentials
 
-        key, base = credentials(provider_scope)
+        key, base = credentials(provider_scope, demo_tools=True) if demo_tools else credentials(provider_scope)
         return key, f"{base.rstrip('/')}/chat/completions"
     settings = get_settings()
     if not settings.llmgw_api_key:
@@ -380,6 +380,7 @@ def _refusal_category(response: httpx.Response) -> str | None:
 
 def _http_failure_details(
     response: httpx.Response, *, model: str, provider_scope: str,
+    demo_tools: bool = False,
 ) -> dict[str, Any]:
     """Keep existing receipt/refusal policy separate from private diagnostics."""
     details = _failure_details(
@@ -395,21 +396,33 @@ def _http_failure_details(
         details["provider_charge_ambiguous"] = False
         details["_rate_limit_retry_candidate"] = candidate
     if provider_scope == "llmgw" and inflight is None:
-        details.update(_primary_refusal_details(response, model, category))
+        details.update(_primary_refusal_details(response, model, category, demo_tools=demo_tools))
     return details
 
 
 def _primary_refusal_details(
-    response: httpx.Response, model: str, category: str | None,
+    response: httpx.Response, model: str, category: str | None, *, demo_tools: bool = False,
 ) -> dict[str, Any]:
     from yleum_gateway.services.text_failover import (
         primary_balance_refused,
         primary_refusal_candidate,
     )
 
-    refusal = primary_refusal_candidate(response, model)
+    refusal = primary_refusal_candidate(response, model, demo_tools=demo_tools)
     if refusal is None:
         return {}
+    if demo_tools and "retry-after" in response.headers:
+        from datetime import UTC, datetime
+
+        from yleum_gateway.providers.rate_limit import _delay
+
+        delay = _delay(response.headers["retry-after"], datetime.now(UTC))
+        if delay is None:
+            return {}
+        return {
+            "provider_charge_ambiguous": False, "_overload_retry_candidate": refusal,
+            "_demo_retry_after": delay,
+        }
     return {
         "provider_charge_ambiguous": False,
         "_overload_retry_candidate": refusal,
@@ -750,15 +763,20 @@ async def acompletion(
         UpstreamProviderError on transport, 4xx/5xx, or empty response.
     """
     deadline = provider_deadline
-    if tools is not None and (model != SOL_MODEL or provider_scope != "llmgw"):
-        raise ValidationFailedError("Unsupported model or provider for chat tools")
+    if tools is not None:
+        from yleum_gateway.services.text_failover import demo_backup_enabled
+
+        backup = provider_scope == "aitunnel" and demo_backup_enabled(model)
+        if model != SOL_MODEL or (provider_scope != "llmgw" and not backup):
+            raise ValidationFailedError("Unsupported model or provider for chat tools")
     if (provider_scope == "aitunnel" or tools is not None) and deadline is None:
         deadline = asyncio.get_running_loop().time() + (response_budget or timeout)
     slug = _chat_slug(model, provider_scope)
     def failure_details(data: object, headers: object = None, **details: Any) -> dict[str, Any]:
         return _failure_details(data, headers, provider_scope=provider_scope, **details)
 
-    key, url = _key_and_url(provider_scope)
+    key, url = (_key_and_url(provider_scope, demo_tools=True) if tools is not None
+                else _key_and_url(provider_scope))
 
     payload = _chat_payload(
         model, slug, messages, temperature=temperature, max_tokens=max_tokens, stream=False, tools=tools,
@@ -854,7 +872,7 @@ async def acompletion(
                         raw.extend(chunk)
                     response = httpx.Response(
                         response.status_code, headers=decoded_body_headers(response),
-                        content=bytes(raw), request=response.request,
+                        content=bytes(raw), request=response.request, history=response.history,
                     )
             data = _decode_response(response)
         else:
@@ -867,7 +885,9 @@ async def acompletion(
         capture_validation_failure(exc, credential=key)
         raise UpstreamProviderError(
             f"llmgw HTTP {exc.response.status_code}",
-            details=_http_failure_details(exc.response, model=model, provider_scope=provider_scope),
+            details=_http_failure_details(
+                exc.response, model=model, provider_scope=provider_scope, demo_tools=tools is not None,
+            ),
         ) from exc
     except httpx.HTTPError as exc:
         raise _transport_failure(exc, evidence, provider_scope=provider_scope) from exc

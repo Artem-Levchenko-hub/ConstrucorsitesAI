@@ -12,6 +12,12 @@
 - Настройте DNS `demo.fitnesss.online` и `*.preview.demo.fitnesss.online` на один сервер. Для начальной проверки ACME используйте HTTP-блок `max-demo.nginx.conf` с временным ответом 503 на главной и webroot `/var/www/yleum-demo-acme`. Выпустите сертификаты Certbot с именами `demo.fitnesss.online` и `preview.demo.fitnesss.online`. Второй покрывает `*.preview.demo.fitnesss.online` и требует подтверждения DNS-01. При ручном управлении DNS обновляйте TXT при каждом продлении. Настройте deploy hook проверки и перезагрузки nginx.
 - Установите `infra/security/nginx/platform-header-values.conf` в `/etc/nginx/conf.d/yleum-platform-header-values.conf` и `platform-https-headers.conf` из того же каталога в `/etc/nginx/snippets/yleum-platform-https-headers.conf`. Убедитесь в отсутствии конфликтов имён nginx.
 
+## Отказы модели
+
+Для запроса OpenCode к Sol действуют четыре попытки в пределах исходного срока. После подтверждённого временного отказа LLMGW (500, 502, 503, 504) или ошибки соединения до отправки запроса паузы составляют 2, 6 и 18 секунд. Более долгий `Retry-After` имеет приоритет. При неопределённом исходе сверяется сохранённый ответ. Уже выполненные команды ячейки повторно не запускаются.
+
+Чтобы включить резерв, в закрытом `server-settings.json` задайте в `platform` строки `AITUNNEL_TEXT_FALLBACK_ENABLED=true` и `AITUNNEL_TEXT_API_KEY`. При необходимости укажите `AITUNNEL_TEXT_ORGANIZATION_ID`. Только gateway получает текстовый ключ. После двух подтверждённых отказов на одном запросе доступна попытка через AI Tunnel с той же моделью и инструментами. Новый шаг снова начинает LLMGW. Без резервного ключа оставьте флаг выключенным. Для отключения резерва выключите флаг и перевыпустите демо после завершения активных сборок.
+
 ## Выпуск
 
 Сверьте полный SHA с опубликованной веткой и передайте по SSH результат `git archive --format=tar.gz "$sha" apps/api apps/web apps/orchestrator apps/llm-gateway infra/release infra/security` в пустой каталог `/opt/yleum-max-demo/releases/$sha`. Проверяйте архив до запуска. Дождитесь завершения активных генераций и публикаций, временно закройте доступ к демо. На сервере выполните из каталога релиза следующие команды.

@@ -36,7 +36,7 @@ services:
     ports: !reset []
     environment:
       MAX_DEMO_OPENCODE: "1"
-      AITUNNEL_TEXT_FALLBACK_ENABLED: "false"
+      AITUNNEL_TEXT_FALLBACK_ENABLED: ${AITUNNEL_TEXT_FALLBACK_ENABLED:-false}
   api:
     container_name: yleum-demo-api
     volumes: !reset []

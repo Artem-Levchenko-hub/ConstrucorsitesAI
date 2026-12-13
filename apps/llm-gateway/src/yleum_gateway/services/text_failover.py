@@ -55,8 +55,15 @@ class ProviderRefusedError(GatewayError):
 
 def enabled(model: str) -> bool:
     settings = get_settings()
-    return bool(model in CHAT_MODELS and settings.aitunnel_text_fallback_enabled
+    return bool(not settings.max_demo_opencode and model in CHAT_MODELS
+                and settings.aitunnel_text_fallback_enabled
                 and settings.aitunnel_text_api_key)
+
+
+def demo_backup_enabled(model: str) -> bool:
+    settings = get_settings()
+    return bool(settings.max_demo_opencode and model == SOL_MODEL
+                and settings.aitunnel_text_fallback_enabled and settings.aitunnel_text_api_key)
 
 
 def alternate_scope(model: str, scope: str, reason: str | None, attempted: set[str]) -> str | None:
@@ -228,10 +235,11 @@ async def confirmed_chain_exhausted(
     return confirmed is True
 
 
-def credentials(scope: str) -> tuple[str, str]:
+def credentials(scope: str, *, demo_tools: bool = False) -> tuple[str, str]:
     settings = get_settings()
     key = settings.aitunnel_text_api_key
-    if scope != "aitunnel" or key is None or not enabled(MODEL):
+    allowed = demo_backup_enabled(SOL_MODEL) if demo_tools else enabled(MODEL)
+    if scope != "aitunnel" or key is None or not allowed:
         raise ModelUnavailableError("Backup provider is unavailable")
     return key.get_secret_value(), settings.aitunnel_base_url
 
@@ -329,6 +337,7 @@ def _canonical_refusal_document(text: str, status: int) -> bool:
 
 def primary_refusal_candidate(
     response: httpx.Response, model: str, *, kimi_repair: bool = False,
+    demo_tools: bool = False,
 ) -> dict[str, Any] | None:
     """Identify a complete, uncharged HTTP refusal from the primary provider.
 
@@ -337,7 +346,13 @@ def primary_refusal_candidate(
 
     Routers must commit the failed receipt BEFORE publishing this candidate.
     """
-    if not enabled(MODEL if kimi_repair else model):
+    if demo_tools:
+        # A primary-only demo can retry temporary refusals. Never extend the
+        # ordinary cross-provider 4xx policy to executable tool requests.
+        if (not get_settings().max_demo_opencode or model != SOL_MODEL
+                or response.status_code not in _REFUSAL_TITLES):
+            return None
+    elif not enabled(MODEL if kimi_repair else model):
         return None
     try:
         request, raw = response.request, response.content
@@ -453,15 +468,16 @@ async def select_scope(
     identity: GenerationProviderIdentity | None, model: str, *,
     run_id: UUID | None = None, project_id: UUID | None = None, user_id: UUID | None = None,
     cell_route: str | None = None, deadline: float | None = None,
+    demo_tools: bool = False,
 ) -> str:
     """Route new steps using a committed balance refusal, and retries using their parent."""
     if model not in CHAT_MODELS:
         return "llmgw"
-    backup_enabled = enabled(model)
+    backup_enabled = demo_backup_enabled(model) if demo_tools else enabled(model)
     if identity is not None and cell_route is None:
         run_id, project_id, user_id = identity.run_id, identity.project_id, identity.user_id
     # Only the authenticated cell route may look up platform-owned receipts.
-    run_scoped = backup_enabled and run_id is not None and project_id is not None and (
+    run_scoped = not demo_tools and backup_enabled and run_id is not None and project_id is not None and (
         user_id is not None or cell_route == "/v1/project-cell/messages"
     )
     if identity is None and not run_scoped:
@@ -491,6 +507,14 @@ async def select_scope(
                     )
                     SELECT p.phase,p.terminal_reason,c.id AS provider_call_id,
                         c.status,c.receipt_hash,c.provider_scope,
+                        (SELECT count(*) FROM chain h
+                         JOIN generation_provider_attempts a ON a.attempt_id=h.attempt_id
+                         JOIN provider_calls pc ON pc.id=h.provider_call_id
+                         WHERE a.phase='closed' AND a.terminal_reason IN ('preconnect','upstream_refused')
+                         AND pc.provider_scope='llmgw' AND pc.status='failed' AND pc.receipt_hash IS NOT NULL
+                         AND pc.requested_model='gpt-6.2-sol' AND pc.stage='agent'
+                         AND pc.route='/v1/chat/completions' AND pc.run_id=$2 AND pc.project_id=$3
+                         AND pc.user_id=$4) AS primary_failures,
                         (SELECT array_agg(DISTINCT pc.provider_scope) FROM chain AS history
                          JOIN provider_calls pc ON pc.id=history.provider_call_id) AS tried_scopes,
                         EXISTS (SELECT 1 FROM chain WHERE parent_attempt_id IS NULL)
@@ -536,6 +560,20 @@ async def select_scope(
         return "llmgw"
     reason = parent["terminal_reason"]
     scope = parent["provider_scope"]
+    if demo_tools:
+        # New steps always start on LLMGW. Only an authenticated, identical
+        # transcript with two definitive refusals can leave the primary.
+        if (model != SOL_MODEL or not get_settings().max_demo_opencode or not backup_enabled
+                or not parent["chain_complete"] or parent["phase"] != "closed"
+                or parent["status"] != "failed" or not parent["receipt_hash"]
+                or reason not in {"preconnect", "upstream_refused", "rate_limit_refused"}
+                or scope not in {"llmgw", "aitunnel"}
+                or (scope == "aitunnel" and reason != "preconnect")):
+            raise ModelUnavailableError("Tool continuation is unconfirmed")
+        if (parent["primary_failures"] >= 2 and reason != "rate_limit_refused"
+                and set(parent["tried_scopes"]) == {"llmgw"}):
+            return "aitunnel"
+        return "llmgw"
     backup_parent = scope == "aitunnel"
     if not backup_parent and reason != "upstream_refused" and not (
         reason == "preconnect" and backup_enabled
