@@ -79,9 +79,9 @@ async def prepare(case, reference=None, **changes):
     )
 
 
-async def child(case):
+async def child(case, reference=None):
     history, _, _, _, _ = case
-    value = await prepare(case)
+    value = await prepare(case, reference)
     current = history.add("Продолжи сборку", status="running")
     current.agent_state = {
         **current.agent_state,
@@ -90,6 +90,24 @@ async def child(case):
     }
     history.session.commit()
     return current
+
+
+async def test_verification_mode_is_pinned_to_the_restored_request(draft):
+    history, project, _, original, _ = draft
+    assert "verify_only" not in original.model_dump()
+    reference = original.model_copy(update={"verify_only": True})
+    current = await child(draft, reference)
+    assert dc.marker(current).reference() == reference
+    saved, _ = await sc.adjacent_checkpoint(
+        factory=history.factory, ids=history.ids(current), baseline=history.baseline,
+    )
+    assert saved["verify_only"] and saved["files"]["src/lib/menu.ts"] == "saved menu"
+    with pytest.raises(ApiError) as error:
+        await dc.prepare(
+            history.factory(), project=project, user_id=project.owner_id, existing=current,
+            payload=PromptRequest(prompt="Продолжи сборку", continuation=original),
+        )
+    assert error.value.code == "idempotency_conflict"
 
 
 async def test_prepare_pins_one_private_object_without_modifying_previous(draft):
@@ -287,10 +305,12 @@ def test_request_reference_rejects_private_object_fields():
         )
 
 
+@pytest.mark.parametrize("verify", [False, True])
 async def test_postgres_admission_pins_original_engine_and_replays_one_child(
     db_session,
     test_engine,
     monkeypatch,
+    verify,
 ):
     from datetime import UTC, datetime
 
@@ -301,7 +321,7 @@ async def test_postgres_admission_pins_original_engine_and_replays_one_child(
     from yleum_api.models.generation_run import GenerationRun
     from yleum_api.services.generation.acceptance import PromptAcceptance
     from yleum_api.services.generation.contracts import GenerationIds, SourceBaseline
-    from yleum_api.services.generation_engines import engine_selection, selected_engine
+    from yleum_api.services.generation_engines import SOL_MODEL, engine_selection, selected_engine
     from yleum_api.services.generation_runs import (
         GenerationDispatch,
         prompt_hash,
@@ -323,7 +343,7 @@ async def test_postgres_admission_pins_original_engine_and_replays_one_child(
         response_mode="build",
         idempotency_key=str(uuid4()),
         prompt_hash=prompt_hash(original.content),
-        agent_state=engine_selection("claude"),
+        agent_state=engine_selection("sol" if verify else "claude"),
     )
     store_generation_dispatch(
         parent,
@@ -335,8 +355,8 @@ async def test_postgres_admission_pins_original_engine_and_replays_one_child(
             assistant_message_id=assistant.id,
             current_snapshot_id=None,
             prompt_text=original.content,
-            model_id="test-no-provider",
-            force_model=None,
+            model_id=SOL_MODEL if verify else "test-no-provider",
+            force_model=SOL_MODEL if verify else None,
             is_free=False,
             orchestrate=True,
             selected_elements=None,
@@ -370,6 +390,7 @@ async def test_postgres_admission_pins_original_engine_and_replays_one_child(
         run_id=parent.id,
         assistant_message_id=assistant.id,
         expected_snapshot_id=None,
+        verify_only=verify,
     )
     payload = PromptRequest(
         prompt="Продолжи сборку", idempotency_key="continue-db-fixture", continuation=reference
@@ -381,9 +402,28 @@ async def test_postgres_admission_pins_original_engine_and_replays_one_child(
         session=db_session,
         current_user=owner,
     )
+    if verify:
+        monkeypatch.setattr(admission.settings, "max_demo_opencode", True)
+        monkeypatch.setattr(admission.settings, "max_demo_verified_checkpoint", "0" * 64)
+        with pytest.raises(ApiError) as error:
+            await admission.reserve_or_replay()
+        assert error.value.code == "unsupported"
+        monkeypatch.setattr(
+            admission.settings, "max_demo_verified_checkpoint",
+            parent.agent_state["source_checkpoint"]["digest"],
+        )
+        with pytest.raises(ApiError) as error:
+            await admission.reserve_or_replay()
+        assert error.value.code == "unsupported"
+        monkeypatch.setattr(
+            "yleum_api.services.entitlements.has_private_unlimited_generations", lambda *_: True,
+        )
+        cleanup.clear()
     assert await admission.reserve_or_replay() is None
     current = admission.generation_run
-    assert current.id != parent.id and selected_engine(current.agent_state) == "claude"
+    assert current.id != parent.id
+    assert selected_engine(current.agent_state) == ("sol" if verify else "claude")
+    assert dc.marker(current).verify_only is verify
     assert dc.marker(current).source_run_id == parent.id
     assert (
         current.agent_state["source_checkpoint_resume"]["digest"]

@@ -781,6 +781,11 @@ async def run_agent_generation(
     )
 
     saved_source = resumed[0] if resumed is not None else None
+    verify_saved = saved_source is not None and saved_source.get("verify_only", False)
+    if verify_saved:
+        if not demo or not _is_continue or _is_edit or _max_has_generated_snapshot:
+            raise RecoveryContractError("draft verification requires a first OpenCode build")
+        runtime.opencode_verify_only = True
     starter_migrations: dict[str, str] = {}
     if demo and saved_source is not None and not _max_has_generated_snapshot:
         from yleum_api.services.generation.opencode_agent import restore_starter_migrations
@@ -906,6 +911,15 @@ async def run_agent_generation(
     workspace_context_files = prepared_entry.restored_files if prepared_entry else None
     if prepared_entry is None and resumed is not None and runtime.handle is not None:
         workspace_context_files = await runtime.handle.snapshot_files()
+    if verify_saved:
+        from yleum_api.services.generation.source_checkpoint import checkpoint_sources
+
+        if (
+            saved_source is None or workspace_context_files is None
+            or checkpoint_sources(workspace_context_files) != saved_source["files"]
+            or any(path in workspace_context_files for path in saved_source["deleted_paths"])
+        ):
+            raise RecoveryContractError("restored OpenCode files differ from approved checkpoint")
     if _resume_state is not None:
         assert execution_context is not None
         assert continuation is not None
@@ -1262,7 +1276,7 @@ async def run_agent_generation(
             operations=_operations,
             catalog_runtime=_catalog_runtime,
             source_handoff=_source_handoff,
-            verification_only=_agent_res.requires_verification_only,
+            verification_only=verify_saved or _agent_res.requires_verification_only,
             interrupted_source_reason=(
                 _agent_res.continuation_reason
                 if _agent_res.stop_reason == agent_builder.SOURCE_REPAIR_HANDOFF else None

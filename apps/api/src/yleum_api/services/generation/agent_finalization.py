@@ -639,6 +639,9 @@ async def finalize_max_candidate(
 
         retired_plan = retired_finalization_plan(continuation) if continuation is not None else None
         read_only_candidate = verification_only or expired_repair_proof_only(continuation)
+        provider_filtered = verification_only and not getattr(
+            runtime, "opencode_verify_only", False,
+        )
         assert runtime.handle is not None
         autonomous_repair = uses_autonomous_max_source_repair(runtime)
         single_repair = (
@@ -679,7 +682,7 @@ async def finalize_max_candidate(
         ) -> bool:
             if read_only_candidate:
                 reason = (
-                    "provider output filtered" if verification_only
+                    "provider output filtered" if provider_filtered
                     else "read-only candidate verification"
                 )
                 raise RuntimeError(f"MAX_FINALIZATION_FAILED: {reason}")
@@ -858,7 +861,7 @@ async def finalize_max_candidate(
             if _finalization.status is MaxFinalizationStatus.CANCELLED:
                 raise asyncio.CancelledError
             if _finalization.status is not MaxFinalizationStatus.COMPLETE:
-                cause = "Провайдер отфильтровал ответ. " if verification_only else ""
+                cause = "Провайдер отфильтровал ответ. " if provider_filtered else ""
                 raise RuntimeError(
                     "MAX_FINALIZATION_FAILED: " + cause + _finalization.redacted_detail
                 )

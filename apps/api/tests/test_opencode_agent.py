@@ -16,6 +16,73 @@ def ids():
     return GenerationIds(*(uuid4() for _ in range(5)))
 
 
+@pytest.mark.parametrize("report,ok", [
+    ("MAX_READY", True),
+    ("Проверил приложение.\r\n\r\nMAX_READY\n", True),
+    ("MAX_READY\nОстались правки", False),
+    ("Не удалось получить MAX_READY", False),
+    ("\u0060\u0060\u0060\nMAX_READY\n\u0060\u0060\u0060", False),
+    ("Пример\n```text\nMAX_READY", False),
+    ("Пример\n~~~\nMAX_READY", False),
+    ("Статус MAX_READY подтверждён.\nMAX_READY", True),
+    ("MAX_INCOMPLETE\nMAX_READY", False),
+    ("MAX_READY\nMAX_READY", False),
+    ("", False),
+])
+def test_ready_requires_an_unambiguous_final_line(report, ok):
+    assert demo.ready_report(report) is ok
+
+
+@pytest.mark.parametrize("fault", ["none", "drift", "build", "managed", "source", "after"])
+async def test_saved_product_runs_only_a_fresh_build_before_full_proof(monkeypatch, fault):
+    from yleum_api.services.generation.agent_generation import execute_agent_turn
+
+    page = "src/app/page.tsx"
+    original = {page: "export default function Page() { return <div>Старт</div> }"}
+    product = {page: "export default function Page() { return <button>Бег</button> }"}
+    current = dict(original if fault == "drift" else product)
+    actions = []
+
+    async def build(action):
+        actions.append(action)
+        if fault == "after":
+            current[page] += "changed"
+        return {"ok": fault != "build", "managed_source_gap": "gap" if fault == "managed" else None}
+
+    async def guard(*args, **kwargs):
+        return build, lambda *_: "gap" if fault == "source" else None
+
+    monkeypatch.setattr(
+        "yleum_api.services.generation.agent_runtime.guard_native_source_contract", guard,
+    )
+    author = AsyncMock(side_effect=AssertionError("must never call OpenCode"))
+    monkeypatch.setattr(demo, "author_in_cell", author)
+    turn = execute_agent_turn(
+        _agent_res=None, _is_edit=False, _max_has_generated_snapshot=False, _max_seed_files={},
+        _max_shell_enabled=False, baseline=SimpleNamespace(files=original), ids=ids(),
+        is_free=True, project_info=SimpleNamespace(template="max_miniapp"), prompt_text="Бег",
+        runtime=SimpleNamespace(
+            handle=SimpleNamespace(), coordinator=None, migration_baseline=original,
+            opencode=True, opencode_verify_only=True, legacy_coordinator_handoff=lambda: True,
+        ),
+        plan=SimpleNamespace(model=demo.SOL_MODEL, user="Бег"),
+        operations=SimpleNamespace(
+            execute=build, emit=AsyncMock(), snapshot_files=AsyncMock(return_value=current),
+        ),
+        source_checkpoint=AsyncMock(), workspace_context_files=product,
+    )
+    if fault == "none":
+        result, failure = await turn
+        assert not failure and result.needs_finalization and not result.done
+        assert result.stop_reason == demo.agent_builder.SOURCE_FINALIZATION_HANDOFF
+        assert result.files == product
+    else:
+        with pytest.raises(demo.ProjectCellInfrastructureError):
+            await turn
+    assert actions == ([] if fault == "drift" else [demo.agent_builder.Action("build", {})])
+    author.assert_not_awaited()
+
+
 @pytest.mark.parametrize("missing", [False, True])
 def test_continue_first_draft_uses_only_trusted_core_migrations(missing):
     from yleum_api.services.max_data_evolution import max_migration_contract_errors
@@ -140,7 +207,7 @@ async def test_author_only_accepts_changed_verified_source(monkeypatch, case):
         assert result["ok"] is (case not in ("no_diff", "rejected"))
         if case == "failed_rebuild":
             await execute("write_file", {"path": file, "content": "broken"})
-        return "MAX_INCOMPLETE" if case == "partial" else "MAX_READY"
+        return "MAX_INCOMPLETE" if case == "partial" else "Проверил сборку.\nMAX_READY"
 
     monkeypatch.setattr(demo, "run_opencode", cli)
     result = await demo.author_in_cell(

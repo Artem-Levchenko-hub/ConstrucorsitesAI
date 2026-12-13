@@ -937,6 +937,7 @@ class Settings(BaseSettings):
     use_native_agent: bool = Field(default=False)
     # Only the separately deployed MAX demo worker may run the OpenCode CLI.
     max_demo_opencode: bool = False
+    max_demo_verified_checkpoint: str = ""
     # MAX shell capability. When ON, native MAX builds may use the `bash` tool
     # INSIDE the per-project dev container for installs/tests/migrations, like a
     # Claude-Code session — never host/root access. Keep OFF until the runtime

@@ -9,7 +9,7 @@ import logging
 import re
 from collections.abc import Iterator
 from pathlib import PurePosixPath
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 from uuid import UUID
 
 from minio.error import S3Error
@@ -51,6 +51,8 @@ _MAX_PREDECESSOR_HOPS = 20
 class SourceCheckpoint(TypedDict):
     files: dict[str, str]
     deleted_paths: list[str]
+    # Set only by the owned continuation loader, never decoded from source.
+    verify_only: NotRequired[bool]
 
 
 async def checkpoint_before_rollback(operations: Any) -> None:

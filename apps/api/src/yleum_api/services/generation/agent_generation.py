@@ -536,7 +536,10 @@ async def execute_agent_turn(
 
     if _agent_res is None and getattr(runtime, "opencode", False):
         from yleum_api.services.generation.agent_runtime import guard_native_source_contract
-        from yleum_api.services.generation.opencode_agent import author_in_cell
+        from yleum_api.services.generation.opencode_agent import (
+            author_in_cell,
+            verify_saved_product,
+        )
         from yleum_api.services.generation.prompt_entry_evidence import observe_coder_entry
 
         if not runtime.legacy_coordinator_handoff() or not snapshot_reader or not source_checkpoint:
@@ -547,6 +550,20 @@ async def execute_agent_turn(
         cell_execute = checkpoint_source_actions(
             execute=cell_execute, snapshot=snapshot_reader, checkpoint=source_checkpoint,
         )
+        if getattr(runtime, "opencode_verify_only", False):
+            if restored_source is None or _is_edit or _max_has_generated_snapshot:
+                raise ProjectCellInfrastructureError("missing original OpenCode draft")
+            reference = runtime.migration_baseline or {**baseline.files, **_max_seed_files}
+            current = dict(await snapshot_reader())
+            if current != restored_source or not _resumed_product_delta(
+                reference, restored_source, current,
+            ):
+                raise ProjectCellInfrastructureError("restored OpenCode product changed")
+            result = await verify_saved_product(
+                reference=reference, restored=current, operations=operations,
+                execute=cell_execute, check=cell_check,
+            )
+            return result, None
         await observe_coder_entry(record_prompt_entry, plan.user, "opencode")
         try:
             _agent_res = await author_in_cell(

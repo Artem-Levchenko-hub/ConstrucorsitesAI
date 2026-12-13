@@ -158,6 +158,7 @@ class GenerationContinuationReference(BaseModel):
     run_id: UUID
     assistant_message_id: UUID
     expected_snapshot_id: UUID | None
+    verify_only: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
 
 
 class PromptRequest(BaseModel):

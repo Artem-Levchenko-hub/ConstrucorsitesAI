@@ -169,6 +169,10 @@ class PromptAcceptance:
             self.unit_free_first_build = bool(context.plan and context.plan.code == "free")
         await self.prepare_adaptation()
         await self.check_admission()
+        if self.draft_continuation and self.draft_continuation.verify_only and (
+            self.unit_billing or not self.is_free
+        ):
+            raise ApiError("unsupported", "Проверка доступна только без списания.", 422)
         if (not self.readonly_source and self.generation_engine != "sol"
                 and self.draft_continuation is None):
             await self.prepare_model_pilot()
@@ -245,6 +249,24 @@ class PromptAcceptance:
                     and self.generation_engine != inherited_engine):
                 raise ApiError("source_changed", "Continuation engine conflicts", 409)
             self.generation_engine = inherited_engine
+            if self.draft_continuation.verify_only:
+                from yleum_api.services.entitlements import (
+                    has_private_unlimited_generations,
+                    load_plan_context,
+                )
+
+                if (
+                    not getattr(self.settings, "max_demo_opencode", False)
+                    or inherited_engine != "sol"
+                    or self.draft_continuation.source_run_id != parent.id
+                    or self.draft_continuation.checkpoint_sha256
+                    != getattr(self.settings, "max_demo_verified_checkpoint", "")
+                    or not has_private_unlimited_generations(
+                        self.current_user,
+                        await load_plan_context(self.session, self.current_user.id),
+                    )
+                ):
+                    raise ApiError("unsupported", "Проверка черновика недоступна.", 422)
         if existing is not None:
             accepted_engine = selected_engine(existing.agent_state)
             if "generation_engine" not in self.payload.model_fields_set:

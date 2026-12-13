@@ -41,12 +41,14 @@ class DraftContinuation(BaseModel):
     checkpoint_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     baseline_sha: str | None = Field(pattern=r"^[a-f0-9]{40}$")
     source_request_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    verify_only: bool = Field(default=False, exclude_if=lambda value: not value)
 
     def reference(self) -> GenerationContinuationReference:
         return GenerationContinuationReference(
             run_id=self.predecessor_run_id,
             assistant_message_id=self.predecessor_assistant_message_id,
             expected_snapshot_id=self.expected_snapshot_id,
+            verify_only=self.verify_only,
         )
 
     def source_reference(self) -> dict[str, str | None]:
@@ -256,6 +258,7 @@ async def prepare(
         checkpoint_sha256=checkpoint["digest"],
         baseline_sha=baseline.sha,
         source_request_sha256=source.prompt_hash,
+        verify_only=reference.verify_only,
     )
     from yleum_api.services.generation.recovery_contract import RecoveryContractError
     from yleum_api.services.generation.recovery_requirements import require_quiesced_predecessor
@@ -369,6 +372,8 @@ async def restore(
     ):
         raise _reject("continuation_loaded_source_changed")
     decoded = await load_source(value, project_id=ids.project_id, user_id=ids.user_id)
+    if value.verify_only:
+        decoded["verify_only"] = True
     state = (source.agent_state or {})["source_checkpoint"]
     if not isinstance(state, dict):
         raise _reject("continuation_checkpoint_changed")

@@ -41,7 +41,9 @@ services:
     container_name: yleum-demo-api
     volumes: !reset []
     ports: !override ["127.0.0.1:8207:8000"]
-    environment: *demo
+    environment:
+      <<: *demo
+      MAX_DEMO_VERIFIED_CHECKPOINT: ${MAX_DEMO_VERIFIED_CHECKPOINT:-}
   generation-worker:
     container_name: yleum-demo-generation-worker
     environment:

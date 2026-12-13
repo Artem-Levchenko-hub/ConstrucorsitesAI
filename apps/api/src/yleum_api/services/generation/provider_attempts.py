@@ -158,6 +158,13 @@ async def prepare_generation_attempt(
                 or (metadata.get("user_id") not in {None, str(row["user_id"])})
             ):
                 raise ValueError
+            # A saved-draft check must fail closed even if a later repair path
+            # mistakenly reaches the provider dispatch boundary.
+            from yleum_api.services.generation.draft_continuation import KEY as draft_key
+
+            draft = (row["agent_state"] or {}).get(draft_key)
+            if isinstance(draft, dict) and draft.get("verify_only") is True:
+                raise ValueError("verification-only draft")
             # Writer switches never erase an already persisted executable run.
             # This short MVCC read also detects V2 after local context loss; it
             # takes no caller-owned run/project row locks.

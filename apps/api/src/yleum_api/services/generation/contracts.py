@@ -73,6 +73,7 @@ class GenerationRuntime:
     continuation: ExecutionDriver | None = None
     source_repair_started: bool = False
     opencode: bool = False
+    opencode_verify_only: bool = False
 
     def legacy_coordinator_handoff(self) -> bool:
         """Only this invocation's portable coordinator owns deferred runtime proof."""

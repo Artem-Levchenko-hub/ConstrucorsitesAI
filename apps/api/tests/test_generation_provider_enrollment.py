@@ -129,6 +129,18 @@ async def test_invalid_saved_recovery_cannot_fall_back_to_legacy(
     assert await db_session.scalar(select(func.count()).select_from(GenerationProviderAttempt)) == 0
 
 
+async def test_verification_cannot_register_provider_attempt(db_session, test_engine, monkeypatch):
+    from yleum_api.services.generation.draft_continuation import KEY
+
+    run, cursor, body = await context(db_session, test_engine, monkeypatch)
+    run.agent_state = {**run.agent_state, KEY: {"verify_only": True}}
+    await db_session.commit()
+    async with owning_session(test_engine, run):
+        with provider_effect_scope(cursor), pytest.raises(RuntimeError, match="UNCONFIRMED"):
+            await provider_attempts.prepare_generation_attempt(body, ROUTE)
+    assert await db_session.scalar(select(func.count()).select_from(GenerationProviderAttempt)) == 0
+
+
 @pytest.mark.parametrize("version", [2, 3])
 async def test_saved_executable_carryover_enrolls_and_reuses_under_mode_off(
     db_session, test_engine, monkeypatch, version,
