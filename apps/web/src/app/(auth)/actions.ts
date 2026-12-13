@@ -3,6 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { safeReturnPath } from "@/lib/auth-return";
+import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 import type { AuthFormState } from "@/lib/auth-action-recovery";
 import { oauthTicketBinding } from "@/lib/oauth-browser-binding-server";
 import { publicOrigin } from "@/lib/public-origin";
@@ -91,6 +92,7 @@ async function callAuth(
   try {
     response = await fetch(url, {
       method: "POST",
+      ...(endpoint === "login" && isMaxOpenCodeDemo() ? { signal: AbortSignal.timeout(20_000) } : {}),
       headers: {
         "Content-Type": "application/json",
         Origin: publicOrigin(),

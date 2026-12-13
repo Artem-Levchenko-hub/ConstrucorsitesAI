@@ -49,7 +49,8 @@ function ProjectPromptInput({
   canSendWithoutQuota,
   guardMaxDraft = false,
   quotaNotice,
-  projectId,
+  projectId: attachmentProjectId,
+  textOnly = false,
   compact = false,
   generationEngine,
   modelLabel,
@@ -82,11 +83,13 @@ function ProjectPromptInput({
   guardMaxDraft?: boolean;
   quotaNotice?: ReactNode;
   projectId?: string;
+  textOnly?: boolean;
   compact?: boolean;
   generationEngine?: GenerationEngine;
   modelLabel?: string;
   referenceImagesEnabled?: boolean;
 }) {
+  const projectId = textOnly ? undefined : attachmentProjectId;
   const [value, setValue] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [fieldFocused, setFieldFocused] = useState(false);
@@ -444,7 +447,7 @@ function ProjectPromptInput({
           </div>
 
           <div className="prompt-input-actions flex items-center gap-1.5 shrink-0">
-            {voice.supported && (
+            {!textOnly && voice.supported && (
               <Button
                 type="button"
                 variant="secondary"

@@ -24,8 +24,9 @@ const titles = {
   preview: "Превью",
 };
 
-export function MaxEditorLayout({ project, email, children, navigation, preview, initialPreview = false }: {
+export function MaxEditorLayout({ project, email, children, navigation, preview, initialPreview = false, guest = false }: {
   project: Project;
+  guest?: boolean;
   initialPreview?: boolean;
   email?: string;
   children: ReactNode;
@@ -118,8 +119,14 @@ export function MaxEditorLayout({ project, email, children, navigation, preview,
     <div ref={editor} data-product-shell data-max-editor className="max-editor"
       onFocusCapture={() => syncViewportAfterFocus.current?.()} onBlurCapture={() => syncViewportAfterFocus.current?.()}>
       <header className="max-editor-header max-shared-project-header">
-        <MaxProjectHeader projectId={project.id} projectName={project.name} active="editor" email={email} navigation={navigation} />
+        {guest ? (
+          <div className="flex min-w-0 flex-1 items-center gap-4">
+            <Link className="shrink-0 py-3 text-sm font-medium text-[#005acc]" href="/max">Мои приложения</Link>
+            <strong className="truncate text-sm">{project.name}</strong>
+          </div>
+        ) : <MaxProjectHeader projectId={project.id} projectName={project.name} active="editor" email={email} navigation={navigation} />}
         <div className="max-editor-header-actions">
+          {!guest && <>
           <LearningButton />
           <Button asChild variant="outline" className="max-editor-section-link">
             <Link data-learning="editor-manage" href={`${projectHref}/manage`}><SlidersHorizontal aria-hidden="true" />Управление</Link>
@@ -127,13 +134,15 @@ export function MaxEditorLayout({ project, email, children, navigation, preview,
           <Button asChild variant="outline" className="max-editor-section-link">
             <Link data-learning="editor-services" href={`${projectHref}/integrations?tab=services`} data-testid="max-integrations-open"><Plug aria-hidden="true" />Интеграции</Link>
           </Button>
+          </>}
           <Button data-learning="editor-preview" variant="outline" onClick={event => openPreview(event.currentTarget)}
             className="max-editor-mobile-preview-trigger" aria-label="Открыть живое превью" aria-haspopup="dialog"
             aria-expanded={modal === "preview"} data-testid="max-mobile-preview-open">
             <PanelRightOpen aria-hidden="true" /> <span>Превью</span>
           </Button>
           <Button asChild className="max-editor-publish">
-            <Link data-learning="editor-publish" data-testid="max-launch-open" href={`${projectHref}/publish`}>Публикация <ArrowUpRight aria-hidden="true" /></Link>
+            {guest ? <Link href="/#yl-hero-prompt">Новое приложение</Link>
+              : <Link data-learning="editor-publish" data-testid="max-launch-open" href={`${projectHref}/publish`}>Публикация <ArrowUpRight aria-hidden="true" /></Link>}
           </Button>
         </div>
       </header>
@@ -144,7 +153,7 @@ export function MaxEditorLayout({ project, email, children, navigation, preview,
         </section>
         {desktop && <div data-learning="editor-preview" className="max-editor-desktop-preview">{previewContent}</div>}
       </div>
-      <MaxMobileNav projectId={project.id} active="chat" onPreview={openPreview} previewDialog={previewDialog} onClosePreview={closePreview} />
+      <MaxMobileNav guest={guest} projectId={project.id} active="chat" onPreview={openPreview} previewDialog={previewDialog} onClosePreview={closePreview} />
       <Dialog.Root open={!!modal} onOpenChange={value => { if (!value) closePreview(); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="max-editor-overlay" />
@@ -159,12 +168,12 @@ export function MaxEditorLayout({ project, email, children, navigation, preview,
             }}>
             <div className="max-editor-modal-heading">
               <div><span className="max-editor-modal-project">{project.name}</span><Dialog.Title>{modal ? titles[modal] : undefined}</Dialog.Title></div>
-              <div className="max-editor-modal-actions flex items-center gap-2"><LearningButton /><Dialog.Close asChild><Button variant="outline" size="icon" aria-label="Закрыть окно"><X aria-hidden="true" className="size-5" /></Button></Dialog.Close></div>
+              <div className="max-editor-modal-actions flex items-center gap-2">{!guest && <LearningButton />}<Dialog.Close asChild><Button variant="outline" size="icon" aria-label="Закрыть окно"><X aria-hidden="true" className="size-5" /></Button></Dialog.Close></div>
             </div>
             <div data-learning="editor-panel" className="max-editor-modal-scroll" key={modal}>
               {modal === "preview" && <div className="max-editor-modal-preview-content">{previewContent}</div>}
             </div>
-            {modal === "preview" && <MaxMobileNav projectId={project.id} active="preview" onClosePreview={closePreview} />}
+            {modal === "preview" && <MaxMobileNav guest={guest} projectId={project.id} active="preview" onClosePreview={closePreview} />}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

@@ -23,7 +23,7 @@ export function MaxChatComposer({ projectId, snapshotId, contextVersion, draftRe
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
-  const available = !!snapshotId && !props.isStreaming;
+  const available = !props.textOnly && !!snapshotId && !props.isStreaming;
   const advice = useQuery({
     queryKey: ["product-advice", projectId, snapshotId, contextVersion],
     queryFn: async () => {
@@ -64,7 +64,7 @@ export function MaxChatComposer({ projectId, snapshotId, contextVersion, draftRe
   };
 
   return <PromptInput {...props} compact guardMaxDraft projectId={projectId} className={cn(props.className, "max-chat-composer")} draftRef={draftRef} toolbarAction={
-    <div className="max-chat-advice-anchor" ref={panelRef}>
+    !props.textOnly && <div className="max-chat-advice-anchor" ref={panelRef}>
       <Button ref={triggerRef} type="button" variant="secondary" size="sm"
         className="max-chat-advice-trigger" aria-label="Подсказки" aria-expanded={open} aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((value) => !value)}>

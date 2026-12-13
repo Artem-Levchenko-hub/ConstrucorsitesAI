@@ -4,6 +4,7 @@ from fastapi import status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yleum_api.core.config import get_settings
+from yleum_api.core.demo_guest import is_demo_guest
 from yleum_api.core.errors import ApiError
 from yleum_api.models.user import User
 from yleum_api.services.accounts import (
@@ -18,6 +19,8 @@ from yleum_api.services.registration_verification import registration_verificati
 
 async def max_studio_access_reason(session: AsyncSession, user: User) -> str | None:
     """Authorize new MAX projects from persisted proof, never signup product hints."""
+    if is_demo_guest(user):
+        return None
     if user.is_anon or user.email is None:
         return "max_registration_required"
     accepted = await accepted_legal_documents(

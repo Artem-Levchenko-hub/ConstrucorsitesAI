@@ -23,6 +23,6 @@ export async function YleumLandingPage() {
   const [plans, session] = await Promise.all([getPublicBillingPlans(), getSession()]);
   const signedIn = !!session && !session.isAnon;
   return isMaxOpenCodeDemo()
-    ? <MaxAgentLanding plans={plans} signedIn={signedIn} now={getRequestTime()} />
+    ? <MaxAgentLanding plans={plans} signedIn={signedIn} guest={session?.isAnon} now={getRequestTime()} />
     : <YleumLanding plans={plans} signedIn={signedIn} />;
 }

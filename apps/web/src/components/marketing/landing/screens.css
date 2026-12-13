@@ -408,6 +408,7 @@ button.ys-action { cursor: pointer; }
    внутри карточки — рамка у самой карточки. */
 .ys-stage-input {
   display: block;
+  scroll-margin-top: 140px;
   width: 100%;
   margin-top: 7px;
   min-height: 42px;
@@ -424,6 +425,7 @@ button.ys-action { cursor: pointer; }
 }
 .ys-stage-input::placeholder { color: #9a958d; }
 .ys-stage-prompt:focus-within { border-color: var(--color-brand-blue, #0062ee); }
+.ys-stage-prompt #yl-guest-error { color: #a12832; min-height: 0; font-size: 14px; }
 .ys-stage-limit { margin-top: 6px; font-size: 12px; color: #c63d35; }
 /* Каретка рисуется только рядом с подсказкой, пока человек не начал печатать:
    у настоящего поля есть своя, и две сразу выглядели бы поломкой. */

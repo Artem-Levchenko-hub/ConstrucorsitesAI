@@ -102,6 +102,11 @@ def rate_limit_chat_question(request: Request) -> None:
     _rate_limit_submission(request, "chat-question")
 
 
+def rate_limit_guest_workspace(request: Request) -> None:
+    """Use the existing burst protection for archive creation, separately from prompts."""
+    _rate_limit_submission(request, "guest-workspace")
+
+
 def _auth_rate_error() -> ApiError:
     return ApiError(
         "rate_limited",

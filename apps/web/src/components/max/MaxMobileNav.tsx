@@ -6,8 +6,9 @@ import { MessageCircle, PanelsTopLeft, SlidersHorizontal } from "lucide-react";
 import { bindMaxMobileSwipes } from "./max-mobile-swipe";
 import "./max-mobile.css";
 
-export function MaxMobileNav({ projectId, active, onPreview, previewDialog, onClosePreview }: {
+export function MaxMobileNav({ projectId, active, onPreview, previewDialog, onClosePreview, guest = false }: {
   projectId: string;
+  guest?: boolean;
   active: "chat" | "preview" | "manage";
   onPreview?: (target: HTMLElement) => void;
   previewDialog?: RefObject<HTMLDivElement | null>;
@@ -28,8 +29,8 @@ export function MaxMobileNav({ projectId, active, onPreview, previewDialog, onCl
       ? <Link data-max-tab="preview" href={`${base}?preview=1`} draggable={false}>{previewLabel}</Link>
       : <button type="button" data-max-tab="preview" onClick={onPreview && (event => onPreview(event.currentTarget))}
           aria-haspopup={onPreview ? "dialog" : undefined} aria-current={active === "preview" ? "page" : undefined}>{previewLabel}</button>}
-    <Link data-max-tab="manage" href={`${base}/manage`} draggable={false} aria-current={active === "manage" ? "page" : undefined}>
-      <SlidersHorizontal aria-hidden="true" /><span>Управление</span>
+    <Link data-max-tab="manage" href={guest ? "/max" : `${base}/manage`} draggable={false} aria-current={active === "manage" ? "page" : undefined}>
+      <SlidersHorizontal aria-hidden="true" /><span>{guest ? "Проекты" : "Управление"}</span>
     </Link>
   </nav>;
 }

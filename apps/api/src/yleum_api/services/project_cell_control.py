@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
+from yleum_api.core.demo_guest import is_demo_guest
 from yleum_api.models.user import User
 from yleum_api.services.orchestrator_client import get_project_cell_capabilities
 from yleum_api.services.project_cell_access import (
@@ -55,9 +56,10 @@ async def inspect_project_cell_control(
 
     # Provider assignment is durable, but it does not authorize a suspended or
     # unverified account to start a generation. Stay selected and fail closed.
-    if user.status != "active" or user.is_anon:
+    guest = project_cell_enabled and is_demo_guest(user)
+    if user.status != "active" or (user.is_anon and not guest):
         return _selected_failure("account_ineligible")
-    if not has_project_cell_identity_proof(user):
+    if not guest and not has_project_cell_identity_proof(user):
         return _selected_failure("email_unverified")
 
     try:

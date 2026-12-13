@@ -3,6 +3,7 @@
 import { ArrowUp, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { DemoEntryError, startGuestProject } from "@/lib/demo-guest";
 import { LANDING_PROMPT_MAX_LENGTH, startWithPrompt } from "@/lib/landing-prompt";
 
 import { CatalogDemo } from "./CatalogDemo";
@@ -60,12 +61,14 @@ function ScenarioScreen({ scenario, now, onClockRefresh }: { scenario: Scenario;
  *
  * Форма одна для всех сценариев и сохраняет собственный текст при перелистывании.
  *
- * По отправке текст сохраняется у посетителя и происходит переход на регистрацию.
- * Подхватывает его кабинет: см. `takeLandingPrompt`.
+ * Для гостя сразу открываем редактор. В кабинете владельца сохраняем обычный мастер.
  */
 function PromptComposer({ demo, signedIn }: { demo: string; signedIn: boolean }) {
   const reduced = useReducedMotion();
   const [value, setValue] = useState("");
+  const submitting = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const [shown, setShown] = useState(0);
   const own = value.length > 0;
 
@@ -86,37 +89,55 @@ function PromptComposer({ demo, signedIn }: { demo: string; signedIn: boolean })
   // текущей: иначе на такте между сменой и первым тиком видна обрезка чужого текста.
   const hint = reduced ? demo : demo.slice(0, Math.min(shown, demo.length));
 
-  // Переход обычный, а не через маршрутизатор: витрина и кабинет — разные части
-  // приложения, а хук маршрутизатора требует смонтированного роутера и ломает
-  // статический рендер витрины в тестах и в предпросмотре.
-  const submit = () => startWithPrompt(value, (href) => { window.location.assign(href); }, signedIn ? "/max" : "/max/register");
-
   const length = Array.from(value.trim()).length;
   const tooLong = length > LANDING_PROMPT_MAX_LENGTH;
-  const canSubmit = length > 0 && !tooLong;
+  const canSubmit = length > 0 && !tooLong && !busy;
+
+  async function submit() {
+    if (!canSubmit || submitting.current) return;
+    if (signedIn) {
+      startWithPrompt(value, href => window.location.assign(href), "/max");
+      return;
+    }
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      window.location.assign(await startGuestProject(value.trim()));
+    } catch (cause) {
+      setError(cause instanceof DemoEntryError
+        ? cause.message : "Не удалось открыть проект. Описание осталось в поле, попробуйте ещё раз.");
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
 
   return (
     <form
       className="ys-stage-prompt"
-      onSubmit={(event) => { event.preventDefault(); if (canSubmit) submit(); }}
+      aria-busy={busy}
+      onSubmit={event => { event.preventDefault(); void submit(); }}
     >
-      <label className="ys-stage-label" htmlFor="yl-hero-prompt">Вы пишете</label>
+      <label className="ys-stage-label" htmlFor="yl-hero-prompt" aria-live="polite">
+        {busy ? "Открываем редактор…" : signedIn ? "Вы пишете" : "Опишите своё приложение"}
+      </label>
       <textarea
         id="yl-hero-prompt"
         className="ys-stage-input"
         value={value}
-        onChange={(event) => setValue(event.target.value)}
+        readOnly={busy}
+        onChange={event => { setValue(event.target.value); setError(""); }}
         onKeyDown={(event) => {
           // Enter отправляет, Shift+Enter переносит строку — как в любом чате.
-          if (event.key === "Enter" && !event.shiftKey) {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            if (canSubmit) submit();
+            void submit();
           }
         }}
         placeholder={hint}
         rows={2}
         spellCheck={false}
-        aria-describedby={tooLong ? "yl-hero-prompt-limit" : undefined}
+        aria-describedby={tooLong ? "yl-hero-prompt-limit" : error ? "yl-guest-error" : undefined}
         aria-invalid={tooLong}
       />
       {!own && !reduced && <i className="ys-caret" aria-hidden="true" />}
@@ -130,6 +151,7 @@ function PromptComposer({ demo, signedIn }: { demo: string; signedIn: boolean })
       >
         <ArrowUp size={16} />
       </button>
+      {error && <p role="alert" id="yl-guest-error">{error}</p>}
       {tooLong && (
         <p id="yl-hero-prompt-limit" className="ys-stage-limit">
           {length} из {LANDING_PROMPT_MAX_LENGTH} символов — сократите описание.

@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { BrandMark } from "@/components/marketing/BrandMark";
@@ -12,6 +14,7 @@ import "@/components/max/max-studio.css";
 import "@/components/marketing/max-public.css";
 
 export default async function MaxRegisterPage({ searchParams }: { searchParams?: Promise<{ next?: string }> }) {
+  if (isMaxOpenCodeDemo()) redirect("/");
   const requestedNext = (await searchParams)?.next;
   const staffPath = maxStaffReturnPath(requestedNext);
   const staffReturn = enabledMaxStaffReturnPath(staffPath, maxStaffEnabled);

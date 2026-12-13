@@ -3,12 +3,13 @@ from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from slugify import slugify
 from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 
+from yleum_api.core.demo_guest import is_demo_guest
 from yleum_api.core.deps import (
     CurrentUserDep,
     OptionalUserDep,
@@ -16,6 +17,7 @@ from yleum_api.core.deps import (
 )
 from yleum_api.core.errors import ApiError
 from yleum_api.core.minio import preview_public_url
+from yleum_api.core.ratelimit import rate_limit_guest_workspace
 from yleum_api.core.redis import publish_event
 from yleum_api.models.max_project_config import MaxProjectConfig
 from yleum_api.models.project import Project
@@ -81,7 +83,15 @@ async def _commit_first_snapshot(session: SessionDep, project: Project, commit_s
     return project
 
 
-@router.post("", response_model=ProjectPublic, status_code=status.HTTP_201_CREATED)
+async def _guard_guest_workspace(request: Request, current_user: OptionalUserDep) -> None:
+    if current_user is not None and is_demo_guest(current_user):
+        rate_limit_guest_workspace(request)
+
+
+@router.post(
+    "", response_model=ProjectPublic, status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(_guard_guest_workspace)],
+)
 async def create_project(
     payload: ProjectCreate,
     session: SessionDep,

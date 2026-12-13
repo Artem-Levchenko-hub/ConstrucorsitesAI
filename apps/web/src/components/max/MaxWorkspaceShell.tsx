@@ -26,15 +26,17 @@ export function MaxWorkspaceShell({
   email,
   initialPreview = false,
   openCodeDemo = false,
+  guest = false,
   release,
 }: {
   project: Project;
   email: string;
   initialPreview?: boolean;
   openCodeDemo?: boolean;
+  guest?: boolean;
   release?: string;
 }) {
-  useStudioActivity(release, project.id);
+  useStudioActivity(guest ? undefined : release, project.id);
   const adaptationRef = useRef<ChatPanelAdaptationHandle>(null);
   const adaptationPending = useRef(false);
   const adaptationWait = useRef<AbortController | null>(null);
@@ -209,6 +211,7 @@ export function MaxWorkspaceShell({
 
   return (
     <MaxEditorLayout initialPreview={initialPreview}
+      guest={guest}
       project={project}
       preview={preview}
       email={email}
@@ -228,6 +231,7 @@ export function MaxWorkspaceShell({
         adaptationRef={MAX_CUSTOMER_VERSIONING ? adaptationRef : undefined}
         projectId={project.id}
         openCodeDemo={openCodeDemo}
+        guest={guest}
         projectSlug={project.slug}
         ownerId={project.owner_id}
         currentSnapshotId={currentSnapshotId}

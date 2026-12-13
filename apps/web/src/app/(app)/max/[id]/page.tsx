@@ -62,6 +62,7 @@ export default async function MaxWorkspacePage({
       <MaxWorkspaceShell
         initialPreview={query.preview === "1"}
         openCodeDemo={openCodeDemo}
+        guest={openCodeDemo && session.isAnon}
         project={project}
         email={session.email}
         release={normalizeReleaseSha(process.env.OMNIA_RELEASE_SHA)}

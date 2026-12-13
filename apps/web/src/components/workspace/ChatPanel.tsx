@@ -79,6 +79,7 @@ export function ChatPanel({
   projectId,
   projectSlug,
   openCodeDemo = false,
+  guest = false,
   ownerId,
   basePath = `/max/${projectId}`,
   currentSnapshotId,
@@ -88,6 +89,7 @@ export function ChatPanel({
   projectId: string;
   projectSlug: string;
   openCodeDemo?: boolean;
+  guest?: boolean;
   ownerId?: string;
   basePath?: string;
   currentSnapshotId?: string | null;
@@ -459,7 +461,7 @@ export function ChatPanel({
     staleTime: Infinity,
   });
   const showSurvey = !!survey && survey.length > 0 && !surveyDismissed && !quota.exhausted;
-  const canCheckQuestions = !showSurvey;
+  const canCheckQuestions = !showSurvey && !guest;
 
   const handleSubmit = async (text: string, selections: SelectedElement[], { idempotencyKey, referenceImages, fontSelections, generationEngine }: PromptReferenceSubmit, replay: boolean): Promise<PromptInputSubmitResult> => {
     const previousRoute = replay && composerSubmission.current?.key === idempotencyKey
@@ -626,6 +628,7 @@ export function ChatPanel({
           </p>
         )}
         <MaxChatComposer
+          textOnly={guest}
           key={projectId}
           draftRef={composerDraftRef}
           projectId={projectId}

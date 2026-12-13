@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth-mock";
+import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 import { headers } from "next/headers";
 import { isMaxOwnerPreviewPath } from "@/lib/max-owner-preview-path";
 import { enabledMaxStaffReturnPath, maxStaffEnabled } from "@/lib/max-staff-path";
@@ -20,6 +21,7 @@ export default async function AppLayout({
     const ownerPreviewReturn = target && isMaxOwnerPreviewPath(target);
     const staffReturn = enabledMaxStaffReturnPath(target, maxStaffEnabled);
     const returnPath = staffReturn ?? (accountReturn || ownerPreviewReturn ? target : null);
+    if (!returnPath && isMaxOpenCodeDemo() && target?.startsWith("/max")) redirect("/");
     redirect(returnPath ? `/login?next=${encodeURIComponent(returnPath)}` : "/login");
   }
   const target = (await headers()).get("x-omnia-return-to");
@@ -37,7 +39,7 @@ export default async function AppLayout({
     <LearningProvider key={session.id} userKey={session.id}>
       <div className="flex h-dvh max-h-dvh min-h-0 flex-col overflow-hidden">
         {children}
-        {!session.registrationVerificationReason && <Suspense fallback={null}><ProductLearning userKey={session.id} /></Suspense>}
+        {!session.isAnon && !session.registrationVerificationReason && <Suspense fallback={null}><ProductLearning userKey={session.id} /></Suspense>}
       </div>
     </LearningProvider>
     </PwaInstallProvider>

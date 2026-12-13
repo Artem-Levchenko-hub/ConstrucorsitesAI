@@ -1,12 +1,13 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import Cookie, Depends, Header, Response, status
+from fastapi import Cookie, Depends, Header, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yleum_api.core.admin import is_admin_user
 from yleum_api.core.config import get_settings
 from yleum_api.core.db import get_session
+from yleum_api.core.demo_guest import check_guest_request, guest_identity, is_demo_guest
 from yleum_api.core.errors import ApiError
 from yleum_api.core.security import AccessClaims, decode_access_claims
 from yleum_api.models.account import AuthSession
@@ -54,6 +55,9 @@ async def resolve_session_user(
     user = await session.get(User, claims.user_id)
     if user is None or user.status != "active":
         return None
+    # HTTP and the WebSocket monitor must both revoke access when the demo is disabled.
+    if guest_identity(user) and not is_demo_guest(user):
+        return None
     if claims.session_version != user.session_version:
         return None
     auth_session = await session.get(AuthSession, claims.session_id)
@@ -96,8 +100,20 @@ async def get_optional_user(
     return await resolve_session_user(session, omnia_session, authorization)
 
 
-CurrentUserDep = Annotated[User, Depends(get_current_user)]
-OptionalUserDep = Annotated[User | None, Depends(get_optional_user)]
+async def _scoped_user(request: Request, user: Annotated[User, Depends(get_current_user)]) -> User:
+    check_guest_request(request, user)
+    return user
+
+
+async def _scoped_optional_user(
+    request: Request, user: Annotated[User | None, Depends(get_optional_user)],
+) -> User | None:
+    check_guest_request(request, user)
+    return user
+
+
+CurrentUserDep = Annotated[User, Depends(_scoped_user)]
+OptionalUserDep = Annotated[User | None, Depends(_scoped_optional_user)]
 
 
 async def get_admin_user(current_user: CurrentUserDep) -> User:

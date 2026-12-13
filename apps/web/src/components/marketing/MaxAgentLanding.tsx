@@ -10,6 +10,14 @@ import { HeroStage } from "./landing/HeroStage";
 import { LandingPricing } from "./landing/LandingPricing";
 import { LandingBrand, LandingFooter } from "./landing/LandingFooter";
 
+const guestQuestions = [
+  ["start", "Что нужно для начала?", "Опишите приложение своими словами и нажмите стрелку. В редакторе появятся ход сборки и живое превью."],
+  ["save", "Где найти проект потом?", "Откройте «Мои приложения» в этом же браузере. При очистке данных сайта или закрытии окна инкогнито гостевой доступ теряется."],
+  ["change", "Можно попросить правки?", "Да. Напишите в чате редактора, что добавить или изменить. Число генераций и правок в деморежиме не ограничено."],
+  ["private", "Какие данные использовать?", "Для показа используйте вымышленные примеры. Не вводите пароли, ключи и персональные данные."],
+  ["preview", "Нужен ли бот MAX?", "Для генерации и просмотра бот не требуется. Публикация и подключение сервисов в гостевом режиме недоступны."],
+] as const;
+
 /** Что включено в платформу. Формулировки короткие: секция показывает, а не рассказывает. */
 const stack = [
   ["База данных", "У каждого приложения своя"],
@@ -32,7 +40,9 @@ const faqs = [
   ["transfer", "У меня уже есть сайт. Можно перенести его в MAX?", "Приложение внутри MAX — это не копия сайта: сценарии там короче, а вход уже выполнен. Разумнее перенести одно-два главных действия клиента, а не всю структуру сайта."],
 ] as const;
 
-export function MaxAgentLanding({ plans = null, signedIn = false, now }: { plans?: BillingPlan[] | null; signedIn?: boolean; now: number }) {
+export function MaxAgentLanding({ plans = null, signedIn = false, guest = false, now }: {
+  plans?: BillingPlan[] | null; signedIn?: boolean; guest?: boolean; now: number;
+}) {
   return (
     <main data-max-studio className="yl">
       <a className="yl-skip" href="#main-content">К содержимому</a>
@@ -44,12 +54,12 @@ export function MaxAgentLanding({ plans = null, signedIn = false, now }: { plans
             <a href="#examples">Примеры</a>
             <a href="#stack">Что внутри</a>
             <a href="#process">Как работает</a>
-            <a href="#pricing">Тарифы</a>
+            {signedIn && <a href="#pricing">Тарифы</a>}
             <a href="#faq">Вопросы</a>
           </nav>
           <div className="yl-header__actions">
-            {signedIn ? <Link className="yl-login" href="/max">Мои приложения</Link>
-              : <Link className="yl-login" href="/login?next=%2Fmax">Войти</Link>}
+            {signedIn || guest ? <Link className="yl-login" href="/max">Мои приложения</Link>
+              : <a className="yl-login" href="#yl-hero-prompt">Попробовать</a>}
           </div>
         </div>
       </header>
@@ -58,16 +68,17 @@ export function MaxAgentLanding({ plans = null, signedIn = false, now }: { plans
       <section id="main-content" className="yl-hero">
         <div className="yl-wrap yl-hero-copy">
           <h1>Опишите словами<br /><em className="yl-grad-text">Получите приложение</em></h1>
-          <p className="yl-lead">Клиенты открывают ваше приложение в MAX, без отдельной установки</p>
+          <p className="yl-lead">{signedIn ? "Клиенты открывают ваше приложение в MAX, без отдельной установки"
+            : "Без регистрации. Напишите идею и проверьте приложение для MAX в живом превью."}</p>
           <ul className="yl-niches" aria-label="Для какого бизнеса">
             {["Кофейня", "Кафе", "Ресторан", "Салон красоты", "Барбершоп", "Магазин", "Студия", "Школа", "Клуб"].map((niche) => (
               <li className="yl-niche" key={niche}>{niche}</li>
             ))}
           </ul>
           <div className="yl-actions">
-            <Link href={signedIn ? "/max" : "/max/register"} className="yl-cta yl-cta--lg">
-              {signedIn ? "Открыть студию" : "Начать бесплатно"} <ArrowRight size={18} aria-hidden="true" />
-            </Link>
+            {signedIn
+              ? <Link href="/max" className="yl-cta yl-cta--lg">Открыть студию <ArrowRight size={18} aria-hidden="true" /></Link>
+              : <a href="#yl-hero-prompt" className="yl-cta yl-cta--lg">Создать приложение <ArrowRight size={18} aria-hidden="true" /></a>}
           </div>
         </div>
         <div className="yl-wrap"><HeroStage initialNow={now} signedIn={signedIn} /></div>
@@ -143,7 +154,8 @@ export function MaxAgentLanding({ plans = null, signedIn = false, now }: { plans
             ["Опишите бизнес", "Укажите товары, услуги, цены, адреса и другие составляющие бизнеса"],
             ["Yleum соберёт приложение", "Экраны и функции на основе вашего описания"],
             ["Проверьте и поправьте", "Правки тоже пишете словами, а не ищете в настройках"],
-            ["Опубликуйте в боте MAX", "Клиентам не нужно ничего устанавливать"],
+            signedIn ? ["Опубликуйте в боте MAX", "Клиентам не нужно ничего устанавливать"]
+              : ["Вернитесь в проект", "Откройте «Мои приложения» в этом же браузере"],
           ].map(([title, text], i) => (
             <article key={title}>
               <b>{String(i + 1).padStart(2, "0")}</b>
@@ -155,7 +167,7 @@ export function MaxAgentLanding({ plans = null, signedIn = false, now }: { plans
       </section>
 
       {/* 7 — тарифы */}
-      <LandingPricing plans={plans} signedIn={signedIn} openCodeDemo />
+      {signedIn && <LandingPricing plans={plans} signedIn openCodeDemo />}
 
       {/* 8 — вопросы */}
       <section id="faq" className="yl-section yl-section--white">
@@ -167,7 +179,7 @@ export function MaxAgentLanding({ plans = null, signedIn = false, now }: { plans
             </Link>
           </div>
           <div className="yl-faq">
-            {faqs.map(([id, question, answer]) => (
+            {(signedIn ? faqs : guestQuestions).map(([id, question, answer]) => (
               <details key={id} data-faq={id}>
                 <summary>{question}<span aria-hidden="true">+</span></summary>
                 <p>{answer}</p>

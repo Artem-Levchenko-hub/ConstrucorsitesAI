@@ -30,15 +30,16 @@ describe("public MAX entry", () => {
   });
 
   it.each([["/", HomePage], ["/max/product", MaxProductPage]])(
-    "offers the real free-form landing and standard authentication on %s for the demo",
+    "opens guest authoring from %s without registration or login in the demo",
     async (_route, Page) => {
       vi.stubEnv("MAX_DEMO_OPENCODE", "1");
 
       const host = document.createElement("div");
       host.innerHTML = render(await Page());
       expect(host.querySelector("form textarea#yl-hero-prompt")).not.toBeNull();
-      expect(host.querySelector(".yl-actions a")?.getAttribute("href")).toBe("/max/register");
-      expect(host.querySelector(".yl-login")?.getAttribute("href")).toBe("/login?next=%2Fmax");
+      expect(host.querySelector(".yl-actions a")?.getAttribute("href")).toBe("#yl-hero-prompt");
+      expect(host.textContent).toContain("Без регистрации");
+      expect(host.querySelector('a[href*="register"], a[href*="/login"]')).toBeNull();
       expect(host.querySelector('a[href*="/max/modules"]')).toBeNull();
       expect(generateMetadata().description).toContain("Опишите свою идею");
     },

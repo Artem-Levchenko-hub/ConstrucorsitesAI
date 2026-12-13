@@ -5,12 +5,14 @@ import { AuthCard } from "@/components/auth/AuthCard";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { RegisterForm } from "@/components/auth/RegisterForm";
 import { listOAuthProviders } from "@/lib/oauth-login-server";
+import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 
 export default async function RegisterPage({
   searchParams,
 }: {
   searchParams: Promise<{ next?: string; source?: string; ref?: string }>;
 }) {
+  if (isMaxOpenCodeDemo()) redirect("/");
   const { next, source, ref } = await searchParams;
   if (!next && !source && !ref) redirect("/max/register");
 

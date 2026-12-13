@@ -23,6 +23,7 @@ from yleum_api.core.ratelimit import (
     rate_limit_email,
     rate_limit_login_account,
 )
+from yleum_api.core.request_origin import require_web_origin
 from yleum_api.core.security import consume_dummy_verify, hash_password, verify_password
 from yleum_api.models.account import AuthSession, AuthToken
 from yleum_api.models.user import User
@@ -49,6 +50,7 @@ from yleum_api.services.accounts import (
     LegalConsent,
     accepted_legal_documents,
     create_account,
+    create_demo_guest,
     has_verified_email,
     require_current_legal_acceptance,
 )
@@ -213,6 +215,22 @@ async def _send_verification(user: User, raw_token: str) -> None:
     )
 
 
+@router.post("/demo-guest", dependencies=[Depends(require_web_origin), Depends(rate_limit_auth)])
+async def start_demo_guest(
+    request: Request, response: Response, session: SessionDep, current_user: OptionalUserDep,
+) -> UserPublic:
+    if not get_settings().max_demo_opencode:
+        raise ApiError("not_found", "Деморежим недоступен.", 404)
+    response.headers["Cache-Control"] = "no-store"
+    if current_user is not None:
+        return await _public_user(session, current_user)
+    guest = await create_demo_guest(session)
+    auth_session = await open_session(session, guest, request)
+    await session.commit()
+    attach_session_cookie(response, guest, auth_session)
+    return await _public_user(session, guest)
+
+
 @router.post(
     "/register",
     response_model=UserPublic,
@@ -226,6 +244,8 @@ async def register(
     session: SessionDep,
 ) -> UserPublic:
     settings = get_settings()
+    if settings.max_demo_opencode:
+        raise ApiError("not_found", "Откройте демоверсию без регистрации.", 404)
     if payload.product == "max":
         require_current_legal_acceptance(payload)
         if payload.phone is None:

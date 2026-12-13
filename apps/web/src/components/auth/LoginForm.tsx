@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { recoverAuthAction } from "@/lib/auth-action-recovery";
+import { withDemoSession } from "@/lib/demo-session";
 import { AuthPageRefresh } from "@/components/auth/AuthPageRefresh";
 import { PasswordField } from "@/components/auth/PasswordField";
 import { useTranslations } from "next-intl";
@@ -12,9 +13,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 const recoverableAction = recoverAuthAction(loginAction);
+const demoLogin = recoverAuthAction((state, data) => withDemoSession(() => loginAction(state, data), "login"));
 
-export function LoginForm({ next }: { next?: string }) {
-  const [state, formAction, pending] = useActionState(recoverableAction, {
+export function LoginForm({ next, demo = false }: { next?: string; demo?: boolean }) {
+  const [state, formAction, pending] = useActionState(demo ? demoLogin : recoverableAction, {
     error: null,
   });
   const t = useTranslations("auth.form");

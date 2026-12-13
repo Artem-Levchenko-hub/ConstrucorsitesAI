@@ -19,9 +19,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yleum_api.core.config import get_settings
+from yleum_api.core.demo_guest import GUEST_SOURCE
 from yleum_api.core.errors import ApiError
 from yleum_api.models.account import AuthToken, LegalAcceptance
-from yleum_api.models.billing import FREE_PLAN_ID, BillingAccount, Subscription
+from yleum_api.models.billing import FREE_PLAN_ID, BillingAccount, BillingPlan, Subscription
 from yleum_api.models.oauth_login import UserIdentity
 from yleum_api.models.user import User
 from yleum_api.models.wallet import Wallet
@@ -117,7 +118,6 @@ async def create_account(
     signup_source: str | None = None,
     referrer_project_id: UUID | None = None,
 ) -> User:
-    settings = get_settings()
     user = User(
         email=email,
         password_hash=password_hash,
@@ -125,6 +125,33 @@ async def create_account(
         referrer_project_id=referrer_project_id,
         email_verified_at=email_verified_at,
     )
+    await _create_personal_workspace(
+        session, user, FREE_PLAN_ID, Decimal(str(get_settings().initial_wallet_balance_rub)),
+    )
+    if consent is not None:
+        await record_legal_acceptance(session, user, consent)
+    return user
+
+
+async def create_demo_guest(session: AsyncSession) -> User:
+    """Use the demo's private Free revision without credentials, credit or legal receipts."""
+    if not get_settings().max_demo_opencode:
+        raise ApiError("not_found", "Деморежим недоступен.", 404)
+    plans = (await session.scalars(select(BillingPlan.id).where(
+        BillingPlan.code == "free", BillingPlan.is_active.is_(False),
+        BillingPlan.price_rub == 0, BillingPlan.included_credit_rub == 0,
+        BillingPlan.entitlements.contains({"demo_unlimited_generations": True}),
+    ).limit(2))).all()
+    if len(plans) != 1:
+        raise ApiError("unavailable", "Деморежим временно недоступен.", 503)
+    guest = User(is_anon=True, signup_source=GUEST_SOURCE)
+    await _create_personal_workspace(session, guest, plans[0], Decimal(0))
+    return guest
+
+
+async def _create_personal_workspace(
+    session: AsyncSession, user: User, plan_id: UUID, balance: Decimal,
+) -> None:
     session.add(user)
     await session.flush()
     billing_account = BillingAccount(
@@ -136,19 +163,16 @@ async def create_account(
     await session.flush()
     user.wallet = Wallet(
         billing_account_id=billing_account.id,
-        balance_rub=Decimal(str(settings.initial_wallet_balance_rub)),
+        balance_rub=balance,
     )
     session.add(
         Subscription(
             billing_account_id=billing_account.id,
             user_id=user.id,
-            plan_id=FREE_PLAN_ID,
+            plan_id=plan_id,
             status="active",
         )
     )
-    if consent is not None:
-        await record_legal_acceptance(session, user, consent)
-    return user
 
 
-__all__ = ["REQUIRED_LEGAL_DOCUMENTS", "LegalConsent", "create_account"]
+__all__ = ["REQUIRED_LEGAL_DOCUMENTS", "LegalConsent", "create_account", "create_demo_guest"]

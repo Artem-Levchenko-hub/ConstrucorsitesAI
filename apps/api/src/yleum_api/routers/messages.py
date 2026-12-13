@@ -12,6 +12,7 @@ from yleum_api.core.config import (
     get_settings,
 )
 from yleum_api.core.db import get_engine
+from yleum_api.core.demo_guest import is_demo_guest
 from yleum_api.core.deps import CurrentUserDep, SessionDep
 from yleum_api.core.errors import ApiError
 from yleum_api.core.ratelimit import rate_limit_chat_question, rate_limit_prompt
@@ -196,6 +197,9 @@ async def post_chat_question(
     project = await _ensure_owner(session, project_id, current_user.id)
     if project.source == "modules":
         raise ApiError("conflict", "Этот проект настраивается во вкладке «Сборка из модулей»", 409)
+    # Guest edits go directly to the demo's Sol run, never to the separate paid advisor.
+    if is_demo_guest(current_user):
+        return ChatQuestionDeclined()
     return await submit_max_owner_question(
         session, project, current_user.id, payload, lambda: rate_limit_chat_question(request),
     )
@@ -216,6 +220,14 @@ async def post_prompt(
     project = await _ensure_owner(session, project_id, current_user.id)
     if project.source == "modules":
         raise ApiError("conflict", "Этот проект настраивается во вкладке «Сборка из модулей»", 409)
+    if is_demo_guest(current_user):
+        from yleum_api.services.generation.source_intent import readonly_source_request
+
+        # The public guest path is exclusively Sol authoring. Do not dispatch
+        # paid discovery or a separate read-only analysis of the starter tree.
+        if readonly_source_request(payload.prompt):
+            raise ApiError("unsupported", "Опишите, что создать или изменить в приложении.", 422)
+        payload = payload.model_copy(update={"skip_clarify": True})
     return await PromptAcceptance(
         project_id=project_id,
         payload=payload,

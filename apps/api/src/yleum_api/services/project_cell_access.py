@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from yleum_api.core.config import Settings, get_settings
+from yleum_api.core.demo_guest import is_demo_guest
 from yleum_api.models.user import User
 
 
@@ -30,8 +31,8 @@ def admit_new_project_cell(user: User, settings: Settings | None = None) -> bool
     config = settings or get_settings()
     return (
         config.project_cell_general_availability_enabled is True
-        and user.status == "active" and not user.is_anon
-        and has_project_cell_identity_proof(user)
+        and user.status == "active"
+        and (is_demo_guest(user, config) if user.is_anon else has_project_cell_identity_proof(user))
     )
 
 
