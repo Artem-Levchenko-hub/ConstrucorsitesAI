@@ -9,6 +9,7 @@ import sys
 import time
 import urllib.request
 import socket
+from uuid import UUID
 
 ROOT = Path("/opt/yleum-max-demo")
 ORIGIN = "https://demo.fitnesss.online"
@@ -51,7 +52,10 @@ def install(revision):
     settings = ROOT / "server-settings.json"
     if settings.stat().st_mode & 0o077:
         raise SystemExit("Check settings permissions")
-    images = json.loads(settings.read_text())["images"]
+    config_data = json.loads(settings.read_text())
+    images = config_data["images"]
+    location = config_data.get("geolocation_project_id")
+    permission = f"MAX_DEMO_GEOLOCATION_PROJECT_ID={UUID(location)}" if location else ""
     required = {"CELL_MACHINE_BASE_IMAGE", "CELL_MACHINE_GUARD_IMAGE", "CELL_POSTGRES_IMAGE",
                 "CELL_REDIS_IMAGE", "CELL_BACKUP_IMAGE", "CELL_PUBLIC_CORE_IMAGE", "CELL_PREVIEW_CORE_IMAGE"}
     if set(images) != required:
@@ -90,6 +94,7 @@ WORKSPACE_LEGACY_ORIGINS=
 OMNIA_PLATFORM_API_URL={ORIGIN}
 INSPECTOR_ASSET_TARGET=127.0.0.1:8207/api/kit/omnia-inspector.js
 RUNTIME_HOST_SUFFIX=preview.demo.fitnesss.online
+{permission}
 PUBLICATION_BACKEND=docker
 INTERNAL_TOKEN={key}
 CELL_DRAFT_PORT_RANGE_MIN=6200

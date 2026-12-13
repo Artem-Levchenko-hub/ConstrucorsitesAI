@@ -1733,6 +1733,9 @@ class MachineAdapter:
                 ),
             }),
         }
+        location_project = getattr(self.settings, "max_demo_geolocation_project_id", None)
+        if public_mode and location_project is not None and state.project_id == location_project:
+            config["allow_geolocation"] = True
         runtime_stamp = self._boundary_runtime_path(state.workspace_id, public_mode=public_mode)
         # The guard image is only a pinned bootstrap. Always run the current
         # controller-owned boundary source so owner previews receive the same

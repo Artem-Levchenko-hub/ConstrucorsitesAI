@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from typing import Literal, Self
+from uuid import UUID
 
 from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -202,6 +203,8 @@ class Settings(BaseSettings):
     # *.app.omniadevelop.ru exists. Switch to "app.omniadevelop.ru" then.
     #   dev preview → "{slug}-dev.{suffix}"   prod deploy → "{slug}.{suffix}"
     runtime_host_suffix: str = Field(default="170-168-72-200.sslip.io")
+    # Set by the standalone controller operator, never by generated source.
+    max_demo_geolocation_project_id: UUID | None = None
 
     # Where the per-project nginx vhost forwards a 502 (dead/hibernated
     # upstream) so the wake-on-request interstitial can boot the container and

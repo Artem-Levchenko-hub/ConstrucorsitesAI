@@ -396,6 +396,7 @@ def product_headers(
 
 def response_headers(
     headers: Iterable[tuple[str, str]], *, managed: bool, personal: bool,
+    allow_geolocation: bool = False,
 ) -> list[tuple[str, str]]:
     """Generated responses cannot opt a verified user's dynamic data into caching."""
     clean = [
@@ -404,6 +405,13 @@ def response_headers(
         and (managed or key.casefold() != "set-cookie")
         and (not personal or key.casefold() not in _CACHE_POLICY)
     ]
+    if allow_geolocation and not managed:
+        # Only the kit's exact default can change. Preserve all other policies,
+        # including stricter unrelated feature restrictions.
+        for index, (key, value) in enumerate(clean):
+            if (key.lower() == "permissions-policy"
+                    and value == "camera=(), microphone=(), geolocation=()"):
+                clean[index] = (key, "camera=(), microphone=(), geolocation=(self)")
     if personal:
         clean.append(("Cache-Control", "private, no-store"))
     return clean
@@ -741,6 +749,11 @@ class BoundaryHandler(http.server.BaseHTTPRequestHandler):
                 self.send_header("X-Yleum-Publication", config["publication_marker"])
             for key, value in response_headers(
                 response.getheaders(), managed=managed, personal=personal_response,
+                allow_geolocation=(
+                    public and config.get("allow_geolocation") is True
+                    and path == "/" and self.command == "GET" and response.status == 200
+                    and response.headers.get_content_type() == "text/html"
+                ),
             ):
                 self.send_header(key, value)
             if public and path == "/api/max/session" and self.command == "POST" and (

@@ -136,6 +136,29 @@ def test_session_bootstrap_is_not_cached_without_an_existing_cookie(cache_bounda
     assert header_values(headers, "Cache-Control") == ["private, no-store"]
 
 
+def test_location_only_for_opted_in_public_product_document(cache_boundary):
+    state, gateway, request = cache_boundary
+    state.content_type = "text/html; charset=utf-8"
+    default = "camera=(), microphone=(), geolocation=()"
+    state.cache_headers = [("Permissions-Policy", default)]
+
+    def policy(path="/"):
+        status, _, headers = request(path)
+        assert status == 200
+        return header_values(headers, "Permissions-Policy")
+
+    assert policy() == [default]
+    gateway.config["allow_geolocation"] = True
+    assert policy() == ["camera=(), microphone=(), geolocation=(self)"]
+    assert policy("/legal/privacy") == [default]
+    assert policy("/api/notes") == [default]
+    state.cache_headers = [("Permissions-Policy", default + ", payment=()")]
+    assert policy() == [default + ", payment=()"]
+    state.cache_headers = [("Permissions-Policy", default)]
+    gateway.config["public_mode"] = False
+    assert policy() == [default]
+
+
 def test_trusted_core_static_cache_policy_is_preserved(cache_boundary):
     state, _, request = cache_boundary
     state.cache_headers = [("Cache-Control", "public, max-age=31536000, immutable")]
