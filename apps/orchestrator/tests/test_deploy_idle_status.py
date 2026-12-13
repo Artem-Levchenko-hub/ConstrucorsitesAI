@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-from yleum_orchestrator.routers import runtime
+from yleum_orchestrator.routers import cell_publication
 
 
 @pytest.mark.asyncio
@@ -12,9 +12,9 @@ async def test_missing_deployment_is_idle_not_a_queued_job(monkeypatch):
     The legacy deploy journal left with the site builder, so the answer comes
     from the cell publication service alone.
     """
-    monkeypatch.setattr(runtime, "_verify_token", lambda token: None)
+    monkeypatch.setattr(cell_publication, "verify_internal_token", lambda token: None)
 
-    response = await runtime.get_deploy(str(uuid4()))
+    response = await cell_publication.get_deploy(uuid4())
 
     assert response.phase == "idle"
     assert response.run_id is None

@@ -1,4 +1,4 @@
-"""Internal public release commands. Owner authorization remains in apps/api."""
+"""Internal public release commands and status. Owner authorization remains in apps/api."""
 
 import asyncio
 from datetime import datetime
@@ -27,6 +27,26 @@ from yleum_orchestrator.services.cell_publication import (
 from yleum_orchestrator.services.cell_state import _read_plain_json_file
 
 router = APIRouter(prefix="/internal/projects", tags=["cell-publication"])
+
+
+@router.get("/{project_id}/deploy", response_model=DeployResponse)
+async def get_deploy(
+    project_id: UUID,
+    x_internal_token: Annotated[str | None, Header()] = None,
+) -> DeployResponse:
+    """Return the last publication, or idle if this project has never published."""
+    verify_internal_token(x_internal_token)
+    latest = await asyncio.to_thread(get_cell_publication_service().get, project_id)
+    return latest if latest is not None else DeployResponse(project_id=project_id, phase="idle")
+
+
+@router.get("/{project_id}/deploy/history", response_model=list[DeployResponse])
+async def get_deploy_history(
+    project_id: UUID,
+    x_internal_token: Annotated[str | None, Header()] = None,
+) -> list[DeployResponse]:
+    verify_internal_token(x_internal_token)
+    return await asyncio.to_thread(get_cell_publication_service().history, project_id)
 
 
 class PublicationHistoryRequest(BaseModel):

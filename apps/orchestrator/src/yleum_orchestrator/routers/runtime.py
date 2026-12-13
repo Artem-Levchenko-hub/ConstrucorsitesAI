@@ -47,7 +47,6 @@ from yleum_orchestrator.core.internal_auth import (
     verify_internal_token as _verify_token,
 )
 from yleum_orchestrator.schemas.runtime import (
-    DeployResponse,
     HotReloadRequest,
     KeepAliveRequest,
     KeepAliveResponse,
@@ -1434,36 +1433,6 @@ def _bounded_exec_output(value: str, *, max_chars: int = 24_000) -> str:
 
 def _command_exposes_environment(cmd: str) -> bool:
     return bool(_EXEC_ENV_ENUM_RE.search(cmd.strip()))
-
-
-@router.get("/{project_id}/deploy", response_model=DeployResponse)
-async def get_deploy(
-    project_id: str,
-    x_internal_token: Annotated[str | None, Header()] = None,
-) -> DeployResponse:
-    """Last deploy state for a project (phase / prod_url / image_tag / error)."""
-    _verify_token(x_internal_token)
-
-    from yleum_orchestrator.services.cell_publication import get_cell_publication_service
-
-    public = get_cell_publication_service().get(UUID(project_id))
-    if public is not None:
-        return public
-    # No publication yet. The legacy deploy journal went with the site builder,
-    # so an app that has never been published is simply idle.
-    return DeployResponse(project_id=UUID(project_id), phase="idle")
-
-
-@router.get("/{project_id}/deploy/history", response_model=list[DeployResponse])
-async def get_deploy_history(
-    project_id: str,
-    x_internal_token: Annotated[str | None, Header()] = None,
-) -> list[DeployResponse]:
-    _verify_token(x_internal_token)
-
-    from yleum_orchestrator.services.cell_publication import get_cell_publication_service
-
-    return get_cell_publication_service().history(UUID(project_id))
 
 
 @router.get("/{project_id}/status", response_model=StatusResponse)

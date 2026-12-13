@@ -1,6 +1,8 @@
 """The cell-only controller must not sweep unrelated containers or nginx."""
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
+import httpx
 import pytest
 
 
@@ -33,5 +35,43 @@ async def test_cell_only_controller_disables_host_jobs(monkeypatch, tmp_path, de
             assert studio_origins.platform_api_url() == "https://studio.example.org"
         for hook in (refresh, start, stop):
             assert hook.await_count == (0 if dedicated else 1)
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("dedicated", [True, False])
+async def test_publication_reads_require_auth_on_both_controllers(monkeypatch, dedicated):
+    from yleum_orchestrator import main
+    from yleum_orchestrator.core.config import get_settings
+    from yleum_orchestrator.routers import cell_publication
+    from yleum_orchestrator.schemas.runtime import DeployResponse
+
+    monkeypatch.setenv("INTERNAL_TOKEN", "test-only-value")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/unused")
+    get_settings.cache_clear()
+    try:
+        app = main.create_app(cell_only=dedicated)
+        project_id = uuid4()
+        path = f"/internal/projects/{project_id}/deploy"
+        service = Mock()
+        published = DeployResponse(project_id=project_id, phase="done", commit_sha="a" * 40)
+        service.get.side_effect = [None, published]
+        service.history.return_value = [published]
+        monkeypatch.setattr(cell_publication, "get_cell_publication_service", lambda: service)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://controller.test"
+        ) as client:
+            assert (await client.get(path)).status_code == 401
+            assert (await client.get(path + "/history")).status_code == 401
+            service.get.assert_not_called()
+            service.history.assert_not_called()
+            client.headers["X-Internal-Token"] = "test-only-value"
+            assert (await client.get(path)).json()["phase"] == "idle"
+            assert (await client.get(path)).json()["commit_sha"] == published.commit_sha
+            assert (await client.get(path + "/history")).json()[0]["phase"] == "done"
+            service.get.assert_called_with(project_id)
+            service.history.assert_called_once_with(project_id)
+            if dedicated:
+                assert (await client.get(path.removesuffix("deploy") + "status")).status_code == 404
     finally:
         get_settings.cache_clear()
