@@ -194,11 +194,11 @@ async def test_callback_conflict_and_refresh_serialize_without_losing_rotation(
     calls = []
     owned = app_integrations._owned_max_project
 
-    async def delayed_owned(*args):
+    async def delayed_owned(*args, **kwargs):
         if first_operation == "callback":
             entered.set()
             await release.wait()
-        return await owned(*args)
+        return await owned(*args, **kwargs)
 
     monkeypatch.setattr(app_integrations, "_owned_max_project", delayed_owned)
 
