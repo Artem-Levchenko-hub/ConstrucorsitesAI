@@ -426,6 +426,7 @@ class InterfaceFormStep(StrictInput):
 
 
 DirectionFont = Literal["sans", "serif", "mono", "condensed", "rounded", "display"]
+DirectionComposition = Literal["atelier", "journal", "studio"]
 TextAlignment = Literal["left", "center", "right"]
 CornerRadius = Annotated[int, Field(strict=True, ge=0, le=40)]
 ShadowOffset = Annotated[int, Field(strict=True, ge=-8, le=8)]
@@ -456,6 +457,7 @@ class VisualParts(StrictInput):
 class VisualDirection(StrictInput):
     """Only presentation values. A section inherits omitted values from its role."""
 
+    composition: DirectionComposition | None = None
     paper: Color | None = None
     ink: Color | None = None
     surface: Color | None = None
@@ -541,7 +543,7 @@ class ModuleRoleDesign(InterfacePresentation):
     )
     home_title: InterfaceTitle | None = None
     home_description: InterfaceText | None = None
-    home_layout: Literal["standard", "compact", "sections-first"] = "standard"
+    home_layout: Literal["standard", "compact", "sections-first", "direct"] = "standard"
     visual_style: InterfaceVisualStyle | None = None
     primary: InterfaceSection | None = None
     primary_label: InterfaceTitle | None = None

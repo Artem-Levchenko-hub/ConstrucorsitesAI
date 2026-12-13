@@ -310,6 +310,18 @@ it("gets two ideas with one explicit request, opens them without another submiss
     await act(async () => root.render(view));
     expect(host.querySelector("textarea")?.value).toBe("");
     expect(button("Предложить интерфейс")?.disabled).toBe(true);
+    const brief = host.querySelector("textarea")!;
+    for (const label of ["Бутик", "Журнал", "Сервис"]) {
+      await click(label);
+      expect(document.activeElement).toBe(brief);
+      expect(brief.value).toContain("для всех ролей");
+      expect(brief.value.includes("«Каталог»")).toBe(label === "Бутик");
+      expect(suggest).not.toHaveBeenCalled();
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(brief, "");
+        brief.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
     expect(suggest).not.toHaveBeenCalled();
     await click("Предложить 2 идеи");
     await wait(() => expect(button(choices[0].title)?.getAttribute("aria-pressed")).toBe("true"));

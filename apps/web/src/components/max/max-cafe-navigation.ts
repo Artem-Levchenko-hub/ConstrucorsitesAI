@@ -14,7 +14,7 @@ export function keepCafeMenuLanding(
   const before = current.roles.customer;
   const next = proposal.roles.customer;
   if (!cafeTaskHome(preset, before) || next?.primary !== "catalog" || next.primary_label || next.primary_art ||
-    next.home_title || next.home_description || next.home_layout === "compact") return proposal;
+    next.home_title || next.home_description || next.home_layout === "compact" || next.home_layout === "direct") return proposal;
   const changedStyle = next.visual_style && next.visual_style !== before?.visual_style;
   const menuPresentation = (role?: InterfaceRoleDesign) => {
     const screen = role?.screens?.catalog;

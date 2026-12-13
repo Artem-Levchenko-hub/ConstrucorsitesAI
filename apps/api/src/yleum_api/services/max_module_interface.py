@@ -42,6 +42,7 @@ _COMPATIBLE_SOURCES = {
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
     ),
     "src/app/page.tsx": (
+        "b4a18b6336f7ea745359b90cc873a6d90789e5803c1cf4d35b2364f5756e0ced",
         "20e94389312493b924c6375f82b775a3776753609aaeb27bc2c625d5248f4584",
         "72c7b5ea729c50a78655d178f228d634f0a1b4ad91e1da4ae236f8c3035ff55f",
         "e85993b12bfac040f1da3089218458d364a680835ded224928c7213b347bcf7d",
@@ -51,6 +52,7 @@ _COMPATIBLE_SOURCES = {
         "e3ca8b677330b871430365faa5509d0db0fa3864ec4fc9f20464fd4373240242",
     ),
     "src/lib/modular/interface.ts": (
+        "fa4cd8d9caff78d1b32799df1117b816ad8d614857d40b601f7955eef8054c43",
         "8f47980ff5d3c4c2708aaeb4e23c02d3f95755827bc7970a12970287f9f7491f",
         "59b5fa89e67d6c0e75bdb8c7c4e7d3e0f6b300bb6e6a0cfeec4c8978359ff486",
         "88e826e82ae9aacb873eb8a2a456113d39aa86f499482f6e27f68f00340bee0a",
@@ -68,6 +70,7 @@ _COMPATIBLE_SOURCES = {
         "9f253d45eea31187f7d42b554236866a1a8af9340f95d97e13c93d4904e0ec9d",
     ),
     "src/lib/modular/interface-visual.tsx": (
+        "e070c8c4c4312d1cc06d1442f44871c17b9a60f604f431690083ed53f2c2092a",
         "d73bff935c09b6cb6981b75bd718d8fc1b2c1dbd09377f4d378a7df7ba54d37d",
         "e2ed09059731a3872562f02f3b7c62cf27d246d3bef29cae24dfd4cc1e40ff6e",
         "da25de40f97c4dca5487f105946fb4287c9887444c344099a7e798f0e24bd01f",
@@ -77,6 +80,7 @@ _COMPATIBLE_SOURCES = {
         "22651029a892e90f42fa6367357cb82d549242aaa5d69a7b7514b20e91699a3d",
     ),
     "src/lib/modular/interface-visual.module.css": (
+        "a05e59f3a962526b2e7dd3b1851811a7e687b11ee29d4b3e80c068a03beffe5e",
         "46d78afa62515f6e9f0c30fa63c3a868dc27233498a09fad41031364fa4f17b7",
         "efe54141bdba28674f2da805f58cd8791f9772c68e3a0cf3422238c868a4d44d",
         "9f355311eda05c3f7e6476aaee6bc44577f057c00adf3f7d2d2918e3b4aa58bf",
@@ -137,6 +141,8 @@ def validate_design(
             sections.add(layout.primary)
         if not sections <= allowed[role]:
             raise ValueError("Можно использовать только разделы, доступные выбранной роли")
+        if layout.home_layout == "direct" and (role != "customer" or not layout.primary):
+            raise ValueError("Для прямого входа выберите доступный клиенту раздел в primary")
         if layout.primary_label is not None and layout.primary is None:
             raise ValueError("Укажите раздел для главной кнопки")
         if any(
@@ -160,7 +166,8 @@ def has_design_renderer(files: dict[str, str]) -> bool:
 
 def uses_visual_design(design: ModuleInterfaceDesign) -> bool:
     return any(
-        layout.direction or layout.components or layout.visual_style or layout.home_blocks
+        layout.home_layout == "direct" or layout.direction or layout.components
+        or layout.visual_style or layout.home_blocks
         or layout.home_artwork or layout.home_cards or layout.primary_art
         or any(
             screen.direction or screen.components or screen.artwork

@@ -10,7 +10,8 @@ import { getYleumServerAppConfig } from "@/lib/omnia/catalog-server";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { arrangeNavigation, readRoleDesign, type RoleDesign } from "@/lib/modular/interface";
 import {
-  ActionArt, Artwork, directionProps, hasVisualHome, orderedHomeBlocks, orderedScreenBlocks, VisualCards, VisualComponents,
+  ActionArt, Artwork, directionProps, FeatureHeading, hasVisualHome, orderedHomeBlocks, orderedScreenBlocks,
+  VisualCards, VisualComponents,
 } from "@/lib/modular/interface-visual";
 import visual from "@/lib/modular/interface-visual.module.css";
 import { FormDesignProvider } from "@/lib/modular/form-design-context";
@@ -220,23 +221,29 @@ export default async function ModuleAppPage({ searchParams }: Props) {
 
   const [query, { config }] = await Promise.all([searchParams, getYleumServerAppConfig()]);
   const cafe = installed.composition.preset === "cafe";
-  const design = readRoleDesign(interfaceSource, actor.role);
+  const salon = installed.composition.preset === "beauty";
+  const destinations = appNavigation(installed.install_order, actor.role, cafe);
+  const savedDesign = readRoleDesign(interfaceSource, actor.role);
+  const directLanding = actor.role === "customer" && savedDesign.home_layout === "direct"
+    ? destinations.find(entry => entry.id !== "home" && entry.id === savedDesign.primary) : undefined;
+  const design = savedDesign.home_layout === "direct" && !directLanding
+    ? { ...savedDesign, home_layout: "standard" as const } : savedDesign;
   // Explicit owner layouts keep their chosen landing action and section order.
   const taskHome = cafe && !design.primary && !hasVisualHome(design) && design.home_layout !== "sections-first";
 
-  const preferred: RoleDesign["navigation"] = actor.role === "staff" ? ["orders", "booking", "catalog"]
-    : actor.role === "customer" ? ["booking", "cart", "orders"] : ["orders", "booking", "catalog"];
-  const entries = arrangeNavigation(appNavigation(installed.install_order, actor.role, cafe),
+  const preferred: RoleDesign["navigation"] = actor.role === "customer" ? ["booking", "cart", "orders"] : ["orders", "booking", "catalog"];
+  const entries = arrangeNavigation(destinations,
     taskHome ? [...design.navigation, ...preferred] : design.navigation);
   const landing = taskHome && actor.role === "customer" ? cafeLanding(entries) : undefined;
-  const salon = installed.composition.preset === "beauty";
-  const direct = salon && !design.primary && !design.primary_label && !design.home_title &&
+  const salonDefault = salon && !design.primary && !design.primary_label && !design.home_title &&
     !design.home_description && !hasVisualHome(design) && design.home_layout !== "sections-first";
-  const start = direct && actor.role !== "admin" ? entries.find(item => item.id === (actor.role === "customer" ? "catalog" : "booking")) : undefined;
-  const tabs = start ? [start, ...entries.filter(item => item !== start && item.id !== "home")]
-    .map(item => item.id === "catalog" ? { ...item, label: "Услуги" } : item)
+  const salonStart = salonDefault && actor.role !== "admin"
+    ? entries.find(item => item.id === (actor.role === "customer" ? "catalog" : "booking")) : undefined;
+  const start = directLanding ?? salonStart;
+  const tabs = start ? [start, ...entries.filter(item => item.id !== start.id && item.id !== "home")]
+    .map(item => salon && item.id === "catalog" ? { ...item, label: "Услуги" } : item)
     : taskHome ? cafeNavigation(entries, actor.role, landing) : entries;
-  const salonOverview = direct && actor.role === "admin" && entries.some(item => item.id === "booking");
+  const salonOverview = salonDefault && actor.role === "admin" && entries.some(item => item.id === "booking");
   const requested = activeSection(query, entries);
   const section = requested === "home" && start ? start.id : requested;
   const entry = entries.find(({ id }) => id === section);
@@ -247,11 +254,12 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const firstSection = landing ?? inlineSection ?? start?.id;
   const screenId = section === "home" && firstSection ? firstSection : section;
   const productDetail = actor.role === "customer" && screenId === "catalog" && typeof query.item === "string";
-  const screen = productDetail ? undefined : design.screens[screenId];
+  const screenDesign = design.screens[screenId];
+  const screen = productDetail ? undefined : screenDesign;
   const sheet = actor.role === "customer" && !productDetail && screenId !== "home" && screenId !== "team"
     ? screenId : undefined;
   const appearance = resolveAppearance(config.brand_colors, Boolean(sheet));
-  const direction = directionProps(design.direction, design.screens[screenId]?.direction, appearance.style);
+  const direction = directionProps(design.direction, screenDesign?.direction, appearance.style);
   const landingActive = section === "home" || section === firstSection;
   const components = productDetail ? undefined : [
     ...(landingActive ? design.components ?? [] : []), ...(screen?.components ?? []),
@@ -260,8 +268,10 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const top = <VisualComponents items={components} slot="top" />;
   const body = <VisualComponents items={components} slot="body" />;
   const bottom = <VisualComponents items={components} slot="bottom" />;
-  const artwork = screen?.artwork && <Artwork art={screen.artwork} />;
-  const intro = salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading} data-visual-intro="">
+  const featureArt = (sheet === "catalog" || sheet === "booking") && !screen?.screen_blocks?.length &&
+    (screen?.direction?.composition ?? design.direction?.composition) ? screen?.artwork : undefined;
+  const artwork = screen?.artwork && !featureArt && <Artwork art={screen.artwork} />;
+  const heading = salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading} data-visual-intro="">
     <h1>{screen?.title || (sheet === "catalog" ? "Услуги" : "Запись")}</h1>
     {screen?.description && <p>{screen.description}</p>}
   </div> : sheet ? <ModuleSheet id={sheet} title={screen?.title} description={screen?.description}
@@ -271,6 +281,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
       <h1 className={styles.workTitle}>{screen.title ?? entry?.label}</h1>
       {screen.description && <p>{screen.description}</p>}
     </header> : <h1 className={styles.srOnly}>{entry?.label}</h1>;
+  const intro = featureArt ? <FeatureHeading art={featureArt}>{heading}</FeatureHeading> : heading;
   const place = <>
     {cafe && actor.role === "customer" && <CafePlace edit={false} />}
     {cafe && actor.role === "admin" && !taskHome && section === "home" && <CafePlace edit status={query.place} />}
@@ -311,6 +322,8 @@ export default async function ModuleAppPage({ searchParams }: Props) {
       </header>
       <AppNavigation entries={tabs} active={section === landing ? "home" : section} />
       <main className={styles.content} id="module-content" data-visual-content={screenId}
+        data-home-layout={directLanding?.id === screenId ? "direct" : undefined}
+        data-visual-detail={productDetail ? "" : undefined}
         data-visual-work-section={salon && actor.role === "staff" && section === "booking" &&
           !screen?.title && !screen?.description ? "" : undefined}
         data-screen-layout={screen?.layout ?? undefined}>

@@ -199,7 +199,7 @@ export type InterfaceRoleDesign = InterfacePresentation & {
   navigation?: InterfaceSection[];
   home_title?: string | null;
   home_description?: string | null;
-  home_layout?: "standard" | "compact" | "sections-first";
+  home_layout?: "standard" | "compact" | "sections-first" | "direct";
   visual_style?: VisualStyle | null;
   primary?: InterfaceSection | null;
   primary_label?: string | null;

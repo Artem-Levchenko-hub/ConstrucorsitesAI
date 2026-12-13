@@ -4,11 +4,29 @@ import { useId, useRef, type ReactNode } from "react";
 import { ArrowUp, History, Layers2, Sparkles } from "lucide-react";
 import { describeApiError } from "@/lib/api/errors";
 import type { InterfaceChat, InterfaceRole, ModuleInterfaceChoice } from "@/lib/api/max-module-projects";
+import { compositionDefaults, type VisualDirection } from "@/lib/max-module-visual/interface-visual";
 import { moduleInterfaceBriefLimit } from "@/lib/max-composer";
 import { designActions, DesignAllowanceStatus, type Editor } from "./MaxDesignSuggestion";
 import ui from "./max-interface-chat.module.css";
 
-const directions = ["Брутализм", "Техно-минимализм", "Журнальная вёрстка"];
+const directions = {
+  atelier: { label: "Бутик", prompt: "Премиальный бутик. Крупные снимки, тонкие заголовки, спокойные цвета и один выразительный акцент." },
+  journal: { label: "Журнал", prompt: "Журнальная вёрстка. Асимметричная сетка, выразительная типографика, чередование крупных и небольших карточек." },
+  studio: { label: "Сервис", prompt: "Деловой сервис. Компактные списки, понятные статусы, удобные поля и заметное главное действие." },
+} as const;
+type Composition = keyof typeof directions;
+
+function compositionBrief(key: Composition, start?: string) {
+  const entry = start ? " Открывай клиенту сразу раздел «" + start + "»." : "";
+  return "Переработай весь интерфейс для всех ролей. " + directions[key].prompt + entry +
+    " Учитывай задачи каждого раздела. Сохрани данные и действия.";
+}
+
+function choicePalette(direction?: VisualDirection | null) {
+  const defaults = direction?.composition && compositionDefaults[direction.composition];
+  const colors = (["paper", "surface", "ink", "accent"] as const).map(key => direction?.[key] ?? defaults?.[key]);
+  return [...new Set(colors.filter((c): c is string => !!c))];
+}
 const fonts = { mono: "Моноширинный шрифт", condensed: "Узкий шрифт", serif: "Шрифт с засечками",
   sans: "Шрифт без засечек", rounded: "Скруглённый шрифт", display: "Акцидентный шрифт" };
 
@@ -18,7 +36,8 @@ export function describeChoice(choice: ModuleInterfaceChoice, role: InterfaceRol
   const design = choice.design.roles[role];
   const d = design?.direction;
   const font = d?.heading_font ?? d?.font;
-  const features = [font && fonts[font], d?.stroke && d.stroke >= 2 && "контрастные рамки",
+  const features = [d?.composition && directions[d.composition].label,
+    design?.home_layout === "direct" && "прямой вход в раздел", font && fonts[font], d?.stroke && d.stroke >= 2 && "контрастные рамки",
     d?.uppercase && "заголовки прописными", design?.primary_art && "фигурная кнопка",
     design?.home_artwork && "иллюстрация на главной"].filter(Boolean);
   if (!features.length) return "Откройте разделы в телефоне и проверьте, как выглядит новый вариант.";
@@ -30,7 +49,7 @@ export function DesignAnswer({ choice, role, children }: {
   choice: ModuleInterfaceChoice; role: InterfaceRole; children?: ReactNode;
 }) {
   const d = choice.design.roles[role]?.direction;
-  const colors = [...new Set([d?.paper, d?.surface, d?.ink, d?.accent].filter((c): c is string => !!c))];
+  const colors = choicePalette(d);
   return <div className={ui.answer}>
     {children}
     <p>{describeChoice(choice, role)}</p>
@@ -59,9 +78,9 @@ export function DesignActivity({ editor }: { editor: Editor }) {
   </>;
 }
 
-export function DesignComposer({ editor, busy, brief, change, ideasBrief, chat, open }: {
+export function DesignComposer({ editor, busy, brief, change, ideasBrief, chat, open, start }: {
   editor: Editor; busy: boolean; brief: string; change: (value: string) => void; ideasBrief?: string;
-  chat: InterfaceChat; open: boolean;
+  chat: InterfaceChat; open: boolean; start?: string;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const hint = useId();
@@ -77,11 +96,11 @@ export function DesignComposer({ editor, busy, brief, change, ideasBrief, chat, 
       type="button" disabled={pending} onClick={() => editor.submit(previous.brief, true)}>
       <History aria-hidden="true" />{reopenLabel}
     </button>}
-    {!text && !previous && !pending && ideasBrief && <div className={ui.prompts}>
-      {directions.map(title => <button type="button" key={title} onClick={() => {
-        change("Сделай в стиле «" + title + "»");
+    {!text && !previous && !pending && ideasBrief && <div className={ui.prompts} role="group" aria-label="Заполнить пожелания к дизайну">
+      {(Object.keys(directions) as Composition[]).map(key => <button type="button" key={key} onClick={() => {
+        change(compositionBrief(key, key === "atelier" ? start : undefined));
         input.current?.focus();
-      }}>{title}</button>)}
+      }}><span aria-hidden="true" className={ui.sample} style={{ background: compositionDefaults[key].accent ?? undefined }} />{directions[key].label}</button>)}
     </div>}
     <div className={ui.input}>
       <textarea ref={input} aria-label={ideasBrief ? "Пожелания к дизайну" : "Что изменить"} rows={2}

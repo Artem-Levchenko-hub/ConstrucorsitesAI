@@ -571,3 +571,367 @@
     to { opacity: 1; transform: none; }
   }
 }
+
+/* Composition is opt-in. The same selectors run in the small studio phone and
+   the installed app. Only visual elements may move, never inputs or actions. */
+.surface[data-composition] {
+  --composition-rule: color-mix(in srgb, var(--direction-on-surface) 15%, transparent);
+  --composition-tint: color-mix(in srgb, var(--direction-surface-control) 9%, var(--direction-surface));
+  --composition-display: var(--module-heading, Georgia, serif);
+  --composition-gutter: min(6cqi, var(--direction-padding));
+}
+.surface[data-composition][data-role] :is([data-visual-navigation], [data-visual-chrome]) {
+  border-color: var(--composition-rule);
+  box-shadow: none;
+}
+.surface[data-composition][data-role] [data-visual-chrome] > :first-child {
+  color: var(--direction-surface-control);
+  font-family: var(--composition-display);
+  letter-spacing: -.035em;
+  font-weight: var(--direction-weight);
+  min-inline-size: 0;
+}
+.surface[data-composition="atelier"][data-role] [data-visual-chrome] > :first-child,
+.surface[data-composition="atelier"][data-role] [data-visual-chrome] > :first-child > span:last-child {
+  font: italic 1.55rem/1.15 var(--composition-display);
+  letter-spacing: -.045em;
+}
+.surface[data-composition][data-role] [data-visual-navigation] > button {
+  background: transparent;
+  border: 0;
+  min-block-size: 48px;
+}
+.surface[data-composition][data-role][data-visual-colors] [data-visual-navigation]
+  :is([aria-current="page"], [aria-pressed="true"], [data-current="true"] > div > button) {
+  background: var(--composition-tint);
+  color: var(--direction-surface-control);
+  font-weight: 700;
+}
+.surface[data-composition][data-role][data-visual-direction][data-visual-colors] [data-visual-content] > header:not([data-visual-intro]) {
+  --section-title-size: clamp(23px, min(9cqi, var(--direction-fluid-title)), var(--direction-title));
+  padding: 4px 0 10px;
+  margin: 0;
+  background: transparent;
+  color: inherit;
+  border: none;
+  box-shadow: none;
+  grid-template-columns: minmax(0, 1fr);
+}
+.surface[data-composition][data-role] :is([data-visual-content], .featureCopy) > header > span:first-child:has(> svg[aria-hidden="true"]:only-child) {
+  display: none;
+}
+.surface[data-composition="studio"][data-role] [data-visual-content] > header:not([data-visual-intro]):has(> span:first-child > svg:only-child) {
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+}
+.surface[data-composition="studio"][data-role] [data-visual-content] > header > span:first-child:has(> svg[aria-hidden="true"]:only-child) {
+  display: grid;
+  color: var(--direction-surface-control) !important;
+  background: var(--composition-tint) !important;
+}
+.surface[data-composition="journal"][data-role][data-visual-direction][data-visual-colors] [data-visual-content] > header:not([data-visual-intro]) {
+  border-block-end: var(--direction-stroke, 2px) solid currentColor;
+  padding-block-end: 14px;
+}
+.surface[data-composition][data-role] [data-visual-content] :is([data-visual-card], [data-visual-list] > li, .formStep),
+.surface[data-composition][data-role] .cards > li {
+  border-color: var(--composition-rule);
+  box-shadow: var(--direction-shadow, none);
+}
+.surface[data-composition="journal"][data-role] [data-visual-content] :is([data-visual-card], .formStep, .cards > li) {
+  border-inline-start: var(--direction-stroke, 3px) solid currentColor;
+}
+.surface[data-composition="studio"][data-role] [data-visual-content] :is([data-visual-card], .formStep, .cards > li) {
+  box-shadow: var(--direction-shadow, 0 3px 12px color-mix(in srgb, var(--direction-on-surface) 5%, transparent));
+}
+.surface[data-composition][data-role] [data-visual-content] :is([data-visual-card], [data-visual-list] > li, .formStep) :is(h3, h5) {
+  font: var(--direction-weight) clamp(18px, 5.8cqi, 23px)/1.2 var(--composition-display);
+  letter-spacing: var(--direction-tracking);
+  overflow-wrap: anywhere;
+}
+.surface[data-composition][data-role] [data-visual-content] [data-visual-primary]:not(.actionControl) {
+  min-block-size: 44px;
+  border-color: transparent;
+  line-height: 1.25;
+  text-wrap: balance;
+  white-space: normal;
+}
+.surface[data-composition][data-role] [data-visual-content] :is(input, select, textarea):not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"], [aria-invalid="true"], :disabled) {
+  min-block-size: 44px;
+  font-size: max(16px, 1em);
+  background: var(--direction-surface);
+  color: var(--direction-on-surface);
+}
+.surface[data-composition][data-role] [data-visual-content] :is(input, textarea, select):focus-visible {
+  outline-color: var(--direction-surface-control);
+  outline-offset: -2px;
+}
+.surface[data-composition][data-role] [data-visual-content] [data-visual-empty] {
+  padding: clamp(24px, 10cqi, 56px) var(--composition-gutter);
+  max-inline-size: 34ch;
+  margin-inline: auto;
+  line-height: 1.55;
+  text-align: center;
+  color: inherit;
+  text-wrap: balance;
+}
+
+/* A campaign image and the real module heading share one area. Maintain
+   a contrast floor even on a white photograph or a failed network load. */
+.feature {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: end;
+  min-width: 0;
+  min-height: clamp(154px, 51cqi, 300px);
+  margin-block-end: 4px;
+  border-radius: var(--module-radius);
+  color: #fff;
+  background: var(--direction-surface);
+  overflow: clip;
+}
+.featureMedia {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+}
+.featureMedia :is(.artwork, .artwork.imageFrame, .imageFallback) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-inline-size: none;
+  max-block-size: none;
+  border-radius: 0;
+}
+.featureCopy {
+  padding: clamp(17px, 6cqi, 38px);
+  overflow-wrap: anywhere;
+}
+.surface[data-composition][data-role] [data-visual-content] .featureCopy > :is(header, [data-visual-intro]) {
+  display: block;
+  color: inherit;
+  padding: 0;
+  margin: 0;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  text-align: var(--direction-align, start);
+}
+.surface[data-composition][data-role] [data-visual-content] .featureCopy :is(h1, h4) {
+  margin: 0;
+  color: inherit;
+  font: var(--direction-weight) clamp(24px, var(--direction-fluid-title), var(--direction-title))/1.06 var(--composition-display);
+  letter-spacing: var(--direction-tracking);
+  text-transform: var(--direction-case);
+  text-wrap: balance;
+}
+.surface[data-composition][data-role] [data-visual-content] .featureCopy p {
+  color: inherit;
+  line-height: 1.4;
+  font-size: .94rem;
+  margin: 7px 0 0;
+  max-inline-size: 42ch;
+}
+.surface[data-composition="atelier"] .featureCopy {
+  background: linear-gradient(to top, rgb(16 9 7 / .76), rgb(16 9 7 / .62) calc(100% - 16px), transparent);
+  text-shadow: 0 1px 4px #0006;
+}
+.surface[data-composition="journal"] .feature {
+  min-block-size: 0;
+  color: var(--direction-on-surface);
+  background: var(--direction-surface);
+}
+.surface[data-composition="journal"] .featureMedia {
+  position: relative;
+  aspect-ratio: 2.5;
+  max-height: 238px;
+}
+.surface[data-composition="journal"] .featureCopy { padding: var(--composition-gutter); }
+.surface[data-composition="studio"] .feature {
+  min-block-size: 112px;
+  grid-template-columns: minmax(0, 1fr) 34%;
+  align-items: center;
+  color: var(--direction-on-surface);
+}
+.surface[data-composition="studio"] .featureMedia { inset-inline-start: 66%; }
+.surface[data-composition="studio"] .featureCopy { padding: var(--composition-gutter); }
+@container module-design (min-width: 36rem) {
+  .surface[data-composition="journal"] .feature {
+    grid-template-columns: 1fr 1.2fr;
+    align-items: center;
+    min-height: 210px;
+  }
+  .surface[data-composition="journal"] .featureMedia { position: absolute; inset-inline-end: 55%; aspect-ratio: auto; max-height: none; }
+  .surface[data-composition="journal"] .featureCopy { grid-column: 2; padding: 6cqi; }
+}
+
+/* The storefront is a real list of sellable items. Keep full copy, variants,
+   per-item availability, quantity forms and links at all widths. */
+.surface[data-role="customer"][data-composition] [data-visual-content="catalog"] [data-visual-list] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--direction-gap);
+}
+.surface[data-role="customer"][data-composition]:not([data-composition="studio"]) [data-visual-content="catalog"] [data-visual-list] > li {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: start;
+  gap: 8px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  box-shadow: none;
+}
+.surface[data-role="customer"][data-composition]:not([data-composition="studio"]) [data-visual-content="catalog"] [data-visual-list] > li:not(:has(img)) {
+  padding: min(4cqi, var(--direction-padding));
+  background: var(--direction-surface);
+  color: var(--direction-on-surface);
+  border: var(--direction-stroke, 1px) solid var(--composition-rule);
+}
+.surface[data-role="customer"][data-composition]:not([data-composition="studio"]) [data-visual-content="catalog"] [data-visual-list] > li :is(h3, h3 a, span > button:not([data-visual-primary], [aria-label])) {
+  font: var(--direction-weight) clamp(18px, 5.7cqi, 24px)/1.18 var(--composition-display);
+  color: inherit;
+  letter-spacing: var(--direction-tracking);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.surface[data-role="customer"][data-composition]:not([data-composition="studio"]) [data-visual-content="catalog"] [data-visual-list] > li h3 a {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.surface[data-role="customer"][data-composition]:not([data-composition="studio"]) [data-visual-content="catalog"] [data-visual-list] > li
+  :is(h3 a > span:has(> img), li > img:first-child) {
+  flex: none;
+  float: none;
+  display: block;
+  margin: 0;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--direction-card-corners, var(--module-radius));
+}
+.surface[data-role="customer"][data-composition] [data-visual-content="catalog"] [data-visual-list] > li > :last-child {
+  width: 100%;
+  min-width: 0;
+  align-self: end;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0;
+  gap: 4px 6px;
+  margin-block-start: auto;
+  border: none;
+}
+.surface[data-role="customer"][data-composition] [data-visual-content="catalog"] [data-visual-list] > li :is(form, [role="group"], [data-visual-quantity]) {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  margin: 0;
+}
+.surface[data-role="customer"][data-composition] [data-visual-content="catalog"] [data-visual-list] > li
+  :is([role="group"]:has(button[name="quantity"]), [data-visual-quantity]) {
+  flex-wrap: wrap;
+  gap: 2px;
+  width: fit-content;
+}
+.surface[data-role="customer"][data-composition] [data-visual-content="catalog"] [data-visual-list] > li
+  :is([role="group"], [data-visual-quantity]) button:not(:only-child) {
+  padding-inline: 0;
+  min-width: 40px;
+  width: 40px;
+}
+.surface[data-role="customer"][data-composition] [data-visual-content="catalog"] [data-visual-list] > li :is(form > button, a[data-visual-primary]) {
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 10px;
+}
+.surface[data-role="customer"][data-composition] [data-visual-content="catalog"] [data-visual-list] [data-visual-price] {
+  font-size: .98rem;
+  line-height: 1.35;
+  letter-spacing: -.025em;
+}
+@container module-design (min-width: 18rem) {
+  .surface[data-role="customer"][data-composition]:not([data-composition="studio"], [data-visual-columns="1"])
+    [data-visual-content="catalog"] [data-visual-list] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .surface[data-role="customer"][data-composition="journal"]:not([data-visual-rhythm])
+    [data-visual-content="catalog"] [data-visual-list] > li:nth-child(3n+1) {
+    grid-column: 1 / -1;
+  }
+  .surface[data-role="customer"][data-composition="journal"]:not([data-visual-rhythm])
+    [data-visual-content="catalog"] [data-visual-list] > li:nth-child(3n+1)
+    :is(h3 a > span:has(> img), li > img:first-child) {
+    aspect-ratio: 1.9;
+  }
+}
+@container module-design (min-width: 34rem) {
+  .surface[data-role="customer"][data-composition][data-visual-columns="2"] [data-visual-content="catalog"] [data-visual-list] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container module-design (min-width: 46rem) {
+  .surface[data-role="customer"][data-composition="atelier"]:not([data-visual-columns]) [data-visual-content="catalog"] [data-visual-list] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.surface[data-role="customer"][data-composition][data-visual-direction] [data-visual-content="catalog"][data-screen-layout="list"] [data-visual-list] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.surface[data-role="customer"][data-composition] [data-visual-detail] :is([data-visual-card] > span:has(> img), [data-visual-detail] > img) {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.1;
+  object-fit: cover;
+  max-block-size: 64svh;
+  border-radius: var(--module-radius);
+}
+.surface[data-role="customer"][data-composition] [data-visual-detail] [data-visual-primary],
+.surface[data-role="customer"][data-composition] [data-visual-content="cart"] :is(form:has(input[name="quote"]) > button[type="submit"], [data-visual-content] > button[data-visual-primary]) {
+  width: 100%;
+  min-height: 50px;
+  padding-inline: var(--composition-gutter);
+}
+.surface[data-composition][data-role] :is([data-visual-content="cart"], [data-visual-content="calculator"], [data-visual-content="forms"], [data-visual-content="resources"])
+  :is([data-visual-total], [aria-live="polite"] > strong[data-visual-price], p:has(> strong[data-visual-price]):has(> span:first-child)) {
+  border-block-start: 1px solid var(--composition-rule);
+  padding-block: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.surface[data-composition][data-role] :is([data-visual-content="forms"], [data-visual-content="calculator"], [data-visual-content="reminders"])
+  fieldset {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.surface[data-composition][data-role] :is([data-visual-content="booking"], [data-visual-content="resources"], [data-visual-content="calculator"], [data-visual-content="reminders"])
+  :is(button[aria-pressed], label:has(input[type="radio"])) {
+  min-block-size: 44px;
+}
+.surface[data-composition][data-role] [data-visual-content="analytics"] :is(dl, [data-visual-card]) {
+  font-variant-numeric: tabular-nums;
+}
+.surface[data-composition][data-role] [data-visual-content="analytics"] dd {
+  overflow-wrap: anywhere;
+  letter-spacing: -.025em;
+  font-weight: 700;
+}
+.surface[data-composition][data-role] :is([data-visual-content="requests"], [data-visual-content="payments"], [data-visual-content="orders"],
+ [data-visual-content="documents"], [data-visual-content="ai_tasks"]) [data-visual-status] {
+  line-height: 1.4;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.surface[data-composition][data-role] :is([data-visual-content="assistant"], [data-visual-content="ai_tasks"])
+  :is([role="log"], [data-visual-card]) {
+  line-height: 1.52;
+  overflow-wrap: anywhere;
+}

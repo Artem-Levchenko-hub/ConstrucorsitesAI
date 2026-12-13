@@ -1,0 +1,223 @@
+import json
+from types import SimpleNamespace
+from typing import get_args
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+
+from yleum_api.core.errors import ApiError
+from yleum_api.routers import max_module_projects
+from yleum_api.schemas.max_module_apps import (
+    ModuleComposition,
+    ModuleId,
+    ModuleInterfaceDesign,
+    ModuleInterfaceState,
+    SuggestModuleInterface,
+)
+from yleum_api.services import max_module_images
+
+
+@pytest.fixture
+def editor(monkeypatch):
+    project_id, owner_id, snapshot_id = uuid4(), uuid4(), uuid4()
+    composition = ModuleComposition(preset="cafe", modules=list(get_args(ModuleId)))
+    state = ModuleInterfaceState(
+        snapshot_id=snapshot_id, editable=True, design=ModuleInterfaceDesign(),
+        supports_visual_design=True, supports_form_steps=True,
+    )
+    monkeypatch.setattr(max_module_projects, "_owned", AsyncMock(return_value=(
+        SimpleNamespace(owner_id=owner_id, name="Медный чайник"),
+        SimpleNamespace(composition=composition, customer_answer="private answer fixture"),
+        None,
+    )))
+    monkeypatch.setattr(max_module_projects, "_interface_state", AsyncMock(return_value=state))
+    monkeypatch.setattr(max_module_images, "get_settings", lambda: SimpleNamespace(
+        use_image_gen=False, image_gen_max_unique=0,
+    ))
+    session = AsyncMock()
+    session.scalar.return_value = snapshot_id
+    user = SimpleNamespace(id=owner_id)
+    gateway = AsyncMock()
+    monkeypatch.setattr(max_module_projects, "_request_gateway_ai", gateway)
+    reserve, finish, release = AsyncMock(return_value=uuid4()), AsyncMock(), AsyncMock()
+    for name, mock in (
+        ("reserve", reserve), ("finish", finish), ("release", release),
+        ("record_progress", AsyncMock()),
+    ):
+        monkeypatch.setattr(max_module_projects.module_design_allowance, name, mock)
+
+    def answer(payload):
+        gateway.return_value = SimpleNamespace(answer=json.dumps(payload))
+
+    def request(brief, **fields):
+        return SuggestModuleInterface.model_validate({
+            "brief": brief, "request_id": uuid4(), "expected_snapshot_id": snapshot_id, **fields,
+        })
+
+    async def suggest(payload):
+        return await max_module_projects.suggest_module_interface(
+            project_id, payload, session, user,
+        )
+
+    return SimpleNamespace(
+        state=state, composition=composition, gateway=gateway, reserve=reserve, finish=finish,
+        release=release, answer=answer, request=request, suggest=suggest,
+    )
+
+
+async def test_redesign_completes_composition_preserving_intent_and_cached_result(editor):
+    editor.state.design = ModuleInterfaceDesign.model_validate({"roles": {"customer": {
+        "primary": "catalog", "primary_label": "Открыть меню", "navigation": ["catalog", "cart"],
+    }}})
+    brief = "Полностью переделай дизайн приложения. Переставь кнопку и поля анкеты."
+    payload = editor.request(brief, chat={"role": "customer", "section": "forms"})
+    editor.answer({"roles": {"customer": {
+        "direction": {"accent": "#783E2C"},
+        "home_blocks": ["sections", "action"],
+        "screens": {"forms": {"form_blocks": ["actions", "fields"], "field_order": [2, 1]}},
+    }, "staff": {"direction": {"composition": "studio"}}}})
+    proposal = await editor.suggest(payload)
+    customer = proposal.roles["customer"]
+    assert customer.direction.composition == "atelier"
+    assert customer.direction.accent == "#783E2C"
+    assert customer.navigation == ["catalog", "cart"]
+    assert customer.primary == "catalog"
+    assert customer.primary_label == "Открыть меню"
+    assert customer.home_layout == "standard"
+    assert customer.home_blocks == ["sections", "action"]
+    assert customer.screens["forms"].form_blocks == ["actions", "fields"]
+    assert customer.screens["forms"].field_order == [2, 1]
+    assert proposal.roles["staff"].direction.composition == "studio"
+    assert "admin" not in proposal.roles
+
+    sent = editor.gateway.await_args.kwargs
+    assert sent["user_message"] == brief
+    instructions, raw_context = sent["system_prompt"].split("Данные проекта в JSON: ", 1)
+    assert all(word in instructions for word in (
+        "atelier", "journal", "studio", 'home_layout: "direct"',
+        "screens.catalog.artwork", "screens.booking.artwork",
+    ))
+    assert "private answer fixture" not in raw_context
+    context = json.loads(raw_context)
+    assert context["preview"] == {"role": "customer", "section": "forms"}
+    assert set(context["layout_priorities"]) == set(get_args(ModuleId)) | {"team"}
+    assert "cart" in context["sections"]["customer"] and "cart" not in context["sections"]["staff"]
+
+    editor.reserve.return_value = editor.finish.await_args.args[2]
+    assert await editor.suggest(payload) == proposal
+    editor.gateway.assert_awaited_once()
+    editor.finish.assert_awaited_once()
+    editor.release.assert_not_awaited()
+
+
+@pytest.mark.parametrize("brief", [
+    "Измени только цвет кнопки",
+    "Кардинально измени дизайн одной кнопки",
+    "Полностью переделай дизайн на экране записи",
+    "Смени цвет шапки. Не нужен редизайн всего приложения.",
+    "Смени цвет шапки без глобального редизайна всего приложения.",
+    "Полностью переделай весь интерфейс, сохрани текущую композицию",
+])
+async def test_targeted_change_never_adds_composition(editor, brief):
+    editor.answer({"roles": {"customer": {"direction": {"accent": "#783E2C"}}}})
+    proposal = await editor.suggest(editor.request(brief, chat={}))
+    assert proposal.roles["customer"].direction.composition is None
+    assert proposal.roles["customer"].direction.accent == "#783E2C"
+    editor.gateway.assert_awaited_once()
+
+
+async def test_screen_only_patch_does_not_restyle_the_entire_role(editor):
+    editor.answer({"roles": {"customer": {"screens": {"booking": {
+        "direction": {"composition": "journal"},
+    }}}}})
+    proposal = await editor.suggest(editor.request("Полностью измени дизайн при выборе даты"))
+    customer = proposal.roles["customer"]
+    assert customer.direction is None
+    assert customer.screens["booking"].direction.composition == "journal"
+
+
+@pytest.mark.parametrize(("expected", "description", "entry"), [
+    ("atelier", (
+        "Премиальный бутик. Крупные снимки, тонкие заголовки, спокойные цвета "
+        "и один выразительный акцент."
+    ), " Открывай клиенту сразу раздел «Каталог»."),
+    ("journal", (
+        "Журнальная вёрстка. Асимметричная сетка, выразительная типографика, "
+        "чередование крупных и небольших карточек."
+    ), ""),
+    ("studio", (
+        "Деловой сервис. Компактные списки, понятные статусы, удобные поля "
+        "и заметное главное действие."
+    ), ""),
+])
+async def test_composer_brief_retains_the_named_style_when_the_model_omits_it(
+    editor, expected, description, entry,
+):
+    editor.state.design = ModuleInterfaceDesign.model_validate({"roles": {
+        "customer": {"direction": {"composition": "studio" if expected != "studio" else "journal"}},
+        "staff": {"navigation": ["booking", "orders"]},
+    }})
+    brief = (
+        f"Переработай весь интерфейс для всех ролей. {description}{entry}"
+        " Учитывай задачи каждого раздела. Сохрани данные и действия."
+    )
+    customer_patch = {"home_layout": "direct", "primary": "catalog"} if entry else {}
+    editor.answer({"roles": {"customer": customer_patch}})
+    proposal = await editor.suggest(editor.request(brief, chat={}))
+    assert set(proposal.roles) == {"customer", "staff", "admin"}
+    assert all(layout.direction.composition == expected for layout in proposal.roles.values())
+    assert proposal.roles["staff"].navigation == ["booking", "orders"]
+    assert proposal.roles["customer"].home_layout == ("direct" if entry else "standard")
+    editor.gateway.assert_awaited_once()
+    editor.finish.assert_awaited_once()
+
+
+@pytest.mark.parametrize("section", get_args(ModuleId))
+async def test_direct_customer_entry_can_open_any_installed_module(editor, section):
+    editor.answer({"roles": {"customer": {"home_layout": "direct", "primary": section}}})
+    proposal = await editor.suggest(editor.request("Открывай этот раздел сразу", chat={
+        "role": "customer", "section": section,
+    }))
+    assert proposal.roles["customer"].home_layout == "direct"
+    assert proposal.roles["customer"].primary == section
+    editor.gateway.assert_awaited_once()
+
+
+@pytest.mark.parametrize("roles", [
+    {"customer": {"home_layout": "direct"}},
+    {"customer": {"home_layout": "direct", "primary": "team"}},
+    {"staff": {"home_layout": "direct", "primary": "booking"}},
+    {"admin": {"home_layout": "direct", "primary": "team"}},
+])
+async def test_unavailable_direct_entry_keeps_the_existing_retry_and_releases_allowance(
+    editor, roles,
+):
+    editor.answer({"roles": roles})
+    with pytest.raises(ApiError, match="не вернула корректную схему") as failure:
+        await editor.suggest(editor.request("Открывай раздел сразу", chat={}))
+    assert failure.value.code == "integration_response_invalid"
+    assert editor.gateway.await_count == 2
+    editor.reserve.assert_awaited_once()
+    editor.finish.assert_not_awaited()
+    editor.release.assert_awaited_once()
+
+
+async def test_legacy_prompt_and_cached_design_keep_the_standard_layout(editor):
+    editor.state.supports_visual_design = False
+    editor.state.supports_form_steps = False
+    legacy = {"roles": {"customer": {"home_layout": "compact", "home_title": "Наше меню"}}}
+    editor.answer(legacy)
+    payload = editor.request("Полностью переделай дизайн всего приложения")
+    result = await editor.suggest(payload)
+    assert result.model_dump(exclude_defaults=True) == legacy
+    instructions, raw_context = editor.gateway.await_args.kwargs["system_prompt"].split(
+        "Данные проекта в JSON: ", 1,
+    )
+    assert 'home_layout: "direct"' not in instructions
+    assert "atelier" not in instructions
+    assert "layout_priorities" not in json.loads(raw_context)
+    editor.reserve.return_value = json.dumps(legacy)
+    assert await editor.suggest(payload) == result
+    editor.gateway.assert_awaited_once()
+    editor.finish.assert_awaited_once()

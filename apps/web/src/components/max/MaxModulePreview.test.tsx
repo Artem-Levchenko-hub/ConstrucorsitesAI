@@ -408,7 +408,8 @@ it("inherits individual price properties on a real quote and keeps local styles 
   });
 });
 
-it("keeps all customer modules functional and exposes the design hooks on their real elements", async () => {
+it.each([undefined, "atelier", "journal", "studio"] as const)(
+  "keeps all customer modules functional and exposes the design hooks on their real elements (%s)", async visualComposition => {
   const plan = compileComposition({
     preset: "retail", modules: modules.map(module => module.id), integrations: ["max-notifications"],
   });
@@ -514,7 +515,8 @@ it("keeps all customer modules functional and exposes the design hooks on their 
   };
   await preview(<MaxModulePreview preset="retail" composition={plan} layout="draft"
     theme={{ surface: "#e1ecfd", accent: "#262439", radius: 8, font: "system", legacy: "both" }}
-    design={{ roles: { customer: { home_blocks: ["intro", "sections"], screens } } }} />,
+    design={{ roles: { customer: { direction: visualComposition ? { composition: visualComposition } : undefined,
+      home_blocks: ["intro", "sections"], screens } } }} />,
   async ({ customer }) => {
     for (const { id, views } of modules) {
       const home = customer.querySelector<HTMLElement>('[data-home-block="sections"]')!;
@@ -522,11 +524,19 @@ it("keeps all customer modules functional and exposes the design hooks on their 
       const screen = customer.querySelector<HTMLElement>("[data-visual-direction]")!;
       const body = screen.querySelector<HTMLElement>(`[data-visual-content="${id}"]`)!;
       expect(body).toBeTruthy();
+      expect(screen.dataset.composition).toBe(visualComposition);
       expect(screen.querySelector("[data-visual-slot]")?.textContent).toBe("Блок " + id);
       expect(screen.closest<HTMLElement>("[data-preset]")?.style.getPropertyValue("--preview-paper")).toBe("#e1ecfd");
-      expect(screen.style.getPropertyValue("--preview-paper")).toBe("");
-      expect(screen.style.colorScheme).toBe("");
-      expect(screen.style.getPropertyValue("--wash")).toBe("");
+      const paper = screen.style.getPropertyValue("--preview-paper");
+      if (visualComposition) {
+        expect(paper).toMatch(/^#[0-9a-f]{6}$/i);
+        expect(screen.style.colorScheme).toMatch(/^(light|dark)$/);
+        expect(screen.style.getPropertyValue("--wash")).toBe(paper);
+      } else {
+        expect(paper).toBe("");
+        expect(screen.style.colorScheme).toBe("");
+        expect(screen.style.getPropertyValue("--wash")).toBe("");
+      }
       expect(screen.style.getPropertyValue("--direction-accent")).toBe("#fcff32");
       await checkModule[id](body);
       expect(body.querySelector("[data-visual-card] [data-visual-card]")).toBeNull();
@@ -537,6 +547,104 @@ it("keeps all customer modules functional and exposes the design hooks on their 
       await press(customer, "Главная");
     }
   });
+});
+
+it("respects the list layout and explicit illustration position when the catalog gets a new composition", async () => {
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    home_layout: "direct", primary: "catalog", direction: { composition: "atelier" },
+    screens: { catalog: {
+      layout: "list",
+      artwork: { background: "#12334b", shapes: [{ kind: "circle", x: 45, y: 55, radius: 10, color: "#ffffff" }] },
+      screen_blocks: ["artwork", "module", "intro"],
+    } },
+  } } };
+  await preview(<MaxModulePreview preset="cafe" composition={composition} design={design} />, async ({ customer }) => {
+    const body = customer.querySelector('[data-visual-content="catalog"]')!;
+    expect(body.getAttribute("data-screen-layout")).toBe("list");
+    expect(body.querySelector("[data-visual-feature]")).toBeNull();
+    const art = body.querySelector('svg[viewBox="0 0 320 160"]')!;
+    const list = body.querySelector("[data-visual-list]")!;
+    expect(art.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list.compareDocumentPosition(body.querySelector("h4")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+it("starts at the installed catalog and keeps a single catalog tab, its details and the remaining customer sections", async () => {
+  const plan = compileComposition({ preset: "retail", modules: ["catalog", "booking", "orders", "payments", "analytics"], integrations: [] });
+  const artwork = { background: "#12334b", shapes: [{ kind: "circle" as const, x: 45, y: 55, radius: 10, color: "#ffffff" }] };
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    home_layout: "direct", primary: "catalog", navigation: ["cart", "catalog", "booking"], direction: { composition: "atelier" },
+    screens: { catalog: { title: "Летняя коллекция", artwork },
+      booking: { title: "Запланировать визит", artwork, direction: { composition: "studio" } } },
+  } } };
+  const photo = "https://example.test/product.webp";
+  const catalog = { items: [{ id: "mug", name: "Кружка Дым", detail: "300 мл", price: 700, stock: 2, photo }],
+    pending: false, failed: false, retry() {} };
+  await preview(<MaxModulePreview preset="retail" design={design} composition={plan} layout="project" catalog={catalog} />,
+    async ({ customer, staff, admin }) => {
+      const body = customer.querySelector<HTMLElement>("[data-visual-content]")!;
+      const nav = customer.querySelector<HTMLElement>("[data-visual-navigation]")!;
+      expect(body.dataset.visualContent).toBe("catalog");
+      expect(body.dataset.homeLayout).toBe("direct");
+      expect(Array.from(nav.querySelectorAll("button"), button => button.textContent)).toEqual(["Каталог", "Корзина", "Бронь", "Заказы", "Ещё"]);
+      expect(nav.querySelector('[aria-pressed="true"]')?.textContent).toBe("Каталог");
+      expect(body.querySelector("[data-visual-feature]")?.textContent).toContain("Летняя коллекция");
+      expect(body.querySelectorAll('circle[cx="45"]')).toHaveLength(1);
+      expect(body.querySelector("[data-visual-product] [data-visual-quantity] button")).toBeTruthy();
+
+      await press(body, "Кружка Дым");
+      expect(body.querySelector("h4")?.textContent).toBe("Кружка Дым");
+      expect(body.querySelector("[data-visual-detail] img")?.getAttribute("src")).toBe(photo);
+      expect(body.querySelector("[data-visual-feature]")).toBeNull();
+      expect(body.querySelector('circle[cx="45"]')).toBeNull();
+      await press(body, "Назад в каталог");
+      expect(body.querySelector("[data-visual-feature]")).toBeTruthy();
+
+      await press(nav, "Корзина");
+      expect(body.dataset.visualContent).toBe("cart");
+      expect(body.querySelector("[data-visual-empty]")?.textContent).toContain("Корзина пока пуста");
+      await press(nav, "Бронь");
+      expect(body.dataset.visualContent).toBe("booking");
+      expect(body.closest<HTMLElement>("[data-composition]")?.dataset.composition).toBe("studio");
+      expect(body.querySelector("[data-visual-feature]")?.textContent).toContain("Запланировать визит");
+      await press(nav, "Ещё");
+      await press(body, "Оплата");
+      expect(body.dataset.visualContent).toBe("payments");
+      await press(nav, "Каталог");
+      expect(body.dataset.visualContent).toBe("catalog");
+      expect(staff.querySelector('[data-visual-content="home"]')).toBeTruthy();
+      expect(admin.querySelector('[data-visual-content="home"]')).toBeTruthy();
+    });
+});
+
+it("opens a direct add-on and falls back when the target or role is incompatible", async () => {
+  const plan = compileComposition({ preset: "retail", modules: ["catalog", "calculator"], integrations: [] });
+  const catalog = { items: [], pending: false, failed: false, retry() {} };
+  await preview(<MaxModulePreview preset="retail" composition={plan} layout="project" catalog={catalog} design={{ roles: {
+    customer: { home_layout: "direct", primary: "calculator" }, staff: { home_layout: "direct", primary: "calculator" },
+  } }} />, async ({ customer, staff }) => {
+    const nav = customer.querySelector<HTMLElement>("[data-visual-navigation]")!;
+    expect(nav.querySelector('[aria-pressed="true"]')?.textContent).toBe("Расчёт цены");
+    expect(customer.querySelector('[data-visual-content="calculator"] button[data-visual-primary]')).toBeTruthy();
+    expect(staff.querySelector('[data-visual-content="home"]')).toBeTruthy();
+    expect(staff.querySelector('[data-home-layout="direct"]')).toBeNull();
+    await press(nav, "Каталог");
+    expect(customer.querySelector('[data-visual-content="catalog"] [data-visual-empty]')?.textContent).toContain("Каталог пока пуст");
+  });
+  await preview(<MaxModulePreview preset="retail" composition={plan} design={{ roles: {
+    customer: { home_layout: "direct", primary: "documents" },
+  } }} />, async ({ customer }) => {
+    expect(customer.querySelector('[data-visual-content="home"]')).toBeTruthy();
+    expect(customer.querySelector('[data-home-layout="direct"]')).toBeNull();
+    expect(customer.querySelector('[data-visual-navigation]')?.textContent).toContain("Главная");
+  });
+});
+
+it("preserves an explicit direct cafe menu proposal", () => {
+  const proposal: ModuleInterfaceDesign = { roles: { customer: {
+    home_layout: "direct", primary: "catalog", direction: { composition: "journal" },
+  } } };
+  expect(keepCafeMenuLanding("cafe", { roles: {} }, proposal)).toBe(proposal);
 });
 
 it("keeps an AI restyle on the cafe menu and exposes the configured team screen only for the admin", async () => {

@@ -52,6 +52,7 @@ const part = z.object({
   edge: z.enum(["solid", "dashed", "dotted", "double"]).nullish(), corners, font, weight: integer(400, 1000),
 }).strict().nullish();
 const direction = z.object({
+  composition: z.enum(["atelier", "journal", "studio"]).nullish(),
   parts: z.object({ action: part, field: part, price: part, status: part }).strict().nullish(),
   card_corners: corners, texture: z.enum(["dots", "grid", "stripes", "none"]).nullish(),
   rhythm: z.enum(["equal", "lead", "alternate"]).nullish(),
@@ -92,7 +93,7 @@ const role = z.object({
   navigation: z.array(section).max(sections.length).default([]),
   home_title: title,
   home_description: description,
-  home_layout: z.enum(["standard", "compact", "sections-first"]).default("standard"),
+  home_layout: z.enum(["standard", "compact", "sections-first", "direct"]).default("standard"),
   visual_style: z.enum(["editorial", "gallery", "poster"]).nullish(),
   primary: section.nullable().optional(),
   primary_label: title,
@@ -108,6 +109,10 @@ const design = z.object({
   roles: z.object({ admin: role.optional(), staff: role.optional(), customer: role.optional() }).strict().default({}),
 }).strict().superRefine(({ roles }, ctx) => {
   for (const [roleName, entry] of Object.entries(roles)) {
+    if (entry?.home_layout === "direct" && (roleName !== "customer" || !entry.primary || entry.primary === "team")) {
+      ctx.addIssue({ code: "custom", path: ["roles", roleName, "primary"],
+        message: "Для прямого входа выберите доступный клиенту раздел" });
+    }
     for (const [sectionName, layout] of Object.entries(entry?.screens ?? {})) {
       if (roleName === "customer" && (sectionName === "forms" || sectionName === "calculator")) continue;
       for (const key of ["form_blocks", "field_order"] as const) {

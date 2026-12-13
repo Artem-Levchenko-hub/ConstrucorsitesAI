@@ -44,7 +44,9 @@ type VisualPart = {
   weight?: number | null;
 };
 
+type Composition = "atelier" | "journal" | "studio";
 export type VisualDirection = {
+  composition?: Composition | null;
   parts?: Partial<Record<PartName, VisualPart | null>> | null;
   card_corners?: Corners | null;
   texture?: "dots" | "grid" | "stripes" | "none" | null;
@@ -74,6 +76,26 @@ export type VisualDirection = {
   enter?: "rise" | "slide" | "fade" | "none" | null;
   press?: "push" | "lift" | "tilt" | "none" | null;
   duration_ms?: number | null;
+};
+
+// Opt in on a role or a single screen. Explicit project and screen decisions
+// stay on top, including zero radii, zero strokes and disabled motion.
+export const compositionDefaults: Record<Composition, VisualDirection> = {
+  atelier: {
+    paper: "#fdfbfa", surface: "#f7f1ec", ink: "#2b1e1b", accent: "#791328",
+    font: "sans", heading_font: "serif", heading_size: 36, heading_weight: 400, tracking: -4,
+    radius: 13, button_radius: 12, gap: 14, padding: 16, enter: "fade", press: "push", duration_ms: 210,
+  },
+  journal: {
+    paper: "#f7f6ed", surface: "#eeefe3", ink: "#142d27", accent: "#18503c",
+    font: "sans", heading_font: "sans", heading_size: 40, heading_weight: 800, tracking: -4,
+    radius: 4, button_radius: 24, gap: 16, padding: 16, enter: "rise", press: "lift", duration_ms: 230,
+  },
+  studio: {
+    paper: "#f3f6fa", surface: "#ffffff", ink: "#17263b", accent: "#214fbb",
+    font: "sans", heading_font: "sans", heading_size: 28, heading_weight: 700, tracking: -3,
+    radius: 16, button_radius: 10, gap: 10, padding: 14, press: "push", duration_ms: 160,
+  },
 };
 
 export type VisualComponent = {
@@ -160,6 +182,7 @@ function paletteTokens({ paper: paperColor, ink: inkColor, surface: surfaceColor
 
 type DirectionAttributes = {
   style?: CSSProperties;
+  "data-composition"?: Composition;
   "data-visual-parts"?: string;
   "data-visual-texture"?: VisualDirection["texture"];
   "data-visual-rhythm"?: VisualDirection["rhythm"];
@@ -211,7 +234,10 @@ export function directionProps(
   const global = directions.some(value => value && Object.entries(value).some(
     ([key, field]) => field != null && key !== "parts" && key !== "texture",
   ));
-  const get = <Key extends keyof VisualDirection>(key: Key) => override?.[key] ?? base?.[key] ?? undefined;
+  const composition = override?.composition ?? base?.composition ?? undefined;
+  const defaults = composition && compositionDefaults[composition];
+  const get = <Key extends keyof VisualDirection>(key: Key) =>
+    override?.[key] ?? base?.[key] ?? defaults?.[key] ?? undefined;
   const tokens = theme as Record<string, string | undefined> | undefined;
   const paper = color(get("paper"));
   const ink = color(get("ink"));
@@ -294,7 +320,8 @@ export function directionProps(
       ? `${shadowX ?? 0} ${shadowY ?? "3px"} ${shadowBlur ?? 0} ${shadowColor ?? "var(--line, currentColor)"}` : undefined,
     "--direction-duration": typeof duration === "number" && Number.isFinite(duration) ? `${duration}ms` : undefined,
   } as CSSProperties;
-  return { style, "data-visual-direction": global ? "" : undefined, "data-visual-colors": palette ? "" : undefined,
+  return { style, "data-composition": composition,
+    "data-visual-direction": global ? "" : undefined, "data-visual-colors": palette ? "" : undefined,
     "data-visual-parts": parts.names, "data-visual-texture": get("texture"), "data-visual-rhythm": get("rhythm"),
     "data-visual-accent": action ? "" : undefined,
     "data-visual-columns": get("columns"), "data-visual-enter": get("enter"), "data-visual-press": get("press") };
@@ -413,6 +440,15 @@ function Graphic({ image, shapes, className, background }: {
 
 export function Artwork({ art }: { art: VisualArtwork }) {
   return <Graphic image={trustedImage(art.image)} shapes={art.shapes} className={styles.artwork} background={art.background} />;
+}
+
+// The module owns the live heading and actions. Art is purely decorative,
+// including while the image loads or if the original asset becomes unavailable.
+export function FeatureHeading({ art, children }: { art: VisualArtwork; children: ReactNode }) {
+  return <div className={styles.feature} data-visual-feature="">
+    <div className={styles.featureMedia} aria-hidden="true"><Artwork art={art} /></div>
+    <div className={styles.featureCopy}>{children}</div>
+  </div>;
 }
 
 export function VisualComponents({ items, slot }: {

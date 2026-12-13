@@ -8,7 +8,7 @@ import styles from "./max-module-composer.module.css";
 export function Quantity({ item, count, change }: {
   item: DemoItem; count: number; change: (item: DemoItem, delta: number) => void;
 }) {
-  return <span className={styles.quantity}>
+  return <span className={styles.quantity} data-visual-quantity="">
     {count > 0 && <>
       <button type="button" aria-label={`Убрать «${item.name}»`} onClick={() => change(item, -1)}><Minus aria-hidden="true" /></button>
       <strong aria-live="polite">{count}</strong>

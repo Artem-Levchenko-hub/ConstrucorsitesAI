@@ -46,6 +46,40 @@ def design(roles):
     return ModuleInterfaceDesign.model_validate({"roles": roles})
 
 
+@pytest.mark.parametrize("role,primary", [
+    ("customer", None), ("staff", "booking"), ("admin", "team"),
+    ("customer", "team"), ("customer", "payments"),
+])
+def test_direct_entry_requires_an_installed_customer_destination(role, primary):
+    with pytest.raises(ValueError, match=r"прямого входа|только разделы"):
+        apply_design_patch(ModuleInterfaceDesign(), design({
+            role: {"home_layout": "direct", "primary": primary},
+        }), CAFE)
+
+
+def test_direct_entry_edits_only_presentation_and_can_be_reversed():
+    package = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Пекарня"), CAFE,
+    ).files
+    direct = design({"customer": {"home_layout": "direct", "primary": "catalog"}})
+    assert max_module_interface.uses_visual_design(direct)
+    baseline = read_design(package)
+    proposal = apply_design_patch(baseline, direct, CAFE)
+    proposal = apply_design_patch(proposal, design({"customer": {
+        "direction": {"composition": "atelier"},
+        "screens": {"booking": {"direction": {"composition": "studio"}}},
+    }}), CAFE)
+    assert proposal.roles["customer"].primary == "catalog"
+    changes = design_overlay(package, proposal, CAFE)
+    assert set(changes) == {DESIGN_PATH}
+    installed = package | changes
+    assert read_design(installed) == proposal
+    assert design_overlay(installed, proposal, CAFE) == {}
+    assert read_design(installed | design_overlay(installed, baseline, CAFE)) == baseline
+    with pytest.raises(ValueError, match="обновите редактор"):
+        design_overlay(package | {"src/app/page.tsx": "// custom"}, direct, CAFE)
+
+
 def test_module_interface_preserves_untouched_roles_and_screen_fields():
     current = design({
         "customer": {"home_title": "Кафе", "screens": {"catalog": {
@@ -270,6 +304,7 @@ def test_art_direction_composes_across_all_modules_and_resets_independently():
 
 
 @pytest.mark.parametrize("invalid", [
+    {"direction": {"composition": "custom"}}, {"home_layout": "payments"},
     {"direction": {"paper": "url(logo)"}}, {"direction": {"stroke": -1}},
     {"direction": {"parts": {"action": {"fill": "url(bad)"}}}},
     {"direction": {"parts": {"field": {"corners": [10, 10, 40, 41]}}}},

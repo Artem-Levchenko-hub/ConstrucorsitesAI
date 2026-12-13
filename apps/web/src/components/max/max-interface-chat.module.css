@@ -58,6 +58,8 @@
   background: white; border: 1px solid var(--composer-line); border-radius: 11px; max-width: 100%;
 }
 .choices button, .prompts button { overflow-wrap: anywhere; text-align: left; }
+.prompts button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.sample { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .choices button[aria-pressed=true], .choices button:enabled:hover, .prompts button:enabled:hover {
   color: #004fc4; border-color: #9dc1ff; background: #f0f6ff;
 }

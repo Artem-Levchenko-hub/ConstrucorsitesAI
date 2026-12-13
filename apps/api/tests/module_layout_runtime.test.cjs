@@ -106,6 +106,22 @@ test("an unresolved field order leaves every field in its original place", () =>
   assert.deepEqual(ids(orderedFields(fields, ["Адрес", "Тип заявки"], subset)), ["address", "topic"]);
 });
 
+test("direct entry renders the chosen module and honors explicit routes and screen overrides", async () => {
+  const { default: Page } = template("customer", {
+    home_layout: "direct", primary: "calculator", direction: { composition: "atelier" },
+    screens: { calculator: { direction: { composition: "studio" } } },
+  }).common("app/page");
+  const render = async searchParams => renderToStaticMarkup(await Page({ searchParams: Promise.resolve(searchParams) }));
+  const landing = await render({});
+  assert.match(landing, /data-visual-content="calculator"/);
+  assert.match(landing, /data-composition="studio"/);
+  assert.equal(landing.match(/Рабочее действие/g).length, 1);
+  const other = await render({ section: "orders" });
+  assert.match(other, /data-visual-content="orders"/);
+  assert.match(other, /data-composition="atelier"/);
+  assert.match(other, /href="\/\?section=calculator"/);
+});
+
 test("the installed screen moves real subtrees in HTML order, leaving the working action intact", async () => {
   const { default: Page } = template("customer", { screens: { calculator: {
     title: "Текущий расчёт",
