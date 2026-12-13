@@ -22,6 +22,20 @@ afterEach(async () => {
   container.remove(); vi.useRealTimers(); vi.unstubAllGlobals();
 });
 
+it("stops account support polling in the guest demo while retaining notifications", async () => {
+  expect(container.querySelector(".support-launcher")).not.toBeNull();
+  await act(async () => {
+    root.render(<Providers supportEnabled={false} productMetricsEnabled={false}><div>Demo</div></Providers>);
+  });
+  expect(container.querySelector(".support-launcher")).toBeNull();
+  vi.mocked(fetch).mockClear();
+  await tick(31_000);
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/api/support/"))).toBe(false);
+  await act(async () => { toast.success("Готово"); });
+  await tick(20);
+  expect(container.textContent).toContain("Готово");
+});
+
 it("keeps errors until dismissed while ordinary notices last eight seconds", async () => {
   await act(async () => { toast.error("Сбой сохранения", { duration: 1000 }); });
   await tick(20);

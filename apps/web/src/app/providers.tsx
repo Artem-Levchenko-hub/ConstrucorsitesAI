@@ -33,7 +33,11 @@ function Notifications() {
   return <Toaster theme="light" position="top-right" richColors closeButton visibleToasts={3} duration={8000} className="max-notifications" containerAriaLabel="Уведомления" />;
 }
 
-export function Providers({ children, productMetricsEnabled = true }: { children: React.ReactNode; productMetricsEnabled?: boolean }) {
+export function Providers({ children, productMetricsEnabled = true, supportEnabled = true }: {
+  children: React.ReactNode;
+  productMetricsEnabled?: boolean;
+  supportEnabled?: boolean;
+}) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -56,7 +60,7 @@ export function Providers({ children, productMetricsEnabled = true }: { children
       <MotionConfig reducedMotion="user">
         <ProductMetricsProvider enabled={productMetricsEnabled}>{children}</ProductMetricsProvider>
         <Notifications />
-        <SupportWidget />
+        {supportEnabled && <SupportWidget />}
       </MotionConfig>
     </QueryClientProvider>
   );

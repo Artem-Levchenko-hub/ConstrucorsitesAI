@@ -4,6 +4,7 @@ import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { PRELOADED_FONTS } from "./font-preload";
 import "./fonts.css";
 import "./globals.css";
+import { getSession } from "@/lib/auth-mock";
 import { isMaxOpenCodeDemo } from "@/lib/max-demo-mode";
 import { publicOrigin } from "@/lib/public-origin";
 import { Providers } from "./providers";
@@ -138,6 +139,7 @@ export default async function RootLayout({
   const messages = await getMessages();
   const orgJsonLd = organizationJsonLd(publicOrigin());
   const openCodeDemo = isMaxOpenCodeDemo();
+  const supportEnabled = !openCodeDemo || (await getSession())?.isAnon === false;
   const appJsonLd = openCodeDemo
     ? { ...APP_JSON_LD, description: "Конструктор мини-приложений для MAX с редактором и ИИ-агентом" }
     : APP_JSON_LD;
@@ -161,7 +163,9 @@ export default async function RootLayout({
       </head>
       <body className="text-fg-primary font-sans antialiased">
         <NextIntlClientProvider messages={messages}>
-          <Providers productMetricsEnabled={!openCodeDemo}>{children}</Providers>
+          <Providers productMetricsEnabled={!openCodeDemo} supportEnabled={supportEnabled}>
+            {children}
+          </Providers>
         </NextIntlClientProvider>
       </body>
     </html>
