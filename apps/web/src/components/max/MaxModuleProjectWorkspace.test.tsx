@@ -3,7 +3,7 @@ import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import {
-  getLiveManagement, getModuleCatalog, installModuleProject, moduleAppearanceCatalogQuery, moduleInterfaceQuery, moduleProjectQueryKey,
+  getLiveManagement, getModuleCatalog, getModuleProject, installModuleProject, moduleAppearanceCatalogQuery, moduleInterfaceQuery, moduleProjectQueryKey,
   moduleThemeQuery, openModulePreview, saveModuleTheme,
   type ModuleInterfaceState, type ModuleProject, type ModuleThemeState,
 } from "@/lib/api/max-module-projects";
@@ -22,6 +22,7 @@ vi.mock("./MaxModuleInterfaceEditor", () => ({ MaxModuleInterfaceEditor: () => <
 vi.mock("./MaxModuleUpdate", () => ({ MaxModuleUpdate: () => null }));
 vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
+  getModuleProject: vi.fn(),
   installModuleProject: vi.fn(),
   getLiveManagement: vi.fn(),
   openModulePreview: vi.fn(),
@@ -121,48 +122,104 @@ it("lets a retained design draft switch tabs while still guarding an exit from t
   }
 });
 
-it("waits through an active install and only offers continuation when it was interrupted", async () => {
+async function waitForWorkspace(check: () => void) {
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    check();
+  });
+}
+
+it("automatically resumes an interrupted installation once and waits for confirmed readiness", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const project: ModuleProject = {
     id: "cafe", name: "Кафе", state: "preparing", snapshot_id: "existing",
     composition: { preset: "cafe", modules: ["catalog"], integrations: [] },
   };
+  const interrupted: ModuleProject = { ...project, state: "interrupted" };
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const key = moduleProjectQueryKey(project.id);
   client.setQueryData(key, project);
-  const install = vi.mocked(installModuleProject);
-  install.mockResolvedValueOnce(project);
+  const status = vi.mocked(getModuleProject).mockReset().mockResolvedValue(project);
+  const install = vi.mocked(installModuleProject).mockReset().mockResolvedValueOnce(interrupted).mockResolvedValueOnce(project);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const render = () => act(async () => root.render(<StrictMode><QueryClientProvider client={client}>
+    <MaxModuleProjectWorkspace id={project.id} email="owner@example.test" />
+  </QueryClientProvider></StrictMode>));
+  const refresh = (record: ModuleProject) => act(async () => {
+    status.mockResolvedValue(record);
+    await client.refetchQueries({ queryKey: key });
+  });
+  const readyNavigation = 'nav[aria-label="Этапы настройки приложения"]';
+  try {
+    navigation.view = "modules";
+    await render();
+    expect(host.querySelector("[role=status]")?.textContent).toContain("Устанавливаем модули");
+    expect(host.querySelector("[aria-current=step]")?.textContent).toBe("Установка модулей");
+    expect(host.querySelector("button")).toBeNull();
+    expect(install).not.toHaveBeenCalled();
+
+    await refresh(interrupted);
+    await waitForWorkspace(() => {
+      expect(install).toHaveBeenCalledExactlyOnceWith(project.id);
+      expect(host.querySelector("button")?.textContent).toBe("Продолжить установку");
+    });
+
+    await act(async () => root.render(null));
+    await render();
+    await waitForWorkspace(() => expect(client.isFetching({ queryKey: key })).toBe(0));
+    expect(install).toHaveBeenCalledExactlyOnceWith(project.id);
+
+    await act(async () => { host.querySelector("button")?.click(); });
+    await waitForWorkspace(() => expect(host.querySelector("button")).toBeNull());
+    expect(install.mock.calls).toEqual([[project.id], [project.id]]);
+    expect(host.querySelector(readyNavigation)).toBeNull();
+
+    await refresh({ ...project, state: "ready" });
+    await waitForWorkspace(() => {
+      expect(host.querySelectorAll(`${readyNavigation} a`)).toHaveLength(7);
+      expect(document.querySelector('aside[aria-label="Выбор аналитики"]')).toBeNull();
+      expect(host.querySelector("footer a:last-child")?.getAttribute("href")).toBe("/max/modules/cafe?view=operations");
+    });
+    expect(install).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    sessionStorage.removeItem(`yleum:max:module-install-resumed:${project.id}`);
+  }
+});
+
+it("shows a manual retry in the saved project after an actual failed installation", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const project: ModuleProject = {
+    id: "failed-shop", name: "Магазин одежды", state: "failed", snapshot_id: "existing-package",
+    composition: { preset: "cafe", modules: ["catalog"], integrations: [] },
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(moduleProjectQueryKey(project.id), { ...project, state: "interrupted" });
+  vi.mocked(getModuleProject).mockReset().mockResolvedValue(project);
+  const install = vi.mocked(installModuleProject).mockReset().mockResolvedValueOnce({ ...project, state: "preparing" });
   const host = document.createElement("div");
   const root = createRoot(host);
   try {
     await act(async () => root.render(<QueryClientProvider client={client}>
       <MaxModuleProjectWorkspace id={project.id} email="owner@example.test" />
     </QueryClientProvider>));
-    expect(host.querySelector("[role=status]")?.textContent).toContain("Устанавливаем модули");
-    expect(host.querySelector("[aria-current=step]")?.textContent).toBe("Установка модулей");
-    expect(host.querySelector("button")).toBeNull();
+    await waitForWorkspace(() => {
+      expect(host.querySelector("h1")?.textContent).toBe(project.name);
+      expect(host.querySelector("[role=status] h2")?.textContent).toBe("Установка не завершилась");
+      expect(host.querySelector("button")?.textContent).toBe("Повторить установку");
+    });
     expect(install).not.toHaveBeenCalled();
 
-    await act(async () => { client.setQueryData(key, { ...project, state: "interrupted" }); });
-    await vi.waitFor(async () => {
-      await act(async () => {});
-      expect(host.querySelector("button")?.textContent).toBe("Продолжить установку");
-    });
-    const resume = host.querySelector("button");
-    await act(async () => { resume?.click(); });
     await act(async () => {
-      await vi.waitFor(() => expect(host.querySelector("button")).toBeNull());
+      const retry = host.querySelector("button");
+      retry?.click();
+      retry?.click();
     });
+    await waitForWorkspace(() => expect(host.querySelector("[role=status] h2")?.textContent).toBe("Устанавливаем модули"));
     expect(install).toHaveBeenCalledExactlyOnceWith(project.id);
-
-    navigation.view = "modules";
-    await act(async () => { client.setQueryData(key, { ...project, state: "ready" }); });
-    await vi.waitFor(async () => {
-      await act(async () => {});
-      expect(host.querySelectorAll('nav[aria-label="Этапы настройки приложения"] a')).toHaveLength(7);
-      expect(document.querySelector('aside[aria-label="Выбор аналитики"]')).toBeNull();
-      expect(host.querySelector("footer a:last-child")?.getAttribute("href")).toBe("/max/modules/cafe?view=operations");
-    });
+    expect(host.querySelector('nav[aria-label="Этапы настройки приложения"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     client.clear();

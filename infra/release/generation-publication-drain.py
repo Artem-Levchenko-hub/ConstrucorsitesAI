@@ -523,6 +523,14 @@ _PORTABLE_QUIESCENCE_ADMIN_LINK_SOURCES = {
     "services.restoration_catalog": "e3c17c41623ec5127dfb382d68203dfef30e41297d63870e8cea869ee6f938b0",
     "services.module_packages": "71912dce9c0c7bf64b244bcc95b9587d0ac2c14b658cf32e132a6aa4788fe2bc",
 }
+# Retried module installations keep the original checkpoint-preview lock,
+# lease, command IDs and release envelope. Accept only the reviewed bundle.
+_PORTABLE_QUIESCENCE_MODULE_RESUME_SOURCES = {
+    **_PORTABLE_QUIESCENCE_ADMIN_LINK_SOURCES,
+    "routers.module_install": "e853e4c5ad3b4d29862522894538c2f489a4ff3f9a1048fa1eb2ceeabc3640de",
+    "services.checkpoint_preview_runtime": "9f0f3b56622cba3a3cd3c630474c90e23fdd31c44a21e639225bacc9f60618c4",
+    "services.machine_adapter": "ae2fc27b7e1858d3e21abcffbc4db225afa14bfba5adfd2149d4cfb1904e1ddd",
+}
 _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_SHELL_DISPATCH_EVIDENCE_SOURCES,
     _PORTABLE_QUIESCENCE_SHELL_TIMEOUT_OBSERVER_SOURCES,
@@ -548,6 +556,7 @@ _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_BUSINESS_MODULE_SOURCES,
     _PORTABLE_QUIESCENCE_MODULE_TRIAL_SOURCES,
     _PORTABLE_QUIESCENCE_ADMIN_LINK_SOURCES,
+    _PORTABLE_QUIESCENCE_MODULE_RESUME_SOURCES,
 )
 _PORTABLE_QUIESCENCE_SOURCE_BUNDLES = tuple(
     {

@@ -1,5 +1,7 @@
 import asyncio
-from unittest.mock import Mock
+from contextlib import nullcontext
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -25,7 +27,8 @@ def _binding():
         ("preparing", None, "interrupted"),
         ("capacity", None, "capacity"),
         ("capacity", False, "preparing"),
-        ("failed", False, "failed"),
+        ("failed", False, "preparing"),
+        ("failed", None, "failed"),
         ("ready", False, "ready"),
     ],
 )
@@ -75,3 +78,72 @@ async def test_module_install_accepts_retry_after_job_finishes(monkeypatch):
     await next_job
     assert installs == [binding.lease]
     assert binding.workspace_id not in jobs
+
+
+@pytest.fixture
+def installer(monkeypatch):
+    binding = _binding()
+    state = SimpleNamespace(
+        workspace_id=binding.workspace_id, project_id=binding.project_id, owner_id=binding.owner_id,
+        phase="completed", active_generation_run_id=None, provider_ref="owned", fencing_epoch=2,
+    )
+    manager = Mock()
+    manager.operation_lock.hold_named.return_value = nullcontext()
+    manager.state_store.load.return_value = state
+    history = [module_install.Receipt(binding=binding, state="failed")]
+    monkeypatch.setattr(module_install, "_manager", lambda _: manager)
+    monkeypatch.setattr(module_install, "_jobs", {})
+    monkeypatch.setattr(module_install, "_receipt", lambda _: history[-1])
+    monkeypatch.setattr(module_install, "_persist", history.append)
+    monkeypatch.setattr(module_install, "verify_internal_token", Mock())
+    monkeypatch.setattr(module_install, "is_workspace_deleted", lambda *_: False)
+    monkeypatch.setattr(module_install.readers, "require_if_configured", Mock())
+    build = AsyncMock()
+    monkeypatch.setattr(module_install, "materialize_source", build)
+    return binding, history, build
+
+
+async def test_retry_failed_install_reuses_same_package_and_never_restarts_ready(installer):
+    binding, history, build = installer
+    request = module_install.InstallRequest(
+        **binding.model_dump(exclude={"workspace_id"}), files={"package.json": "{}"},
+    )
+    start = module_install.start_module_install
+    assert (await start(binding.workspace_id, request, Response())).state == "preparing"
+    await module_install._jobs[binding.workspace_id]
+    assert (await start(binding.workspace_id, request, Response())).state == "ready"
+    assert history[-1].fencing_epoch == 2
+    assert build.await_count == 1
+    assert build.await_args.args[4:] == (binding.lease, binding.source_revision, request.files)
+    with pytest.raises(module_install.OrchestratorError):
+        changed = request.model_copy(update={"owner_id": uuid4()})
+        await start(binding.workspace_id, changed, Response())
+
+
+async def test_reader_gap_during_install_recovers_without_click(installer, monkeypatch):
+    binding, history, build = installer
+    build.side_effect = [module_install.readers.ReaderInventoryUnavailable("gap"), None]
+    pause = AsyncMock()
+    monkeypatch.setattr(module_install.asyncio, "sleep", pause)
+    await module_install._install(binding, {"app": "ok"})
+    assert build.await_count == 2
+    assert build.await_args_list[0] == build.await_args_list[1]
+    assert [r.state for r in history[1:]] == ["preparing", "ready"]
+    pause.assert_awaited_once()
+
+
+async def test_unavailable_capacity_is_bounded_and_does_not_fake_success(installer, monkeypatch):
+    binding, history, build = installer
+    monkeypatch.setattr(module_install.asyncio, "sleep", AsyncMock())
+    build.side_effect = module_install.CellCapacityUnavailable("insufficient_cpu")
+    await module_install._install(binding, {"app": "ok"})
+    assert 1 < build.await_count <= 3
+    assert history[-1].state == "capacity"
+
+
+async def test_identity_conflict_is_not_retried_or_marked_ready(installer):
+    binding, history, build = installer
+    build.side_effect = module_install.CellIdentityConflict("changed")
+    await module_install._install(binding, {"app": "ok"})
+    assert history[-1].state == "failed"
+    assert build.await_count == 1

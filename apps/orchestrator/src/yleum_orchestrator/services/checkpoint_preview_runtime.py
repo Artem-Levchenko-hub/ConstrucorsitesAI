@@ -33,7 +33,22 @@ from yleum_orchestrator.services.cell_state import (
     _require_regular_file_path,
 )
 from yleum_orchestrator.services.docker_cell_resources import DockerCellResourceManager
-from yleum_orchestrator.services.machine_adapter import MachineAdapter
+from yleum_orchestrator.services.docker_machine_backend import DockerMachineBackend
+from yleum_orchestrator.services.machine_adapter import MachineAdapter, generation_archive_digest
+from yleum_orchestrator.services.machine_environment import (
+    MachineEnvironmentRef,
+    MachineEnvironmentStore,
+)
+from yleum_orchestrator.services.machine_recovery_environment import (
+    _owned_image,
+    read_release_database,
+)
+from yleum_orchestrator.services.machine_startup import (
+    PrepareBinding,
+    StartupJournal,
+    require_startup_admission,
+    require_startup_history_clear,
+)
 from yleum_orchestrator.services.project_machine import (
     MachineOperationResult,
     machine_effect,
@@ -144,6 +159,146 @@ def _build_commands(manifest: MachineManifest, files: dict[str, str]) -> list[st
     return ["cd " + shlex.quote(task.cwd) + " && " + shlex.join(task.argv) for task in builds]
 
 
+def _install_steps(
+    manifest: MachineManifest, files: dict[str, str], lease: UUID, epoch: int,
+    revision: str, *, checkpoint_preview: bool,
+) -> list[tuple[str, WorkspaceAgentExecRequest]]:
+    """Keep the original request IDs and envelopes across controller restarts."""
+    base = WorkspaceAgentExecRequest(
+        generation_run_id=lease, fencing_epoch=epoch, expected_revision=revision,
+        cmd="omnia:owner-preview-migrations", operation_id=uuid5(lease, "migrations"),
+        timeout_seconds=900,
+    )
+    steps = [("migrations", base)]
+    if any(task.role == "bootstrap" for task in manifest.tasks):
+        steps.insert(0, ("install", base.model_copy(update={
+            "cmd": "omnia:bootstrap", "task_role": "bootstrap",
+            "operation_id": uuid5(lease, "install"),
+        })))
+    if checkpoint_preview:
+        commands = [(command, 900) for command in _build_commands(manifest, files)]
+    else:
+        commands = [
+            ("cd " + shlex.quote(task.cwd) + " && " + shlex.join(task.argv), task.timeout_seconds)
+            for task in manifest.tasks if task.role in {"fast_check", "full_build", "build", "test"}
+        ]
+    for i, (command, timeout) in enumerate(commands):
+        name = f"build-{i}"
+        steps.append((name, base.model_copy(update={
+            "cmd": command, "operation_id": uuid5(lease, name), "timeout_seconds": timeout,
+        })))
+    return steps
+
+
+def _pin_module_build(
+    backend: DockerMachineBackend, state: CellWorkspaceState, manifest: MachineManifest,
+    *, migration: dict[str, str] | None = None,
+) -> None:
+    """Pin the post-migration pair before capture. Docker keeps mounts until removal."""
+    epoch = state.fencing_epoch
+    metadata = backend._metadata()
+    container = backend._container()
+    if container is None:
+        if migration is None or not metadata.get("environment_ref"):
+            raise CellIdentityConflict("module build environment is missing")
+        ref = MachineEnvironmentRef.model_validate(metadata["environment_ref"])
+        if (
+            metadata.get("environment_generation_digest") != generation_archive_digest(state, ref)
+            or metadata.get("restored_image") != ref.image_id
+            or ref.base_image != backend.base_image
+            or not {backend.workspace_volume, backend.project_postgres_volume}.issubset(
+                item.name for item in ref.volumes
+            )
+        ):
+            raise CellIdentityConflict("module archive binding changed")
+        MachineEnvironmentStore(
+            backend.root / "artifacts", state.workspace_id, backend, max_bytes=backend.disk_bytes,
+        ).validate(ref, manifest_digest=manifest.digest())
+        return
+
+    _, database, _ = read_release_database(backend, epoch)
+    info = container.attrs["State"]
+    if container.id != container.attrs["Id"] or info["Status"] not in {"running", "exited"}:
+        raise CellIdentityConflict("module build machine changed")
+    pair = {
+        "lease": str(state.active_generation_run_id), "epoch": epoch,
+        "container": container.id, "started": info["StartedAt"],
+        "image": _owned_image(backend, container, epoch),
+        "database": database.model_dump(mode="json"),
+    }
+    if "module_build" in metadata:
+        if metadata["module_build"] != pair:
+            raise CellIdentityConflict("module build incarnation changed")
+        return
+    if migration is not None:
+        # Older installs predate this receipt. Migrations stop/start the same dev
+        # container. Both must have survived from migration through the final checks.
+        start = datetime.fromisoformat(migration["started_at"])
+        end = datetime.fromisoformat(migration["heartbeat_at"])
+        if (
+            datetime.fromisoformat(database.started_at) > start
+            or datetime.fromisoformat(container.attrs["Created"]) > start
+            or datetime.fromisoformat(info["StartedAt"]) > end
+        ):
+            raise CellIdentityConflict("module build was replaced after migration")
+    metadata["module_build"] = pair
+    write_controller_json(backend.metadata_path, metadata, durable=True)
+
+
+async def _completed_module_build(
+    manager: DockerCellResourceManager, runtime: MachineAdapter, state: CellWorkspaceState,
+    volume: str, manifest: MachineManifest, steps: list[tuple[str, WorkspaceAgentExecRequest]],
+) -> bool:
+    """Resume at capture only after every pinned request succeeded on this exact volume.
+
+    Capture stops the product and database before archiving them. A retry in that gap
+    cannot prepare the original running incarnation again. Never mint a second one.
+    """
+    if not runtime.exists(state.workspace_id):
+        return False
+    first = steps[0][1]  # Even a source-only package has the migrations request.
+    lease, epoch = first.generation_run_id, first.fencing_epoch
+    machine, backend = runtime.parts(state, readonly=True)
+    saved = machine.state()
+    for _, request in steps:
+        row = saved["operations"].get(str(request.operation_id))
+        if not row or row.get("state") != "completed":
+            return False
+        result = row.get("result") or {}
+        if (
+            row.get("kind") != "request" or row.get("epoch") != epoch
+            or row.get("digest") != runtime._request_digest(manifest, request)
+            or result.get("exit_code") != 0 or result.get("timed_out") is not False
+            or result.get("product_test_deferred") or "source_guard_failure" in row
+        ):
+            raise CellIdentityConflict("module build evidence changed")
+    require_startup_history_clear(manager.state_store.root, state.workspace_id)
+    admission = require_startup_admission(state, lease, epoch)
+    assert state.project_id is not None and state.owner_id is not None
+    binding = PrepareBinding(
+        workspace_id=state.workspace_id, project_id=state.project_id, owner_id=state.owner_id,
+        generation_run_id=lease, fencing_epoch=epoch, admission_operation_id=admission.operation_id,
+        admission_request_sha256=admission.request_digest, physical_volume=volume,
+        physical_volume_identity=await source_volume_call(
+            manager, volume, "source_volume_identity",
+        ),
+        workspace_revision=first.expected_revision, manifest_digest=manifest.digest(),
+    )
+    prepared = StartupJournal(runtime.root, state.workspace_id).load(binding.operation_id)
+    if (
+        not prepared or prepared.state != "completed" or prepared.binding != binding
+        or saved["epoch"] != epoch or saved.get("ready_epoch") != epoch
+        or saved["cancelled_epoch"] >= epoch
+        or MachineManifest.model_validate(saved["manifest"]).digest() != manifest.digest()
+    ):
+        raise CellIdentityConflict("module build environment changed")
+    await machine_effect(
+        _pin_module_build, backend, state, manifest,
+        migration=saved["operations"][str(uuid5(lease, "migrations"))],
+    )
+    return True
+
+
 async def materialize(
     manager: DockerCellResourceManager,
     candidate: UUID,
@@ -213,6 +368,9 @@ async def materialize_source(
         LifecycleMutation(ensure_id, epoch, revision),
     )
     runtime = ws._require_portable_runtime(manager)
+    steps = _install_steps(
+        manifest, files, lease, epoch, revision, checkpoint_preview=checkpoint_preview,
+    )
     async with manager.operation_lock.hold(candidate):
         state, volume = await ws._workspace_volume_identity(manager, candidate)
         check_candidate(state, candidate, project, owner)
@@ -220,81 +378,46 @@ async def materialize_source(
         current = await ws._read_agent_workspace_files(manager, volume)
         if current and current != files:
             raise CellIdentityConflict("isolated source tree is already occupied")
-        await ws._prepare_portable_write(manager, state, files, resume_migration_sources=False)
-        if not current:
-            await source_volume_call(
-                manager,
-                volume,
-                "write_volume_files",
-                {path: value.encode() for path, value in files.items()},
-            )
-        stored = await ws._read_agent_workspace_files(manager, volume)
-        if stored != files:
-            raise CellIdentityConflict("isolated source copy is incomplete")
-        runtime.seed_owner_business_config(state, version=1, config=_seed_config(files))
-
-    await ws.prepare_bound_workspace_environment(
-        candidate,
-        WorkspaceAgentPrepareRequest(
-            project_id=project,
-            owner_id=owner,
-            generation_run_id=lease,
-            fencing_epoch=epoch,
-            expected_revision=revision,
-            manifest_digest=manifest.digest(),
-        ),
-    )
-    async with manager.operation_lock.hold(candidate):
-        state = check_candidate(manager.state_store.load(candidate), candidate, project, owner)
-        ws._require_generation_lease_match(state, generation_run_id=lease, fencing_epoch=epoch)
-        request = WorkspaceAgentExecRequest(
-            generation_run_id=lease,
-            fencing_epoch=epoch,
-            expected_revision=revision,
-            cmd="omnia:bootstrap",
-            task_role="bootstrap",
-            operation_id=uuid5(lease, "install"),
-            timeout_seconds=900,
+        built = (
+            not checkpoint_preview and previous_ensure is not None and current == files
+            and await _completed_module_build(manager, runtime, state, volume, manifest, steps)
         )
-        if any(task.role == "bootstrap" for task in manifest.tasks):
-            result = await runtime.guarded_execute(state, manifest, request)
-            if result.exit_code or result.timed_out:
-                raise CellResourceError("isolated dependency installation failed")
-        await _migrate_empty_database(
-            runtime,
-            state,
-            manifest,
-            request.model_copy(
-                update={
-                    "cmd": "omnia:owner-preview-migrations",
-                    "task_role": None,
-                    "operation_id": uuid5(lease, "migrations"),
-                }
+        if not built:
+            await ws._prepare_portable_write(manager, state, files, resume_migration_sources=False)
+            if not current:
+                await source_volume_call(
+                    manager, volume, "write_volume_files",
+                    {path: value.encode() for path, value in files.items()},
+                )
+            if await ws._read_agent_workspace_files(manager, volume) != files:
+                raise CellIdentityConflict("isolated source copy is incomplete")
+            runtime.seed_owner_business_config(state, version=1, config=_seed_config(files))
+
+    if not built:
+        await ws.prepare_bound_workspace_environment(
+            candidate,
+            WorkspaceAgentPrepareRequest(
+                project_id=project, owner_id=owner, generation_run_id=lease,
+                fencing_epoch=epoch, expected_revision=revision, manifest_digest=manifest.digest(),
             ),
         )
-        if checkpoint_preview:
-            commands = [
-                (command, request.timeout_seconds) for command in _build_commands(manifest, files)
-            ]
-        else:
-            commands = [
-                ("cd " + shlex.quote(task.cwd) + " && " + shlex.join(task.argv),
-                 task.timeout_seconds)
-                for task in manifest.tasks
-                if task.role in {"fast_check", "full_build", "build", "test"}
-            ]
-        for i, (command, timeout) in enumerate(commands):
-            command_request = request.model_copy(
-                update={
-                    "cmd": command,
-                    "task_role": None,
-                    "operation_id": uuid5(lease, f"build-{i}"),
-                    "timeout_seconds": timeout,
-                }
+        async with manager.operation_lock.hold(candidate):
+            state = check_candidate(manager.state_store.load(candidate), candidate, project, owner)
+            ws._require_generation_lease_match(
+                state, generation_run_id=lease, fencing_epoch=epoch,
             )
-            result = await runtime.guarded_execute(state, manifest, command_request)
-            if result.exit_code or result.timed_out:
-                raise CellResourceError("isolated application build failed")
+            for name, request in steps:
+                if name == "migrations":
+                    await _migrate_empty_database(runtime, state, manifest, request)
+                    continue
+                result = await runtime.guarded_execute(state, manifest, request)
+                if result.exit_code or result.timed_out:
+                    if name == "install":
+                        raise CellResourceError("isolated dependency installation failed")
+                    raise CellResourceError("isolated application build failed")
+            if not checkpoint_preview:
+                _, backend = runtime.parts(state)
+                await machine_effect(_pin_module_build, backend, state, manifest)
 
     # Standard release clears the build lease before serving. Normal owner
     # resume consumes only this candidate's own runtime and database.

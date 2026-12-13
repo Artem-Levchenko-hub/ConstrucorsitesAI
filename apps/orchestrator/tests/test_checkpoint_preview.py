@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4, uuid5
@@ -244,6 +244,160 @@ def test_uses_explicit_build_but_skips_final_acceptance():
     manifest = SimpleNamespace(tasks=[task("build"), task("final-test")])
     assert driver._build_commands(manifest, {}) == ["cd . && pnpm build"]
     assert driver._build_commands(SimpleNamespace(tasks=[]), {}) == []
+
+
+@pytest.mark.parametrize("change", [
+    None, "volume", "failed", "digest", "source", "missing", "restarted", "dev", "pg",
+    "archive", "wrong_archive",
+])
+async def test_module_retry_after_capture_stopped_the_machine(setup, monkeypatch, change):
+    """A cold retry needs the actual successful tasks, not just a matching source tree."""
+    from yleum_orchestrator.core.project_machine import MachineManifest
+    from yleum_orchestrator.services.machine_startup import PrepareBinding, StartupJournal
+
+    manager, state, workspace = setup.manager, setup.state, setup.canonical
+    lease = uuid4()
+    manifest = MachineManifest.model_validate({
+        "version": 1,
+        "services": [{"name": "app", "argv": ["node", "app.js"]}],
+        "routes": [{"path": "/", "service": "app", "port": 3000}],
+        "tasks": [
+            {"name": "install", "role": "bootstrap", "argv": ["pnpm", "install"]},
+            {"name": "build", "role": "full_build", "argv": ["pnpm", "build"]},
+            {"name": "final-test", "role": "full_build", "argv": ["pnpm", "test"]},
+        ],
+    })
+    files = {".omnia/cell.json": manifest.model_dump_json(), "app.js": "main()"}
+    revision = _workspace_revision(files)
+    ensure = SimpleNamespace(
+        operation_id=uuid5(lease, "ensure"), request_digest=revision, fencing_epoch=1,
+        status="completed", kind="ensure", bundle_state="resources_ready",
+        generation_run_id=lease, startup_contract_version=1,
+    )
+    state.bundle_state = "resources_ready"
+    state.resource_names = SimpleNamespace(workspace_volume="code")
+    state.active_generation_run_id = lease
+    state.active_generation_fencing_epoch = state.fencing_epoch = 1
+    state.last_operation_id = ensure.operation_id
+    state.operations = [ensure]
+    state.operation = lambda key: ensure if key == ensure.operation_id else None
+    manager.profile = SimpleNamespace(profile_version="test")
+    manager.ensure = AsyncMock()
+    manager.operation_lock.hold = lambda _: nullcontext()
+    manager.release_generation = AsyncMock()
+    runtime = driver.MachineAdapter(manager, SimpleNamespace())
+    manager.machine_runtime = runtime
+    binding = PrepareBinding(
+        workspace_id=workspace, project_id=state.project_id, owner_id=state.owner_id,
+        generation_run_id=lease, fencing_epoch=1, admission_operation_id=ensure.operation_id,
+        admission_request_sha256=revision, physical_volume="code",
+        physical_volume_identity="a" * 64,
+        workspace_revision=revision, manifest_digest=manifest.digest(),
+    )
+    journal = StartupJournal(runtime.root, workspace)
+    journal.dispatch(binding)
+    journal.reconcile(binding, {
+        "operation_id": str(binding.operation_id), "binding_sha256": binding.digest(),
+        "incarnation": "b" * 64,
+    }, "b" * 64)
+    def stopped(id_char, name, target):
+        return SimpleNamespace(id=id_char * 64, reload=Mock(), attrs={
+            "Id": id_char * 64, "Image": "sha256:" + "3" * 64,
+            "Config": {"Labels": {"omnia.fencing_epoch": "1"}},
+            "Mounts": [{"Name": name, "Destination": target, "Type": "volume", "RW": True}],
+            "Created": "2026-01-01T00:00:00Z",
+            "State": {"Status": "exited", "Running": False, "Paused": False,
+                      "StartedAt": "2026-01-01T00:00:01Z"},
+        })
+
+    container = stopped("1", "code", "/workspace")
+    postgres = stopped("2", "db", "/var/lib/postgresql/data")
+    path = runtime.root / str(workspace) / "docker.json"
+    backend = SimpleNamespace(
+        _container=lambda: container, _project_postgres=lambda: postgres,
+        _metadata=lambda: driver._read_plain_json_file(path) if path.exists() else {},
+        metadata_path=path, workspace_volume="code", project_postgres_volume="db",
+        labels=lambda _: {}, root=runtime.root, base_image="base", disk_bytes=10**6,
+    )
+    machine = ProjectMachine(runtime.root, workspace, backend, lease_epoch=lambda: 1)
+    monkeypatch.setattr(runtime, "parts", lambda _, **kw: (machine, backend))
+    operations = {}
+    for name, command in (
+        ("install", "omnia:bootstrap"), ("migrations", "omnia:owner-preview-migrations"),
+        ("build-0", "cd . && pnpm build"), ("build-1", "cd . && pnpm test"),
+    ):
+        request = WorkspaceAgentExecRequest(
+            generation_run_id=lease, operation_id=uuid5(lease, name), expected_revision=revision,
+            fencing_epoch=1, timeout_seconds=900, cmd=command,
+            task_role="bootstrap" if name == "install" else None,
+        )
+        key = str(request.operation_id)
+        operations[key] = {
+            "kind": "request", "epoch": 1, "digest": runtime._request_digest(manifest, request),
+            "started_at": "2026-01-01T00:00:02Z", "heartbeat_at": "2026-01-01T00:00:08Z",
+            "state": "completed", "result": {
+                "operation_id": key, "state": "completed", "exit_code": 0, "timed_out": False,
+            },
+        }
+    last = str(uuid5(lease, "build-1"))
+    if change == "failed":
+        operations[last]["state"] = "failed"
+        operations[last]["result"]["exit_code"] = 1
+    if change == "digest":
+        operations[last]["digest"] = "c" * 64
+    if change == "missing":
+        del operations[last]
+    machine._save(dict(machine.state(), ready_epoch=1, epoch=1, operations=operations,
+                       manifest=manifest.model_dump(mode="json")))
+    volume = "d" * 64 if change == "volume" else "a" * 64
+    monkeypatch.setattr(driver, "source_volume_call", AsyncMock(return_value=volume))
+    if change == "restarted":
+        container.attrs["State"]["StartedAt"] = "2026-01-01T00:00:09Z"
+    if change in {"dev", "pg", "archive", "wrong_archive"}:
+        driver._pin_module_build(backend, state, manifest)
+        if change in {"dev", "pg"}:
+            replaced = container if change == "dev" else postgres
+            replaced.id = replaced.attrs["Id"] = "4" * 64
+    monkeypatch.setattr(driver.ws, "_workspace_volume_identity",
+                        AsyncMock(return_value=(state, "code")))
+    tree = {**files, "app.js": "changed()"} if change == "source" else files
+    monkeypatch.setattr(driver.ws, "_read_agent_workspace_files", AsyncMock(return_value=tree))
+    prepare = AsyncMock(side_effect=driver.CellResourceError("stopped environment"))
+    monkeypatch.setattr(driver.ws, "_prepare_portable_write", prepare)
+    resume = AsyncMock()
+    monkeypatch.setattr(driver, "resume_candidate", resume)
+    if change in {"archive", "wrong_archive"}:
+        # Exercise actual capture after a stop, then lose the controller after
+        # teardown but before persisting the cell's release operation.
+        backend.prepare_capture = backend.stop = Mock()
+        backend.snapshot_volume_names = lambda _: ("code", "db")
+        backend.export_image = lambda: ("sha256:" + "5" * 64, [b"image"])
+        backend.export_volume = lambda name: [name.encode()]
+        monkeypatch.setattr(runtime, "_seal_identity", AsyncMock(return_value=None))
+        monkeypatch.setattr(driver.MachineEnvironmentStore, "_check_disk_reserve", Mock())
+        await runtime.checkpoint(state)
+        assert "environment_revision" not in backend._metadata()
+        backend._container = lambda: None
+        if change == "wrong_archive":
+            metadata = backend._metadata()
+            metadata["environment_generation_digest"] = "7" * 64
+            driver.write_controller_json(path, metadata)
+    retry = driver.materialize_source(
+        manager, workspace, state.project_id, state.owner_id, lease, revision, files,
+    )
+    if change not in {None, "archive"}:
+        with pytest.raises(CellResourceError):
+            await retry
+        manager.release_generation.assert_not_awaited()
+        resume.assert_not_awaited()
+        return
+    await retry
+    prepare.assert_not_awaited()
+    manager.release_generation.assert_awaited_once_with(
+        workspace, driver.LifecycleMutation(uuid5(lease, "release"), 2, revision),
+        generation_run_id=lease,
+    )
+    resume.assert_awaited_once_with(manager, workspace, setup.project, setup.owner)
 
 
 @pytest.mark.parametrize("sql_succeeds", [True, False])

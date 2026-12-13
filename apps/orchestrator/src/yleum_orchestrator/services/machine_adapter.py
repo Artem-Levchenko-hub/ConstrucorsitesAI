@@ -96,6 +96,7 @@ from yleum_orchestrator.services.project_machine import (
     machine_budget,
     machine_effect,
     machine_remaining_seconds,
+    sync_controller_parent_chain,
     write_controller_json,
 )
 from yleum_orchestrator.services.project_migrations import (
@@ -156,6 +157,16 @@ def _node_preflight_commands(
         REACT_EFFECT_CHECK_PHASE, ["node", "-e", REACT_EFFECT_CONTRACT_JS], ".", 30,
     ))
     return commands
+
+
+def generation_archive_digest(state: Any, reference: MachineEnvironmentRef) -> str:
+    """Bind the controller's exact archive to the build, independently of a live SQL seal."""
+    from yleum_orchestrator.services.restoration_binding import canonical_digest
+
+    return canonical_digest([
+        str(state.active_generation_run_id), state.active_generation_fencing_epoch,
+        reference.model_dump(mode="json"),
+    ])
 
 
 class MachineAdapter:
@@ -1270,6 +1281,18 @@ class MachineAdapter:
             metadata.update(
                 environment_ref=reference.model_dump(mode="json"), restored_image=reference.image_id
             )
+            metadata.pop("environment_generation_digest", None)
+            lease = getattr(state, "active_generation_run_id", None)
+            module_capture = (
+                isinstance(lease, UUID)
+                and metadata.get("module_build", {}).get("lease") == str(lease)
+            )
+            if module_capture:
+                # All tar files share this directory, outside the metadata's parent chain.
+                sync_controller_parent_chain(store.artifact_path(reference.artifact_ref))
+                metadata["environment_generation_digest"] = generation_archive_digest(
+                    state, reference,
+                )
             # P05/P12: a persisted checkpoint (every halt after a generation) is
             # the sealed release artifact of this exact source revision; a
             # publication of the same revision starts from it without stopping
@@ -1291,7 +1314,8 @@ class MachineAdapter:
                         and metadata.get("project_database_role_protocol") == 1):
                     metadata["environment_project_db_role_protocol"] = 1
             write_controller_json(
-                backend.metadata_path, metadata, durable=release_intent is not None,
+                backend.metadata_path, metadata,
+                durable=module_capture or release_intent is not None,
             )
         return cast(MachineEnvironmentRef, reference)
 

@@ -3,8 +3,8 @@
 import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, Circle, LoaderCircle } from "lucide-react";
 import { moduleLink, moduleSteps, type ModuleStep } from "@/lib/max-module-navigation";
 import { MaxProjectSetupDialog } from "./MaxProjectSetupDialog";
@@ -51,9 +51,24 @@ const installationStates = {
   },
   failed: {
     title: "Установка не завершилась",
-    detail: "Проект сохранён. Обратитесь в поддержку, чтобы проверить установку.",
+    detail: "Проект сохранён. Повторите установку. Если ошибка останется, обратитесь в поддержку.",
+    action: "Повторить установку",
   },
 };
+
+const installationKey = (id: string) => ["max-module-install", id] as const;
+const resumedInstallations = new Set<string>();
+
+function claimInstallationResume(id: string) {
+  if (resumedInstallations.has(id)) return false;
+  resumedInstallations.add(id);
+  try {
+    const key = `yleum:max:module-install-resumed:${id}`;
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, "1");
+  } catch { /* Keep the limit in memory when storage is unavailable. */ }
+  return true;
+}
 
 function ModuleInstallation({ state, starting, start }: {
   state: Exclude<ModuleProject["state"], "ready">;
@@ -253,22 +268,40 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
   }, [step, searchParams]);
   const section = searchParams.get("section") ?? (step === "app" && legacyEditor ? "interface" : "");
   const appSection = section === "interface" ? "interface" : "preview";
-  const key = moduleProjectQueryKey(id);
+  const { mutate: install, error: installError, variables: installTarget } = useMutation({
+    mutationKey: installationKey(id),
+    mutationFn: (target: string) => installModuleProject(target),
+    onMutate: target => client.cancelQueries({ queryKey: moduleProjectQueryKey(target) }),
+    onSuccess: (record, target) => client.setQueryData<ModuleProject>(moduleProjectQueryKey(target),
+      current => current?.state === "ready" ? current : record),
+    onError: (_, target) => client.invalidateQueries({ queryKey: moduleProjectQueryKey(target) }),
+  });
+  const installing = useIsMutating({ mutationKey: installationKey(id) }) > 0;
   const project = useQuery({
-    queryKey: key,
+    queryKey: moduleProjectQueryKey(id),
     queryFn: ({ signal }) => getModuleProject(id, signal),
+    refetchOnMount: query => query.state.data?.state === "ready" ? true : "always",
     refetchInterval: query => {
+      if (installing) return false;
       const state = query.state.data?.state;
+      if (state === "preparing") return 2000;
       return state && state !== "ready" && state !== "failed" ? 4000 : false;
     },
   });
-  const install = useMutation({
-    mutationFn: () => installModuleProject(id),
-    onMutate: () => client.cancelQueries({ queryKey: key }),
-    onSuccess: record => client.setQueryData<ModuleProject>(key, record),
-    onError: () => client.invalidateQueries({ queryKey: key }),
-  });
   const record = project.data;
+  const state = record?.state;
+  const startInstallation = useCallback((automatic: boolean) => {
+    if (client.isMutating({ mutationKey: installationKey(id) })) return;
+    if (state === "interrupted" && !claimInstallationResume(id) && automatic) return;
+    install(id);
+  }, [client, id, install, state]);
+
+  useEffect(() => {
+    if (state === "interrupted" && !installing && project.fetchStatus === "idle" && !project.isError) {
+      startInstallation(true);
+    }
+  }, [installing, project.fetchStatus, project.isError, startInstallation, state]);
+
   const cabinetChoices: [string, string][] = [["today", "Кабинет"]];
   if (record?.composition.modules.includes("catalog")) cabinetChoices.push(["catalog", "Каталог"]);
   cabinetChoices.push(["team", "Команда"]);
@@ -277,10 +310,9 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
   const cabinetSection = refunds && section === "refunds" ? "refunds"
     : section === "catalog" && record?.composition.modules.includes("catalog")
     ? "catalog" : section === "team" ? "team" : "today";
-  const state = record?.state;
   const navigation = useActiveNavigation(step, state === "ready");
   const error = state === "ready" ? project.error
-    : state === "preparing" ? null : install.error;
+    : state === "preparing" || installTarget !== id ? null : installError;
 
   return <div data-max-studio data-module-flow className="max-studio-workspace">
     <ProductMetricsScreen key={step} showNotice={false}
@@ -301,7 +333,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
         </nav>}
       </header>
       {error && <p role="alert" className={styles.warning}>{describeApiError(error)}</p>}
-      {record && record.state !== "ready" && <ModuleInstallation state={record.state} starting={install.isPending} start={() => install.mutate()} />}
+      {record && record.state !== "ready" && <ModuleInstallation state={record.state} starting={installing} start={() => startInstallation(false)} />}
       {!record && <section className={`${styles.workPanel} ${styles.installationPanel}`} aria-labelledby="module-load-title">
         <h2 id="module-load-title" role="status">{project.isFetching ? "Проверяем состояние проекта" : "Не удалось загрузить проект"}</h2>
         {project.isError && <p>{describeApiError(project.error)}</p>}
