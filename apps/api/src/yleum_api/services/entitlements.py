@@ -76,19 +76,44 @@ def has_qa_unlimited_generations(
     user: User, context: PlanContext, *, now: datetime | None = None,
 ) -> bool:
     """Trusted persisted admin + private account plan; never infer from price or role alone."""
+    return user.role == "admin" and _private_generation_plan(
+        user.id, context, "qa_internal", "qa_unlimited_generations", now=now,
+    )
+
+
+def has_private_unlimited_generations(
+    user: User, context: PlanContext, *, now: datetime | None = None,
+) -> bool:
+    """A demo subscription waives generation counts without granting QA or admin access."""
+    return has_qa_unlimited_generations(user, context, now=now) or _demo_generations(
+        user.id, context, now=now,
+    )
+
+
+def _demo_generations(
+    user_id: UUID, context: PlanContext, *, now: datetime | None = None,
+) -> bool:
+    # A private Free revision keeps its existing lifetime publication and resource caps.
+    return _private_generation_plan(
+        user_id, context, "free", "demo_unlimited_generations", now=now,
+    ) and get_settings().max_demo_opencode
+
+
+def _private_generation_plan(
+    user_id: UUID, context: PlanContext, code: str, flag: str, *, now: datetime | None,
+) -> bool:
     account, subscription, plan = context.account, context.subscription, context.plan
     if (
-        user.role != "admin"
-        or account is None or subscription is None or plan is None
-        or account.personal_user_id != user.id
-        or subscription.user_id != user.id
+        account is None or subscription is None or plan is None
+        or account.personal_user_id != user_id
+        or subscription.user_id != user_id
         or subscription.billing_account_id != account.id
         or subscription.plan_id != plan.id
         or subscription.status != "active"
-        or plan.code != "qa_internal"
+        or plan.code != code
         or plan.is_active is not False
         or not isinstance(plan.entitlements, dict)
-        or plan.entitlements.get("qa_unlimited_generations") is not True
+        or plan.entitlements.get(flag) is not True
     ):
         return False
     end = subscription.current_period_end
@@ -209,6 +234,10 @@ async def count_integrations(session: AsyncSession, user_id: UUID) -> int:
     )
 
 
+def _project_limit(ctx: PlanContext, user_id: UUID) -> int | None:
+    return None if _demo_generations(user_id, ctx) else entitlement_limit(ctx.plan, "max_projects")
+
+
 async def entitlement_usages(
     session: AsyncSession,
     user_id: UUID,
@@ -236,7 +265,8 @@ async def entitlement_usages(
             key=key,
             kind="limit",
             used=counts[key],
-            limit=entitlement_limit(ctx.plan, key),
+            limit=_project_limit(ctx, user_id) if key == "max_projects"
+            else entitlement_limit(ctx.plan, key),
         )
         for key in ENTITLEMENT_LIMIT_KEYS
     ]
@@ -276,11 +306,11 @@ def _refuse(ctx: PlanContext, key: str, *, limit: int | None, used: int, message
 
 async def assert_can_create_project(session: AsyncSession, user_id: UUID) -> None:
     ctx = await load_plan_context(session, user_id)
-    if is_free_plan(ctx.plan):
-        await session.execute(select(User.id).where(User.id == user_id).with_for_update())
-    limit = entitlement_limit(ctx.plan, "max_projects")
+    limit = _project_limit(ctx, user_id)
     if limit is None:
         return
+    if is_free_plan(ctx.plan):
+        await session.execute(select(User.id).where(User.id == user_id).with_for_update())
     used = await count_projects(session, user_id)
     if used < limit:
         return
@@ -434,7 +464,7 @@ async def admit_free_chat_message(session: AsyncSession, *, user_id: UUID, run_i
     admission leaves the allowance intact. Tools and workers never call this.
     """
     ctx = await load_plan_context(session, user_id)
-    if not is_free_plan(ctx.plan):
+    if not is_free_plan(ctx.plan) or _demo_generations(user_id, ctx):
         return False
     owner = await session.scalar(
         select(User)
@@ -519,7 +549,7 @@ async def free_chat_allowance(
 ) -> tuple[int | None, int | None]:
     """Current authenticated owner's remaining Free message allowance."""
     ctx = await load_plan_context(session, user_id)
-    if not is_free_plan(ctx.plan):
+    if not is_free_plan(ctx.plan) or _demo_generations(user_id, ctx):
         return None, None
     owner = await session.get(User, user_id, populate_existing=True)
     if owner is None:

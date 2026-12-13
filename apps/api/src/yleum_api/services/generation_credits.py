@@ -57,11 +57,13 @@ async def uses_unit_billing(
     session: AsyncSession, user_id: UUID, *, run_id: UUID | None = None
 ) -> bool:
     from yleum_api.core.config import get_settings
-    from yleum_api.services.entitlements import has_qa_unlimited_generations
+    from yleum_api.services.entitlements import has_private_unlimited_generations
 
     ctx = await load_plan_context(session, user_id)
     user = await session.get(User, user_id)
-    if get_settings().unlimited_generations or (user and has_qa_unlimited_generations(user, ctx)):
+    if get_settings().unlimited_generations or (
+        user and has_private_unlimited_generations(user, ctx)
+    ):
         return False
     metered = bool(
         ctx.plan

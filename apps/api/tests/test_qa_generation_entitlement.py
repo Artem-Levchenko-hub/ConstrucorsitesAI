@@ -35,6 +35,29 @@ def test_private_qa_generation_entitlement_is_account_local_and_revocable():
     )
 
 
+def test_demo_plan_only_waives_generation_for_its_own_subscriber_on_demo(monkeypatch):
+    owner, context = qa_context()
+    owner.role = "user"
+    context.plan.code = "free"
+    context.plan.entitlements = {"demo_unlimited_generations": True}
+    settings = SimpleNamespace(max_demo_opencode=False)
+    monkeypatch.setattr(entitlements, "get_settings", lambda: settings)
+    allowed = entitlements.has_private_unlimited_generations
+    assert not allowed(owner, context)
+    settings.max_demo_opencode = True
+    assert allowed(owner, context)
+    assert not entitlements.has_qa_unlimited_generations(owner, context)
+    assert not allowed(SimpleNamespace(id=uuid4(), role="user"), context)
+    context.plan.is_active = True
+    assert not allowed(owner, context)
+    context.plan.is_active = False
+    context.plan.entitlements["demo_unlimited_generations"] = 1
+    assert not allowed(owner, context)
+    context.plan.entitlements["demo_unlimited_generations"] = True
+    context.subscription.status = "paused"
+    assert not allowed(owner, context)
+
+
 @pytest.mark.parametrize(
     "target,field,value",
     [
@@ -141,15 +164,16 @@ async def test_free_plan_second_message_still_denied_without_private_plan(monkey
     assert await entitlements.free_chat_allowance(session, owner.id) == (1, 0)
 
 
-async def test_two_private_qa_owners_admit_repeated_runs_and_waive_settlement(
-    client, db_session, monkeypatch,
+@pytest.mark.parametrize("demo", [False, True])
+async def test_private_owners_admit_repeated_runs_and_waive_settlement(
+    client, db_session, monkeypatch, demo,
 ):
     from sqlalchemy import func, select
 
     from tests.test_free_chat_allowance import no_providers, owner_projects
     from yleum_api.core.deps import get_current_user
     from yleum_api.main import app
-    from yleum_api.models.billing import BillingPlan
+    from yleum_api.models.billing import FREE_PLAN_ID, BillingPlan
     from yleum_api.models.generation_billing import GenerationBillingIntent, GenerationBillingPolicy
     from yleum_api.models.generation_run import GenerationRun
     from yleum_api.models.message import Message
@@ -164,17 +188,24 @@ async def test_two_private_qa_owners_admit_repeated_runs_and_waive_settlement(
     )
     from yleum_api.services.subscription_lifecycle import process_subscription_cycle
 
+    settings = entitlements.get_settings()
+    monkeypatch.setattr(settings, "max_demo_opencode", demo)
+    free = await db_session.get(BillingPlan, FREE_PLAN_ID)
     plan = BillingPlan(
-        id=uuid4(), code="qa_internal", version=1, name="Internal QA",
+        id=uuid4(), code="free" if demo else "qa_internal", version=9001, name="Private",
         price_rub=Decimal(0), included_credit_rub=Decimal(0), billing_interval="month",
-        is_active=False, entitlements={"qa_unlimited_generations": True},
+        is_active=False,
+        entitlements={**free.entitlements, "demo_unlimited_generations": True} if demo
+        else {"qa_unlimited_generations": True},
     )
     db_session.add(plan)
     await db_session.commit()
     owners = []
     for _ in range(2):
         owner, projects, account = await owner_projects(db_session, plan_id=plan.id, count=1)
-        owner.role = "admin"
+        if demo:
+            projects[0].template = "max_miniapp"
+        owner.role = "user" if demo else "admin"
         owner.free_generations_used = 100
         owner.free_chat_messages_used = 1
         db_session.add(Wallet(user_id=owner.id, billing_account_id=account.id, balance_rub=0))
@@ -185,7 +216,9 @@ async def test_two_private_qa_owners_admit_repeated_runs_and_waive_settlement(
             jobs = no_providers(monkeypatch, owner)
             catalog = await client.get("/api/billing/plans")
             assert catalog.status_code == 200
-            assert "qa_internal" not in {item["code"] for item in catalog.json()}
+            assert str(plan.id) not in {item["id"] for item in catalog.json()}
+            if demo:
+                await entitlements.assert_can_create_project(db_session, owner.id)
             for index, status in enumerate(("completed", "failed", "completed")):
                 response = await client.post(
                     f"/api/projects/{project.id}/prompt",
@@ -234,6 +267,11 @@ async def test_two_private_qa_owners_admit_repeated_runs_and_waive_settlement(
             assert report.status_code == 200, report.text
             body = report.json()
             assert body["free_generations"]["unlimited"] is True
+            if demo:
+                limits = {row["key"]: row["limit"] for row in body["entitlements"]}
+                assert limits["max_projects"] is None
+                assert limits["static_publish_slots"] == 1
+                assert limits["always_on_slots"] == 0
             assert Decimal(body["wallet"]["balance_rub"]) == 0
             assert Decimal(body["wallet"]["debited_rub"]) == 0
             assert body["generations"]["calls"] == 3
@@ -241,15 +279,28 @@ async def test_two_private_qa_owners_admit_repeated_runs_and_waive_settlement(
             profile = await client.get("/api/auth/me")
             assert profile.json()["user_chat_messages_limit"] is None
             assert profile.json()["user_chat_messages_remaining"] is None
+            assert profile.json()["generation_initials_available"] is None
+            assert profile.json()["generation_credit_units_available"] is None
         assert await db_session.scalar(select(func.count()).select_from(WalletCharge)) == 0
         assert await process_subscription_cycle(
             db_session, now=datetime(2100, 1, 1, tzinfo=UTC),
         ) == 0
-        # Revoking admin removes only this private exemption, even with the plan attached.
-        owner.role = "user"
+        # Returning to public Free or revoking admin removes the corresponding exemption.
+        if demo:
+            context = await entitlements.load_plan_context(db_session, owner.id)
+            context.subscription.plan_id = FREE_PLAN_ID
+        else:
+            owner.role = "user"
         await db_session.commit()
         report = await client.get("/api/billing/usage")
         assert report.json()["free_generations"]["unlimited"] is False
+        if demo:
+            from yleum_api.core.errors import ApiError
+
+            with pytest.raises(ApiError, match="приложений"):
+                await entitlements.assert_can_create_project(db_session, owner.id)
+            assert await entitlements.free_chat_allowance(db_session, owner.id) == (1, 0)
+            return
         denied = await client.post(
             f"/api/projects/{project.id}/prompt",
             json={"prompt": "Add another QA screen", "skip_clarify": True,

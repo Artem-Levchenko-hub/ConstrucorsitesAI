@@ -487,13 +487,15 @@ class PromptAcceptance:
             or getattr(self, "free_chat_limited", False)
             or ((self.current_user.free_generations_used or 0) < FREE_GENERATION_LIMIT)
         )
-        if not self.is_free and self.current_user.role == "admin":
+        if not self.is_free and (
+            self.current_user.role == "admin" or getattr(self.settings, "max_demo_opencode", False)
+        ):
             from yleum_api.services.entitlements import (
-                has_qa_unlimited_generations,
+                has_private_unlimited_generations,
                 load_plan_context,
             )
 
-            self.is_free = has_qa_unlimited_generations(
+            self.is_free = has_private_unlimited_generations(
                 self.current_user,
                 await load_plan_context(self.session, self.current_user.id),
             )
