@@ -3,11 +3,17 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 
+from yleum_api.services.generation import opencode_agent as demo
+from yleum_api.services.generation.contracts import GenerationIds
 from yleum_api.services.generation.opencode_runner import (
     _TITLE_SYSTEM,
     OpenCodeRunnerError,
@@ -113,6 +119,56 @@ async def test_real_cli_runs_only_the_cell_tool_and_returns_final_text(
     assert calls == [("read_file", {"path": "src/page.tsx"})]
     assert len(turns) == 2
     assert result == "Проект обновлён."
+
+
+async def test_real_cli_finishes_after_48_responses_without_restarting(
+    binary: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise the authoring budget and the pinned CLI together, with no external provider."""
+    path = "src/app/page.tsx"
+    files: dict[str, str] = {}
+    turns = 0
+    builds = []
+
+    async def complete(job, free, messages, tools, budget):
+        nonlocal turns
+        turns += 1
+        if turns == 50:
+            assert builds == ["revision 48"]
+            return _response("stop", "Сборка прошла.\nMAX_READY")
+        assert turns < 50
+        name, args = ("cell_write_file", {"path": path, "content": f"revision {turns}"})
+        if turns == 49:
+            name, args = "cell_build", {}
+        return _response("tool_calls", tool_calls=[{
+            "type": "function", "id": f"call_{turns}",
+            "function": {"name": name, "arguments": json.dumps(args)},
+        }])
+
+    async def execute(action):
+        if action.name == "build":
+            builds.append(files[path])
+        else:
+            assert action.name == "write_file" and action.path == path
+            files[path] = action.args["content"]
+        return {"ok": True}
+
+    async def cli(**kwargs):
+        kwargs["binary"] = binary
+        return await run_opencode(**kwargs)
+
+    monkeypatch.setattr(demo, "_complete", complete)
+    monkeypatch.setattr(demo, "run_opencode", cli)
+    result = await demo.author_in_cell(
+        task="Доработай дневник бега", ids=GenerationIds(*(uuid4() for _ in range(5))),
+        operations=SimpleNamespace(
+            snapshot_files=AsyncMock(side_effect=files.copy), emit=AsyncMock(),
+        ),
+        execute=execute, check=lambda *_: None, free=False,
+        deadline=datetime.now(UTC) + timedelta(seconds=120),
+    )
+    assert turns == 50
+    assert result.done and result.steps == 49 and result.files == {path: "revision 48"}
 
 
 @pytest.mark.parametrize(

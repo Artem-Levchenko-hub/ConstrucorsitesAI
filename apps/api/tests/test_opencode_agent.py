@@ -223,3 +223,143 @@ async def test_author_only_accepts_changed_verified_source(monkeypatch, case):
         assert events.await_args.args[1]["code"] == "opencode_model_refusal"
     if case == "failed_rebuild":
         assert builds == ["ok", "broken"]
+
+
+@pytest.mark.parametrize(
+    "repair,changes,green_at,requested,allowed,success",
+    [
+        (True, {12: "fix"}, None, 13, 13, True),
+        (False, {36: "early"}, None, 49, 48, False),  # reads since the edit
+        (False, {48: "initial"}, None, 49, 48, False),  # no-op write
+        (False, {48: "new", 60: "initial"}, None, 61, 60, False),  # cycle
+        (False, {2: "a", 36: "b", 48: "a"}, None, 49, 48, False),  # non-boundary cycle
+        (False, {48: "new", 60: "fix"}, None, 61, 61, True),
+        (True, {12: "a", 18: "b", 24: "c"}, None, 25, 24, False),
+        (False, {n: str(n) for n in range(48, 97, 12)}, None, 97, 96, False),
+        (True, {6: "new"}, 12, 13, 13, True),  # green at the cutoff
+        (True, {6: "new"}, 12, 14, 13, False),  # no second final response
+        (True, {6: "new", 12: "new"}, 11, 13, 13, True),  # no-op preserves green
+        (True, {6: "new", 12: "rejected"}, 11, 13, 13, True),
+        (True, {6: "new", 13: "late"}, 12, 13, 13, False),  # report cannot edit
+        (True, {12: "a", 18: "b", 23: "c"}, 24, 25, 25, True),
+    ],
+)
+async def test_author_extends_only_for_recent_progress_or_one_verified_report(
+    monkeypatch, repair, changes, green_at, requested, allowed, success,
+):
+    path = "src/app/page.tsx"
+    files = {path: "initial"}
+    emit = AsyncMock()
+    provider = AsyncMock(return_value={})
+    built = []
+
+    async def apply(action):
+        if action.name == "write_file":
+            assert action.args["content"] != "late", "final report must not change verified files"
+            if action.args["content"] == "rejected":
+                return {"ok": False}
+            files[path] = action.args["content"]
+        elif action.name == "build":
+            built.append(files[path])
+        else:
+            assert action.name == "read_file"
+        return {"ok": True}
+
+    async def cli(*, execute, complete, **kwargs):
+        for turn in range(1, requested + 1):
+            await complete([], [])
+            if turn in changes:
+                await execute("write_file", {"path": path, "content": changes[turn]})
+            elif turn == green_at:
+                assert (await execute("build", {}))["ok"]
+            elif turn < requested:
+                await execute("read_file", {"path": path})
+        return "MAX_READY"
+
+    monkeypatch.setattr(demo, "_complete", provider)
+    monkeypatch.setattr(demo, "run_opencode", cli)
+    result = await demo.author_in_cell(
+        task="Исправь расчёт темпа", ids=ids(), repair=repair,
+        operations=SimpleNamespace(snapshot_files=AsyncMock(side_effect=files.copy), emit=emit),
+        execute=apply, check=lambda *_: None, free=False,
+        deadline=datetime.now(UTC) + timedelta(seconds=30),
+    )
+    assert provider.await_count == allowed
+    assert result.done is success
+    assert all(call.args[0] == "agent.step" for call in emit.await_args_list)
+    if success:
+        assert built == [files[path]]
+        assert any("в этом же запуске" in call.args[1].get("human", "")
+                   or "итоговый ответ" in call.args[1].get("human", "")
+                   for call in emit.await_args_list)
+    else:
+        assert emit.await_args.args[1]["ok"] is False
+        assert emit.await_args.args[1]["human"] == result.summary
+        assert result.files == ({} if files[path] == "initial" else files)
+
+
+async def test_notes_cannot_buy_extra_repair_turns(monkeypatch):
+    files = {}
+    provider = AsyncMock(return_value={})
+
+    async def apply(action):
+        files[action.path] = action.args["content"]
+        return {"ok": True}
+
+    async def cli(*, execute, complete, **kwargs):
+        for _ in range(12):
+            await complete([], [])
+        await execute("write_file", {"path": "README.md", "content": "note"})
+        await complete([], [])
+        pytest.fail("Documentation is not product progress")
+
+    monkeypatch.setattr(demo, "_complete", provider)
+    monkeypatch.setattr(demo, "run_opencode", cli)
+    result = await demo.author_in_cell(
+        task="Исправь темп", ids=ids(), repair=True,
+        operations=SimpleNamespace(
+            snapshot_files=AsyncMock(side_effect=files.copy), emit=AsyncMock(),
+        ),
+        execute=apply, check=lambda *_: None, free=True,
+        deadline=datetime.now(UTC) + timedelta(seconds=30),
+    )
+    assert not result.done and "нет новых изменений" in result.summary
+    assert provider.await_count == 12
+
+
+async def test_extension_does_not_restart_the_clock(monkeypatch):
+    path = "src/app/page.tsx"
+    files = {path: "initial"}
+    now = datetime.now(UTC)
+    deadline = now + timedelta(seconds=60)
+    provider = AsyncMock(return_value={})
+
+    async def apply(action):
+        assert action.name == "edit_file"
+        files[path] = files[path].replace(action.args["search"], action.args["replace"])
+        return {"ok": True}
+
+    async def cli(*, execute, complete, **kwargs):
+        nonlocal now
+        for _ in range(12):
+            await complete([], [])
+        await execute("edit_file", {"path": path, "search": "initial", "replace": "fixed"})
+        now = deadline - timedelta(seconds=5)
+        await complete([], [])
+        assert provider.await_args.args[-1] == 5
+        now = deadline
+        await complete([], [])
+        pytest.fail("The original deadline has expired")
+
+    monkeypatch.setattr(demo, "datetime", SimpleNamespace(now=lambda tz: now))
+    monkeypatch.setattr(demo, "_complete", provider)
+    monkeypatch.setattr(demo, "run_opencode", cli)
+    result = await demo.author_in_cell(
+        task="Исправь темп", ids=ids(), repair=True,
+        operations=SimpleNamespace(
+            snapshot_files=AsyncMock(side_effect=files.copy), emit=AsyncMock(),
+        ),
+        execute=apply, check=lambda *_: None, free=True, deadline=deadline,
+    )
+    assert not result.done and "истекло" in result.summary and provider.await_count == 13
+    assert result.files == {path: "fixed"}
