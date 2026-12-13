@@ -14,6 +14,7 @@ from sqlalchemy import delete, event, func, or_, select, text, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 
+from yleum_api.core.config import get_settings
 from yleum_api.core.crypto import decrypt_strong
 from yleum_api.core.errors import ApiError
 from yleum_api.models.generation_provider_attempt import GenerationProviderAttempt
@@ -224,7 +225,7 @@ async def request_project_deletion(
             ):
                 return True
             await claim.verify(cleanup_session, project_id)
-            await _remove_runtime(project)
+            await _remove_legacy_runtime(project)
             await claim.verify(cleanup_session, project_id)
             await asyncio.to_thread(repo_svc.delete_repo, project_id)
             await _finish_deletion(cleanup_session, project, claim)
@@ -335,8 +336,6 @@ async def run_project_deletion_forever(
 ) -> None:
     from sqlalchemy.ext.asyncio import create_async_engine
 
-    from yleum_api.core.config import get_settings
-
     # Each worker thread owns its engine/event loop; never reuse API pools here.
     engine = create_async_engine(get_settings().database_url, pool_pre_ping=True)
     active: dict[UUID, asyncio.Task[DeletionResult]] = {}
@@ -410,7 +409,7 @@ async def _purge_cell(
         await verify_owner()
         await teardown_project_cell(session, project)
         await verify_owner()
-        await _remove_runtime(project)
+        await _remove_legacy_runtime(project)
         await verify_owner()
         # Destroy advances the fence using its own session. Refresh the binding
         # before persisting intent so a lost purge response can replay exactly.
@@ -483,11 +482,13 @@ async def _try_unsubscribe_max(project_id: UUID, url: str, encrypted_token: str 
         )
 
 
-async def _remove_runtime(project: Project) -> None:
-    if is_fullstack(project.template):
-        # Containers/schema/nginx — idempotent teardown. Errors propagate
-        # (503/4xx) so the project row survives for a retry, no orphans.
-        await orchestrator_client.destroy(project.id, project.slug)
+async def _remove_legacy_runtime(project: Project) -> None:
+    # The standalone demo never creates legacy slug-based containers. Its
+    # fenced cell teardown and publication purge still run in _purge_cell.
+    if get_settings().max_demo_opencode or not is_fullstack(project.template):
+        return
+    # Production teardown must be confirmed before deleting the database row.
+    await orchestrator_client.destroy(project.id, project.slug)
 
 
 async def _delete_project_records(session: AsyncSession, project: Project) -> None:

@@ -18,6 +18,7 @@ import pytest_asyncio
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yleum_api.core.config import get_settings
 from yleum_api.core.deps import get_current_user
 from yleum_api.main import app
 from yleum_api.models.generation_provider_attempt import GenerationProviderAttempt
@@ -112,12 +113,16 @@ async def test_delete_static_project_skips_orchestrator(
     assert fake_teardown["repo"] == [project.id]
 
 
+@pytest.mark.parametrize("demo", [False, True])
 async def test_delete_container_project_tears_down_runtime(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
     as_user,
     fake_teardown,
+    monkeypatch,
+    demo,
 ) -> None:
+    monkeypatch.setattr(get_settings(), "max_demo_opencode", demo)
     owner = await _make_user(db_session, "owner2@example.com")
     project = await _make_project(db_session, owner, template="max_miniapp")
     slug = project.slug
@@ -128,7 +133,7 @@ async def test_delete_container_project_tears_down_runtime(
 
     assert resp.status_code == 204
     assert await db_session.get(Project, project.id) is None
-    assert fake_teardown["destroy"] == [(project.id, slug)]
+    assert fake_teardown["destroy"] == ([] if demo else [(project.id, slug)])
     assert fake_teardown["repo"] == [project.id]
 
 
@@ -335,15 +340,18 @@ def _destroyed_cell(request):
     )
 
 
+@pytest.mark.parametrize("demo", [False, True])
 async def test_delete_cell_confirms_teardown_before_removing_project(
-    client, db_session, as_user, fake_teardown, monkeypatch,
+    client, db_session, as_user, fake_teardown, monkeypatch, demo,
 ):
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
     from yleum_api.services.orchestrator_client import HttpProjectCellOrchestratorClient
 
+    monkeypatch.setattr(get_settings(), "max_demo_opencode", demo)
     owner, project, workspace = await _cell_project(db_session)
     project_id, workspace_id = project.id, workspace.id
+    slug = project.slug
     as_user(owner)
     physical = {"running": True, "reserved_cpu": 4.2}
 
@@ -362,6 +370,8 @@ async def test_delete_cell_confirms_teardown_before_removing_project(
     assert response.status_code == 202, response.text
     assert await advance_project_deletions(db_session.bind) == 1
     assert physical == {"running": False, "reserved_cpu": 0}
+    assert fake_teardown["destroy"] == ([] if demo else [(project_id, slug)])
+    assert [entry[:2] for entry in fake_teardown["purge"]] == [(workspace_id, project_id)]
     db_session.expire_all()
     assert await db_session.get(Project, project_id) is None
     assert await db_session.get(ProjectCellWorkspace, workspace_id) is None
