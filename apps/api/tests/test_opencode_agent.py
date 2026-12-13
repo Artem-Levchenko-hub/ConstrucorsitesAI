@@ -16,6 +16,48 @@ def ids():
     return GenerationIds(*(uuid4() for _ in range(5)))
 
 
+@pytest.mark.parametrize("missing", [False, True])
+def test_continue_first_draft_uses_only_trusted_core_migrations(missing):
+    from yleum_api.services.max_data_evolution import max_migration_contract_errors
+    from yleum_api.services.max_starter_artifacts import STARTER_MIGRATIONS, starter_baseline
+
+    first, second = STARTER_MIGRATIONS
+    seed = {p: starter_baseline()[p] for p in STARTER_MIGRATIONS}
+    core = {"drizzle/0003_owner_management.sql": "SELECT 1;"}
+    product = {"drizzle/0004_runs.sql": "CREATE TABLE runs (id int);", "src/app/page.tsx": "app"}
+    files = {**product, **({} if missing else seed)}
+    if missing:
+        files[first] = ""
+    original = dict(files)
+    deleted = [second, "obsolete.ts"] if missing else ["obsolete.ts"]
+    draft = {"files": files, "deleted_paths": deleted}
+    assert max_migration_contract_errors(core, {**core, **seed, **product})
+
+    trusted, restored = demo.restore_starter_migrations(draft, core)
+    assert trusted == seed
+    assert restored == {"files": {**seed, **product}, "deleted_paths": ["obsolete.ts"]}
+    assert files == original
+    assert not max_migration_contract_errors({**core, **trusted}, {**core, **restored["files"]})
+    unsafe = {**restored["files"], "drizzle/0004_runs.sql": "DROP TABLE runs;"}
+    assert max_migration_contract_errors({**core, **trusted}, {**core, **unsafe})
+    for path in STARTER_MIGRATIONS:
+        assert demo._valid_action("read_file", {"path": path})
+        assert not demo._valid_action("write_file", {"path": path, "content": ""})
+        assert not demo._valid_action("edit_file", {"path": path, "search": "x", "replace": "y"})
+    assert demo._valid_action("write_file", {"path": "drizzle/0004_runs.sql", "content": "ok"})
+
+
+def test_continue_will_not_replace_a_different_existing_migration():
+    from yleum_api.services.max_starter_artifacts import STARTER_MIGRATIONS
+    from yleum_api.services.project_cell_errors import ProjectCellInfrastructureError
+
+    different = {STARTER_MIGRATIONS[0]: "CREATE TABLE owner_data(id int);"}
+    with pytest.raises(ProjectCellInfrastructureError):
+        demo.restore_starter_migrations({"files": {}, "deleted_paths": []}, different)
+    with pytest.raises(ProjectCellInfrastructureError):
+        demo.restore_starter_migrations({"files": different, "deleted_paths": []}, {})
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("engine,images", [("claude", []), ("sol", [uuid4()])])
 async def test_unsupported_input_rejected_before_reservation(engine, images):

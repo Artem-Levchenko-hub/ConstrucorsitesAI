@@ -372,8 +372,9 @@ async def run_agent_generation(
     fresh_max = _resume_state is None and project_info.template == "max_miniapp"
     # Engine choice belongs to the isolated worker, never to an HTTP header.
     # Restorations and already-issued legacy requests keep their own protocol.
-    demo = fresh_max and not project_info.restoration_context and getattr(
-        get_settings(), "max_demo_opencode", False,
+    demo = (
+        fresh_max and getattr(get_settings(), "max_demo_opencode", False)
+        and not project_info.restoration_context
     )
     if demo:
         from yleum_api.services.generation_engines import SOL_MODEL
@@ -780,6 +781,11 @@ async def run_agent_generation(
     )
 
     saved_source = resumed[0] if resumed is not None else None
+    starter_migrations: dict[str, str] = {}
+    if demo and saved_source is not None and not _max_has_generated_snapshot:
+        from yleum_api.services.generation.opencode_agent import restore_starter_migrations
+
+        starter_migrations, saved_source = restore_starter_migrations(saved_source, baseline.files)
     new_checkpoint_paths = (
         saved_source["files"].keys() - baseline.files.keys() if saved_source is not None else set()
     )
@@ -794,7 +800,9 @@ async def run_agent_generation(
         # The admitted saved product is the source of this attempt. Platform
         # runtime/configuration was prepared above; a product starter would
         # overwrite that work and spend a build before restoring it again.
-        _max_seed_files = {}
+        # A resumed first build skips the full starter. Its reserved migrations
+        # still precede the managed schema in the immutable migration baseline.
+        _max_seed_files = starter_migrations
     else:
         _max_seed_files, _agent_res = await run_bootstrap_stage(
             continuation, "starter_apply", lambda: stage_max_starter(
