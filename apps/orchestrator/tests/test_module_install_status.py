@@ -141,6 +141,28 @@ async def test_unavailable_capacity_is_bounded_and_does_not_fake_success(install
     assert history[-1].state == "capacity"
 
 
+@pytest.mark.parametrize("outcome", ["ready", "deleted", "interrupted"])
+async def test_prolonged_observer_gap_does_not_restart_the_build(installer, monkeypatch, outcome):
+    binding, history, build = installer
+    gap = module_install.readers.ReaderInventoryUnavailable("maintenance")
+    check = module_install.readers.require_if_configured
+    check.side_effect = [None, *([gap] * (6 if outcome == "ready" else 40)), None]
+    build.side_effect = [gap, None]
+    pause = AsyncMock()
+    monkeypatch.setattr(module_install.asyncio, "sleep", pause)
+    if outcome == "deleted":
+        monkeypatch.setattr(
+            module_install, "is_workspace_deleted", lambda *_: pause.await_count > 3,
+        )
+    await module_install._install(binding, {"app": "ok"})
+    assert 3 < pause.await_count <= 20
+    if outcome == "deleted":
+        assert history[-1].state == "preparing" and build.await_count == 1
+    else:
+        assert history[-1].state == outcome
+        assert build.await_count == (2 if outcome == "ready" else 1)
+
+
 async def test_identity_conflict_is_not_retried_or_marked_ready(installer):
     binding, history, build = installer
     build.side_effect = module_install.CellIdentityConflict("changed")

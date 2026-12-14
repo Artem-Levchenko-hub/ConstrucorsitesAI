@@ -7,6 +7,7 @@ import shlex
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid5
 
 from yleum_orchestrator.core.cell_resources import (
@@ -34,6 +35,7 @@ from yleum_orchestrator.services.cell_state import (
 )
 from yleum_orchestrator.services.docker_cell_resources import DockerCellResourceManager
 from yleum_orchestrator.services.docker_machine_backend import DockerMachineBackend
+from yleum_orchestrator.services.generation_reader_inventory import wait_for_reader_dispatch
 from yleum_orchestrator.services.machine_adapter import MachineAdapter, generation_archive_digest
 from yleum_orchestrator.services.machine_environment import (
     MachineEnvironmentRef,
@@ -46,6 +48,7 @@ from yleum_orchestrator.services.machine_recovery_environment import (
 from yleum_orchestrator.services.machine_startup import (
     PrepareBinding,
     StartupJournal,
+    require_module_migration_replay,
     require_startup_admission,
     require_startup_history_clear,
 )
@@ -71,7 +74,8 @@ async def _migrate_empty_database(
     mutation = LifecycleMutation(
         request.operation_id, request.fencing_epoch, runtime._request_digest(manifest, request)
     )
-    await machine.ensure(manifest, mutation)
+    if str(request.operation_id) not in machine.state()["operations"]:
+        await machine.ensure(manifest, mutation)
     result = await machine.request_start(
         mutation,
         # request_start persists this as the startup role. Untyped requests
@@ -82,7 +86,8 @@ async def _migrate_empty_database(
     )
     if result is None:
         try:
-            await runtime._project_migrations(state, request, verify_applied=False)
+            with wait_for_reader_dispatch(min(request.timeout_seconds, 60)):
+                await runtime._project_migrations(state, request, verify_applied=False)
         except CellResourceError:
             await machine.request_finish(
                 mutation,
@@ -190,12 +195,49 @@ def _install_steps(
     return steps
 
 
+def _module_pair(
+    backend: DockerMachineBackend, state: CellWorkspaceState, container: Any,
+) -> dict[str, Any]:
+    epoch = state.fencing_epoch
+    _, database, _ = read_release_database(backend, epoch)
+    container.reload()
+    info = container.attrs["State"]
+    if container.id != container.attrs["Id"] or info["Status"] not in {"running", "exited"}:
+        raise CellIdentityConflict("module build machine changed")
+    return {
+        "lease": str(state.active_generation_run_id), "epoch": epoch,
+        "container": container.id, "started": info["StartedAt"],
+        "image": _owned_image(backend, container, epoch),
+        "database": database.model_dump(mode="json"),
+    }
+
+
+def _bind_module_pair(
+    backend: DockerMachineBackend, state: CellWorkspaceState, *, fresh: bool, migrating: bool,
+) -> None:
+    """Track only the installer-owned pair across deliberate migration restarts."""
+    metadata = backend._metadata()
+    container = backend._container()
+    if container is None:
+        raise CellIdentityConflict("module install machine missing")
+    pair = _module_pair(backend, state, container)
+    if fresh and "module_install_pair" not in metadata:
+        metadata["module_install_pair"] = pair
+        write_controller_json(backend.metadata_path, metadata, durable=True)
+    if metadata.get("module_install_pair") != pair or "module_build" in metadata:
+        raise CellIdentityConflict("module installation environment changed")
+    if "module_install_restart" in metadata:
+        if not migrating:
+            raise CellIdentityConflict("unexpected module migration restart")
+        backend.resume_module_migration(container)
+    backend.startup_incarnation()
+
+
 def _pin_module_build(
     backend: DockerMachineBackend, state: CellWorkspaceState, manifest: MachineManifest,
     *, migration: dict[str, str] | None = None,
 ) -> None:
     """Pin the post-migration pair before capture. Docker keeps mounts until removal."""
-    epoch = state.fencing_epoch
     metadata = backend._metadata()
     container = backend._container()
     if container is None:
@@ -216,16 +258,9 @@ def _pin_module_build(
         ).validate(ref, manifest_digest=manifest.digest())
         return
 
-    _, database, _ = read_release_database(backend, epoch)
-    info = container.attrs["State"]
-    if container.id != container.attrs["Id"] or info["Status"] not in {"running", "exited"}:
-        raise CellIdentityConflict("module build machine changed")
-    pair = {
-        "lease": str(state.active_generation_run_id), "epoch": epoch,
-        "container": container.id, "started": info["StartedAt"],
-        "image": _owned_image(backend, container, epoch),
-        "database": database.model_dump(mode="json"),
-    }
+    pair = _module_pair(backend, state, container)
+    if metadata.pop("module_install_pair", pair) != pair or "module_install_restart" in metadata:
+        raise CellIdentityConflict("module build environment changed")
     if "module_build" in metadata:
         if metadata["module_build"] != pair:
             raise CellIdentityConflict("module build incarnation changed")
@@ -236,20 +271,40 @@ def _pin_module_build(
         start = datetime.fromisoformat(migration["started_at"])
         end = datetime.fromisoformat(migration["heartbeat_at"])
         if (
-            datetime.fromisoformat(database.started_at) > start
+            datetime.fromisoformat(pair["database"]["started_at"]) > start
             or datetime.fromisoformat(container.attrs["Created"]) > start
-            or datetime.fromisoformat(info["StartedAt"]) > end
+            or datetime.fromisoformat(pair["started"]) > end
         ):
             raise CellIdentityConflict("module build was replaced after migration")
     metadata["module_build"] = pair
     write_controller_json(backend.metadata_path, metadata, durable=True)
 
 
-async def _completed_module_build(
+async def _run_install_steps(
+    runtime: MachineAdapter, state: CellWorkspaceState, manifest: MachineManifest,
+    steps: list[tuple[str, WorkspaceAgentExecRequest]], *, checkpoint_preview: bool,
+) -> None:
+    """Caller owns the workspace lock, including the final physical witness."""
+    for name, request in steps:
+        if name == "migrations":
+            await _migrate_empty_database(runtime, state, manifest, request)
+            continue
+        result = await runtime.guarded_execute(state, manifest, request)
+        if result.exit_code or result.timed_out:
+            if name == "install":
+                raise CellResourceError("isolated dependency installation failed")
+            raise CellResourceError("isolated application build failed")
+    if not checkpoint_preview:
+        _, backend = runtime.parts(state)
+        await machine_effect(_pin_module_build, backend, state, manifest)
+
+
+async def _reconcile_module_build(
     manager: DockerCellResourceManager, runtime: MachineAdapter, state: CellWorkspaceState,
     volume: str, manifest: MachineManifest, steps: list[tuple[str, WorkspaceAgentExecRequest]],
+    files: dict[str, str],
 ) -> bool:
-    """Resume at capture only after every pinned request succeeded on this exact volume.
+    """Reconcile an interrupted SQL step, or resume capture of a finished build.
 
     Capture stops the product and database before archiving them. A retry in that gap
     cannot prepare the original running incarnation again. Never mint a second one.
@@ -260,19 +315,30 @@ async def _completed_module_build(
     lease, epoch = first.generation_run_id, first.fencing_epoch
     machine, backend = runtime.parts(state, readonly=True)
     saved = machine.state()
-    for _, request in steps:
+    migration = None
+    remaining = []
+    for index, (name, request) in enumerate(steps):
         row = saved["operations"].get(str(request.operation_id))
-        if not row or row.get("state") != "completed":
-            return False
+        if row is None or (name == "migrations" and row.get("state") == "running"):
+            if any(
+                str(later.operation_id) in saved["operations"] for _, later in steps[index + 1:]
+            ):
+                raise CellIdentityConflict("module install order changed")
+            if row is None and not index:
+                return False
+            if row is not None:
+                migration = request
+            remaining = steps[index:]
+            break
         result = row.get("result") or {}
         if (
-            row.get("kind") != "request" or row.get("epoch") != epoch
+            row.get("state") != "completed"
+            or row.get("kind") != "request" or row.get("epoch") != epoch
             or row.get("digest") != runtime._request_digest(manifest, request)
             or result.get("exit_code") != 0 or result.get("timed_out") is not False
             or result.get("product_test_deferred") or "source_guard_failure" in row
         ):
             raise CellIdentityConflict("module build evidence changed")
-    require_startup_history_clear(manager.state_store.root, state.workspace_id)
     admission = require_startup_admission(state, lease, epoch)
     assert state.project_id is not None and state.owner_id is not None
     binding = PrepareBinding(
@@ -292,6 +358,27 @@ async def _completed_module_build(
         or MachineManifest.model_validate(saved["manifest"]).digest() != manifest.digest()
     ):
         raise CellIdentityConflict("module build environment changed")
+    if migration is not None:
+        require_module_migration_replay(
+            manager.state_store.root, binding, runtime._request_digest(manifest, migration),
+        )
+    else:
+        require_startup_history_clear(manager.state_store.root, state.workspace_id)
+    if remaining:
+        # A normal SQL batch restarts the dev process. Going through initial
+        # startup again would reject that restart or repeat the bootstrap.
+        _, writable = runtime.parts(state)
+        legacy = "module_install_pair" not in writable._metadata()
+        if legacy and await machine_effect(writable.startup_incarnation) != prepared.incarnation:
+            raise CellIdentityConflict("module migration environment changed")
+        await runtime.protect_migration_sources(state, files, resume=False)
+        await machine_effect(
+            _bind_module_pair, writable, state, fresh=legacy, migrating=migration is not None,
+        )
+        # PostgreSQL serializes the batch and applies only missing checksums.
+        # This also recovers a successful COMMIT whose reply never arrived.
+        await _run_install_steps(runtime, state, manifest, remaining, checkpoint_preview=False)
+        return True
     await machine_effect(
         _pin_module_build, backend, state, manifest,
         migration=saved["operations"][str(uuid5(lease, "migrations"))],
@@ -380,7 +467,9 @@ async def materialize_source(
             raise CellIdentityConflict("isolated source tree is already occupied")
         built = (
             not checkpoint_preview and previous_ensure is not None and current == files
-            and await _completed_module_build(manager, runtime, state, volume, manifest, steps)
+            and await _reconcile_module_build(
+                manager, runtime, state, volume, manifest, steps, files,
+            )
         )
         if not built:
             await ws._prepare_portable_write(manager, state, files, resume_migration_sources=False)
@@ -406,18 +495,12 @@ async def materialize_source(
             ws._require_generation_lease_match(
                 state, generation_run_id=lease, fencing_epoch=epoch,
             )
-            for name, request in steps:
-                if name == "migrations":
-                    await _migrate_empty_database(runtime, state, manifest, request)
-                    continue
-                result = await runtime.guarded_execute(state, manifest, request)
-                if result.exit_code or result.timed_out:
-                    if name == "install":
-                        raise CellResourceError("isolated dependency installation failed")
-                    raise CellResourceError("isolated application build failed")
             if not checkpoint_preview:
                 _, backend = runtime.parts(state)
-                await machine_effect(_pin_module_build, backend, state, manifest)
+                await machine_effect(_bind_module_pair, backend, state, fresh=True, migrating=False)
+            await _run_install_steps(
+                runtime, state, manifest, steps, checkpoint_preview=checkpoint_preview,
+            )
 
     # Standard release clears the build lease before serving. Normal owner
     # resume consumes only this candidate's own runtime and database.

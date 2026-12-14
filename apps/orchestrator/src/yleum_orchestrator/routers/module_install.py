@@ -30,9 +30,9 @@ router = APIRouter(prefix="/internal", tags=["module-install"])
 log = structlog.get_logger(__name__)
 _jobs: dict[UUID, asyncio.Task[None]] = {}
 _path = "/workspaces/{workspace_id}/module-install"
-_BUSY = (CellCapacityUnavailable, readers.ReaderInventoryUnavailable)
 _TRANSIENT = (
-    *_BUSY, MachineInventoryUnavailable, PreviewProcessStopped, TimeoutError, ConnectionError,
+    CellCapacityUnavailable, MachineInventoryUnavailable, PreviewProcessStopped,
+    TimeoutError, ConnectionError,
 )
 
 
@@ -150,26 +150,36 @@ async def _install(binding: Binding, files: dict[str, str]) -> None:
         _persist(Receipt(binding=binding, state="preparing"))
         # All attempts share one immutable package, operation IDs and lifetime lock.
         # Never retry a rejected identity or an application command failure here.
-        for delay in (1, 3, 0):
+        readiness_delays = iter((1, 3, 6, 10, 15, *([20] * 15)))
+        transient_delays = iter((1, 3))
+        while True:
             try:
                 receipt = await _materialize(manager, binding, files)
             except Exception as exc:
-                temporary = isinstance(exc, _TRANSIENT) or (
+                retry = 0
+                state: InstallState = "failed"
+                if isinstance(exc, readers.ReaderInventoryUnavailable):
+                    # The next attempt checks readiness before touching the workspace.
+                    # A missing observer snapshot says nothing about free capacity.
+                    retry = next(readiness_delays, 0)
+                    state = "interrupted"
+                elif isinstance(exc, _TRANSIENT) or (
                     isinstance(exc, OrchestratorError) and exc.status_code == 503
-                )
-                retry = delay if temporary else 0
+                ):
+                    retry = next(transient_delays, 0)
+                    if isinstance(exc, CellCapacityUnavailable):
+                        state = "capacity"
                 log.warning(
                     "module_install_retry" if retry else "module_install_failed",
                     workspace_id=str(workspace), error=type(exc).__name__, retry_after=retry,
+                    code=exc.code if isinstance(exc, OrchestratorError) else None,
                 )
                 if retry:
                     await asyncio.sleep(retry)
                     if is_workspace_deleted(manager.state_store.root, workspace):
                         return
                     continue
-                receipt = Receipt(
-                    binding=binding, state="capacity" if isinstance(exc, _BUSY) else "failed",
-                )
+                receipt = Receipt(binding=binding, state=state)
             _persist(receipt)
             return
 

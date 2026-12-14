@@ -530,6 +530,14 @@ class DockerMachineBackend:
         # or daemonized descendants. Prove the whole PID namespace stopped.
         if any(record.get("epoch") != epoch for record in metadata["services"].values()):
             raise CellIdentityConflict("migration quiesce service epoch changed")
+        pair = metadata.get("module_install_pair")
+        tracked = pair is not None and pair["epoch"] == epoch
+        if pair is not None and tracked and (
+            machine.id != pair["container"]
+            or machine.attrs["State"]["StartedAt"] != pair["started"]
+            or postgres.id != pair["database"]["container_id"]
+        ):
+            raise CellIdentityConflict("module migration pair changed")
         self.prepare_capture()
         if machine.status == "running":
             machine.stop(timeout=10)
@@ -538,8 +546,32 @@ class DockerMachineBackend:
             raise CellResourceError("migration quiesce product stop was not confirmed")
         metadata = self._metadata()
         metadata.update(services={}, exec_logs={}, exec_pids={}, quiesce_state=None)
-        write_controller_json(self.metadata_path, metadata)
+        if tracked:
+            metadata["module_install_restart"] = machine.id
+        write_controller_json(self.metadata_path, metadata, durable=tracked)
+        if tracked:
+            self.resume_module_migration(machine)
+        else:
+            reader_dispatch(machine.start)
+
+    def resume_module_migration(self, machine: Any) -> None:
+        """Only restart the exact idle container stopped by this migration."""
+        self._require_recovery_access("exec")
+        metadata = self._metadata()
+        pair = metadata["module_install_pair"]
+        reader_dispatch(machine.reload)
+        if (
+            metadata.get("module_install_restart") != machine.id
+            or pair["container"] != machine.id or pair["epoch"] != metadata["epoch"]
+            or machine.attrs["State"]["StartedAt"] != pair["started"]
+            or machine.status != "exited"
+        ):
+            raise CellIdentityConflict("module migration restart changed")
         reader_dispatch(machine.start)
+        startup_incarnation(machine)
+        pair["started"] = machine.attrs["State"]["StartedAt"]
+        del metadata["module_install_restart"]
+        write_controller_json(self.metadata_path, metadata, durable=True)
 
     def environment_digest(self) -> str:
         return self.environment_identity().digest

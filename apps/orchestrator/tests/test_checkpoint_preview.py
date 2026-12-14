@@ -246,12 +246,7 @@ def test_uses_explicit_build_but_skips_final_acceptance():
     assert driver._build_commands(SimpleNamespace(tasks=[]), {}) == []
 
 
-@pytest.mark.parametrize("change", [
-    None, "volume", "failed", "digest", "source", "missing", "restarted", "dev", "pg",
-    "archive", "wrong_archive",
-])
-async def test_module_retry_after_capture_stopped_the_machine(setup, monkeypatch, change):
-    """A cold retry needs the actual successful tasks, not just a matching source tree."""
+def _saved_module(setup, monkeypatch):
     from yleum_orchestrator.core.project_machine import MachineManifest
     from yleum_orchestrator.services.machine_startup import PrepareBinding, StartupJournal
 
@@ -315,6 +310,7 @@ async def test_module_retry_after_capture_stopped_the_machine(setup, monkeypatch
     path = runtime.root / str(workspace) / "docker.json"
     backend = SimpleNamespace(
         _container=lambda: container, _project_postgres=lambda: postgres,
+        startup_incarnation=lambda: driver.DockerMachineBackend.startup_incarnation(backend),
         _metadata=lambda: driver._read_plain_json_file(path) if path.exists() else {},
         metadata_path=path, workspace_volume="code", project_postgres_volume="db",
         labels=lambda _: {}, root=runtime.root, base_image="base", disk_bytes=10**6,
@@ -339,6 +335,24 @@ async def test_module_retry_after_capture_stopped_the_machine(setup, monkeypatch
                 "operation_id": key, "state": "completed", "exit_code": 0, "timed_out": False,
             },
         }
+    return SimpleNamespace(
+        runtime=runtime, machine=machine, backend=backend, operations=operations, path=path,
+        manifest=manifest, lease=lease, files=files, revision=revision,
+        container=container, postgres=postgres,
+    )
+
+
+@pytest.mark.parametrize("change", [
+    None, "volume", "failed", "digest", "source", "missing", "restarted", "dev", "pg",
+    "archive", "wrong_archive",
+])
+async def test_module_retry_after_capture_stopped_the_machine(setup, monkeypatch, change):
+    """A cold retry needs the actual successful tasks, not just a matching source tree."""
+    m = _saved_module(setup, monkeypatch)
+    manager, state, workspace = setup.manager, setup.state, setup.canonical
+    machine, backend, runtime, manifest = m.machine, m.backend, m.runtime, m.manifest
+    container, postgres, path, operations = m.container, m.postgres, m.path, m.operations
+    files, revision, lease = m.files, m.revision, m.lease
     last = str(uuid5(lease, "build-1"))
     if change == "failed":
         operations[last]["state"] = "failed"
@@ -398,6 +412,118 @@ async def test_module_retry_after_capture_stopped_the_machine(setup, monkeypatch
         generation_run_id=lease,
     )
     resume.assert_awaited_once_with(manager, workspace, setup.project, setup.owner)
+
+
+@pytest.mark.parametrize("change", [
+    None, "owner_volume", "incarnation", "digest", "role", "epoch", "other_writer",
+    "later_step", "source_guard", "bootstrap_failed", "controlled_restart", "during_stop",
+    "replaced_db", "manual_restart", "after_sql",
+])
+async def test_interrupted_module_migration_is_the_only_recoverable_writer(
+    setup, monkeypatch, change,
+):
+    m = _saved_module(setup, monkeypatch)
+    state, manager = setup.state, setup.manager
+    steps = driver._install_steps(
+        m.manifest, m.files, m.lease, 1, m.revision, checkpoint_preview=False,
+    )
+    migration = steps[1][1]
+    key = str(migration.operation_id)
+    row = m.operations[key]
+    row.update(state="running", phase="shell", startup_role="shell")
+    del row["result"]
+    for _, step in steps[2:]:
+        if change != "later_step":
+            del m.operations[str(step.operation_id)]
+    if change == "digest":
+        row["digest"] = "0" * 64
+    if change == "role":
+        row["startup_role"] = "build"
+    if change == "epoch":
+        row["epoch"] = 2
+    if change == "other_writer":
+        m.operations[str(uuid4())] = dict(row)
+    if change == "source_guard":
+        row["source_guard_failure"] = True
+    if change == "bootstrap_failed":
+        m.operations[str(steps[0][1].operation_id)]["result"]["exit_code"] = 1
+    m.machine._save(dict(m.machine.state(), epoch=1, ready_epoch=1, operations=m.operations,
+                         manifest=m.manifest.model_dump(mode="json")))
+    volume = "d" * 64 if change == "owner_volume" else "a" * 64
+    monkeypatch.setattr(driver, "source_volume_call", AsyncMock(return_value=volume))
+    incarnation = "c" if change == "incarnation" else "b"
+    m.backend.startup_incarnation = Mock(return_value=incarnation * 64)
+    if change in {
+        "controlled_restart", "during_stop", "manual_restart", "replaced_db", "after_sql",
+    }:
+        backend, dev, pg = m.backend, m.container, m.postgres
+        backend._require_recovery_access = backend.prepare_capture = Mock()
+        backend.resume_module_migration = lambda obj: (
+            driver.DockerMachineBackend.resume_module_migration(backend, obj)
+        )
+        for item in (dev, pg):
+            item.labels = item.attrs["Config"]["Labels"]
+            item.status = "running"
+            item.attrs["State"].update(Status="running", Running=True)
+        def stop(timeout):
+            dev.status = "exited"
+            dev.attrs["State"].update(Status="exited", Running=False)
+
+        def start():
+            dev.status = "running"
+            dev.attrs["State"].update(
+                Status="running", Running=True, StartedAt="2026-01-01T00:00:06Z",
+            )
+        dev.stop, dev.start = stop, start
+        driver.write_controller_json(m.path, {"epoch": 1, "services": {}})
+        driver._bind_module_pair(backend, state, fresh=True, migrating=False)
+        if change == "during_stop":
+            dev.start = Mock(side_effect=ConnectionError())
+            with pytest.raises(ConnectionError):
+                driver.DockerMachineBackend.prepare_project_database_migrations(backend, 1)
+            dev.start = start
+        elif change == "manual_restart":
+            start()
+        elif change == "replaced_db":
+            pg.id = pg.attrs["Id"] = "9" * 64
+        else:
+            driver.DockerMachineBackend.prepare_project_database_migrations(backend, 1)
+        backend.startup_incarnation = Mock(return_value="f" * 64)
+        if change == "after_sql":
+            saved = m.machine.state()
+            saved["operations"][key].update(state="completed", result={
+                "operation_id": key, "state": "completed", "exit_code": 0, "timed_out": False,
+            })
+            m.machine._save(saved)
+    protect, sql = AsyncMock(), AsyncMock()
+    execute = AsyncMock(return_value=SimpleNamespace(exit_code=0, timed_out=False))
+    monkeypatch.setattr(m.runtime, "guarded_execute", execute)
+    monkeypatch.setattr(m.runtime, "protect_migration_sources", protect)
+    monkeypatch.setattr(m.runtime, "_project_migrations", sql)
+    if change != "after_sql":
+        with pytest.raises(CellResourceError):
+            driver.require_startup_history_clear(manager.state_store.root, state.workspace_id)
+    recover = driver._reconcile_module_build(
+        manager, m.runtime, state, "code", m.manifest, steps, m.files,
+    )
+    if change not in {None, "controlled_restart", "during_stop", "after_sql"}:
+        with pytest.raises(CellResourceError):
+            await recover
+        sql.assert_not_awaited()
+        assert "result" not in m.machine.state()["operations"][key]
+        return
+    assert await recover is True
+    assert [call.args[2] for call in execute.await_args_list] == [step for _, step in steps[2:]]
+    assert "module_install_pair" not in m.backend._metadata()
+    driver.require_startup_history_clear(manager.state_store.root, state.workspace_id)
+    await driver._migrate_empty_database(m.runtime, state, m.manifest, migration)
+    protect.assert_awaited_once_with(state, m.files, resume=False)
+    if change == "after_sql":
+        sql.assert_not_awaited()
+    else:
+        sql.assert_awaited_once_with(state, migration, verify_applied=False)
+    assert m.machine.state()["operations"][key]["result"]["exit_code"] == 0
+    manager.release_generation.assert_not_awaited()
 
 
 @pytest.mark.parametrize("sql_succeeds", [True, False])

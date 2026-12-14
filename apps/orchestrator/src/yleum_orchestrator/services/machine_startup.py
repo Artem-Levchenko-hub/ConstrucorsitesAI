@@ -623,6 +623,15 @@ def require_startup_history_clear(
     _require_startup_history_clear(state_root, workspace_id, own=own)
 
 
+def require_module_migration_replay(
+    state_root: Path, binding: PrepareBinding, request_digest: str,
+) -> None:
+    """Only the locked module installer may reconcile its own SQL journal."""
+    _require_startup_history_clear(
+        state_root, binding.workspace_id, migration=(binding, request_digest),
+    )
+
+
 def validate_source_guard_recovery(
     state_root: Path, workspace_id: UUID, receipt: SourceGuardRecoveryReceipt,
 ) -> None:
@@ -643,6 +652,7 @@ def _require_startup_history_clear(
     *,
     own: PrepareBinding | None = None,
     candidate: SourceGuardRecoveryReceipt | None = None,
+    migration: tuple[PrepareBinding, str] | None = None,
 ) -> None:
     from yleum_orchestrator.services.command_receipts import CommandJournal
     from yleum_orchestrator.services.machine_identity import machine_identity_root
@@ -678,9 +688,27 @@ def _require_startup_history_clear(
         source_recovered = _source_guard_receipts(
             state_root, workspace_id, machine, metadata, candidate=candidate,
         )
+        if migration is not None:
+            binding, digest = migration
+            key = str(uuid5(binding.generation_run_id, "migrations"))
+            operations = dict(machine["operations"])
+            pending = operations.pop(key, None)
+            if (
+                not isinstance(pending, dict) or pending.get("kind") != "request"
+                or pending.get("state") != "running" or pending.get("phase") != "shell"
+                or pending.get("startup_role") != "shell" or pending.get("digest") != digest
+                or pending.get("epoch") != binding.fencing_epoch
+                or "result" in pending or "source_guard_failure" in pending
+            ):
+                raise CellIdentityConflict("module migration request changed")
+            # Only filter the in-memory view. A crash must leave the request
+            # unresolved until the database itself confirms the transaction.
+            machine = {**machine, "operations": operations}
         require_machine_effects_clear(machine, recovered, source_recovered=source_recovered)
     elif candidate is not None:
         raise CellIdentityConflict("source guard operation is missing")
+    elif migration is not None:
+        raise CellIdentityConflict("module migration operation is missing")
 
 
 def _source_guard_receipts(

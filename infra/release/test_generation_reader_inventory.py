@@ -41,6 +41,7 @@ class ControllerUnitInventoryTests(unittest.TestCase):
         }
         self.calls = []
         self.bus_properties = {}
+        self.bus_unit = "systemd_2dexit_2eservice"
         self.extra_properties = {}
 
     def row(self, name, **values):
@@ -71,7 +72,7 @@ class ControllerUnitInventoryTests(unittest.TestCase):
                 ],
             )
             self.assertEqual(
-                argv[6], "/org/freedesktop/systemd1/unit/systemd_2dexit_2eservice"
+                argv[6], "/org/freedesktop/systemd1/unit/" + self.bus_unit
             )
             return json.dumps(self.bus_properties[argv[-1]])
         if argv[1] == "list-unit-files":
@@ -81,6 +82,7 @@ class ControllerUnitInventoryTests(unittest.TestCase):
                 name + " loaded active running fixture" for name in self.loaded
             )
         self.assertEqual(argv[1], "show")
+        requested = argv[-1].removeprefix("--property=").split(",")
         names = [item for item in argv[2:] if not item.startswith("--")]
         if self.template in names:
             raise ValueError(
@@ -93,6 +95,7 @@ class ControllerUnitInventoryTests(unittest.TestCase):
                     *self.rows[name].items(),
                     *self.extra_properties.get(name, []),
                 ]
+                if key in requested
             )
             for name in names
             if name in self.rows
@@ -265,6 +268,35 @@ class ControllerUnitInventoryTests(unittest.TestCase):
                     self.inspect()
                 self.bus_properties[key] = old
         self.rows[name]["Names"] = '"unterminated'
+        with self.assertRaises(ValueError):
+            self.inspect()
+
+    def test_multiline_maintenance_checks_typed_argv_and_all_commands(self):
+        name = "pause-cleanup.service"
+        self.loaded.append(name)
+        self.bus_unit = "pause_2dcleanup_2eservice"
+        script = "while True:\n    x = 1\n\n    print(x)"
+        self.rows[name] = self.row(
+            name, MainPID="8", ActiveState="active",
+            ExecStart="{ path=/bin/python ; argv[]=python -c " + script + " ; }",
+        )
+        entry = ["/bin/python", ["python", "-c", script], False, 0, 0, 0, 0, 8, 0, 0]
+        self.bus_properties = {
+            "Id": {"type": "s", "data": name},
+            "LoadState": {"type": "s", "data": "loaded"},
+            "ExecStart": {"type": "a(sasbttttuii)", "data": [entry]},
+        }
+        self.assertEqual(self.inspect()["Id"], self.unit)
+        for commands in (
+            [], [entry, ["truncated"]],
+            [entry, ["/bin/python", ["python", "-m", "yleum_api.workers.run"], *entry[2:]]],
+            [["/bin/python", ["python", "-c", script + "\nimport yleum_orchestrator"], *entry[2:]]],
+        ):
+            self.bus_properties["ExecStart"]["data"] = commands
+            with self.assertRaises(ValueError):
+                self.inspect()
+        self.bus_properties["ExecStart"]["data"] = [entry]
+        del self.rows[name]["ControlGroup"]
         with self.assertRaises(ValueError):
             self.inspect()
 

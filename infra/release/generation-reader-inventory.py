@@ -799,7 +799,7 @@ def _require_mask_fragment(fragment: str) -> None:
     need(path.resolve(strict=True) == Path("/dev/null"))
 
 
-def _require_empty_service_start(unit: str) -> None:
+def _service_start_commands(unit: str) -> list:
     # systemd v255 unit_dbus_path_from_name / bus_label_escape. Direct property
     # lookup loads only metadata, avoiding a separate GetUnit/manager-GC race.
     label = "".join(
@@ -809,12 +809,8 @@ def _require_empty_service_start(unit: str) -> None:
         for index, byte in enumerate(unit.encode("utf-8"))
     )
     path = "/org/freedesktop/systemd1/unit/" + label
-    for interface, prop, expected in (
-        ("Unit", "Id", {"type": "s", "data": unit}),
-        ("Unit", "LoadState", {"type": "s", "data": "loaded"}),
-        ("Service", "ExecStart", {"type": "a(sasbttttuii)", "data": []}),
-    ):
-        value = json.loads(
+    def read(interface: str, prop: str) -> dict:
+        return json.loads(
             command(
                 [
                     "busctl",
@@ -829,24 +825,25 @@ def _require_empty_service_start(unit: str) -> None:
                 ]
             )
         )
-        need(value == expected)
+    need(read("Unit", "Id") == {"type": "s", "data": unit})
+    need(read("Unit", "LoadState") == {"type": "s", "data": "loaded"})
+    value = read("Service", "ExecStart")
+    need(value.get("type") == "a(sasbttttuii)" and type(value.get("data")) is list)
+    return value["data"]
 
 
-def _service_properties(
-    names: set[str], absent_allowed: set[str]
-) -> dict[str, dict[str, str]]:
-    """Require a complete effective-property response, including empty values."""
+def _property_rows(names: list[str], properties: tuple[str, ...]) -> list[dict[str, str]]:
     text = command(
         [
             "systemctl",
             "show",
-            *sorted(names),
+            *names,
             "--all",
             "--no-pager",
-            "--property=" + ",".join(_UNIT_PROPERTIES),
+            "--property=" + ",".join(properties),
         ]
     )
-    by_name: dict[str, dict[str, str]] = {}
+    rows = []
     for block in text.split("\n\n"):
         pairs = [line.split("=", 1) for line in block.splitlines()]
         need(all(len(pair) == 2 for pair in pairs))
@@ -860,8 +857,45 @@ def _service_properties(
             else:
                 data[key] = value
         need(
-            set(data) in (set(_UNIT_PROPERTIES), set(_UNIT_PROPERTIES) - {"ExecStart"})
+            set(data) in (set(properties), set(properties) - {"ExecStart"})
         )
+        rows.append(data)
+    need(len(rows) == len(names))
+    return rows
+
+
+def _effective_rows(names: list[str]) -> list[dict[str, str]]:
+    # systemctl show prints literal line breaks in argv, even blank lines and
+    # strings that look like properties. Never guess which lines to discard.
+    try:
+        return _property_rows(names, _UNIT_PROPERTIES)
+    except CommandObservationFailure:
+        raise
+    except ValueError:
+        if len(names) > 1:
+            mid = len(names) // 2
+            return _effective_rows(names[:mid]) + _effective_rows(names[mid:])
+    fields = tuple(field for field in _UNIT_PROPERTIES if field != "ExecStart")
+    row, = _property_rows(names, fields)
+    need(row["LoadState"] == "loaded" and names[0] in shlex.split(row["Names"]))
+    args = []
+    for entry in _service_start_commands(row["Id"]):
+        need(type(entry) is list and len(entry) == 10)
+        path, argv = entry[:2]
+        need(isinstance(path, str) and path.startswith("/"))
+        need(type(argv) is list and argv and all(isinstance(arg, str) for arg in argv))
+        args.extend([path, *argv])
+    need(any("\n" in arg or "\r" in arg for arg in args))
+    row["ExecStart"] = "\n".join(args)
+    return [row]
+
+
+def _service_properties(
+    names: set[str], absent_allowed: set[str]
+) -> dict[str, dict[str, str]]:
+    """Require a complete effective-property response, including empty values."""
+    by_name: dict[str, dict[str, str]] = {}
+    for data in _effective_rows(sorted(names)):
         aliases = set(shlex.split(data["Names"]))
         need(data["Id"] in aliases and aliases & names)
         if data["LoadState"] == "not-found":
@@ -874,7 +908,7 @@ def _service_properties(
         else:
             need(data["LoadState"] == "loaded")
             if "ExecStart" not in data:
-                _require_empty_service_start(data["Id"])
+                need(not _service_start_commands(data["Id"]))
         # Missing formatted commands require passive or typed-empty proof.
         data.setdefault("ExecStart", "")
         for name in aliases & names:
