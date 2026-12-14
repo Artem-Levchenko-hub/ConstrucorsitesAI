@@ -246,6 +246,39 @@ def test_uses_explicit_build_but_skips_final_acceptance():
     assert driver._build_commands(SimpleNamespace(tasks=[]), {}) == []
 
 
+@pytest.mark.parametrize("gap", ["transient", "inhibit", "preview"])
+async def test_module_startup_waits_at_undispatched_resource_without_restarting(monkeypatch, gap):
+    from yleum_orchestrator.services import generation_reader_inventory as readers
+
+    effects = []
+    reason = "rollout inhibited" if gap == "inhibit" else "reader readiness is unavailable"
+    guard = Mock(side_effect=[None, readers.ReaderInventoryUnavailable(reason), None])
+    monkeypatch.setattr(readers, "require_if_configured", guard)
+    monkeypatch.setattr(readers, "_wait_for_dispatch_retry", lambda *_: None)
+
+    def ensure():
+        readers.reader_dispatch(effects.append, "proxy")
+        readers.reader_dispatch(effects.append, "guard")
+
+    async def prepare(*_):
+        await driver.machine_effect(ensure)
+
+    startup = AsyncMock(side_effect=prepare)
+    monkeypatch.setattr(driver.ws, "prepare_bound_workspace_environment", startup)
+    operation = driver._prepare_install_environment(
+        uuid4(), Mock(), checkpoint_preview=gap == "preview",
+    )
+    if gap == "transient":
+        await operation
+        assert effects == ["proxy", "guard"]
+        assert guard.call_count == 3
+    else:
+        with pytest.raises(readers.ReaderInventoryUnavailable):
+            await operation
+        assert effects == ["proxy"]
+    startup.assert_awaited_once()
+
+
 def _saved_module(setup, monkeypatch):
     from yleum_orchestrator.core.project_machine import MachineManifest
     from yleum_orchestrator.services.machine_startup import PrepareBinding, StartupJournal

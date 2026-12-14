@@ -543,6 +543,9 @@ class PortableQuiescenceSourcesTests(unittest.TestCase):
             "routers.module_install", "services.checkpoint_preview_runtime",
             "services.docker_machine_backend", "services.machine_startup",
         ))
+        waiting = self.checker._PORTABLE_QUIESCENCE_MODULE_STARTUP_WAIT_SOURCES
+        self.assertIn(waiting, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        self.assert_command_cohorts(after, waiting, ("services.checkpoint_preview_runtime",))
 
     def test_disk_temp_successor_changes_only_the_reviewed_backend_and_keeps_predecessor(self):
         previous = self.checker._PORTABLE_QUIESCENCE_REDACTED_COMMAND_OUTPUT_SOURCES

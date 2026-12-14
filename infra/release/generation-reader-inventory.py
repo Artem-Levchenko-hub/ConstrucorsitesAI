@@ -955,7 +955,9 @@ def controller_units() -> dict:
             "--no-pager",
         ]
     ).splitlines()
-    installed = {line.split()[0] for line in units if line.strip()}
+    entries = [line.split() for line in units if line.strip()]
+    installed = {row[0] for row in entries}
+    transient = {row[0] for row in entries if row[1:2] == ["transient"]}
     names = installed | {line.split()[0] for line in loaded if line.strip()}
     need(names and len(names) < 10000)
     need(all(re.fullmatch(r"[A-Za-z0-9_@.\\:\-]+\.service", name) for name in names))
@@ -967,7 +969,15 @@ def controller_units() -> dict:
     # Repeated observations may find our inert metadata in list-units; an
     # installed instance file, however, would override the template definition.
     need(not probes & installed)
-    rows = _service_properties((names - templates) | probes, names - installed - probes)
+    # A --collect job may disappear between list-unit-files and show. Only a
+    # fully passive, fragment-free tombstone is allowed for transient units.
+    # Keep their arbitrary argv out of the expensive stable-service batch.
+    transient -= templates
+    rows = _service_properties(
+        (names - templates - transient) | probes, names - installed - probes,
+    )
+    if transient:
+        rows.update(_service_properties(transient, transient))
     for probe in probes:
         _inspect_template_instance(rows[probe])
     for data in rows.values():

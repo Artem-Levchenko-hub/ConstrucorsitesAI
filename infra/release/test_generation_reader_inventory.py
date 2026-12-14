@@ -40,6 +40,7 @@ class ControllerUnitInventoryTests(unittest.TestCase):
             ),
         }
         self.calls = []
+        self.transient = []
         self.bus_properties = {}
         self.bus_unit = "systemd_2dexit_2eservice"
         self.extra_properties = {}
@@ -76,7 +77,10 @@ class ControllerUnitInventoryTests(unittest.TestCase):
             )
             return json.dumps(self.bus_properties[argv[-1]])
         if argv[1] == "list-unit-files":
-            return "\n".join(name + " enabled enabled" for name in self.installed)
+            return "\n".join(
+                [name + " enabled enabled" for name in self.installed]
+                + [name + " transient -" for name in self.transient]
+            )
         if argv[1] == "list-units":
             return "\n".join(
                 name + " loaded active running fixture" for name in self.loaded
@@ -180,6 +184,25 @@ class ControllerUnitInventoryTests(unittest.TestCase):
                     self.inspect()
                 self.rows[name][field] = original
         self.installed.append(name)
+        with self.assertRaises(ValueError):
+            self.inspect()
+
+    def test_collected_transient_service_must_be_passive_or_fully_inspected(self):
+        name = "short-lived.service"
+        self.transient.append(name)
+        self.loaded.append(name)
+        self.rows[name] = self.row(name, LoadState="not-found", FragmentPath="")
+        del self.rows[name]["ExecStart"]
+        self.assertEqual(self.inspect()["Id"], self.unit)
+        for field, value in (("MainPID", "3"), ("ActiveState", "active"),
+                             ("FragmentPath", "/tmp/service"), ("ControlGroup", "/cg")):
+            with self.subTest(field=field):
+                old = self.rows[name][field]
+                self.rows[name][field] = value
+                with self.assertRaises(ValueError):
+                    self.inspect()
+                self.rows[name][field] = old
+        self.rows[name] = self.row(name, ExecStart="python -m yleum_api.workers.run")
         with self.assertRaises(ValueError):
             self.inspect()
 

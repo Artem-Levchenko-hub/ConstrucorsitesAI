@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shlex
 import shutil
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,7 @@ from yleum_orchestrator.services.machine_startup import (
 from yleum_orchestrator.services.project_machine import (
     MachineOperationResult,
     machine_effect,
+    machine_remaining_seconds,
     write_controller_json,
 )
 
@@ -386,6 +388,19 @@ async def _reconcile_module_build(
     return True
 
 
+async def _prepare_install_environment(
+    workspace: UUID, request: WorkspaceAgentPrepareRequest, *, checkpoint_preview: bool,
+) -> None:
+    # Startup dispatch is one-shot. Wait at the individual Docker call that
+    # has not yet started, while the original preparation still owns its lock
+    # and deadline. Never send a second ensure for a missing physical ACK.
+    with (
+        nullcontext() if checkpoint_preview
+        else wait_for_reader_dispatch(90, remaining=machine_remaining_seconds)
+    ):
+        await ws.prepare_bound_workspace_environment(workspace, request)
+
+
 async def materialize(
     manager: DockerCellResourceManager,
     candidate: UUID,
@@ -483,12 +498,13 @@ async def materialize_source(
             runtime.seed_owner_business_config(state, version=1, config=_seed_config(files))
 
     if not built:
-        await ws.prepare_bound_workspace_environment(
+        await _prepare_install_environment(
             candidate,
             WorkspaceAgentPrepareRequest(
                 project_id=project, owner_id=owner, generation_run_id=lease,
                 fencing_epoch=epoch, expected_revision=revision, manifest_digest=manifest.digest(),
             ),
+            checkpoint_preview=checkpoint_preview,
         )
         async with manager.operation_lock.hold(candidate):
             state = check_candidate(manager.state_store.load(candidate), candidate, project, owner)
