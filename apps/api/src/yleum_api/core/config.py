@@ -190,7 +190,6 @@ class Settings(BaseSettings):
     smsaero_email: str | None = Field(default=None)
     smsaero_api_key: SecretStr | None = Field(default=None)
     smsaero_sign: str = Field(default="SMS Aero")
-    sms_phone_daily_limit: int = Field(default=5, ge=1, le=20)
     sms_user_daily_limit: int = Field(default=5, ge=1, le=20)
     sms_ip_daily_limit: int = Field(default=20, ge=1, le=100)
     sms_global_daily_limit: int = Field(default=100, ge=1, le=10000)

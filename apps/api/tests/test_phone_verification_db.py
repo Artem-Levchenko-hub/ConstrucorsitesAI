@@ -251,7 +251,7 @@ async def test_provider_rejection_is_durable_counts_budget_and_cannot_confirm(
     assert len(captured) == 1
 
 
-@pytest.mark.parametrize("scope", ["user", "phone", "ip", "global"])
+@pytest.mark.parametrize("scope", ["user", "ip", "global"])
 async def test_each_daily_budget_independently_blocks_another_paid_send(
     db_session, outbox, monkeypatch, scope,
 ):
@@ -263,12 +263,34 @@ async def test_each_daily_budget_independently_blocks_another_paid_send(
     await db_session.commit()
     monkeypatch.setattr(get_settings(), f"sms_{scope}_daily_limit", 1)
     user = first if scope == "user" else second
-    number = NUMBER if scope == "phone" else "+79991234568"
     ip = "same-ip" if scope == "ip" else "different-ip"
     with pytest.raises(ApiError) as caught:
-        await phone.request_phone_code(db_session, user, number, ip_address=ip)
+        await phone.request_phone_code(db_session, user, "+79991234568", ip_address=ip)
     assert caught.value.code == "phone_rate_limited"
     assert len(outbox) == 1
+
+
+async def test_existing_attempts_across_accounts_do_not_exhaust_number(db_session, outbox):
+    previous = await account(db_session)
+    user = await account(db_session, "registration-retry@example.com")
+    now = datetime.now(UTC)
+    sent_attempts = [(previous, "sent"), (user, "sent")]
+    attempts = sent_attempts + [(user, "failed")] * 3
+    for index, (owner, delivery_status) in enumerate(attempts):
+        created_at = now - timedelta(minutes=20 - index * 2)
+        db_session.add(PhoneChallenge(
+            user_id=owner.id, session_version=0, phone_e164=NUMBER,
+            code_hash="previous-hash", ip_hash="previous-ip", delivery_status=delivery_status,
+            created_at=created_at, expires_at=created_at + timedelta(minutes=10),
+        ))
+    await db_session.commit()
+
+    result = await phone.request_phone_code(db_session, user, NUMBER, ip_address="qa")
+
+    assert result["accepted"]
+    assert len(outbox) == 1
+    await phone.verify_phone_code(db_session, user, outbox[0][1])
+    assert user.phone_e164 == NUMBER
 
 
 async def test_permitted_resend_invalidates_old_code_and_confirms_only_new_code(

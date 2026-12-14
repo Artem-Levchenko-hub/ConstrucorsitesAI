@@ -134,18 +134,18 @@ async def request_phone_code(
     if recent is not None:
         raise _rate_limited()
     settings = get_settings()
-    scopes = (
+    daily_budgets = (
         (PhoneChallenge.user_id == locked.id, settings.sms_user_daily_limit),
-        (PhoneChallenge.phone_e164 == phone, settings.sms_phone_daily_limit),
         (PhoneChallenge.ip_hash == ip_hash, settings.sms_ip_daily_limit),
         (true(), settings.sms_global_daily_limit),
     )
-    for scope, limit in scopes:
+    daily_cutoff = now - timedelta(days=1)
+    for scope, limit in daily_budgets:
         count = await session.scalar(
             select(func.count())
             .select_from(PhoneChallenge)
             .where(
-                PhoneChallenge.created_at > now - timedelta(days=1),
+                PhoneChallenge.created_at > daily_cutoff,
                 scope,
             )
         )
