@@ -531,6 +531,16 @@ _PORTABLE_QUIESCENCE_MODULE_RESUME_SOURCES = {
     "services.checkpoint_preview_runtime": "9f0f3b56622cba3a3cd3c630474c90e23fdd31c44a21e639225bacc9f60618c4",
     "services.machine_adapter": "ae2fc27b7e1858d3e21abcffbc4db225afa14bfba5adfd2149d4cfb1904e1ddd",
 }
+# Recovery stays under the checkpoint-preview and workspace locks. The only
+# replayable writer is the same lease's checksum-journalled SQL transaction.
+# Physical drain still inspects the original, unfiltered operation history.
+_PORTABLE_QUIESCENCE_MODULE_MIGRATION_REPLAY_SOURCES = {
+    **_PORTABLE_QUIESCENCE_MODULE_RESUME_SOURCES,
+    "routers.module_install": "80cd6151c888eba20285d0e769832f61853f06fdb40de4c078a5cfbc622bb087",
+    "services.checkpoint_preview_runtime": "d1204fe3515dbd2b59ac49be9d5119192174d9f1558277d85eb0238b8e985b9d",
+    "services.docker_machine_backend": "fd7e541c7bee442c5e191c1f729b06e8d5b5ca193b1fb1649110a61ae1b3e9d4",
+    "services.machine_startup": "eed1ed22da4d8d084c99c8207364e7ddbc95db50f97e2c4ca006a500cf0f88a6",
+}
 _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_SHELL_DISPATCH_EVIDENCE_SOURCES,
     _PORTABLE_QUIESCENCE_SHELL_TIMEOUT_OBSERVER_SOURCES,
@@ -557,6 +567,7 @@ _SHELL_TIMEOUT_PRODUCERS = (
     _PORTABLE_QUIESCENCE_MODULE_TRIAL_SOURCES,
     _PORTABLE_QUIESCENCE_ADMIN_LINK_SOURCES,
     _PORTABLE_QUIESCENCE_MODULE_RESUME_SOURCES,
+    _PORTABLE_QUIESCENCE_MODULE_MIGRATION_REPLAY_SOURCES,
 )
 _PORTABLE_QUIESCENCE_SOURCE_BUNDLES = tuple(
     {

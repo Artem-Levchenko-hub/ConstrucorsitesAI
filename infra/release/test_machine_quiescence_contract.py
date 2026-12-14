@@ -535,6 +535,15 @@ class PortableQuiescenceSourcesTests(unittest.TestCase):
             "services.next_compilation_capture", "services.project_machine",
         ))
 
+    def test_module_migration_replay_requires_matching_installer_startup_and_backend(self):
+        before = self.checker._PORTABLE_QUIESCENCE_MODULE_RESUME_SOURCES
+        after = self.checker._PORTABLE_QUIESCENCE_MODULE_MIGRATION_REPLAY_SOURCES
+        self.assertIn(after, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        self.assert_command_cohorts(before, after, (
+            "routers.module_install", "services.checkpoint_preview_runtime",
+            "services.docker_machine_backend", "services.machine_startup",
+        ))
+
     def test_disk_temp_successor_changes_only_the_reviewed_backend_and_keeps_predecessor(self):
         previous = self.checker._PORTABLE_QUIESCENCE_REDACTED_COMMAND_OUTPUT_SOURCES
         current = self.checker._PORTABLE_QUIESCENCE_DISK_TEMP_SOURCES
