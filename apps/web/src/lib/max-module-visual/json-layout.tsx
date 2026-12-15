@@ -1,6 +1,6 @@
 import { schema } from "@json-render/react/schema";
 import { renderSpec, type ServerComponents } from "@json-render/react/server";
-import type { CSSProperties } from "react";
+import { Children, type CSSProperties, type ReactNode } from "react";
 import { z } from "zod4";
 import { partAppearance } from "./interface-visual";
 import styles from "./json-layout.module.css";
@@ -19,17 +19,22 @@ const style = z.strictObject({
 const gap = z.enum(["tight", "normal", "airy"]).optional();
 const stack = z.strictObject({ style, gap, surface: z.enum(["plain", "card", "tint"]).optional() });
 const grid = z.strictObject({ style, gap, split: px(25, 75).nullish() });
+const align = z.enum(["left", "center", "right"]).optional();
 const text = z.strictObject({
   style,
   value: z.string().trim().min(1).max(160),
   variant: z.enum(["heading", "body", "caption"]).optional(),
-  align: z.enum(["left", "center", "right"]).optional(),
+  align,
+});
+const icon = z.strictObject({
+  d: z.string().trim().min(4).max(900).regex(/^[Mm][MmLlHhVvCcSsQqTtAaZz0-9., +\-]*$/),
+  size: px(12, 96).optional(), color: hex, stroke: px(0, 5).optional(), align,
 });
 const link = z.strictObject({
   style,
   section: z.string().regex(/^[a-z_]{1,32}$/),
   label: z.string().trim().min(1).max(60),
-  tone: z.enum(["plain", "accent", "outline"]).optional(),
+  tone: z.enum(["plain", "accent", "outline", "bare"]).optional(),
 });
 const homeSlots = ["intro", "artwork", "cards", "sections", "action"] as const;
 const screenSlots = ["top", "intro", "body", "artwork", "module", "bottom"] as const;
@@ -40,7 +45,8 @@ const catalog = schema.createCatalog({
     Stack: { props: stack, slots: ["default"] },
     Grid: { props: grid, slots: ["default"] },
     Text: { props: text },
-    Link: { props: link },
+    Icon: { props: icon },
+    Link: { props: link, slots: ["default"] },
     Slot: { props: slot },
   },
   actions: {},
@@ -54,7 +60,8 @@ const element = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("Stack"), props: stack, children: z.array(id).min(1).max(31) }),
   z.strictObject({ type: z.literal("Grid"), props: grid, children: z.array(id).min(2).max(8) }),
   z.strictObject({ type: z.literal("Text"), props: text, children: leaf }),
-  z.strictObject({ type: z.literal("Link"), props: link, children: leaf }),
+  z.strictObject({ type: z.literal("Icon"), props: icon, children: leaf }),
+  z.strictObject({ type: z.literal("Link"), props: link, children: z.array(id).max(31).optional() }),
   z.strictObject({ type: z.literal("Slot"), props: slot, children: leaf }),
 ]);
 const layout = z.strictObject({ root: id, elements: z.record(id, element) });
@@ -71,19 +78,27 @@ export function readLayout(source: unknown, scope: "home" | "screen"): LayoutSpe
   const seen = new Set<string>();
   const names = new Set<string>();
   const allowed = new Set<string>(scope === "home" ? homeSlots : screenSlots);
-  function visit(key: string, depth: number, inGrid = false): boolean {
+  let hasLink = false;
+  function visit(key: string, depth: number, inGrid = false, inLink = false): boolean {
     if (depth > 5 || seen.has(key) || !Object.hasOwn(elements, key)) return false;
     seen.add(key);
     const node = elements[key];
+    if (node.type === "Link") {
+      if (inLink) return false;
+      hasLink = true;
+    }
     if (node.type === "Slot") {
       if (!allowed.has(node.props.name) || names.has(node.props.name)) return false;
       names.add(node.props.name);
     }
-    if (inGrid && (node.type === "Grid" || (node.type === "Slot" && node.props.name !== "artwork"))) return false;
-    return !node.children || node.children.every(child => visit(child, depth + 1, inGrid || node.type === "Grid"));
+    if (inGrid && node.type === "Grid") return false;
+    if ((inGrid || inLink) && node.type === "Slot" && node.props.name !== "artwork") return false;
+    return !node.children || node.children.every(child =>
+      visit(child, depth + 1, inGrid || node.type === "Grid", inLink || node.type === "Link"));
   }
-  return visit(root, 1) && seen.size === count && names.has(scope === "home" ? "action" : "module")
-    ? result.data : null;
+  if (!visit(root, 1) || seen.size !== count) return null;
+  const actionable = scope === "home" ? hasLink || names.has("action") : names.has("module");
+  return actionable ? result.data : null;
 }
 
 function localStyle(value: z.infer<typeof style>): CSSProperties | undefined {
@@ -120,6 +135,13 @@ const components: Omit<ServerComponents<typeof catalog>, keyof LayoutBindings> =
       {props.value}
     </Tag>;
   },
+  Icon: ({ props: { d, size = 24, color, stroke = 2, align } }) =>
+    <svg aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 24 24"
+      style={{ justifySelf: align ?? "start", color: color ?? undefined, maxWidth: "100%" }}
+      fill={stroke ? "none" : "currentColor"} stroke={stroke ? "currentColor" : "none"}
+      strokeWidth={stroke} strokeLinejoin="round" strokeLinecap="round">
+      <path d={d} />
+    </svg>,
 };
 
 type SlotName = z.infer<typeof slot>["name"];
@@ -139,11 +161,17 @@ export function renderLayout(spec: LayoutSpec | null, order: readonly SlotName[]
 
 const TransparentStack: ServerComponents<typeof catalog>["Stack"] = ({ children }) => <>{children}</>;
 
-export function LayoutLink({ label, tone, href, onClick, style }: z.infer<typeof link> & {
-  href?: string; onClick?: () => void;
+export function LayoutLink({ label, tone, href, onClick, style, children }: z.infer<typeof link> & {
+  href?: string; onClick?: () => void; children?: ReactNode;
 }) {
-  const content = <>{label}<span aria-hidden="true">→</span></>;
-  const appearance = { className: styles.link, "data-tone": tone, style: localStyle(style) };
+  const composed = Children.count(children) > 0;
+  const custom = composed || tone === "bare";
+  const content = composed ? children : <>{label}{!custom && <span aria-hidden="true">→</span>}</>;
+  const appearance = {
+    className: custom ? styles.target : styles.link,
+    "aria-label": composed ? label : undefined,
+    "data-tone": tone, style: localStyle(style),
+  };
   return href
     ? <a href={href} {...appearance}>{content}</a>
     : <button type="button" onClick={onClick} {...appearance}>{content}</button>;

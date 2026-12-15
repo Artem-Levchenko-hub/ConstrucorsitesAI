@@ -48,9 +48,11 @@ _PRE_RENDER_LOCK = "e7a2deb624ecbd7f77827591f444cd2e3c41394ba3d29617ce1aaa67279e
 # The automatic update only replaces known stock presentation files.
 _COMPATIBLE_SOURCES = {
     "src/lib/modular/json-layout.tsx": (
+        "0ce55fd397f589ba2bacba2ac14cef899f0cb119a3468234cb186c4da6d73d97",
         "80dac727e0c3639020ede66145c9383702dde1c869e6f31ea0ea148cd7e5db09",
     ),
     "src/lib/modular/json-layout.module.css": (
+        "8751bb2b46aa45d08f6b66ce9e19ba6a960f13a9b5fb2866e1dedec40c04592c",
         "cb130a25232b58795c949ed5e6eee90f3e60c3731b7db9df2084a2affc429a24",
     ),
     _APP_STYLE: (
@@ -59,6 +61,7 @@ _COMPATIBLE_SOURCES = {
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
     ),
     "src/app/page.tsx": (
+        "7844594a414f1fe114bfa0ded95896fe5d74f1ec80183ca205a1dc016c20de92",
         "d53b0e8ab4fed6013570a091c9741808612448abc9a5ec68d36d9a81c8d57a71",
         "b4a18b6336f7ea745359b90cc873a6d90789e5803c1cf4d35b2364f5756e0ced",
         "20e94389312493b924c6375f82b775a3776753609aaeb27bc2c625d5248f4584",
@@ -70,6 +73,7 @@ _COMPATIBLE_SOURCES = {
         "e3ca8b677330b871430365faa5509d0db0fa3864ec4fc9f20464fd4373240242",
     ),
     "src/lib/modular/interface.ts": (
+        "adbf8157c1c017ef9e7417441cee5c9c515b50e77877c09efe45870ca9f10c92",
         "5d1a70145b71f9066d92ed959b233a5f1d0eaabe542ce6aba57e11945aba94b7",
         "fa4cd8d9caff78d1b32799df1117b816ad8d614857d40b601f7955eef8054c43",
         "8f47980ff5d3c4c2708aaeb4e23c02d3f95755827bc7970a12970287f9f7491f",
@@ -89,6 +93,7 @@ _COMPATIBLE_SOURCES = {
         "9f253d45eea31187f7d42b554236866a1a8af9340f95d97e13c93d4904e0ec9d",
     ),
     "src/lib/modular/interface-visual.tsx": (
+        "d7ca275c89a31242fce7fc9163116252694ba7c256cf836c9a270f7e0cd3013f",
         "1496f69c63558e281854a56cd2f06661b4ede965fe24ade5e237ab3b035b23b6",
         "14c914e57f3b873b8e5243bc8c2e804a3d687c10141cc45e68a35692793b79f5",
         "e070c8c4c4312d1cc06d1442f44871c17b9a60f604f431690083ed53f2c2092a",
@@ -101,6 +106,7 @@ _COMPATIBLE_SOURCES = {
         "22651029a892e90f42fa6367357cb82d549242aaa5d69a7b7514b20e91699a3d",
     ),
     "src/lib/modular/interface-visual.module.css": (
+        "2d78d9428644a4dcb21334d0336cdb980e1be588740ed442081135d83fcfcf5b",
         "4d5126d0c0970cabb6cc2b64ae53a02d9526bf549d256fa16c4eac3cfd9e3a46",
         "a05e59f3a962526b2e7dd3b1851811a7e687b11ee29d4b3e80c068a03beffe5e",
         "46d78afa62515f6e9f0c30fa63c3a868dc27233498a09fad41031364fa4f17b7",

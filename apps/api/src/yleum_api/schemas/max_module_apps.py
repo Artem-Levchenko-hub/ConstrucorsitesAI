@@ -327,17 +327,14 @@ def _visible_fill(contour: RecordingPen) -> bool:
     return bool(inside.getResult())
 
 
-class ArtPath(StrictInput):
-    kind: Literal["path"]
-    color: Color
+class VectorPath(StrictInput):
     d: Annotated[str, StringConstraints(
         strip_whitespace=True, min_length=4, max_length=900,
         pattern=r"^[Mm][MmLlHhVvCcSsQqTtAaZz0-9., +\-]*$",
     )]
 
-    @field_validator("d")
-    @classmethod
-    def drawing_commands(cls, value: str) -> str:
+    @staticmethod
+    def commands(value: str) -> RecordingPen:
         # FontTools separates compact arc flags, but tolerates stray separators
         # that make a browser stop drawing the path.
         if re.search(r"[a-zA-Z] *,|, *(?:,|[a-zA-Z]|$)", value) or re.search(
@@ -347,6 +344,20 @@ class ArtPath(StrictInput):
         drawing = RecordingPen()
         try:
             parse_path(value, drawing)
+            return drawing
+        except (ArithmeticError, IndexError, ValueError, AssertionError) as exc:
+            raise ValueError("Не удалось прочитать контур") from exc
+
+
+class ArtPath(VectorPath):
+    kind: Literal["path"]
+    color: Color
+
+    @field_validator("d")
+    @classmethod
+    def drawing_commands(cls, value: str) -> str:
+        drawing = cls.commands(value)
+        try:
             # Opposite winding in independent subpaths must not cancel their areas.
             contour = RecordingPen()
             for op, args in drawing.value:
@@ -448,6 +459,9 @@ class VisualPart(StrictInput):
 
 
 class VisualParts(StrictInput):
+    header: VisualPart | None = None
+    navigation: VisualPart | None = None
+    selected: VisualPart | None = None
     action: VisualPart | None = None
     field: VisualPart | None = None
     price: VisualPart | None = None
@@ -540,7 +554,26 @@ class TextProps(StyledProps):
 class LinkProps(StyledProps):
     section: InterfaceSection
     label: InterfaceTitle
-    tone: Literal["plain", "accent", "outline"] = "plain"
+    tone: Literal["plain", "accent", "outline", "bare"] = "plain"
+
+
+class IconProps(VectorPath):
+    size: Annotated[int, Field(strict=True, ge=12, le=96)] = 24
+    color: Color | None = None
+    stroke: Stroke = 2
+    align: TextAlignment = "left"
+
+    @field_validator("d")
+    @classmethod
+    def icon_commands(cls, value: str) -> str:
+        pen = BoundsPen(None)
+        try:
+            cls.commands(value).replay(pen)
+        except (ArithmeticError, IndexError, ValueError, AssertionError) as exc:
+            raise ValueError("Не удалось прочитать значок") from exc
+        if not pen.bounds or not all(-24 <= point <= 48 for point in pen.bounds):
+            raise ValueError("Проверьте размер значка на холсте 24 × 24")
+        return value
 
 
 class SlotProps(StrictInput):
@@ -568,9 +601,15 @@ class TextElement(LeafElement):
     props: TextProps
 
 
-class LinkElement(LeafElement):
+class IconElement(LeafElement):
+    type: Literal["Icon"]
+    props: IconProps
+
+
+class LinkElement(StrictInput):
     type: Literal["Link"]
     props: LinkProps
+    children: list[ElementId] = Field(default_factory=list, max_length=31)
 
 
 class SlotElement(LeafElement):
@@ -579,7 +618,7 @@ class SlotElement(LeafElement):
 
 
 LayoutElement = Annotated[
-    StackElement | GridElement | TextElement | LinkElement | SlotElement,
+    StackElement | GridElement | TextElement | IconElement | LinkElement | SlotElement,
     Field(discriminator="type"),
 ]
 
@@ -596,13 +635,18 @@ class ModuleLayoutSpec(StrictInput):
             raise ValueError("Корень макета должен быть Stack")
         visited: set[str] = set()
         slots: set[str] = set()
-        pending = [(self.root, 1, False)]
+        pending = [(self.root, 1, False, False)]
         while pending:
-            key, depth, in_grid = pending.pop()
+            key, depth, in_grid, in_link = pending.pop()
             node = self.elements.get(key)
             if node is None or key in visited or depth > 5:
                 raise ValueError("Проверьте связи и глубину макета")
             visited.add(key)
+            if in_link and (
+                isinstance(node, LinkElement)
+                or (isinstance(node, SlotElement) and node.props.name != "artwork")
+            ):
+                raise ValueError("Ссылка не может содержать другие действия или рабочие блоки")
             if isinstance(node, SlotElement):
                 if node.props.name in slots:
                     raise ValueError("Блок приложения можно разместить только один раз")
@@ -612,8 +656,9 @@ class ModuleLayoutSpec(StrictInput):
                 or (isinstance(node, SlotElement) and node.props.name != "artwork")
             ):
                 raise ValueError("Для сетки и рабочих блоков нужна полная ширина экрана")
-            inside = in_grid or isinstance(node, GridElement)
-            pending.extend((child, depth + 1, inside) for child in node.children)
+            grid = in_grid or isinstance(node, GridElement)
+            link = in_link or isinstance(node, LinkElement)
+            pending.extend((child, depth + 1, grid, link) for child in node.children)
         if len(visited) != len(self.elements):
             raise ValueError("Все элементы должны входить в макет")
         return self
@@ -623,9 +668,14 @@ class ModuleLayoutSpec(StrictInput):
             node.props.name for node in self.elements.values() if isinstance(node, SlotElement)
         }
         allowed = get_args(HomeBlock) if home else get_args(ScreenBlock)
-        required = "action" if home else "module"
-        if required not in names or not names.issubset(allowed):
-            raise ValueError(f"Проверьте блоки экрана. Обязательный блок — {required}")
+        if not names.issubset(allowed):
+            raise ValueError("Проверьте блоки экрана")
+        if home and "action" not in names and not any(
+            isinstance(node, LinkElement) for node in self.elements.values()
+        ):
+            raise ValueError("На главной нужен переход через Link или Slot action")
+        if not home and "module" not in names:
+            raise ValueError("Проверьте блоки экрана. Обязательный блок — module")
 
 
 class InterfacePresentation(StrictInput):

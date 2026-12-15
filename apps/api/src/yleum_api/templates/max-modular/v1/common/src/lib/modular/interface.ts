@@ -54,7 +54,10 @@ const part = z.object({
 }).strict().nullish();
 const direction = z.object({
   composition: z.enum(["atelier", "journal", "studio"]).nullish(),
-  parts: z.object({ action: part, field: part, price: part, status: part }).strict().nullish(),
+  parts: z.object({
+    header: part, navigation: part, selected: part,
+    action: part, field: part, price: part, status: part,
+  }).strict().nullish(),
   card_corners: corners, texture: z.enum(["dots", "grid", "stripes", "none"]).nullish(),
   rhythm: z.enum(["equal", "lead", "alternate"]).nullish(),
   paper: hex.nullish(), ink: hex.nullish(), surface: hex.nullish(), accent: hex.nullish(),

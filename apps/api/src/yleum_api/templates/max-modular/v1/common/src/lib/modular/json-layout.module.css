@@ -69,5 +69,25 @@
   background: var(--module-accent, var(--preview-accent, #22523b));
   color: var(--module-on-accent, var(--preview-on-accent, white));
 }
-.link:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
-.link:active { filter: brightness(.92); }
+.stack .target {
+  appearance: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  box-sizing: border-box;
+  min-block-size: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.target:has(> .grid[data-split]) { container: layout-row / inline-size; }
+:is(.link, .target):focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+:is(.link, .target):active { filter: brightness(.92); }

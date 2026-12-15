@@ -466,6 +466,48 @@
 .surface[data-visual-parts~="action-radius"] [data-visual-primary]:not(.actionControl, [aria-disabled="true"], :disabled) { border-radius: var(--part-action-radius) !important; }
 .surface[data-visual-parts~="action-font"] [data-visual-primary]:not(.actionControl, [aria-disabled="true"], :disabled) { font-family: var(--part-action-font) !important; }
 .surface[data-visual-parts~="action-weight"] [data-visual-primary]:not(.actionControl, [aria-disabled="true"], :disabled) { font-weight: var(--part-action-weight) !important; }
+/* Keep the navigation and account dialogs independent of their openers. */
+.surface[data-role][data-visual-parts*="header-"] [data-visual-chrome] {
+  background: var(--part-header-fill, var(--direction-surface, var(--dock, var(--preview-paper))));
+  color: var(--part-header-ink, var(--direction-on-surface, inherit));
+  font-family: var(--part-header-font, inherit);
+  font-weight: var(--part-header-weight, inherit);
+  border-radius: var(--part-header-radius, 0);
+}
+.surface[data-role][data-visual-parts~="header-border"] [data-visual-chrome] { border: var(--part-header-border); }
+.surface[data-role][data-visual-parts*="header-"] [data-visual-chrome] > :is(a, button),
+.surface[data-role][data-visual-parts*="header-"] [data-visual-chrome] > div > button[aria-haspopup="dialog"] {
+  background: transparent;
+  border-color: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-weight: var(--part-header-weight, 650);
+}
+.surface[data-role][data-visual-parts*="header-"] [data-visual-chrome] > :is(a, button) svg { color: inherit; }
+.surface[data-role][data-visual-parts*="navigation-"] [data-visual-navigation] {
+  background: var(--part-navigation-fill, var(--direction-surface, var(--dock, var(--preview-paper))));
+  color: var(--part-navigation-ink, var(--direction-on-surface, inherit));
+  border-radius: var(--part-navigation-radius, 0);
+}
+.surface[data-role][data-visual-parts~="navigation-border"] [data-visual-navigation] { border: var(--part-navigation-border); }
+.surface[data-role][data-visual-parts*="navigation-"] [data-visual-navigation] > :is(a, button),
+.surface[data-role][data-visual-parts*="navigation-"] [data-visual-navigation] > [data-current] > div > button {
+  color: inherit;
+  font-family: var(--part-navigation-font, inherit);
+  font-weight: var(--part-navigation-weight, 550);
+}
+.surface[data-role]:is([data-visual-parts*="navigation-"], [data-visual-parts*="selected-"]) [data-visual-navigation]
+  :is([aria-current="page"], [aria-pressed="true"], [data-current="true"] > div > button) {
+  background-color: var(--part-selected-fill, var(--direction-selection, var(--selection, var(--preview-accent))));
+  color: var(--part-selected-ink, var(--direction-on-selection, var(--module-on-selection, inherit)));
+  font-family: var(--part-selected-font, var(--part-navigation-font, inherit));
+  font-weight: var(--part-selected-weight, var(--part-navigation-weight, 650));
+  border-radius: var(--part-selected-radius, var(--direction-button-radius, var(--module-radius, var(--preview-radius, 12px))));
+}
+.surface[data-role][data-visual-parts~="selected-border"] [data-visual-navigation]
+  :is([aria-current="page"], [aria-pressed="true"], [data-current="true"] > div > button) {
+  border: var(--part-selected-border);
+}
 /* Preserve validation and selection controls when customising form text. */
 .surface[data-visual-parts~="field-fill"]
   [data-visual-content] :is(input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"]), textarea, select):not([aria-invalid="true"], :disabled) { background: var(--part-field-fill) !important; }

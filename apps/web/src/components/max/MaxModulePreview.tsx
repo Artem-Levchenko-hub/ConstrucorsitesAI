@@ -276,9 +276,9 @@ const previewBindings: LayoutBindings = {
     const context = useContext(PreviewContext);
     return <>{context?.blocks[props.name]}</>;
   },
-  Link: function PreviewLink({ props }) {
+  Link: function PreviewLink({ props, children }) {
     const open = useContext(PreviewContext)?.links.get(props.section);
-    return open ? <LayoutLink {...props} onClick={open} /> : null;
+    return open ? <LayoutLink {...props} onClick={open}>{children}</LayoutLink> : null;
   },
 };
 
@@ -621,7 +621,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   </button> : <p>Выберите модули для этого приложения.</p>;
   const separateAction = Boolean(homeSpec || roleDesign?.home_blocks?.includes("action"));
   const actionInHeader = !separateAction && primary && (primaryArt || roleDesign?.visual_style || roleDesign?.direction);
-  const bookingAction = isCustomer && primary?.id !== "booking" && has("booking") &&
+  const autoBooking = !homeSpec && !roleDesign?.home_cards?.some(card => card.section === "booking");
+  const bookingAction = autoBooking && isCustomer && primary?.id !== "booking" && has("booking") &&
     <button className={styles.previewSecondary} type="button" onClick={() => navigate("booking")}>
       {cafe ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
     </button>;

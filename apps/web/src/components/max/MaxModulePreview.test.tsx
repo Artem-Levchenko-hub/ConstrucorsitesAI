@@ -102,6 +102,56 @@ it("renders asymmetric groups with independent lettering and colors without a pr
   });
 });
 
+it("makes the authored composition itself clickable without injecting old home controls", async () => {
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    primary: "catalog", primary_label: "Старая кнопка",
+    direction: { parts: {
+      header: { stroke: 0, weight: 710 },
+      navigation: { fill: "#101010", ink: "#101010", corners: [24, 24, 0, 0] },
+      selected: { fill: "#efff40", ink: "#101010" },
+    } },
+    spec: { root: "page", elements: {
+      page: { type: "Stack", props: {}, children: ["intro", "entry", "seat"] },
+      intro: { type: "Slot", props: { name: "intro" } },
+      entry: { type: "Link", props: { section: "catalog", label: "Завтраки",
+        style: { fill: "#dbffab", corners: [24, 8, 24, 8], padding: 14 } }, children: ["row"] },
+      row: { type: "Grid", props: { split: 70 }, children: ["header", "icon"] },
+      header: { type: "Text", props: { value: "Утро в городе", style: { size: 24 } } },
+      icon: { type: "Icon", props: { d: "M4 12H20L13 5", size: 36 } },
+      seat: { type: "Link", props: { label: "Выбрать столик", section: "booking", tone: "bare" } },
+    } },
+  } } };
+  await preview(<MaxModulePreview preset="cafe" composition={composition} design={design} />, async ({ customer }) => {
+    const target = customer.querySelector<HTMLButtonElement>('button[aria-label="Завтраки"]')!;
+    const shell = customer.querySelector<HTMLElement>("[data-visual-parts]")!;
+    expect(shell.style.getPropertyValue("--part-header-weight")).toBe("710");
+    expect(shell.style.getPropertyValue("--part-navigation-ink")).toBe("#ffffff");
+    expect(shell.style.getPropertyValue("--part-selected-fill")).toBe("#efff40");
+    expect(target.textContent).toBe("Утро в городе");
+    expect(target.querySelector("svg path")?.getAttribute("d")).toBe("M4 12H20L13 5");
+    expect(target.style.borderRadius).toBe("24px 8px 24px 8px");
+    expect(customer.querySelector('[data-tone="bare"]')?.textContent).toBe("Выбрать столик");
+    expect(customer.textContent).not.toContain("Забронировать столик");
+    expect(customer.textContent).not.toContain("Старая кнопка");
+    await press(customer, "Завтраки");
+    await press(customer, "Добавить «Капучино»");
+    await press(customer, "Корзина · 1 шт. 250 ₽");
+    expect(customer.textContent).toContain("Заказать за 250 ₽");
+  });
+});
+
+it("rejects interactive descendants, executable icon data and links replacing a working module", () => {
+  const page = { type: "Stack", props: {}, children: ["entry"] };
+  const entry = { type: "Link", props: { label: "Меню", section: "catalog" }, children: ["nested"] };
+  const copy = { type: "Text", props: { value: "Выбрать кофе" } };
+  const read = (nested: unknown) => readLayout({ root: "page", elements: { page, entry, nested } }, "home");
+  expect(read(copy)).not.toBeNull();
+  expect(read({ type: "Icon", props: { d: "M0 0L3 3<script>" } })).toBeNull();
+  expect(read({ type: "Link", props: entry.props })).toBeNull();
+  expect(read({ type: "Slot", props: { name: "action" } })).toBeNull();
+  expect(readLayout({ root: "page", elements: { page, entry, nested: copy } }, "screen")).toBeNull();
+});
+
 it("rejects styles outside the design vocabulary and nested narrow working modules", () => {
   const page = { type: "Stack", props: {}, children: ["title", "work"] };
   const title = { type: "Text", props: { value: "Добро пожаловать" } };

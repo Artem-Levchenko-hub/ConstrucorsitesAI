@@ -31,7 +31,7 @@ const fontFamilies = {
 type DirectionFont = keyof typeof fontFamilies;
 type VisualAlignment = "left" | "center" | "right";
 type Corners = [number, number, number, number];
-const partNames = ["action", "field", "price", "status"] as const;
+const partNames = ["action", "field", "price", "status", "header", "navigation", "selected"] as const;
 type PartName = typeof partNames[number];
 type VisualPart = {
   fill?: string | null;
@@ -256,6 +256,7 @@ export function directionProps(
   const action = palette?.accent ?? accent;
   // Only an explicit direction sets a shared fill. Stock actions may be tonal.
   const parts = partTokens(base, override, {
+    header: palette?.surface, navigation: palette?.surface, selected: palette?.selection,
     action, field: palette?.surface, price: palette?.surface, status: palette?.surface,
   });
   const outline = color(get("outline")) ?? palette?.line;

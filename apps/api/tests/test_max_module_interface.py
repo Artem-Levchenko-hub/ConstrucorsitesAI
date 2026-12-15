@@ -101,6 +101,38 @@ def test_free_layout_roundtrips_local_styles_but_keeps_nested_module_full_width(
         design({"customer": {"screens": {"catalog": {"spec": spec}}}})
 
 
+def test_custom_home_can_open_a_section_without_a_stock_button():
+    spec = {"root": "root", "elements": {
+        "root": {"type": "Stack", "props": {}, "children": ["entry"]},
+        "entry": {"type": "Link", "props": {"section": "catalog", "label": "Завтраки"},
+                  "children": ["pair"]},
+        "pair": {"type": "Grid", "props": {}, "children": ["title", "mark"]},
+        "title": {"type": "Text", "props": {"value": "Выбрать завтрак"}},
+        "mark": {"type": "Icon", "props": {"d": "M4 12H20L13 5", "size": 36}},
+    }}
+    result = design({"customer": {"spec": spec}})
+    saved = result.model_dump_json(exclude_defaults=True)
+    assert read_design({DESIGN_PATH: saved}) == result
+    assert json.loads(saved)["roles"]["customer"]["spec"] == spec
+    nodes = spec["elements"]
+    for invalid in (
+        {"type": "Link", "props": {"section": "orders", "label": "Заказы"}},
+        {"type": "Slot", "props": {"name": "action"}},
+        {"type": "Slot", "props": {"name": "module"}},
+        {"type": "Icon", "props": {"d": "M0 0L3 3<script>"}},
+        {"type": "Icon", "props": {"d": "M1 1 L9999 0"}},
+        {"type": "Icon", "props": {"d": "M1 1 L3 4", "color": "url(/external)"}},
+    ):
+        nodes["mark"] = invalid
+        with pytest.raises(ValidationError):
+            design({"customer": {"spec": spec}})
+    nodes["root"]["children"] = ["title"]
+    with pytest.raises(ValidationError, match="переход"):
+        design({"customer": {"spec": {
+            **spec, "elements": {k: nodes[k] for k in ("root", "title")},
+        }}})
+
+
 def test_layout_is_role_scoped_replaceable_and_reversible_without_touching_module_code():
     package = assemble_module_sources(
         uuid4(), MaxProjectConfigPayload.default_for("Пекарня"), CAFE,

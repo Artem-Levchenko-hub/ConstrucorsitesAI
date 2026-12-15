@@ -124,9 +124,9 @@ function layoutBindings(
 ): LayoutBindings {
   return {
     Slot: ({ props }) => <>{blocks[props.name]}</>,
-    Link: ({ props }) => {
+    Link: ({ props, children }) => {
       const target = entries.find(item => item.id !== "home" && item.id === props.section);
-      return target ? <LayoutLink {...props} href={sectionHref(target.id)} /> : null;
+      return target ? <LayoutLink {...props} href={sectionHref(target.id)}>{children}</LayoutLink> : null;
     },
   };
 }
@@ -143,7 +143,8 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
   const primary = [design.primary, ...priorities]
     .map(id => available.find(entry => entry.id === id)).find(Boolean) ?? available[0];
   const featured = primary?.id;
-  const booking = customer && featured !== "booking" && available.some(entry => entry.id === "booking");
+  const autoBooking = !design.spec && !design.home_cards?.some(card => card.section === "booking");
+  const booking = autoBooking && customer && featured !== "booking" && available.some(entry => entry.id === "booking");
   const sectionsFirst = design.home_layout === "sections-first";
   const shortcuts = customer && sectionsFirst ? available
     : available.filter(entry => entry.id !== featured && (!booking || entry.id !== "booking"));
@@ -179,7 +180,7 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
           {bookingAction}
         </div>}
       </div>
-      {cafe && featured === "catalog" && !primaryArt && <span className={styles.heroCoffee} aria-hidden="true" />}
+      {cafe && !design.spec && featured === "catalog" && !primaryArt && <span className={styles.heroCoffee} aria-hidden="true" />}
     </header> : <header key="intro" className={styles.workIntro} data-visual-intro="" data-home-block="intro">
       <h1 className={styles.workTitle}>{homeTitle}</h1>
       {description && <p>{description}</p>}
