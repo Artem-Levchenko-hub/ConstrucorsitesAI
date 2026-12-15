@@ -2039,6 +2039,47 @@ async def apply_restoration(
     return await _dispatch(session, project_id, owner_id, operation_id, runtime, "apply")
 
 
+def _record_exact_cancel(operation: Restoration) -> None:
+    # A not-yet-exported source has never reached the controller. Otherwise
+    # the existing reconciliation worker must obtain a cancellation receipt.
+    operation.state = "reconciling" if _restoration_source_exported(operation) else "cancelled"
+    operation.phase = "cancel"
+    _touch(operation)
+
+
+async def retire_restoration_for_deletion(
+    session: AsyncSession, workspace: ProjectCellWorkspace,
+) -> None:
+    """Record cancellation in the same transaction as the owner's deletion.
+
+    The caller holds the project admission lock. No controller request or
+    commit here: a lost DELETE response must not leave just half the intent.
+    """
+    operation = await session.scalar(
+        select(Restoration)
+        .where(
+            Restoration.project_id == workspace.project_id,
+            Restoration.state.in_(ACTIVE_RESTORATION_STATES),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if operation is None:
+        return
+    if operation.workspace_id != workspace.id or operation.owner_id != workspace.owner_id:
+        raise ApiError("conflict", "Не удалось подтвердить владельца операции", 409)
+    # Repeated DELETEs leave in-flight cancellation and irreversible claims
+    # alone. Physical teardown still requires a terminal restoration.
+    if (
+        operation.phase == "cancel" or operation.apply_digest is not None
+        or operation.activation_effects_admitted
+    ):
+        return
+    if operation.selected_branch == "adaptive" or not public_operation(operation).can_cancel:
+        raise ApiError("conflict", "Дождитесь завершения активной сборки", 409)
+    _record_exact_cancel(operation)
+
+
 async def cancel_restoration(
     session: AsyncSession,
     project_id: UUID,
@@ -2111,14 +2152,10 @@ async def cancel_restoration(
         return await get_restoration(session, project_id, owner_id, operation_id)
     if not public_operation(operation).can_cancel:
         raise ApiError("conflict", "Restoration can no longer be cancelled", 409)
-    if not _restoration_source_exported(operation):
-        operation.state, operation.phase = "cancelled", "cancel"
-        _touch(operation)
-        await session.commit()
-        return public_operation(operation)
-    operation.state, operation.phase = "reconciling", "cancel"
-    _touch(operation)
+    _record_exact_cancel(operation)
     await session.commit()
+    if operation.state == "cancelled":
+        return public_operation(operation)
     return await _dispatch(session, project_id, owner_id, operation_id, runtime, "cancel")
 
 

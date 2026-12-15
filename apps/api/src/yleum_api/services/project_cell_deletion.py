@@ -29,6 +29,7 @@ from yleum_api.services.project_cells import (
 
 async def request_project_cell_deletion(
     session: AsyncSession, project: Project, *, commit_without_cell: bool = True,
+    cancel_checks: bool = False,
 ) -> bool:
     """Admit deletion and commit its durable intent before any external effect.
 
@@ -41,17 +42,24 @@ async def request_project_cell_deletion(
         text("SELECT pg_advisory_xact_lock(hashtext(:project_id))"),
         {"project_id": str(project.id)},
     )
-    current_project = await session.get(Project, project.id, populate_existing=True)
+    current_project = await session.get(
+        Project, project.id, populate_existing=True, with_for_update=True,
+    )
     if current_project is None:
         raise ApiError("not_found", "project not found", 404)
     if current_project.owner_id != expected_owner:
         raise ApiError("forbidden", "not your project", 403)
     from yleum_api.services.max_staff_checkout import assert_no_unsettled_staff_checkout
-    from yleum_api.services.restorations import assert_no_active_restoration
+    from yleum_api.services.restorations import (
+        assert_no_active_restoration,
+        retire_restoration_for_deletion,
+    )
 
-    await session.execute(select(Project.id).where(Project.id == project.id).with_for_update())
     await assert_no_unsettled_staff_checkout(session, project.id)
-    await assert_no_active_restoration(session, project.id)
+    if not cancel_checks:
+        # A legacy transaction recheck or physical teardown may never supersede
+        # work admitted since the original owner request.
+        await assert_no_active_restoration(session, project.id)
     active = await session.scalar(select(GenerationRun.id).where(
         GenerationRun.project_id == project.id,
         GenerationRun.status.in_(ACTIVE_GENERATION_STATUSES),
@@ -76,6 +84,8 @@ async def request_project_cell_deletion(
     await session.refresh(workspace)
     if workspace.owner_id != expected_owner or workspace.project_id != project.id:
         raise ApiError("conflict", "Не удалось подтвердить владельца среды проекта", 409)
+    if cancel_checks:
+        await retire_restoration_for_deletion(session, workspace)
     workspace.state = "deleting"
     workspace.deleted_at = workspace.deleted_at or datetime.now(UTC)
     # Claiming work takes this same workspace lock. A pending request has not

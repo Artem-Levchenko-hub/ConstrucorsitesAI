@@ -34,9 +34,88 @@ from yleum_api.services.orchestrator_client import purge_deleted_workspace as re
 from yleum_api.services.project_deletion import (
     advance_project_deletions,
     finish_pending_project_deletion,
+    pending_project_deletions,
 )
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.mark.parametrize("stage", ["preparing", "checking", "ready", "needs_changes", "applying"])
+async def test_owner_delete_during_design_check_is_durable_and_waits_for_controller(
+    client, db_session, test_engine, as_user, fake_teardown, monkeypatch, stage,
+):
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from tests.test_restoration_background_reconciliation import AsyncCancelRuntime
+    from yleum_api.models.restoration import Restoration
+    from yleum_api.services.restoration_reconciliation import reconcile_due_restorations
+
+    async def destroy(_self, request):
+        return _destroyed_cell(request)
+
+    monkeypatch.setattr(HttpProjectCellOrchestratorClient, "control", destroy)
+    owner, project, workspace = await _cell_project(db_session)
+    project_id, identifier = project.id, uuid4()
+    exported = stage != "preparing"
+    payload = {
+        "operation_id": str(identifier), "project_id": str(project_id),
+        "workspace_id": str(workspace.id), "owner_id": str(owner.id),
+        "planned_commit_sha": "d" * 40, "binding_contract_version": 3, "module_update": True,
+    }
+    operation = Restoration(
+        id=identifier, project_id=project_id, owner_id=owner.id, workspace_id=workspace.id,
+        source_version_id=uuid4(), source_snapshot_id=uuid4(), base_draft_snapshot_id=uuid4(),
+        target_commit_sha="a" * 40, base_commit_sha="b" * 40, fencing_epoch=workspace.fencing_epoch,
+        idempotency_key="module-update-v1:interface:test", request_digest="c" * 64,
+        state=stage, phase="apply" if stage == "applying" else "prepare",
+        apply_digest="e" * 64 if stage == "applying" else None,
+        request_payload=payload if exported else {"module_update": True},
+    )
+    db_session.add(operation)
+    other_owner = await _make_user(db_session, f"not-owner-{uuid4().hex}@example.com")
+    await db_session.commit()
+    url = f"/api/projects/{project_id}"
+    as_user(other_owner)
+    assert (await client.delete(url)).status_code == 403
+    await db_session.refresh(operation)
+    assert operation.state == stage
+
+    as_user(owner)
+    assert (await client.delete(url)).status_code == 202
+    assert (await client.delete(url)).status_code == 202
+    await db_session.refresh(workspace)
+    await db_session.refresh(operation)
+    assert workspace.deleted_at is not None
+    assert workspace.state == "deleting"
+    await db_session.commit()
+    if exported:
+        assert project_id not in await pending_project_deletions(test_engine)
+        assert await finish_pending_project_deletion(test_engine, project_id) == "pending"
+        assert not any(fake_teardown.values())
+        if stage == "applying":
+            # An already dispatched apply must keep its original receipt and fence.
+            assert (operation.state, operation.phase) == ("applying", "apply")
+            assert operation.apply_digest == "e" * 64
+            return
+        assert (operation.state, operation.phase) == ("reconciling", "cancel")
+        runtime = AsyncCancelRuntime()
+        await runtime.prepare(payload)
+        factory = async_sessionmaker(test_engine, expire_on_commit=False)
+        for seconds in (60, 120):
+            assert await reconcile_due_restorations(
+                factory, runtime, now=datetime.now(UTC) + timedelta(seconds=seconds),
+            ) == 1
+            if seconds == 60:
+                assert await finish_pending_project_deletion(test_engine, project_id) == "pending"
+                assert not any(fake_teardown.values())
+        assert runtime.cancel_calls == 1 and runtime.applies == 0
+        await db_session.refresh(operation)
+    assert operation.state == "cancelled"
+    assert project_id in await pending_project_deletions(test_engine)
+    assert await finish_pending_project_deletion(test_engine, project_id) == "completed"
+    assert fake_teardown["repo"] == [project_id]
+    assert len(fake_teardown["purge"]) == 1
 
 
 async def test_purge_replays_only_storage_after_lost_ack_and_requires_bound_receipt(

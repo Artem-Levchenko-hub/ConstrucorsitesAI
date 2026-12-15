@@ -27,6 +27,7 @@ from yleum_api.models.project_cell import (
     ProjectCellProof,
     ProjectCellWorkspace,
 )
+from yleum_api.models.restoration import ACTIVE_RESTORATION_STATES, Restoration
 from yleum_api.models.usage import Usage
 from yleum_api.models.wallet_charge import WalletCharge
 from yleum_api.schemas.project import is_fullstack
@@ -204,7 +205,7 @@ async def request_project_deletion(
 ) -> bool:
     """Return True for a durable Cell deletion, False only after full sync cleanup."""
     project = await _owned_project(session, project_id, owner_id)
-    if await request_project_cell_deletion(session, project):
+    if await request_project_cell_deletion(session, project, cancel_checks=True):
         return True
     # Legacy/static projects have no durable Cell tombstone. Preserve their
     # synchronous contract while sharing ownership and the complete finalizer.
@@ -310,6 +311,12 @@ async def pending_project_deletions(
     async with factory() as session:
         return list((await session.scalars(select(ProjectCellWorkspace.project_id).where(
             ProjectCellWorkspace.deleted_at.is_not(None),
+            # The restoration worker owns any outstanding controller receipt.
+            # Don't spend deletion worker slots polling the same pending job.
+            ~select(Restoration.id).where(
+                Restoration.project_id == ProjectCellWorkspace.project_id,
+                Restoration.state.in_(ACTIVE_RESTORATION_STATES),
+            ).exists(),
             ProjectCellWorkspace.project_id.not_in(exclude),
         ).order_by(
             ProjectCellWorkspace.deleted_at, ProjectCellWorkspace.project_id,
