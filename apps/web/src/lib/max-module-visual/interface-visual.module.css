@@ -1118,6 +1118,10 @@
   min-inline-size: min(7rem, 100%);
   max-inline-size: 100%;
 }
+/* The action group already owns the requested percentage and alignment. */
+.surface[data-role][data-visual-form-align] [data-visual-content] [data-visual-form-actions] > button:only-child {
+  inline-size: 100%;
+}
 .surface[data-role][data-visual-form-align="stretch"] [data-visual-content] [data-visual-form-actions] > button {
   flex: 1 1 8rem;
 }
@@ -1145,8 +1149,7 @@
   min-block-size: 44px;
   padding: 8px var(--form-field-inline, 12px);
   border: 1px solid var(--form-field-line, color-mix(in srgb, var(--form-ink) 82%, var(--form-paper)));
-  border-width: var(--form-field-stroke, 1px);
-  border-radius: var(--form-field-radius, var(--direction-button-radius, var(--module-radius, var(--preview-radius, 12px))));
+  border-radius: var(--direction-button-radius, var(--module-radius, var(--preview-radius, 12px)));
   background: var(--form-field-fill, var(--form-paper));
   color: var(--form-field-ink, var(--form-ink));
   font: inherit;
@@ -1168,10 +1171,15 @@
 }
 .surface[data-role][data-visual-form-field-style="underline"] [data-visual-content] [data-visual-form] {
   --form-field-inline: 4px;
-  --form-field-stroke: 0 0 2px;
-  --form-field-radius: 0;
   --form-field-fill: var(--form-face, var(--form-paper));
   --form-field-ink: var(--form-face-ink, var(--form-ink));
+}
+/* Keep the field part's ink, but let the form choose the shape over its !important border. */
+.surface[data-role][data-visual-form-field-style="underline"] [data-visual-content] [data-visual-form]
+  :is(input, textarea, select):not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"],
+    [type="file"], [type="submit"], [type="button"], [type="reset"]) {
+  border-width: 0 0 2px !important;
+  border-radius: 0 !important;
 }
 
 /* Keep the same action and focus order when a purchase button becomes a stepper.

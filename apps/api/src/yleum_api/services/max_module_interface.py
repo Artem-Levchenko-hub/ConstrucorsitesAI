@@ -138,6 +138,7 @@ _COMPATIBLE_SOURCES = {
         "84ea5bf64d95693d4850dd61c02fdfdbef6d54e06350448daa8ab592ae46ac15",
         "3018d65b6255eaed4cc32d51d542034010b4e127cb2b2ee45d5915ed6fe3e1dd",
         "ba312344fcdb6b61184f7ea43747e083dc411ddf870b8e8fc161a8e5b3d5e424",
+        "3b4dc6c1b9e85ca4ea18ae07b02ada55b4ebb9c54950a29d375a865fb32bb78a",
     ),
 }
 _JSON_CODE_BLOCK = re.compile(
