@@ -298,7 +298,9 @@ export async function redeem(receipt: string) {
     "namespace_import_override", "namespace_directory_override", "ambiguous_namespace",
     "bare_typescript_alias", "wildcard_typescript_alias", "package_imports_alias",
     "unresolved_package_imports_alias", "uri_import", "base_url_import", "local_package_exports",
-    "ordinary_package_imports", "required_module", "aliased_require", "shorthand_require",
+    "ordinary_package_imports", "pre_renderer_manifest", "changed_renderer_alias",
+    "misplaced_renderer_alias", "custom_package_extension",
+    "required_module", "aliased_require", "shorthand_require",
     "commonjs_loader", "dynamic_import", "file_dependency", "link_dependency",
     "workspace_dependency", "relative_dependency", "malformed_dependency",
     "local_pnpm_override", "sdk_identity_alias", "sdk_identity_shadow", "sdk_bridge_shadow",
@@ -533,6 +535,22 @@ export async function getYleumOrderCheckout(id) { return {}; }
             'import {Button} from "@maxhub/max-ui";\n'
         ) + entry
         sdk_files["package.json"] = _template_file("package.json")
+    if case in {
+        "pre_renderer_manifest", "changed_renderer_alias", "misplaced_renderer_alias",
+        "custom_package_extension",
+    }:
+        package = json.loads(_template_file("package.json"))
+        if case == "pre_renderer_manifest":
+            del package["pnpm"]["packageExtensions"]
+            del package["dependencies"]["zod4"]
+            del package["dependencies"]["@json-render/react"]
+        elif case == "changed_renderer_alias":
+            package["dependencies"]["zod4"] = "npm:some-other-package@4.4.3"
+        elif case == "misplaced_renderer_alias":
+            package["dependencies"]["next"] = package["dependencies"]["zod4"]
+        else:
+            package["pnpm"]["packageExtensions"]["other"] = {"dependencies": {"zod": "3.0.0"}}
+        sdk_files["package.json"] = json.dumps(package)
     loader = {
         "required_module": 'const namespace = require("./shim");',
         "aliased_require": 'const load = require; const namespace = load("./shim");',
@@ -645,7 +663,8 @@ packages:
         **sdk_files,
     }
     accepted = case in {
-        "canonical", "ordinary_package_imports", "canonical_pnpm_lock", "evolved_pnpm_lock",
+        "canonical", "ordinary_package_imports", "pre_renderer_manifest",
+        "canonical_pnpm_lock", "evolved_pnpm_lock",
     }
     gap = management.management_source_advisory(files)
     assert (gap is None, management.linked_checkout_connected(files)) == (accepted, accepted)

@@ -127,10 +127,14 @@ def _checkout_package_dependencies_are_registry_versions(manifest: Mapping[str, 
 
     if manifest.keys() & {"overrides", "resolutions"}:
         return False
+    renderer_zod: str | None = None
     if "pnpm" in manifest:
-        # The model write guard forbids custom overrides. Keep the starter's pinned options.
+        # Existing projects retain the starter overrides from before json-render.
+        # Only the current starter also pins a second Zod for the renderer.
         canonical = json.loads(_checkout_platform_file("package.json"))
-        if manifest["pnpm"] != canonical.get("pnpm"):
+        if manifest["pnpm"] == canonical["pnpm"]:
+            renderer_zod = canonical["dependencies"]["zod4"]
+        elif manifest["pnpm"] != {"overrides": canonical["pnpm"]["overrides"]}:
             return False
     for section in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
         specs = manifest.get(section, {})
@@ -138,7 +142,10 @@ def _checkout_package_dependencies_are_registry_versions(manifest: Mapping[str, 
             not isinstance(name, str) or not name or len(name) > 214
             or not isinstance(specifier, str) or len(specifier) > 256
             or _BLOCKED_PACKAGE_SPEC.search(specifier)
-            or not _CHECKOUT_REGISTRY_VERSION.fullmatch(specifier)
+            or not (
+                _CHECKOUT_REGISTRY_VERSION.fullmatch(specifier)
+                or (section == "dependencies" and name == "zod4" and specifier == renderer_zod)
+            )
             for name, specifier in specs.items()
         ):
             return False
