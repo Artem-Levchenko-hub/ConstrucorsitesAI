@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readLayout } from "./json-layout";
 import { moduleSectionIds, type Destination } from "./navigation";
 
 const sections = ["team", ...moduleSectionIds] as const;
@@ -78,6 +79,7 @@ const fieldOrder = z.union([
     .refine(entries => uniqueOrder(entries.map(title => title.toLocaleLowerCase("ru-RU")))),
 ]).nullish();
 const screen = z.object({
+  spec: z.unknown().transform(value => readLayout(value, "screen")).optional(),
   direction, components,
   title,
   description,
@@ -89,6 +91,7 @@ const screen = z.object({
   field_order: fieldOrder,
 }).strict();
 const role = z.object({
+  spec: z.unknown().transform(value => readLayout(value, "home")).optional(),
   direction, components,
   navigation: z.array(section).max(sections.length).default([]),
   home_title: title,

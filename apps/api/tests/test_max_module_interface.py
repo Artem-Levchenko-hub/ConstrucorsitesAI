@@ -46,6 +46,88 @@ def design(roles):
     return ModuleInterfaceDesign.model_validate({"roles": roles})
 
 
+def layout_spec(slot="module"):
+    return {"root": "page", "elements": {
+        "page": {"type": "Stack", "props": {}, "children": ["grid", "live"]},
+        "grid": {"type": "Grid", "props": {"gap": "tight"}, "children": ["title", "next"]},
+        "title": {"type": "Text", "props": {"value": "Завтрак"}},
+        "next": {"type": "Link", "props": {"section": "cart", "label": "В корзину"}},
+        "live": {"type": "Slot", "props": {"name": slot}},
+    }}
+
+
+@pytest.mark.parametrize("node,edits", [
+    ("page", {"children": ["page", "live"]}),
+    ("page", {"children": ["grid", "absent", "live"]}),
+    ("page", {"children": ["grid", "live", "live"]}),
+    ("page", {"children": ["grid"]}),
+    ("grid", {"children": ["title", "live"]}),
+    ("title", {"type": "Slot", "props": {"name": "module"}}),
+    ("title", {"props": {"value": {"$state": "/customer"}}}),
+    ("next", {"on": {"press": {"action": "submit"}}}),
+    ("next", {"props": {"label": "Ссылка", "section": "cart", "href": "/elsewhere"}}),
+    ("live", {"props": {"name": "action"}}),
+    ("live", {"type": "Text", "props": {"value": "Вместо модуля"}}),
+])
+def test_screen_layout_rejects_invalid_trees_and_untrusted_bindings(node, edits):
+    spec = layout_spec()
+    spec["elements"][node].update(edits)
+    with pytest.raises(ValidationError):
+        design({"customer": {"screens": {"catalog": {"spec": spec}}}})
+
+
+def test_layout_is_role_scoped_replaceable_and_reversible_without_touching_module_code():
+    package = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Пекарня"), CAFE,
+    ).files
+    baseline = read_design(package)
+    home = layout_spec("action")
+    for config in ({"spec": home}, {"screens": {"orders": {"spec": layout_spec()}}}):
+        with pytest.raises(ValueError, match="только разделы"):
+            apply_design_patch(baseline, design({"staff": config}), CAFE)
+    with pytest.raises(ValidationError):
+        design({"customer": {"spec": layout_spec()}})
+    first = apply_design_patch(baseline, design({"customer": {
+        "spec": home, "screens": {"catalog": {"spec": layout_spec()}},
+    }}), CAFE)
+    assert max_module_interface.uses_visual_design(first)
+    applied = design_overlay(package, first, CAFE)
+    assert set(applied) == {DESIGN_PATH}
+    assert read_design(package | applied) == first
+    replacement = {"root": "new", "elements": {
+        "new": {"type": "Stack", "props": {}, "children": ["work"]},
+        "work": {"type": "Slot", "props": {"name": "module"}},
+    }}
+    second = apply_design_patch(first, design({"customer": {
+        "spec": None, "screens": {"catalog": {"spec": replacement}},
+    }}), CAFE)
+    assert second.roles["customer"].spec is None
+    assert set(second.roles["customer"].screens["catalog"].spec.elements) == {"new", "work"}
+    restored = design_overlay(package | applied, baseline, CAFE)
+    assert read_design(package | applied | restored) == baseline
+
+
+def test_layout_dependency_upgrade_keeps_scripts_and_rejects_unrecognized_locks(monkeypatch):
+    package = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Пекарня"), CAFE,
+    ).files
+    manifest = json.loads(package["package.json"])
+    manifest["scripts"]["check"] = "tsc --noEmit"
+    del manifest["dependencies"]["@json-render/react"]
+    del manifest["dependencies"]["zod4"]
+    del manifest["pnpm"]["packageExtensions"]
+    old = {"package.json": json.dumps(manifest), "pnpm-lock.yaml": "old lock\r\n"}
+    with pytest.raises(ValueError, match="json-render"):
+        max_module_interface.renderer_dependencies(old)
+    monkeypatch.setattr(
+        max_module_interface, "_PRE_RENDER_LOCK", hashlib.sha256(b"old lock\n").hexdigest(),
+    )
+    upgraded = max_module_interface.renderer_dependencies(old)
+    assert json.loads(upgraded["package.json"])["scripts"]["check"] == "tsc --noEmit"
+    assert upgraded["pnpm-lock.yaml"] == package["pnpm-lock.yaml"]
+    assert max_module_interface.renderer_dependencies(upgraded) == {}
+
+
 @pytest.mark.parametrize("role,primary", [
     ("customer", None), ("staff", "booking"), ("admin", "team"),
     ("customer", "team"), ("customer", "payments"),
@@ -414,7 +496,10 @@ def test_visual_design_updates_only_the_renderer_and_keeps_form_actions(monkeypa
         uuid4(), MaxProjectConfigPayload.default_for("Маршрут 24"), composition,
     ).files
     preview = Path(__file__).resolve().parents[2] / "web/src/lib/max-module-visual"
-    for name in ("interface-visual.tsx", "interface-visual.module.css", "interface-image.tsx"):
+    for name in (
+        "interface-visual.tsx", "interface-visual.module.css", "interface-image.tsx",
+        "json-layout.tsx", "json-layout.module.css",
+    ):
         assert package[f"src/lib/modular/{name}"] == (preview / name).read_text(encoding="utf-8")
     legacy = package.copy()
     old_sources = {

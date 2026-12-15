@@ -1,0 +1,68 @@
+.stack, .grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--direction-gap, 14px);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7rem, 40%)), 1fr)); }
+.grid > *, .stack > * { min-inline-size: 0; }
+.stack[data-gap="tight"], .grid[data-gap="tight"] { gap: 8px; }
+.stack[data-gap="airy"], .grid[data-gap="airy"] { gap: 22px; }
+.stack:is([data-surface="card"], [data-surface="tint"]) {
+  padding: clamp(10px, 4%, 20px);
+  border-radius: var(--module-radius, var(--preview-radius, 14px));
+  background: var(--direction-surface, var(--module-surface, var(--preview-surface, white)));
+  color: var(--direction-on-surface, var(--ink, var(--preview-ink, #202321)));
+}
+.stack[data-surface="card"] {
+  border: 1px solid var(--line, var(--preview-line, color-mix(in srgb, currentColor 18%, transparent)));
+}
+.stack[data-surface="tint"] {
+  background: color-mix(in srgb, var(--module-accent, var(--preview-accent, currentColor)) 9%, transparent);
+  color: inherit;
+}
+.stack .copy {
+  margin: 0;
+  font: inherit;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.stack .copy[data-variant="heading"] {
+  font-family: var(--module-heading, var(--preview-heading-font, inherit));
+  font-size: clamp(20px, min(14cqi, var(--direction-fluid-title, 7cqi)), var(--direction-title, 1.6rem));
+  font-weight: var(--direction-weight, 680);
+  line-height: 1.14;
+  letter-spacing: var(--direction-tracking, -.025em);
+  text-transform: var(--direction-case, none);
+  text-wrap: balance;
+}
+.grid > .copy[data-variant="heading"] { font-size: clamp(18px, 5.5cqi, 24px); }
+.stack .copy[data-variant="caption"] { font-size: .88em; }
+.stack .link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  min-block-size: 46px;
+  border: 1px solid transparent;
+  border-radius: var(--direction-button-radius, var(--module-radius, var(--preview-radius, 12px)));
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: inherit;
+  font: inherit;
+  font-weight: 620;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
+}
+.link[data-tone="outline"] { border-color: currentColor; background: transparent; }
+.link[data-tone="accent"] {
+  background: var(--module-accent, var(--preview-accent, #22523b));
+  color: var(--module-on-accent, var(--preview-on-accent, white));
+}
+.link:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+.link:active { filter: brightness(.92); }

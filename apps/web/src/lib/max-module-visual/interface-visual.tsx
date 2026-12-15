@@ -343,9 +343,10 @@ export type VisualStyle = "editorial" | "gallery" | "poster";
 
 export function hasVisualHome(design?: {
   home_blocks?: HomeBlock[] | null; home_artwork?: VisualArtwork | null; home_cards?: readonly unknown[] | null;
-  primary_art?: VisualActionArt | null;
+  primary_art?: VisualActionArt | null; spec?: object | null;
 }) {
-  return Boolean(design?.home_blocks?.length || design?.home_artwork || design?.home_cards?.length || design?.primary_art);
+  return Boolean(design?.spec || design?.home_blocks?.length || design?.home_artwork ||
+    design?.home_cards?.length || design?.primary_art);
 }
 
 function completeOrder<T>(order: readonly T[] | null | undefined, fallback: readonly T[]) {

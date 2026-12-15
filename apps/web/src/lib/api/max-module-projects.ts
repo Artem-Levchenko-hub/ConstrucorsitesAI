@@ -1,4 +1,5 @@
 import type { ComposerSelection, ModuleId } from "@/lib/max-composer";
+import type { LayoutSpec } from "@/lib/max-module-visual/json-layout";
 import type {
   FormBlock, HomeBlock, ScreenBlock, VisualActionArt, VisualArtwork, VisualCard, VisualComponent, VisualDirection, VisualFormStep, VisualStyle,
 } from "@/lib/max-module-visual/interface-visual";
@@ -185,6 +186,7 @@ export function getModuleDesignProgress(id: string, requestId: string, signal?: 
 export type InterfaceRole = "customer" | "staff" | "admin";
 export type InterfaceSection = ModuleId | "team";
 type InterfacePresentation = {
+  spec?: LayoutSpec | null;
   direction?: VisualDirection | null;
   components?: VisualComponent[] | null;
 };

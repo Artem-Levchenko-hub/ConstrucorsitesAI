@@ -125,7 +125,7 @@ class ImagePlan:
         self.previous = dict(_artwork(design))
 
         def substitute(obj: dict[str, Any]) -> dict[str, Any]:
-            if image := obj.get("image"):
+            if (image := obj.get("image")) and "url" in image:
                 ref = image["url"].split("/")[-1].removesuffix(".png")[:12]
                 self.refs[ref] = image
                 obj["image"] = {"ref": ref, "kind": image["kind"]}
@@ -138,7 +138,7 @@ class ImagePlan:
 
     def _plan(self, obj: dict[str, Any]) -> dict[str, Any]:
         image = obj.get("image")
-        if not isinstance(image, dict):
+        if not isinstance(image, dict) or "type" in image:
             return obj
         if isinstance(ref := image.get("ref"), str) and ref in self.refs:
             obj["image"] = self.refs[ref]

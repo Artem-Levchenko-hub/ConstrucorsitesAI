@@ -66,6 +66,24 @@ def editor(monkeypatch):
     )
 
 
+async def test_editor_accepts_json_render_without_treating_node_ids_as_image_requests(editor):
+    editor.answer({"roles": {"customer": {"screens": {"catalog": {"spec": {
+        "root": "page", "elements": {
+            "page": {"type": "Stack", "props": {}, "children": ["image", "stock"]},
+            "image": {"type": "Text", "props": {"value": "К завтраку"}},
+            "stock": {"type": "Slot", "props": {"name": "module"}},
+        },
+    }}}}}})
+    proposal = await editor.suggest(editor.request(
+        "Измени компоновку меню", chat={"role": "customer", "section": "catalog"},
+    ))
+    instructions = editor.gateway.await_args.kwargs["system_prompt"]
+    assert "json-render" in instructions and "Slot module" in instructions
+    spec = proposal.roles["customer"].screens["catalog"].spec
+    assert spec.elements["image"].props.value == "К завтраку"
+    editor.finish.assert_awaited_once()
+
+
 async def test_redesign_completes_composition_preserving_intent_and_cached_result(editor):
     editor.state.design = ModuleInterfaceDesign.model_validate({"roles": {"customer": {
         "primary": "catalog", "primary_label": "Открыть меню", "navigation": ["catalog", "cart"],

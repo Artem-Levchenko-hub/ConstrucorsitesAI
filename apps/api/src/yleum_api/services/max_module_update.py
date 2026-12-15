@@ -27,7 +27,13 @@ from yleum_api.services import repo, restorations
 from yleum_api.services.generation_deployment_drain import require_generation_admission
 from yleum_api.services.max_management_contract import parse_management_contract
 from yleum_api.services.max_module_composition import compile_module_project
-from yleum_api.services.max_module_interface import DESIGN_PATH, design_overlay, read_design
+from yleum_api.services.max_module_interface import (
+    DESIGN_PATH,
+    LAYOUT_FILES,
+    design_overlay,
+    read_design,
+    renderer_dependencies,
+)
 from yleum_api.services.max_module_package import (
     APP_VIEW_FILES,
     MODULE_DOCUMENT_ROUTE,
@@ -147,13 +153,16 @@ def _updated_sources(
         if MODULE_OWNER_CONTRACT not in installed:
             paths.add(MODULE_OWNER_CONTRACT)
 
-    return {
+    changes = {
         path: content for path, content in packaged.items()
         if (path in paths or path.startswith(_MODULE_ROOT))
         and (composition or path != _COMPOSITION)
         and (path != DESIGN_PATH or path not in installed)
         and installed.get(path) != content
     }
+    if any(path in changes for path in LAYOUT_FILES):
+        changes.update(renderer_dependencies(installed))
+    return changes
 
 
 def composition_overlay(

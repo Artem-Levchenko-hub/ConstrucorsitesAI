@@ -97,6 +97,7 @@ from yleum_api.services.max_module_art_direction import (
     ART_DIRECTION_IMAGES,
     ART_DIRECTION_INSTRUCTIONS,
     DIRECT_ENTRY_INSTRUCTIONS,
+    JSON_LAYOUT_INSTRUCTIONS,
     LAYOUT_PRIORITIES,
     complete_redesign_composition,
 )
@@ -765,6 +766,7 @@ async def suggest_module_interface(
     if state.supports_visual_design:
         instructions += (
             DIRECT_ENTRY_INSTRUCTIONS + ART_DIRECTION_INSTRUCTIONS + _VISUAL_DESIGN_INSTRUCTIONS
+            + JSON_LAYOUT_INSTRUCTIONS
         )
         if images.enabled:
             instructions += ART_DIRECTION_IMAGES + IMAGE_INSTRUCTIONS

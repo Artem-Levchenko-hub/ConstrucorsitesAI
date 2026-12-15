@@ -37,6 +37,69 @@ async function press(screen: HTMLElement, label: string) {
   await act(async () => button.click());
 }
 
+it("renders the same json-render slots through navigation, product details and checkout", async () => {
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    primary: "catalog", primary_label: "Наше меню",
+    spec: { root: "page", elements: {
+      page: { type: "Stack", props: {}, children: ["quick", "start"] },
+      quick: { type: "Grid", props: {}, children: ["header", "browse"] },
+      header: { type: "Text", props: { value: "Доброе утро", variant: "heading" } },
+      browse: { type: "Link", props: { section: "catalog", label: "К завтраку" } },
+      start: { type: "Slot", props: { name: "action" } },
+    } },
+    screens: { catalog: { spec: { root: "menu", elements: {
+      menu: { type: "Stack", props: { gap: "tight" }, children: ["hint", "items"] },
+      hint: { type: "Text", props: { value: "Можно взять с собой" } },
+      items: { type: "Slot", props: { name: "module" } },
+    } } } },
+  } } };
+  await preview(<MaxModulePreview preset="cafe" composition={composition} design={design} />, async ({ customer, staff }) => {
+    expect(customer.querySelector('[data-json-layout="grid"] h2')?.textContent).toBe("Доброе утро");
+    expect(staff.textContent).not.toContain("Доброе утро");
+    expect(customer.textContent).toContain("Наше меню");
+    await press(customer, "К завтраку→");
+    expect(customer.textContent).toContain("Можно взять с собой");
+    await press(customer, "Капучино");
+    expect(customer.textContent).not.toContain("Можно взять с собой");
+    await press(customer, "Назад в меню");
+    await press(customer, "Добавить «Капучино»");
+    await press(customer, "Корзина · 1 шт. 250 ₽");
+    await press(customer, "Заказать за 250 ₽");
+    expect(customer.textContent).toContain("Заказ №1");
+    expect(staff.textContent).toContain("Капучино");
+  });
+});
+
+it("falls back to the original module for an invalid layout", async () => {
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    primary: "catalog", home_layout: "direct", screens: { catalog: { spec: {
+      root: "loop", elements: { loop: { type: "Stack", props: {}, children: ["loop"] } },
+    } } },
+  } } };
+  await preview(<MaxModulePreview preset="cafe" composition={composition} design={design} />, async ({ customer }) => {
+    expect(customer.querySelector("[data-json-layout]")).toBeNull();
+    await press(customer, "Добавить «Капучино»");
+    expect(customer.textContent).toContain("250 ₽");
+  });
+});
+
+it("keeps a menu-first cafe open on the redesigned catalog", async () => {
+  const proposal: ModuleInterfaceDesign = { roles: { customer: {
+    primary: "catalog", screens: { catalog: { spec: {
+      root: "page", elements: {
+        page: { type: "Stack", props: {}, children: ["title", "items"] },
+        title: { type: "Text", props: { value: "Сегодня в меню" } },
+        items: { type: "Slot", props: { name: "module" } },
+      },
+    } } },
+  } } };
+  const menu = keepCafeMenuLanding("cafe", { roles: {} }, proposal);
+  await preview(<MaxModulePreview preset="cafe" composition={composition} design={menu} />, async ({ customer }) => {
+    expect(customer.textContent).toContain("Сегодня в меню");
+    expect(customer.textContent).toContain("Капучино");
+  });
+});
+
 async function fillTextarea(screen: HTMLElement, value: string) {
   const input = screen.querySelector("textarea")!;
   await act(async () => {

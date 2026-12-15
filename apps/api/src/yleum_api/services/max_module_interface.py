@@ -1,6 +1,7 @@
 """Validate and install presentation plans for existing module actions."""
 
 import hashlib
+import json
 import re
 from collections.abc import Callable
 from functools import cache
@@ -10,11 +11,13 @@ from typing import Any
 from yleum_api.schemas.max_module_apps import (
     InterfaceRole,
     InterfaceSection,
+    LinkElement,
     ModuleComposition,
     ModuleInterfaceDesign,
     ModuleInterfaceIdeas,
     ModuleScreenDesign,
 )
+from yleum_api.services.max_project_kit import _template_file
 
 DESIGN_PATH = "src/lib/modular/interface.json"
 RENDERER_FILES = (
@@ -24,7 +27,12 @@ RENDERER_FILES = (
     "src/lib/modular/views.tsx",
 )
 _TEMPLATES = Path(__file__).resolve().parent.parent / "templates" / "max-modular" / "v1"
+LAYOUT_FILES = (
+    "src/lib/modular/json-layout.tsx",
+    "src/lib/modular/json-layout.module.css",
+)
 _VISUAL_FILES = (
+    *LAYOUT_FILES,
     "src/lib/modular/interface-visual.tsx",
     "src/lib/modular/interface-image.tsx",
     "src/lib/modular/interface-visual.module.css",
@@ -33,7 +41,10 @@ _VISUAL_FILES = (
 _FORM_VIEW = "src/lib/modular/forms/respond.tsx"
 _FORM_LAYOUT_FIELDS = ("form_steps", "form_blocks", "field_order")
 _APP_STYLE = "src/app/module-app.module.css"
-INTERFACE_FILES = frozenset((DESIGN_PATH, *RENDERER_FILES, *_VISUAL_FILES, _FORM_VIEW))
+INTERFACE_FILES = frozenset((
+    DESIGN_PATH, *RENDERER_FILES, *_VISUAL_FILES, _FORM_VIEW, "package.json", "pnpm-lock.yaml",
+))
+_PRE_RENDER_LOCK = "e7a2deb624ecbd7f77827591f444cd2e3c41394ba3d29617ce1aaa67279ef5bb"
 # The automatic update only replaces known stock presentation files.
 _COMPATIBLE_SOURCES = {
     _APP_STYLE: (
@@ -42,6 +53,7 @@ _COMPATIBLE_SOURCES = {
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
     ),
     "src/app/page.tsx": (
+        "d53b0e8ab4fed6013570a091c9741808612448abc9a5ec68d36d9a81c8d57a71",
         "b4a18b6336f7ea745359b90cc873a6d90789e5803c1cf4d35b2364f5756e0ced",
         "20e94389312493b924c6375f82b775a3776753609aaeb27bc2c625d5248f4584",
         "72c7b5ea729c50a78655d178f228d634f0a1b4ad91e1da4ae236f8c3035ff55f",
@@ -52,6 +64,7 @@ _COMPATIBLE_SOURCES = {
         "e3ca8b677330b871430365faa5509d0db0fa3864ec4fc9f20464fd4373240242",
     ),
     "src/lib/modular/interface.ts": (
+        "5d1a70145b71f9066d92ed959b233a5f1d0eaabe542ce6aba57e11945aba94b7",
         "fa4cd8d9caff78d1b32799df1117b816ad8d614857d40b601f7955eef8054c43",
         "8f47980ff5d3c4c2708aaeb4e23c02d3f95755827bc7970a12970287f9f7491f",
         "59b5fa89e67d6c0e75bdb8c7c4e7d3e0f6b300bb6e6a0cfeec4c8978359ff486",
@@ -70,6 +83,7 @@ _COMPATIBLE_SOURCES = {
         "9f253d45eea31187f7d42b554236866a1a8af9340f95d97e13c93d4904e0ec9d",
     ),
     "src/lib/modular/interface-visual.tsx": (
+        "14c914e57f3b873b8e5243bc8c2e804a3d687c10141cc45e68a35692793b79f5",
         "e070c8c4c4312d1cc06d1442f44871c17b9a60f604f431690083ed53f2c2092a",
         "d73bff935c09b6cb6981b75bd718d8fc1b2c1dbd09377f4d378a7df7ba54d37d",
         "e2ed09059731a3872562f02f3b7c62cf27d246d3bef29cae24dfd4cc1e40ff6e",
@@ -138,6 +152,12 @@ def validate_design(
         if len(set(card_sections)) != len(card_sections):
             raise ValueError("Каждый раздел можно указать в карточках только один раз")
         sections = set(layout.navigation) | layout.screens.keys() | set(card_sections)
+        for area in (layout, *layout.screens.values()):
+            if area.spec:
+                sections.update(
+                    node.props.section for node in area.spec.elements.values()
+                    if isinstance(node, LinkElement)
+                )
         if layout.primary is not None:
             sections.add(layout.primary)
         if not sections <= allowed[role]:
@@ -167,11 +187,11 @@ def has_design_renderer(files: dict[str, str]) -> bool:
 
 def uses_visual_design(design: ModuleInterfaceDesign) -> bool:
     return any(
-        layout.home_layout == "direct" or layout.direction or layout.components
+        layout.home_layout == "direct" or layout.direction or layout.components or layout.spec
         or layout.visual_style or layout.home_blocks
         or layout.home_artwork or layout.home_cards or layout.primary_art
         or any(
-            screen.direction or screen.components or screen.artwork
+            screen.direction or screen.components or screen.artwork or screen.spec
             or screen.screen_blocks is not None or _has_form_layout(screen)
             for screen in layout.screens.values()
         )
@@ -203,6 +223,42 @@ def has_custom_module_styles(files: dict[str, str]) -> bool:
     return current != (_TEMPLATES / "common" / _APP_STYLE).read_text(encoding="utf-8")
 
 
+def renderer_dependencies(installed: dict[str, str]) -> dict[str, str]:
+    """Upgrade the original portable lock and manifest together, keeping project scripts."""
+    lock = installed.get("pnpm-lock.yaml", "").replace("\r\n", "\n")
+    manifest = json.loads(installed.get("package.json", "{}"))
+    package = "@json-render/react"
+    if not isinstance(manifest, dict):
+        raise ValueError("Проверьте package.json приложения")
+    starter = json.loads(_template_file("package.json"))
+    dependencies = manifest.get("dependencies", {})
+    if (
+        isinstance(dependencies, dict)
+        and dependencies.get(package) == starter["dependencies"][package]
+        and dependencies.get("zod4") == starter["dependencies"]["zod4"]
+        and f"'{package}':\n        specifier: {dependencies[package]}\n" in lock
+        and f"      zod4:\n        specifier: {dependencies['zod4']}\n" in lock
+    ):
+        return {}
+    if hashlib.sha256(lock.encode()).hexdigest() != _PRE_RENDER_LOCK:
+        raise ValueError("Зависимости приложения изменены. Проверьте установку json-render.")
+    original = starter["dependencies"].copy()
+    original.pop(package)
+    original.pop("zod4")
+    if (
+        dependencies != original
+        or manifest.get("devDependencies") != starter["devDependencies"]
+        or manifest.get("pnpm") != {"overrides": starter["pnpm"]["overrides"]}
+    ):
+        raise ValueError("Не удалось согласовать зависимости приложения с json-render")
+    manifest["dependencies"] = starter["dependencies"]
+    manifest["pnpm"] = starter["pnpm"]
+    return {
+        "package.json": json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        "pnpm-lock.yaml": _template_file("pnpm-lock.yaml"),
+    }
+
+
 def visual_renderer_overlay(
     installed: dict[str, str], *, with_form_layout: bool = False, with_direction: bool = False,
 ) -> dict[str, str] | None:
@@ -213,7 +269,10 @@ def visual_renderer_overlay(
         paths[_FORM_VIEW] = "modules/forms"
     if with_direction:
         paths[_APP_STYLE] = "common"
-    changes = {}
+    try:
+        changes = renderer_dependencies(installed)
+    except ValueError:
+        return None
     for path, folder in paths.items():
         packaged = (_TEMPLATES / folder / path).read_text(encoding="utf-8")
         current = installed.get(path)

@@ -20,7 +20,7 @@ from yleum_api.services.max_module_appearance import (
     packaged_font_assets,
 )
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
-from yleum_api.services.max_module_interface import DESIGN_PATH
+from yleum_api.services.max_module_interface import DESIGN_PATH, LAYOUT_FILES
 from yleum_api.services.max_project_kit import _template_file, render_max_starter_files
 
 COFFEE_ILLUSTRATION = "public/module-coffee.svg"
@@ -32,6 +32,7 @@ INITIAL_APPEARANCE_PATH = ".omnia/initial-module-appearance.json"
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent / "templates" / "max-modular" / "v1"
 # Install and upgrade the page together with its render dependencies.
 APP_VIEW_FILES = (
+    *LAYOUT_FILES,
     COFFEE_ILLUSTRATION,
     "src/app/ModuleSheet.tsx",
     "src/app/module-sheet.module.css",

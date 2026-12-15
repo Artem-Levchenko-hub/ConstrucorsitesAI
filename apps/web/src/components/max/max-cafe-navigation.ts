@@ -18,7 +18,9 @@ export function keepCafeMenuLanding(
   const changedStyle = next.visual_style && next.visual_style !== before?.visual_style;
   const menuPresentation = (role?: InterfaceRoleDesign) => {
     const screen = role?.screens?.catalog;
-    return JSON.stringify([role?.direction, role?.components, screen?.direction, screen?.components, screen?.artwork]);
+    return JSON.stringify([
+      role?.direction, role?.components, screen?.direction, screen?.components, screen?.artwork, screen?.spec,
+    ]);
   };
   if (!changedStyle && menuPresentation(next) === menuPresentation(before)) return proposal;
   const menu = { ...next, primary: null };

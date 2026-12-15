@@ -1,7 +1,7 @@
 "use client";
 
 import { matchesSection } from "./section-search";
-import { Fragment, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { createContext, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import {
   Maximize2, Minimize2, ArrowLeft, ArrowRight, BarChart3, BatteryFull, Bell, Calculator, CalendarDays, Check, ChevronRight, ClipboardList, CreditCard, FileText,
   Ellipsis, House, MessageCircle, Package, Plus, ShoppingBag, Signal, Coffee, Sparkles, UsersRound, Wifi,
@@ -18,8 +18,11 @@ import {
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
 import {
   ActionArt, Artwork, directionProps, FeatureHeading, hasVisualHome, orderedHomeBlocks, orderedScreenBlocks,
-  type ScreenBlock, VisualCards, VisualComponents,
+  type HomeBlock, type ScreenBlock, VisualCards, VisualComponents,
 } from "@/lib/max-module-visual/interface-visual";
+import {
+  LayoutLink, readLayout, renderLayout, type LayoutBindings, type LayoutSpec,
+} from "@/lib/max-module-visual/json-layout";
 import visual from "@/lib/max-module-visual/interface-visual.module.css";
 import { MaxPhoneFrame } from "./MaxPhoneFrame";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
@@ -260,11 +263,39 @@ function PreviewPhone({ children, device, palette }: {
   </MaxPhoneFrame>;
 }
 
-function ScreenContent({ order, children, ...blocks }: {
+type PreviewBindings = {
+  blocks: Partial<Record<HomeBlock | ScreenBlock, ReactNode>>;
+  links: Map<string, () => void>;
+};
+
+// Stable component identities keep the focused input and in-progress module
+// state mounted when the editor receives new values from the demo business.
+const PreviewContext = createContext<PreviewBindings | null>(null);
+const previewBindings: LayoutBindings = {
+  Slot: function PreviewSlot({ props }) {
+    const context = useContext(PreviewContext);
+    return <>{context?.blocks[props.name]}</>;
+  },
+  Link: function PreviewLink({ props }) {
+    const open = useContext(PreviewContext)?.links.get(props.section);
+    return open ? <LayoutLink {...props} onClick={open} /> : null;
+  },
+};
+
+function PreviewLayout({ spec, order, blocks, links }: PreviewBindings & {
+  spec: LayoutSpec | null; order: (ScreenBlock | HomeBlock)[];
+}) {
+  return <PreviewContext.Provider value={{ blocks, links }}>
+    {renderLayout(spec, order, previewBindings)}
+  </PreviewContext.Provider>;
+}
+
+function ScreenContent({ spec, links, order, children, ...blocks }: {
+  spec: LayoutSpec | null; links: PreviewBindings["links"];
   order?: ScreenBlock[] | null; children: ReactNode;
 } & Record<Exclude<ScreenBlock, "module">, ReactNode>) {
-  const content = { ...blocks, module: children };
-  return orderedScreenBlocks(order).map(id => <Fragment key={id}>{content[id]}</Fragment>);
+  return <PreviewLayout spec={spec} order={orderedScreenBlocks(order)}
+    links={links} blocks={{ ...blocks, module: children }} />;
 }
 
 function DemoScreen({ preset, composition, projectName, design, logo, intro, layout, phoneDevice, projectData, catalog, manageHref, catalogHref, review, role, business, scene, restoreScene, themeStyle, requestNavigation, switchRequests }: Props & {
@@ -337,7 +368,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     ? { ...savedDesign, home_layout: "standard" as const } : savedDesign;
   const primaryArt = roleDesign?.primary_art;
   const guided = cafeTaskHome(preset, roleDesign);
-  const hasTeam = isAdmin && (review || primaryArt || roleDesign?.screens?.team || roleDesign?.primary === "team" || roleDesign?.navigation?.includes("team") ||
+  const hasTeam = isAdmin && (review || primaryArt || roleDesign?.spec || Object.values(roleDesign?.screens ?? {}).some(entry => entry.spec) ||
+    roleDesign?.screens?.team || roleDesign?.primary === "team" || roleDesign?.navigation?.includes("team") ||
     roleDesign?.home_cards?.some(card => card.section === "team"));
   const visible = hasTeam ? [...installed, teamDestination] : installed;
   const visualHome = hasVisualHome(roleDesign);
@@ -551,7 +583,10 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   }
 
   const sheet = isCustomer && !detail && active?.id !== "team" ? active?.id : undefined;
-  const featureArt = (sheet === "catalog" || sheet === "booking") && screenComposition && !screen?.screen_blocks?.length
+  const screenSpec = readLayout(screen?.spec, "screen");
+  const homeSpec = readLayout(roleDesign?.spec, "home");
+  const links = new Map<string, () => void>(visible.map(item => [item.id, () => navigate(item.id)]));
+  const featureArt = (sheet === "catalog" || sheet === "booking") && screenComposition && !screenSpec && !screen?.screen_blocks?.length
     ? screen?.artwork : undefined;
   const headline = active && <header className={styles.screenHeadline}>
     {detail && <button className={styles.detailBack} type="button" onClick={() => showItem(null)}>
@@ -584,7 +619,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     type="button" onClick={() => navigate(primary.id)}>
     {primaryArt ? <ActionArt art={primaryArt} label={primaryLabel} /> : <>{primaryLabel}<ArrowRight aria-hidden="true" /></>}
   </button> : <p>Выберите модули для этого приложения.</p>;
-  const separateAction = roleDesign?.home_blocks?.includes("action");
+  const separateAction = Boolean(homeSpec || roleDesign?.home_blocks?.includes("action"));
   const actionInHeader = !separateAction && primary && (primaryArt || roleDesign?.visual_style || roleDesign?.direction);
   const bookingAction = isCustomer && primary?.id !== "booking" && has("booking") &&
     <button className={styles.previewSecondary} type="button" onClick={() => navigate("booking")}>
@@ -619,6 +654,11 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         <button type="button" onClick={() => navigate(section)}>{content}</button>} />,
     sections: homeSections,
   };
+  const homeOrder = orderedHomeBlocks(roleDesign?.home_blocks, Boolean(primaryArt && roleDesign?.home_layout === "sections-first"));
+  const homeContent: PreviewBindings["blocks"] = {};
+  for (const [name, block] of Object.entries(homeBlocks)) {
+    if (block) homeContent[name as HomeBlock] = <div data-home-block={name}>{block}</div>;
+  }
   const direction = directionProps(roleDesign?.direction, screenDesign?.direction, themeStyle);
   const phonePalette = screenComposition ? {
     backgroundColor: direction.style?.backgroundColor, color: direction.style?.color,
@@ -645,7 +685,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       data-screen-layout={screen?.layout ?? undefined}
       data-home-layout={directLanding ? active?.id === directLanding.id ? "direct" : undefined
         : homeActive || fromHome ? roleDesign?.home_layout : undefined}>
-      <ScreenContent order={screen?.screen_blocks}
+      <ScreenContent spec={screenSpec} links={links} order={screen?.screen_blocks}
         top={<VisualComponents items={components} slot="top" />}
         bottom={<VisualComponents items={components} slot="bottom" />}
         body={active && bodyComponents}
@@ -695,8 +735,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             </button>}
           </>}
         </>}
-      </> : visualHome ? orderedHomeBlocks(roleDesign?.home_blocks, Boolean(primaryArt && roleDesign?.home_layout === "sections-first")).map(id =>
-        homeBlocks[id] && <div key={id} data-home-block={id}>{homeBlocks[id]}</div>) : <>
+      </> : visualHome ? <PreviewLayout spec={homeSpec} order={homeOrder} links={links} blocks={homeContent} /> : <>
         {roleDesign?.home_layout === "sections-first" && nav.length > 0 && <div className={styles.previewShortcuts}
           role="group" aria-label="Разделы на главной">
           {nav.map(module => <ModuleButton key={module.id} label={viewLabel(module)} active={false} open={() => navigate(module.id)} />)}

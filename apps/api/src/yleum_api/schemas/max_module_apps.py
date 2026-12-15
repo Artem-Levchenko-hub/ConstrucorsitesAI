@@ -504,9 +504,119 @@ class VisualComponent(StrictInput):
     tilt: Annotated[int, Field(strict=True, ge=-5, le=5)] | None = None
 
 
+ElementId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,31}$")]
+LayoutGap = Literal["tight", "normal", "airy"]
+
+
+class StackProps(StrictInput):
+    gap: LayoutGap = "normal"
+    surface: Literal["plain", "card", "tint"] = "plain"
+
+
+class GridProps(StrictInput):
+    gap: LayoutGap = "normal"
+
+
+class TextProps(StrictInput):
+    value: InterfaceText
+    variant: Literal["heading", "body", "caption"] = "body"
+    align: TextAlignment = "left"
+
+
+class LinkProps(StrictInput):
+    section: InterfaceSection
+    label: InterfaceTitle
+    tone: Literal["plain", "accent", "outline"] = "plain"
+
+
+class SlotProps(StrictInput):
+    name: HomeBlock | ScreenBlock
+
+
+class StackElement(StrictInput):
+    type: Literal["Stack"]
+    props: StackProps
+    children: list[ElementId] = Field(min_length=1, max_length=31)
+
+
+class GridElement(StrictInput):
+    type: Literal["Grid"]
+    props: GridProps
+    children: list[ElementId] = Field(min_length=2, max_length=8)
+
+
+class LeafElement(StrictInput):
+    children: list[ElementId] = Field(default_factory=list, max_length=0)
+
+
+class TextElement(LeafElement):
+    type: Literal["Text"]
+    props: TextProps
+
+
+class LinkElement(LeafElement):
+    type: Literal["Link"]
+    props: LinkProps
+
+
+class SlotElement(LeafElement):
+    type: Literal["Slot"]
+    props: SlotProps
+
+
+LayoutElement = Annotated[
+    StackElement | GridElement | TextElement | LinkElement | SlotElement,
+    Field(discriminator="type"),
+]
+
+
+class ModuleLayoutSpec(StrictInput):
+    """A bounded json-render tree. Slots are owned by the installed app."""
+
+    root: ElementId
+    elements: dict[ElementId, LayoutElement] = Field(min_length=2, max_length=32)
+
+    @model_validator(mode="after")
+    def check_tree(self) -> "ModuleLayoutSpec":
+        if not isinstance(self.elements.get(self.root), StackElement):
+            raise ValueError("Корень макета должен быть Stack")
+        visited: set[str] = set()
+        slots: set[str] = set()
+        pending = [(self.root, 1)]
+        while pending:
+            key, depth = pending.pop()
+            node = self.elements.get(key)
+            if node is None or key in visited or depth > 5:
+                raise ValueError("Проверьте связи и глубину макета")
+            visited.add(key)
+            if isinstance(node, SlotElement):
+                if node.props.name in slots:
+                    raise ValueError("Блок приложения можно разместить только один раз")
+                slots.add(node.props.name)
+            if isinstance(node, GridElement) and any(
+                not isinstance(self.elements.get(child), TextElement | LinkElement)
+                for child in node.children
+            ):
+                raise ValueError("В сетке допустимы только текст и переходы")
+            pending.extend((child, depth + 1) for child in node.children)
+        if len(visited) != len(self.elements):
+            raise ValueError("Все элементы должны входить в макет")
+        return self
+
+    def check_slots(self, *, home: bool) -> None:
+        names = {
+            node.props.name for node in self.elements.values() if isinstance(node, SlotElement)
+        }
+        allowed = get_args(HomeBlock) if home else get_args(ScreenBlock)
+        required = "action" if home else "module"
+        if required not in names or not names.issubset(allowed):
+            raise ValueError(f"Проверьте блоки экрана. Обязательный блок — {required}")
+
+
 class InterfacePresentation(StrictInput):
     direction: VisualDirection | None = None
     components: list[VisualComponent] | None = Field(default=None, min_length=1, max_length=6)
+    spec: ModuleLayoutSpec | None = None
 
 
 class ModuleScreenDesign(InterfacePresentation):
@@ -524,6 +634,13 @@ class ModuleScreenDesign(InterfacePresentation):
     field_order: list[FormFieldNumber] | list[FormFieldName] | None = Field(
         default=None, min_length=1, max_length=16,
     )
+
+    @field_validator("spec")
+    @classmethod
+    def screen_spec(cls, spec: ModuleLayoutSpec | None) -> ModuleLayoutSpec | None:
+        if spec:
+            spec.check_slots(home=False)
+        return spec
 
     @field_validator("screen_blocks", "form_blocks", "field_order")
     @classmethod
@@ -552,6 +669,13 @@ class ModuleRoleDesign(InterfacePresentation):
     home_artwork: InterfaceArtwork | None = None
     home_cards: list[InterfaceCard] | None = Field(default=None, max_length=4)
     screens: dict[InterfaceSection, ModuleScreenDesign] = Field(default_factory=dict)
+
+    @field_validator("spec")
+    @classmethod
+    def home_spec(cls, spec: ModuleLayoutSpec | None) -> ModuleLayoutSpec | None:
+        if spec:
+            spec.check_slots(home=True)
+        return spec
 
     @field_validator("navigation")
     @classmethod

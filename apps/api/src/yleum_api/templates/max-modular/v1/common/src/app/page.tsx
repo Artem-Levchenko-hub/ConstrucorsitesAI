@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import type { ReactNode } from "react";
 import { ModuleSheet } from "./ModuleSheet";
 import cover from "./module-sheet.module.css";
 import { MemberProfile, MoreSections } from "@/lib/modular/controls";
@@ -11,8 +11,9 @@ import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { arrangeNavigation, readRoleDesign, type RoleDesign } from "@/lib/modular/interface";
 import {
   ActionArt, Artwork, directionProps, FeatureHeading, hasVisualHome, orderedHomeBlocks, orderedScreenBlocks,
-  VisualCards, VisualComponents,
+  type HomeBlock, type ScreenBlock, VisualCards, VisualComponents,
 } from "@/lib/modular/interface-visual";
+import { LayoutLink, renderLayout, type LayoutBindings } from "@/lib/modular/json-layout";
 import visual from "@/lib/modular/interface-visual.module.css";
 import { FormDesignProvider } from "@/lib/modular/form-design-context";
 import interfaceSource from "@/lib/modular/interface.json";
@@ -118,6 +119,18 @@ function CafeHome({ actor, query, entries, design, components }: ModuleViewProps
   </div>;
 }
 
+function layoutBindings(
+  entries: Destination[], blocks: Partial<Record<HomeBlock | ScreenBlock, ReactNode>>,
+): LayoutBindings {
+  return {
+    Slot: ({ props }) => <>{blocks[props.name]}</>,
+    Link: ({ props }) => {
+      const target = entries.find(item => item.id !== "home" && item.id === props.section);
+      return target ? <LayoutLink {...props} href={sectionHref(target.id)} /> : null;
+    },
+  };
+}
+
 function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProps & {
   entries: Destination[]; name: string; preset: typeof installed.composition.preset; design: RoleDesign;
 }) {
@@ -143,7 +156,7 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
     : customer && featured === "booking" ? "Выбрать время" : primary?.label;
   const primaryLabel = design.primary_label ?? defaultAction;
   const primaryArt = design.primary_art;
-  const separateAction = design.home_blocks?.includes("action");
+  const separateAction = Boolean(design.spec || design.home_blocks?.includes("action"));
   const primaryAction = primary && (customer || design.primary || primaryArt || separateAction) &&
     <a className={primaryArt ? visual.actionControl : styles.primary} href={sectionHref(primary.id)} data-visual-primary="">
       {primaryArt ? <ActionArt art={primaryArt} label={primaryLabel} />
@@ -195,10 +208,13 @@ function AppHome({ actor, query, entries, name, preset, design }: ModuleViewProp
         render={(card, content) => <a href={sectionHref(card.section)}>{content}</a>} />,
       sections: links,
     };
+    const content: Partial<Record<HomeBlock, ReactNode>> = { intro: lead };
+    for (const [name, block] of Object.entries(blocks)) {
+      if (block) content[name as HomeBlock] = <div data-home-block={name}>{block}</div>;
+    }
+    const order = orderedHomeBlocks(design.home_blocks, Boolean(primaryArt && sectionsFirst));
     return <div className={styles.homeLayout} data-home-layout={design.home_layout}>
-      {orderedHomeBlocks(design.home_blocks, Boolean(primaryArt && sectionsFirst)).map(id =>
-        id === "intro" ? lead
-          : blocks[id] && <div key={id} data-home-block={id}>{blocks[id]}</div>)}
+      {renderLayout(design.spec ?? null, order, layoutBindings(entries, content))}
       {!customer && featured && featured !== "team" &&
         <ModuleViews actor={actor} query={query} section={featured} />}
     </div>;
@@ -264,11 +280,11 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const components = productDetail ? undefined : [
     ...(landingActive ? design.components ?? [] : []), ...(screen?.components ?? []),
   ];
-  const screenPlan = screen?.screen_blocks?.length ? orderedScreenBlocks(screen.screen_blocks) : null;
+  const screenPlan = screen?.spec || screen?.screen_blocks?.length;
   const top = <VisualComponents items={components} slot="top" />;
   const body = <VisualComponents items={components} slot="body" />;
   const bottom = <VisualComponents items={components} slot="bottom" />;
-  const featureArt = (sheet === "catalog" || sheet === "booking") && !screen?.screen_blocks?.length &&
+  const featureArt = (sheet === "catalog" || sheet === "booking") && !screenPlan &&
     (screen?.direction?.composition ?? design.direction?.composition) ? screen?.artwork : undefined;
   const artwork = screen?.artwork && !featureArt && <Artwork art={screen.artwork} />;
   const heading = salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading} data-visual-intro="">
@@ -303,7 +319,14 @@ export default async function ModuleAppPage({ searchParams }: Props) {
     </> : <FormDesignProvider steps={screen?.form_steps ?? null} order={formOrder}>
       <ModuleViews actor={actor} query={query} section={section} />
     </FormDesignProvider>;
-  const blocks = { top, intro, body, artwork, module: <>{place}{work}</>, bottom };
+  const blocks: Record<ScreenBlock, ReactNode> = { top, intro, body, artwork, module: <>{place}{work}</>, bottom };
+  const order = orderedScreenBlocks(screen?.screen_blocks);
+  if (!screenPlan) {
+    // Preserve the original placement of the cafe address and the dashboard's own header.
+    blocks.intro = <>{sheet && intro}{(sheet || section === "catalog") && body}</>;
+    blocks.body = null;
+    blocks.module = <>{place}{!sheet && section !== "home" && section !== "catalog" && <>{intro}{body}</>}{work}</>;
+  }
   return <div className={`${styles.main} ${visual.surface}`} data-sheet={sheet} data-salon={salon}
     {...direction}
     data-visual-style={design.visual_style ?? undefined}
@@ -330,16 +353,7 @@ export default async function ModuleAppPage({ searchParams }: Props) {
         {query.admission === "closed" && <p role="status">Приём новых заказов и записей временно закрыт. Уже оформленные остаются в приложении.</p>}
         {query.admission === "unavailable" && <p role="status">Сейчас не удалось подтвердить оформление. Попробуйте ещё раз. Данные не изменились.</p>}
         {actor.role === "customer" && <IncomingInvite/>}
-        {screenPlan ? screenPlan.map(id => <Fragment key={id}>{blocks[id]}</Fragment>) : <>
-          {top}
-          {sheet && intro}
-          {(sheet || section === "catalog") && body}
-          {artwork}
-          {place}
-          {!sheet && section !== "home" && section !== "catalog" && <>{intro}{body}</>}
-          {work}
-          {bottom}
-        </>}
+        {renderLayout(screen?.spec ?? null, order, layoutBindings(entries, blocks))}
       </main>
     </div>
   </div>;
