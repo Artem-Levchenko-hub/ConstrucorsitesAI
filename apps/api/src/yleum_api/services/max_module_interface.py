@@ -20,10 +20,11 @@ from yleum_api.schemas.max_module_apps import (
 from yleum_api.services.max_project_kit import _template_file
 
 DESIGN_PATH = "src/lib/modular/interface.json"
+_INTERFACE_SCHEMA = "src/lib/modular/interface.ts"
 RENDERER_FILES = (
     "src/app/page.tsx",
     "src/app/module-app.module.css",
-    "src/lib/modular/interface.ts",
+    _INTERFACE_SCHEMA,
     "src/lib/modular/views.tsx",
 )
 _TEMPLATES = Path(__file__).resolve().parent.parent / "templates" / "max-modular" / "v1"
@@ -45,6 +46,7 @@ INTERFACE_FILES = frozenset((
     DESIGN_PATH, *RENDERER_FILES, *_VISUAL_FILES, _FORM_VIEW, "package.json", "pnpm-lock.yaml",
 ))
 _PRE_RENDER_LOCK = "e7a2deb624ecbd7f77827591f444cd2e3c41394ba3d29617ce1aaa67279ef5bb"
+_PRE_EXTENDED_HOME_COPY = "594547535e367d1714352af87b37f3a28365359b6fd54f15e8794a48af13d672"
 # The automatic update only replaces known stock presentation files.
 _COMPATIBLE_SOURCES = {
     "src/lib/modular/json-layout.tsx": (
@@ -58,6 +60,7 @@ _COMPATIBLE_SOURCES = {
         "cb130a25232b58795c949ed5e6eee90f3e60c3731b7db9df2084a2affc429a24",
     ),
     _APP_STYLE: (
+        "6c0001d3382f810e3e13504bfaaeedf5c51e06013a54edf7d4348402aa99f890",
         "9fdd2c168555b269bbfbaa8cd76c02eb286f085967b174f6f854fb655ceedc6d",
         "ef800d79546996cf6f09aae359c1a6ca8f16016200d5803b1bab1770b0669df3",
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
@@ -75,7 +78,7 @@ _COMPATIBLE_SOURCES = {
         "dfc65644e9de9bdb463cce503d737cf1bf825a338c5ad58af3a354ae421da963",
         "e3ca8b677330b871430365faa5509d0db0fa3864ec4fc9f20464fd4373240242",
     ),
-    "src/lib/modular/interface.ts": (
+    _INTERFACE_SCHEMA: (
         "b030fb5b2bc561982133a57b3551143304ff35df0234960254c1253435e39065",
         "adbf8157c1c017ef9e7417441cee5c9c515b50e77877c09efe45870ca9f10c92",
         "5d1a70145b71f9066d92ed959b233a5f1d0eaabe542ce6aba57e11945aba94b7",
@@ -87,6 +90,7 @@ _COMPATIBLE_SOURCES = {
         "2fdf7d59492dcdb36611fc462886f2e1f462164b528dcbcf9d21b00dfc7afb97",
         "a3a969ffe55ca29ce701b51641bc93c3e4e6ba98eb5927b00ef106d24562f8e5",
         "5e4b316591cfa529c05261110088ae4a2c3cf39e7c47244321120b56a29153df",
+        _PRE_EXTENDED_HOME_COPY,
     ),
     "src/lib/modular/form-design-context.tsx": (
         "67df8ffa028c6e3c173c3135b8af54d74a07fce5659f9eb9c02d62f6b5bf2167",
@@ -233,9 +237,12 @@ def introduces_form_layout(current: ModuleInterfaceDesign, proposed: ModuleInter
     return False
 
 
+def _source_digest(source: str) -> str:
+    return hashlib.sha256(source.replace("\r\n", "\n").encode()).hexdigest()
+
+
 def _approved_source(path: str, current: str) -> bool:
-    digest = hashlib.sha256(current.replace("\r\n", "\n").encode()).hexdigest()
-    return digest in _COMPATIBLE_SOURCES.get(path, ())
+    return _source_digest(current) in _COMPATIBLE_SOURCES.get(path, ())
 
 
 def has_custom_module_styles(files: dict[str, str]) -> bool:
@@ -285,7 +292,7 @@ def visual_renderer_overlay(
     installed: dict[str, str], *, with_form_layout: bool = False, with_direction: bool = False,
 ) -> dict[str, str] | None:
     paths = {path: "common" for path in (
-        "src/app/page.tsx", "src/lib/modular/interface.ts", *_VISUAL_FILES,
+        "src/app/page.tsx", _INTERFACE_SCHEMA, *_VISUAL_FILES,
     )}
     if with_form_layout:
         paths[_FORM_VIEW] = "modules/forms"
@@ -406,6 +413,25 @@ def _marked_views() -> dict[str, tuple[frozenset[str], str]]:
     return views
 
 
+def _extended_home_copy_overlay(
+    installed: dict[str, str], design: ModuleInterfaceDesign,
+) -> dict[str, str] | None:
+    # Legacy Zod limits were measured in UTF-16 code units.
+    if not any(
+        len((layout.home_title or "").encode("utf-16-le")) > 2 * 60
+        or len((layout.home_description or "").encode("utf-16-le")) > 2 * 160
+        for layout in design.roles.values()
+    ):
+        return {}
+    current = installed[_INTERFACE_SCHEMA]
+    packaged = (_TEMPLATES / "common" / _INTERFACE_SCHEMA).read_text(encoding="utf-8")
+    if current.replace("\r\n", "\n") == packaged:
+        return {}
+    if _source_digest(current) == _PRE_EXTENDED_HOME_COPY:
+        return {_INTERFACE_SCHEMA: packaged}
+    return visual_renderer_overlay(installed)
+
+
 def design_overlay(
     installed: dict[str, str],
     design: ModuleInterfaceDesign,
@@ -424,7 +450,7 @@ def design_overlay(
         visual_renderer_overlay(
             installed, with_form_layout=with_form_layout, with_direction=with_direction,
         )
-        if uses_visual_design(design) else {}
+        if uses_visual_design(design) else _extended_home_copy_overlay(installed, design)
     )
     if changes is None:
         raise ValueError("Сначала обновите редактор экранов через раздел «Модули»")
@@ -437,6 +463,11 @@ def design_overlay(
         for path, (previous, source) in _marked_views().items():
             if installed.get(path, "").replace("\r\n", "\n") in previous:
                 changes[path] = source
+    # A stock home screen must also wrap uninterrupted text after a copy-only
+    # upgrade. Leave owner styles intact, just as for a full visual edit.
+    has_description = any(role.home_description for role in design.roles.values())
+    if has_description and _approved_source(_APP_STYLE, installed.get(_APP_STYLE, "")):
+        changes[_APP_STYLE] = (_TEMPLATES / "common" / _APP_STYLE).read_text(encoding="utf-8")
     if current != design:
         changes[DESIGN_PATH] = design.model_dump_json(exclude_defaults=True) + "\n"
     return changes

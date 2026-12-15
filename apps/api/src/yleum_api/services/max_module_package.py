@@ -10,6 +10,7 @@ from yleum_api.schemas.max_module_apps import (
     ModuleComposition,
     ModuleId,
     ModuleInstallPlan,
+    ModuleInterfaceDesign,
     ModuleProjectAppearance,
     decode_module_theme,
 )
@@ -28,6 +29,7 @@ MODULE_DOCUMENT_ROUTE = "src/app/api/modules/documents/route.ts"
 MODULE_OWNER_CONTRACT = ".omnia/management.json"
 MODULE_OWNER_ROUTE = "src/app/api/omnia/owner/route.ts"
 APPEARANCE_CATALOG_PATH = "src/lib/modular/appearance-catalog.json"
+COMPOSITION_PATH = "src/lib/modular/composition.json"
 INITIAL_APPEARANCE_PATH = ".omnia/initial-module-appearance.json"
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent / "templates" / "max-modular" / "v1"
 # Install and upgrade the page together with its render dependencies.
@@ -243,6 +245,8 @@ def assemble_module_sources(
     project_id: UUID,
     config: MaxProjectConfigPayload,
     selection: ModuleComposition,
+    *,
+    design: ModuleInterfaceDesign | None = None,
 ) -> MaxModuleSourcePackage:
     plan = compile_module_project(selection)
     unavailable = set(plan.install_order).difference(_MODULE_FILES)
@@ -287,10 +291,12 @@ def assemble_module_sources(
             if path in files:
                 raise RuntimeError(f"Module source collision: {path}")
             files[path] = (package / path).read_text(encoding="utf-8")
-    files["src/lib/modular/composition.json"] = _json_source(plan.model_dump(mode="json"))
+    files[COMPOSITION_PATH] = _json_source(plan.model_dump(mode="json"))
     if "forms" in plan.install_order:
         files["src/lib/modular/forms/targets.ts"] = _form_targets(set(plan.install_order))
-    files[DESIGN_PATH] = _json_source({})
+    files[DESIGN_PATH] = _json_source(
+        design.model_dump(mode="json", exclude_defaults=True) if design is not None else {},
+    )
     files["src/lib/modular/views.tsx"] = _render_views(plan)
     files["src/lib/modular/theme.json"] = _json_source(
         THEMES[plan.composition.preset].model_dump(mode="json", exclude_none=True)
@@ -303,6 +309,10 @@ def assemble_module_sources(
         if appearance.uses_catalog or appearance.custom_colors is not None:
             files[INITIAL_APPEARANCE_PATH] = _json_source(appearance.model_dump(exclude_none=True))
     return MaxModuleSourcePackage(plan=plan, files=dict(sorted(files.items())))
+
+
+def read_module_composition(files: dict[str, str]) -> ModuleComposition:
+    return ModuleInstallPlan.model_validate_json(files[COMPOSITION_PATH]).composition
 
 
 def _json_source(data: dict[str, object]) -> str:

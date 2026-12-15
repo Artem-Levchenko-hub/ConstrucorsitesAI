@@ -169,11 +169,21 @@ class ModuleInstallPlan(StrictInput):
     )
 
 
+InterfaceTitle = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)
+]
+InterfaceHomeDescription = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+
+
 class CreateModuleProject(StrictInput):
     request_id: UUID
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     composition: ModuleComposition
     appearance: ModuleProjectAppearance | None = None
+    home_title: InterfaceTitle | None = None
+    home_description: InterfaceHomeDescription | None = None
 
 
 ModuleInstallState = Literal["pending", "preparing", "capacity", "interrupted", "failed", "ready"]
@@ -262,9 +272,6 @@ class ModuleDesignProgress(StrictInput):
 
 InterfaceRole = Literal["customer", "staff", "admin"]
 InterfaceSection = ModuleId | Literal["team"]
-InterfaceTitle = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)
-]
 InterfaceText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)
 ]
@@ -786,7 +793,7 @@ class ModuleRoleDesign(InterfacePresentation):
         default_factory=list, max_length=len(get_args(ModuleId)) + 1,
     )
     home_title: InterfaceTitle | None = None
-    home_description: InterfaceText | None = None
+    home_description: InterfaceHomeDescription | None = None
     home_layout: Literal["standard", "compact", "sections-first", "direct"] = "standard"
     visual_style: InterfaceVisualStyle | None = None
     primary: InterfaceSection | None = None

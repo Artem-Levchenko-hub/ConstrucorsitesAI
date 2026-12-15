@@ -7,6 +7,9 @@ const section = z.enum(sections);
 const requiredTitle = z.string().trim().min(1).max(60);
 const title = requiredTitle.nullish();
 const description = z.string().trim().min(1).max(160).nullable().optional();
+// Count Unicode characters as the server does, including emoji outside the BMP.
+const homeCopy = (limit: number) => z.string().trim().min(1)
+  .refine(value => [...value].length <= limit).nullish();
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 const coordinate = z.number().int().min(0).max(320);
 const size = coordinate.min(1);
@@ -104,8 +107,8 @@ const role = z.object({
   spec: z.unknown().transform(value => readLayout(value, "home")).optional(),
   direction, components,
   navigation: z.array(section).max(sections.length).default([]),
-  home_title: title,
-  home_description: description,
+  home_title: homeCopy(60),
+  home_description: homeCopy(500),
   home_layout: z.enum(["standard", "compact", "sections-first", "direct"]).default("standard"),
   visual_style: z.enum(["editorial", "gallery", "poster"]).nullish(),
   primary: section.nullable().optional(),

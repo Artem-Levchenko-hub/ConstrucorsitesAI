@@ -60,7 +60,7 @@
   font: 650 calc(clamp(2rem, 5vw, 3rem) * var(--heading-scale))/1.08 var(--module-heading, system-ui);
   letter-spacing: -.03em;
 }
-.hero p { margin: 10px 0 0; max-width: 44ch; color: var(--module-on-banner, var(--muted)); }
+.hero p { margin: 10px 0 0; max-width: 44ch; overflow-wrap: anywhere; color: var(--module-on-banner, var(--muted)); }
 .heroActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; }
 .primary, .secondary {
   display: inline-flex;

@@ -50,6 +50,7 @@ from yleum_api.schemas.max_module_apps import (
     ModuleInterfaceState,
     ModuleProjectAppearance,
     ModuleProjectPublic,
+    ModuleRoleDesign,
     ModuleTheme,
     ModuleThemeState,
     ModuleThemeView,
@@ -106,6 +107,7 @@ from yleum_api.services.max_module_images import (
     validate_image_project,
 )
 from yleum_api.services.max_module_interface import (
+    DESIGN_PATH,
     INTERFACE_FILES,
     MODULE_PRESENTATION,
     apply_design_patch,
@@ -123,8 +125,10 @@ from yleum_api.services.max_module_interface import (
 )
 from yleum_api.services.max_module_package import (
     APPEARANCE_CATALOG_PATH,
+    COMPOSITION_PATH,
     INITIAL_APPEARANCE_PATH,
     assemble_module_sources,
+    read_module_composition,
 )
 from yleum_api.services.module_refund_lines import RefundRequest, Row
 from yleum_api.services.phone_verification import (
@@ -713,7 +717,8 @@ async def suggest_module_interface(
         "(standard, compact, sections-first), primary (ID главного раздела), primary_label "
         "и screens (объект по ID раздела с title, description и layout: list или cards). "
         "Состав модулей, данные, поля, условия, цены, действия и права ролей уже заданы. "
-        "Сохрани их. Пиши заголовки и кнопки до 60 символов, описания до 160. Используй только "
+        "Сохрани их. Пиши заголовки и кнопки до 60 символов, home_description до 500, "
+        "описания разделов до 160. Используй только "
         "разделы, доступные соответствующей роли. Если просят всё приложение или все роли, "
         "оформи customer, staff и admin в одном стиле с учётом их задач. "
         "Иначе, если роль не названа, меняй роль preview.role. "
@@ -884,22 +889,24 @@ async def sync_payment_returns(
     return await module_refunds.sync_returns(session,project_id,owner,operation)
 
 
-async def _initial_appearance(
+async def _initial_module_settings(
     session: SessionDep, record: MaxModuleProject,
-) -> ModuleProjectAppearance:
+) -> tuple[ModuleComposition, ModuleProjectAppearance, ModuleInterfaceDesign]:
     snapshot = await session.get(Snapshot, record.snapshot_id)
     if snapshot is None or snapshot.project_id != record.project_id:
         raise ApiError("conflict", "Исходный снимок установки недоступен", 409)
     try:
-        saved = await asyncio.to_thread(
-            repo.read_file, record.project_id, snapshot.commit_sha,
-            INITIAL_APPEARANCE_PATH, max_bytes=512,
+        paths = {COMPOSITION_PATH, INITIAL_APPEARANCE_PATH, DESIGN_PATH}
+        files = await asyncio.to_thread(
+            repo.read_files, record.project_id, snapshot.commit_sha, include=paths.__contains__,
         )
-        if saved is None:
-            return ModuleProjectAppearance()
-        return ModuleProjectAppearance.model_validate_json(saved)
-    except (ValueError, FileNotFoundError) as exc:
-        raise ApiError("conflict", "Не удалось проверить исходное оформление", 409) from exc
+        return (
+            read_module_composition(files),
+            ModuleProjectAppearance.model_validate_json(files.get(INITIAL_APPEARANCE_PATH, "{}")),
+            read_design(files),
+        )
+    except (KeyError, ValueError, FileNotFoundError) as exc:
+        raise ApiError("conflict", "Не удалось проверить исходную сборку", 409) from exc
 
 
 @router.post("", response_model=ModuleProjectPublic, status_code=201)
@@ -911,6 +918,11 @@ async def create_module_project(
     owner = current_user.id
     canonical = compile_module_project(payload.composition).composition
     appearance = payload.appearance or ModuleProjectAppearance()
+    design = ModuleInterfaceDesign()
+    if payload.home_title is not None or payload.home_description is not None:
+        design.roles["customer"] = ModuleRoleDesign(
+            home_title=payload.home_title, home_description=payload.home_description,
+        )
     await session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
         {
@@ -925,13 +937,15 @@ async def create_module_project(
     )
     if prior is not None:
         project, record, workspace = await _owned(session, prior.project_id, owner)
+        # The active composition and interface may change after installation.
         if (
             record.initial_name != payload.name
-            or canonical.model_dump(mode="json") != record.composition
-            or appearance != await _initial_appearance(session, record)
+            or (canonical, appearance, design) != await _initial_module_settings(session, record)
         ):
             raise ApiError(
-                "idempotency_conflict", "Идентификатор уже использован для другого проекта", 409
+                "idempotency_conflict",
+                "Проект по этому черновику уже создан. Откройте его в «Моих приложениях».",
+                409,
             )
         return _view(
             project, record, "ready" if workspace.state in {"ready", "stopped"} else "pending"
@@ -940,7 +954,7 @@ async def create_module_project(
     source: dict[str, str] = {}
 
     def make_source(project_id: UUID, config: MaxProjectConfigPayload) -> dict[str, str]:
-        source.update(assemble_module_sources(project_id, config, canonical).files)
+        source.update(assemble_module_sources(project_id, config, canonical, design=design).files)
         return source
 
     initial_config = None

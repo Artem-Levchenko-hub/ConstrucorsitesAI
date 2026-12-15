@@ -581,7 +581,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
 .appRole { flex: none; color: var(--preview-muted, var(--composer-muted)); font-size: .69rem; font-weight: 500; }
 .appBar button:last-child:not(:first-child) { min-width: 44px; margin-inline-end: -8px; }
 .appBar button svg { width: 17px; height: 17px; }
-.screenHeadline { display: grid; gap: 4px; padding-top: 4px; }
+.screenHeadline { display: grid; gap: 4px; padding-top: 4px; overflow-wrap: anywhere; }
 .workspace .screenHeadline h4 { max-width: 18ch; font-size: 1.4rem; font-weight: 650; line-height: 1.15; letter-spacing: -.024em; overflow-wrap: anywhere; }
 .workspace .cafeHeadline h4 { font-family: var(--preview-heading-font, Georgia, serif); font-size: clamp(1.35rem, 3cqi, 2rem); font-weight: 500; }
 .cafeHeadline { padding-top: 9px; gap: 8px; }

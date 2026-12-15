@@ -18,12 +18,12 @@ const ts = dependency("typescript");
 const { createElement, useContext } = dependency("react");
 const { renderToStaticMarkup } = dependency("react-dom/server");
 
-function template(role = "customer", design = {}) {
+function template(role = "customer", design = {}, preset = "retail", modules = ["analytics", "orders", "forms", "calculator"]) {
   const actor = { id: "preview", role };
   const empty = () => null;
   const mocks = {
     "@/lib/modular/interface.json": { roles: { [role]: design } },
-    "@/lib/modular/composition.json": { composition: { preset: "retail" }, install_order: ["analytics", "orders", "forms", "calculator"] },
+    "@/lib/modular/composition.json": { composition: { preset }, install_order: modules },
     "@/lib/omnia/catalog-server": { getYleumServerAppConfig: async () => ({ config: { app_name: "Пример" } }) },
     "@/lib/modular/actor": { resolveModuleActor: async () => actor },
     "@/lib/modular/controls": { MemberProfile: ({ children }) => children, MoreSections: empty },
@@ -87,6 +87,31 @@ test("installed layout schema accepts partial plans and rejects forbidden orders
     { field_order: ["Адрес", "  АДРЕС  "] }, { field_order: [" "] }, { field_order: ["А".repeat(121)] }]) {
     assert.deepEqual(read("customer", { screens: { forms: bad } }).screens, {});
   }
+});
+
+test("installed customer home renders the full setup copy across all presets", async () => {
+  const title = "Мастерская";
+  const description = "О".repeat(499) + "🧁";
+  const design = { home_title: title, home_description: description };
+  for (const preset of ["cafe", "beauty", "retail"]) {
+    const { default: Page } = template("customer", design, preset, ["catalog", "booking"]).common("app/page");
+    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }));
+    assert.ok(html.includes(`<h1>${title}</h1>`), `Missing title for ${preset}`);
+    assert.ok(html.includes(`<p>${description}</p>`), `Missing complete description for ${preset}`);
+    if (preset === "cafe") {
+      assert.match(html, /data-visual-content="catalog"/);
+      assert.match(html, /Рабочее действие/);
+    } else {
+      assert.match(html, /href="\/\?section=catalog"/);
+    }
+  }
+
+  const { readRoleDesign } = template().common("lib/modular/interface");
+  const read = customer => readRoleDesign({ roles: { customer } }, "customer");
+  assert.equal(read({ home_title: ` ${"🧁".repeat(60)} ` }).home_title, "🧁".repeat(60));
+  assert.equal(read({ home_title: "🧁".repeat(61) }).home_title, undefined);
+  assert.equal(read({ home_description: description + "а" }).home_description, undefined);
+  assert.deepEqual(read({ screens: { catalog: { description: "а".repeat(161) } } }).screens, {});
 });
 
 test("an unresolved field order leaves every field in its original place", () => {

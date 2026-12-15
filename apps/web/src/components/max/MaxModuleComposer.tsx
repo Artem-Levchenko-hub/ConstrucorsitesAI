@@ -24,6 +24,7 @@ import { MaxModulePreview } from "./MaxModulePreview";
 import { MaxStudioHeader } from "./MaxStudioHeader";
 import { ModulePresetIcon } from "./MaxStudioIdeas";
 import { moduleLink } from "@/lib/max-module-navigation";
+import { publicMaxBriefText } from "@/lib/max-initial-catalog";
 import styles from "./max-module-composer.module.css";
 
 const stages = [
@@ -100,6 +101,15 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
   ), emptyStorageSnapshot);
   const fields = localDraft && localDraft.snapshot === rawDraft ? localDraft.fields : parseModuleDraft(rawDraft) ?? emptyModuleDraft;
   const { name, stage, description, headline, interfaceBrief } = fields;
+  const homeTitle = publicMaxBriefText(headline);
+  const homeDescription = publicMaxBriefText(description);
+  // Redacting a key can make text longer than the value entered in the field.
+  const homeError = [...homeTitle].length > 60 ? "Сократите заголовок до 60 символов на шаге «Основное»."
+    : [...homeDescription].length > 500 ? "Сократите описание до 500 символов на шаге «Основное»." : "";
+  const home = homeTitle || homeDescription ? {
+    ...(homeTitle && { home_title: homeTitle }),
+    ...(homeDescription && { home_description: homeDescription }),
+  } : undefined;
   const appearance = fields.appearance ?? {};
   const hasAppearance = Boolean(appearance.palette_id || appearance.typography_id || appearance.custom_colors);
   const catalog = useModuleAppearanceCatalog(stage === "appearance" || hasAppearance);
@@ -113,7 +123,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
   const nextStage = stages[stageIndex + 1];
   const moduleGroup = stage === "modules" || stage === "addons" ? moduleGroups[stage] : null;
   const colorsReady = !appearance.custom_colors || readableModuleColors(appearance.custom_colors);
-  const readyToCreate = Boolean(name.trim() && composition.selectedModules.length && !composition.warnings.length && colorsReady);
+  const readyToCreate = Boolean(name.trim() && !homeError && composition.selectedModules.length && !composition.warnings.length && colorsReady);
   const brief = interfaceBrief.trim();
   useEffect(() => {
     if (initializedDraft.current) return;
@@ -221,6 +231,8 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
       ...(appearance.typography_id ? { typography_id: appearance.typography_id } : {}),
       ...(appearance.custom_colors ? { custom_colors: appearance.custom_colors } : {}),
     } : undefined;
+    // Keep the original identity even when an older client already submitted
+    // this draft and lost the response. The server checks the initial copy.
     const signature = JSON.stringify(selectedAppearance ? [title, packageSelection, selectedAppearance] : [title, packageSelection]);
     setMessage("");
     setCreating(true);
@@ -228,6 +240,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
       const id = await moduleDraftRequestId(draftId, signature);
       const project = await createModuleProject({
         name: title, request_id: id, composition: packageSelection,
+        ...home,
         ...(selectedAppearance ? { appearance: selectedAppearance } : {}),
       });
       if (brief) saveModuleInterfaceBrief(project.id, brief);
@@ -243,7 +256,9 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
   }
 
   const phone = <MaxModulePreview key={selection.preset} preset={selection.preset} composition={composition} phoneDevice="iphone-15-pro"
-    layout="draft" projectName={name.trim()} logo={logo} intro={{ title: headline.trim() || draftTitles[selection.preset], description: description.trim() }}
+    layout="draft" projectName={name.trim()} logo={logo}
+    design={home && { roles: { customer: home } }}
+    intro={home ? undefined : { title: draftTitles[selection.preset] }}
     appearance={appearance} appearanceCatalog={catalog.data} appearanceStage={stage === "appearance"} />;
 
   return <div data-max-studio className="max-studio-workspace">
@@ -319,6 +334,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
                         placeholder="Например, покажи блюда плиткой, а корзину вынеси в меню." />
                     </label>
                     <small id="composer-interface-help" className={styles.briefHint}>Пожелания откроются в ИИ-редакторе после сборки.</small>
+                    {homeError && <p role="alert" className={styles.warning}>{homeError}</p>}
                   </div>
                 </section>
               </div>}
@@ -379,6 +395,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
                     <li><Check aria-hidden="true" /> {composition.selectedIntegrations.length} интеграций</li>
                   </ul>
                   {!name.trim() && <p>Укажите название компании на шаге «Основное».</p>}
+                  {homeError && <p role="alert" className={styles.warning}>{homeError}</p>}
                   {!colorsReady && <p className={styles.warning}>{moduleColorContrastHint}</p>}
                   {composition.warnings.length > 0 && <p className={styles.warning}>{composition.warnings.join(" ")}</p>}
                   {message && <p role="alert">{message}</p>}

@@ -83,7 +83,14 @@ export function moduleAppearanceCatalogQuery() {
   };
 }
 
-export function createModuleProject(input: { name: string; request_id: string; composition: ComposerSelection; appearance?: ModuleProjectAppearance }) {
+export function createModuleProject(input: {
+  name: string;
+  request_id: string;
+  composition: ComposerSelection;
+  appearance?: ModuleProjectAppearance;
+  home_title?: string;
+  home_description?: string;
+}) {
   return apiFetch<ModuleProject>(root, { method: "POST", json: input });
 }
 

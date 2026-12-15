@@ -10,23 +10,38 @@ from yleum_api.main import app
 from yleum_api.models.generation_run import GenerationRun
 from yleum_api.models.max_module_project import MaxModuleProject
 from yleum_api.models.max_project_config import MaxProjectConfig
+from yleum_api.models.project import Project
+from yleum_api.models.snapshot import Snapshot
 from yleum_api.models.user import User
 from yleum_api.routers import max_module_projects, projects
 from yleum_api.schemas.max_module_apps import (
     ModuleCatalogPage,
+    ModuleComposition,
     ModuleInstallReceipt,
     decode_module_theme,
 )
-from yleum_api.services import orchestrator_client, orchestrator_placement
-from yleum_api.services.max_module_package import APPEARANCE_CATALOG_PATH, INITIAL_APPEARANCE_PATH
+from yleum_api.services import orchestrator_client, orchestrator_placement, repo
+from yleum_api.services.max_module_composition import compile_module_project
+from yleum_api.services.max_module_interface import DESIGN_PATH
+from yleum_api.services.max_module_package import (
+    APPEARANCE_CATALOG_PATH,
+    COMPOSITION_PATH,
+    INITIAL_APPEARANCE_PATH,
+)
 from yleum_api.services.promotion_permit import workspace_revision_digest
 
 
 @pytest.mark.parametrize(
-    "appearance", [None, {"palette_id": "espresso", "typography_id": "lora-onest"}],
+    ("appearance", "home"), [
+        (None, {}),
+        (
+            {"palette_id": "espresso", "typography_id": "lora-onest"},
+            {"home_title": "Наша студия", "home_description": "О" * 499 + "."},
+        ),
+    ],
 )
 async def test_module_creation_and_install_are_owner_bound_and_ai_free(
-    client, db_session, monkeypatch, appearance,
+    client, db_session, monkeypatch, appearance, home,
 ):
     owner = User(email="module-owner@example.test")
     outsider = User(email="other-owner@example.test")
@@ -52,6 +67,7 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
             assert str(binding.project_id) in files["src/lib/max/session.ts"]
             assert APPEARANCE_CATALOG_PATH in files
             assert "src/app/module-fonts/[file]/route.ts" in files
+            assert json.loads(files[DESIGN_PATH]) == ({"roles": {"customer": home}} if home else {})
             if appearance:
                 assert json.loads(files[INITIAL_APPEARANCE_PATH]) == appearance
                 assert "module-theme:v2:" in files["src/lib/omnia/max-config.ts"]
@@ -77,12 +93,13 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
         "request_id": str(uuid4()),
         "name": "Проверка онлайн-записи",
         "composition": {"preset": "beauty", "modules": ["catalog", "booking"]},
+        **{key: f" {value} " for key, value in home.items()},
     }
     if appearance:
         payload["appearance"] = appearance
     initial = await client.post("/api/max/module-projects", json=payload)
     assert initial.status_code == 201, initial.text
-    repeated = await client.post("/api/max/module-projects", json=payload)
+    repeated = await client.post("/api/max/module-projects", json=payload | home)
     assert repeated.json() == initial.json()
     changed = await client.post("/api/max/module-projects", json={**payload, "name": "Other"})
     assert changed.status_code == 409
@@ -90,6 +107,11 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
         **payload, "appearance": {"palette_id": "pine"},
     })
     assert changed_theme.status_code == 409
+    edited_home = {"home_title": "Новый заголовок", "home_description": "Новое описание"}
+    for key, value in edited_home.items():
+        changed_text = await client.post("/api/max/module-projects", json=payload | {key: value})
+        assert changed_text.status_code == 409
+        assert changed_text.json()["error"]["code"] == "idempotency_conflict"
     project_id = initial.json()["id"]
     config = await db_session.get(MaxProjectConfig, UUID(project_id))
     assert config is not None
@@ -201,6 +223,45 @@ async def test_module_creation_and_install_are_owner_bound_and_ai_free(
     )
     assert await db_session.scalar(select(func.count()).select_from(MaxModuleProject)) == 1
     assert await db_session.scalar(select(func.count()).select_from(GenerationRun)) == 0
+
+    if home:
+        # The catalog handler ends its transaction before the cell request.
+        # This fixture shares a session and a user instance across requests.
+        await db_session.refresh(owner)
+        current = await client.get(f"{path}/interface")
+        assert current.status_code == 200, current.text
+        roles = current.json()["design"]["roles"]
+        assert set(roles) == {"customer"}
+        assert {key: roles["customer"][key] for key in home} == home
+        start = await db_session.get(Snapshot, module_record.snapshot_id)
+        project = await db_session.get(Project, module_record.project_id)
+        assert start is not None and project is not None
+        plan = compile_module_project(ModuleComposition(
+            preset="beauty", modules=["catalog", "booking", "forms"],
+        ))
+        edited = Snapshot(
+            project_id=project.id, parent_id=start.id, commit_sha=repo.commit_files(
+                project.id,
+                {
+                    COMPOSITION_PATH: plan.model_dump_json(),
+                    DESIGN_PATH: json.dumps({"roles": {"customer": edited_home}}),
+                },
+                "Update installed modules and home copy", parent_sha=start.commit_sha,
+            ),
+        )
+        db_session.add(edited)
+        await db_session.flush()
+        project.current_snapshot_id = edited.id
+        module_record.composition = plan.composition.model_dump(mode="json")
+        await db_session.commit()
+
+        retry = await client.post("/api/max/module-projects", json=payload)
+        assert retry.status_code == 201, retry.text
+        assert retry.json()["id"] == project_id and retry.json()["snapshot_id"] == str(edited.id)
+        for changed_settings in (edited_home, {"composition": module_record.composition}):
+            changed = await client.post("/api/max/module-projects", json=payload | changed_settings)
+            assert changed.status_code == 409
+        assert installer.await_count == 4
 
 
 @pytest.mark.parametrize("drained", [True, False])

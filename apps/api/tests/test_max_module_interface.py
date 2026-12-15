@@ -19,6 +19,7 @@ from yleum_api.core.errors import ApiError
 from yleum_api.routers import integration_runtime, max_module_projects
 from yleum_api.schemas.integration_runtime import RuntimeAIPublic
 from yleum_api.schemas.max_module_apps import (
+    CreateModuleProject,
     ModuleComposition,
     ModuleId,
     ModuleInterfaceDesign,
@@ -44,6 +45,56 @@ CAFE = ModuleComposition(preset="cafe", modules=["catalog", "cart", "orders", "b
 
 def design(roles):
     return ModuleInterfaceDesign.model_validate({"roles": roles})
+
+
+@pytest.mark.parametrize(("field", "limit"), [("home_title", 60), ("home_description", 500)])
+def test_initial_and_saved_home_copy_share_the_same_trimmed_limits(field, limit):
+    payload = {"request_id": uuid4(), "name": "Кафе", "composition": CAFE}
+    assert getattr(CreateModuleProject.model_validate(payload), field) is None
+    text = "☕" * (limit - 1) + "🧁"
+    copy = {field: f" {text} "}
+    assert getattr(CreateModuleProject.model_validate(payload | copy), field) == text
+    assert getattr(design({"customer": copy}).roles["customer"], field) == text
+    for invalid in (" ", text + "а"):
+        with pytest.raises(ValidationError):
+            CreateModuleProject.model_validate(payload | {field: invalid})
+        with pytest.raises(ValidationError):
+            design({"customer": {field: invalid}})
+
+
+def test_long_home_copy_upgrades_the_previous_schema_and_preserves_custom_page(monkeypatch):
+    package = assemble_module_sources(uuid4(), MaxProjectConfigPayload.default_for("Кафе"), CAFE)
+    schema = "src/lib/modular/interface.ts"
+    previous = "previous stock schema"
+    monkeypatch.setattr(max_module_interface, "_PRE_EXTENDED_HOME_COPY", hashlib.sha256(
+        previous.encode(),
+    ).hexdigest())
+    installed = package.files | {schema: previous, "src/app/page.tsx": "custom page source"}
+    short = design({"customer": {"home_description": "Кофейня"}})
+    assert set(design_overlay(installed, short, CAFE)) == {DESIGN_PATH}
+    long = design({"customer": {"home_description": "а" * 500}})
+    changes = design_overlay(installed, long, CAFE)
+    assert set(changes) == {DESIGN_PATH, schema}
+    assert changes[schema] == package.files[schema]
+    assert read_design(changes) == long
+    assert design_overlay(installed | changes, long, CAFE) == {}
+
+    style = "src/app/module-app.module.css"
+    before_wrap = ".hero p { max-width: 44ch; }"
+    monkeypatch.setitem(max_module_interface._COMPATIBLE_SOURCES, style, (
+        hashlib.sha256(before_wrap.encode()).hexdigest(),
+    ))
+    for text in ("а" * 500, "𝐀" * 100):
+        copy = design({"customer": {"home_description": text}})
+        wrapped = design_overlay(installed | {style: before_wrap}, copy, CAFE)
+        assert wrapped[style] == package.files[style]
+        assert wrapped[schema] == package.files[schema]
+    assert style not in design_overlay(installed | {style: "custom stylesheet"}, long, CAFE)
+
+    custom = installed | {schema: "custom schema"}
+    assert set(design_overlay(custom, short, CAFE)) == {DESIGN_PATH}
+    with pytest.raises(ValueError, match="обновите редактор экранов"):
+        design_overlay(custom, long, CAFE)
 
 
 def layout_spec(slot="module"):

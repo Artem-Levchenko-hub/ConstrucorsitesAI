@@ -16,11 +16,7 @@ from yleum_api.models.project import Project
 from yleum_api.models.project_cell import ProjectCellWorkspace
 from yleum_api.models.restoration import Restoration
 from yleum_api.models.snapshot import Snapshot
-from yleum_api.schemas.max_module_apps import (
-    ModuleComposition,
-    ModuleInstallPlan,
-    ModuleInterfaceDesign,
-)
+from yleum_api.schemas.max_module_apps import ModuleComposition, ModuleInterfaceDesign
 from yleum_api.schemas.max_studio import MaxProjectConfigPayload
 from yleum_api.schemas.restoration import RestoreApplyRequest, RestoreOperation, RestoreRequest
 from yleum_api.services import repo, restorations
@@ -36,11 +32,13 @@ from yleum_api.services.max_module_interface import (
 )
 from yleum_api.services.max_module_package import (
     APP_VIEW_FILES,
+    COMPOSITION_PATH,
     MODULE_DOCUMENT_ROUTE,
     MODULE_OWNER_CONTRACT,
     MODULE_OWNER_ROUTE,
     assemble_module_sources,
     owner_rpc_handlers,
+    read_module_composition,
     render_module_owner_route,
 )
 from yleum_api.services.max_project_kit import (
@@ -57,17 +55,12 @@ UPDATE_LABEL = "Обновление интерфейса модульного �
 _UPDATE_PREFIX = "module-interface-v1:"
 _DESIGN_PREFIX = restorations.MODULE_UPDATE_PREFIX + "interface:"
 _MODULE_ROOT = "src/lib/modular/"
-_COMPOSITION = _MODULE_ROOT + "composition.json"
 _INTEGRATION_FILES = frozenset({"src/app/api/modules/catalog/import/route.ts", MODULE_OWNER_ROUTE})
 _ADMIN_LINK_MIGRATION = "drizzle/0202_module_admin_links.sql"
 # Direct and transitive platform SDK imports of the published owner HTTP boundary.
 _OWNER_SDK = tuple(f"src/lib/omnia/management-{name}.ts" for name in (
     "config", "auth", "resources", "store",
 ))
-
-
-def _read_composition(files: dict[str, str]) -> ModuleComposition:
-    return ModuleInstallPlan.model_validate_json(files[_COMPOSITION]).composition
 
 
 def extend_composition(
@@ -121,7 +114,7 @@ def _owner_upgrade_dependencies(installed: dict[str, str], packaged: dict[str, s
     existing = installed.get(MODULE_OWNER_ROUTE)
     if existing is not None and existing != packaged[MODULE_OWNER_ROUTE]:
         starter = _template_file(MODULE_OWNER_ROUTE)
-        handlers = owner_rpc_handlers(compile_module_project(_read_composition(installed)))
+        handlers = owner_rpc_handlers(compile_module_project(read_module_composition(installed)))
         supported = (
             _previous_owner_route(starter, handlers), render_module_owner_route(starter, handlers),
         )
@@ -156,7 +149,7 @@ def _updated_sources(
     changes = {
         path: content for path, content in packaged.items()
         if (path in paths or path.startswith(_MODULE_ROOT))
-        and (composition or path != _COMPOSITION)
+        and (composition or path != COMPOSITION_PATH)
         and (path != DESIGN_PATH or path not in installed)
         and installed.get(path) != content
     }
@@ -168,7 +161,7 @@ def _updated_sources(
 def composition_overlay(
     installed: dict[str, str], packaged: dict[str, str],
 ) -> dict[str, str]:
-    extend_composition(_read_composition(installed), _read_composition(packaged))
+    extend_composition(read_module_composition(installed), read_module_composition(packaged))
     if installed.get(".omnia/cell.json") != packaged.get(".omnia/cell.json"):
         raise ValueError("Изменилась среда приложения.")
     if any(packaged.get(path) != sql for path, sql in _module_migrations(installed).items()):
@@ -221,7 +214,7 @@ async def finish_module_update(
     files = await asyncio.to_thread(repo.read_files, project.id, snapshot.commit_sha)
     if _observed_revision(operation) != workspace_revision_digest(files):
         raise ValueError("module update controller source does not match the activated snapshot")
-    desired = _read_composition(files)
+    desired = read_module_composition(files)
     extend_composition(ModuleComposition.model_validate(record.composition), desired)
     # Keep the immutable installation receipt available for older versions.
     # The observed restoration receipt binds the active snapshot and source.
@@ -232,7 +225,7 @@ def interface_overlay(
     installed: dict[str, str], packaged: dict[str, str]
 ) -> dict[str, str]:
     """Preserve custom shells, storage definitions and dependencies."""
-    for path in (_COMPOSITION, ".omnia/cell.json"):
+    for path in (COMPOSITION_PATH, ".omnia/cell.json"):
         if path not in installed or json.loads(installed[path]) != json.loads(packaged[path]):
             raise ValueError(f"module update changes the project contract: {path}")
     installed_migrations = _module_migrations(installed)
@@ -272,7 +265,7 @@ async def prepare_module_update(
         if (
             (
                 desired is not None
-                and compile_module_project(desired).composition != _read_composition(files)
+                and compile_module_project(desired).composition != read_module_composition(files)
             )
             or (design is not None and design != read_design(files))
         ):
@@ -310,7 +303,7 @@ async def prepare_module_update(
         raise ApiError("conflict", "Восстановление изменило бы сохранённые миграции", 409)
     composition_changed = False
     try:
-        if requested_update and _read_composition(installed) != composition:
+        if requested_update and read_module_composition(installed) != composition:
             raise ValueError("Состав приложения изменился. Обновите настройки.")
         if design is not None:
             changes = design_overlay(installed, design, composition)

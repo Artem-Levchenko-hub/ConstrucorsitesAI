@@ -26,7 +26,12 @@ function changeText(input: HTMLInputElement | HTMLTextAreaElement, value: string
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-it.each([false, true])("opens the installation workspace with interface brief=%s", async withBrief => {
+it.each([
+  { withBrief: false, home: {} },
+  { withBrief: false, home: { home_description: "А".repeat(500) } },
+  { withBrief: true, home: { home_title: "Тёплый берег" } },
+  { withBrief: true, home: { home_title: "Кофе у реки", home_description: "Печём булочки с корицей, варим кофе у воды." } },
+])("keeps the customer introduction when opening the workspace (case %#)", async ({ withBrief, home }) => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.clearAllMocks();
   const project: ModuleProject = {
@@ -45,7 +50,7 @@ it.each([false, true])("opens the installation workspace with interface brief=%s
   const draftId = "a1234567-0000-4000-8000-123456789012";
   const key = moduleDraftKey("composer-flow-fixture", draftId);
   saveModuleDraft(key, emptyModuleDraft);
-  const requestId = await moduleDraftRequestId(draftId, JSON.stringify([project.name, project.composition]));
+  const originalRequestId = await moduleDraftRequestId(draftId, JSON.stringify([project.name, project.composition]));
   try {
     await act(async () => root.render(<QueryClientProvider client={client}>
       <MaxModuleComposer email="owner@example.test" ownerKey="composer-flow-fixture" initialDraftId={draftId} />
@@ -53,10 +58,12 @@ it.each([false, true])("opens the installation workspace with interface brief=%s
     const name = host.querySelector<HTMLInputElement>("#module-project-name")!;
     await act(async () => {
       changeText(name, project.name);
+      const field = (text: string) => [...host.querySelectorAll("label")].find(label =>
+        label.querySelector("span")?.textContent === text)!.querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea")!;
+      changeText(field("Заголовок на главном экране"), ` ${home.home_title ?? ""} `);
+      changeText(field("О компании"), home.home_description ?? "  ");
       if (withBrief) {
-        const prompt = [...host.querySelectorAll("textarea")].find(item =>
-          item.parentElement?.textContent?.includes("Каким должен быть интерфейс?"))!;
-        changeText(prompt, brief);
+        changeText(field("Каким должен быть интерфейс?"), brief);
       }
     });
     expect(host.querySelector("h1")?.textContent).toBe("Начнём с основ");
@@ -82,13 +89,16 @@ it.each([false, true])("opens the installation workspace with interface brief=%s
     expect(host.querySelector("h1")?.textContent).toBe("Ваше приложение в действии");
     expect(createModuleProject).not.toHaveBeenCalled();
     if (withBrief) expect(host.textContent).toContain(brief);
+    const customer = host.querySelector("[data-role=customer]");
+    if (home.home_title) expect(customer?.querySelector("h4")?.textContent).toBe(home.home_title);
+    if (home.home_description) expect(customer?.textContent).toContain(home.home_description);
     expect(document.querySelector('aside[aria-label="Выбор аналитики"]')).toBeNull();
     const build = button(withBrief ? "Собрать и открыть ИИ-редактор" : "Собрать приложение");
     expect(build?.disabled).toBe(false);
     await act(async () => build?.click());
     await act(async () => vi.waitFor(() => expect(push).toHaveBeenCalledOnce()));
     expect(createModuleProject).toHaveBeenCalledExactlyOnceWith({
-      name: project.name, composition: project.composition, request_id: requestId,
+      name: project.name, composition: project.composition, request_id: originalRequestId, ...home,
     });
     expect(installModuleProject).toHaveBeenCalledExactlyOnceWith(project.id);
     const anchor = withBrief ? "&section=interface#module-interface-title" : "";
