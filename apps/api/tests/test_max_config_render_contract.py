@@ -58,7 +58,7 @@ _LEGACY_DEPENDENCY_HASHES = {
 
 # Reviewed portable variant: only db:push/db:generate are removed. Keep an
 # exact package pin, rather than exempting portable scripts or dependencies.
-_PORTABLE_PACKAGE_HASH = "45181196afc31d10c92ec49543a529839ab8cc5ea1da07c0869419d89fe7c764"
+_PORTABLE_PACKAGE_HASH = "c39169dd2d1f8fb34f52cd76ffa08dd61538747cf02e476db79c3f549afa5eed"
 
 
 _CHECKOUT_RECEIPT_HELPER = "src/lib/omnia/checkout-receipt.ts"

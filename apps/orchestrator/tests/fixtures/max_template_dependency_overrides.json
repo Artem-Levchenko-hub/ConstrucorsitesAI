@@ -4,11 +4,11 @@
     "mode": "100644"
   },
   "package.json": {
-    "sha256": "9471dfa4fbe8b46040a5488b305cd05f42e83e2d31b6ebfc381359871fa5be7d",
+    "sha256": "12c035a2f8b35c38bfcc4765ea84f0167dbc37c9698ed5260b7775d9a3ff6c27",
     "mode": "100644"
   },
   "pnpm-lock.yaml": {
-    "sha256": "e7a2deb624ecbd7f77827591f444cd2e3c41394ba3d29617ce1aaa67279ef5bb",
+    "sha256": "dd5e897db25300692367b42d16b0726459c03474f76e28700fa2b72aa5aa73db",
     "mode": "100644"
   },
   "scripts/first-use.mjs": {
