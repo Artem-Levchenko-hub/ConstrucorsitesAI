@@ -105,7 +105,7 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
   const chatPreviewButton = useRef<HTMLButtonElement>(null);
   const expandButton = useRef<HTMLButtonElement>(null);
   const roleTrigger = useRef<HTMLButtonElement>(null);
-  const roleMenuOutside = useRef(false);
+  const restoreRoleFocus = useRef(false);
   const [expanded, setExpanded] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   if (!active && expanded) setExpanded(false);
@@ -237,6 +237,9 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
     window.addEventListener("keydown", escape);
     const focusTargets = [previewTrigger.current, chatPreviewButton.current, expandButton.current];
     return () => {
+      // A menu may still have a deferred close callback. Once its parent
+      // closes, only the preview opener should receive focus.
+      restoreRoleFocus.current = false;
       window.removeEventListener("keydown", escape);
       for (const other of muted) other.removeAttribute("inert");
       if (panel.closest("[hidden]")) return;
@@ -347,7 +350,7 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
           <ArrowLeft aria-hidden="true" />Чат
         </button>
         <DropdownMenu modal={false} open={roleMenuOpen} onOpenChange={open => {
-          if (open) roleMenuOutside.current = false;
+          if (open) restoreRoleFocus.current = true;
           setRoleMenuOpen(open);
         }}>
           <DropdownMenuTrigger asChild>
@@ -357,11 +360,15 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent className={ui.roleMenu} data-max-studio align="start" portalContainer={expanded ? phone ?? undefined : undefined}
-            onEscapeKeyDown={event => event.stopPropagation()}
-            onInteractOutside={() => { roleMenuOutside.current = true; }}
+            onEscapeKeyDown={event => {
+              // The closing menu still captures Escape during its exit animation.
+              event.stopPropagation();
+              if (!roleMenuOpen && expanded) setExpanded(false);
+            }}
+            onInteractOutside={() => { restoreRoleFocus.current = false; }}
             onCloseAutoFocus={event => {
               event.preventDefault();
-              if (active && !roleMenuOutside.current) roleTrigger.current?.focus({ preventScroll: true });
+              if (active && restoreRoleFocus.current) roleTrigger.current?.focus({ preventScroll: true });
             }}>
             <DropdownMenuRadioGroup aria-label="Чей экран показать" value={role} onValueChange={value => setRole(value as InterfaceRole)}>
               {composerRoles.map(id => {

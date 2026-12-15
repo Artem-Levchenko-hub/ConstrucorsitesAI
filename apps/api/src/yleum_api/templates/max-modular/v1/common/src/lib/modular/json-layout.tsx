@@ -140,9 +140,10 @@ function localStyle(value: LocalStyle, interactive = false): CSSProperties | und
   if (!value) return;
   const part = partAppearance(value);
   const { shadow, width, anchor, height, valign, fade } = value;
-  const gradient = part.fill && fade && part.ink && readableGradient(part.fill, fade, part.ink);
   return {
-    background: gradient ? `linear-gradient(${value.angle ?? 135}deg, ${part.fill}, ${fade})` : part.fill,
+    backgroundColor: part.fill,
+    backgroundImage: part.fill && fade && part.ink
+      ? readableGradient(part.fill, fade, part.ink, value.angle ?? undefined) : undefined,
     color: part.ink, border: part.border, borderRadius: value.pill ? "999px" : part.radius,
     boxShadow: shadow ? `${shadow.x}px ${shadow.y}px ${shadow.blur}px ${shadow.color}` : undefined,
     width: width ? `clamp(min(100%, 44px), ${width}%, 100%)` : undefined,

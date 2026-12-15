@@ -163,12 +163,15 @@ function readableInk(background: string, preferred?: string) {
   return isDarkColor(background) ? "#ffffff" : "#000000";
 }
 
-export function readableGradient(fill: string, fade: string, ink: string) {
-  // Two readable end stops can still mix into a low-contrast middle.
-  for (let step = 0; step <= 8; step++) {
-    if (readableInk(mixColor(fill, fade, step / 8), ink) !== ink) return false;
+export function readableGradient(fill: string, fade: string, ink: string, angle = 135) {
+  // With linear-light interpolation, luminance stays between the two stops.
+  // Both must be on the same side of the text, even for a very narrow dip.
+  const from = luminance(fill) + .05;
+  const to = luminance(fade) + .05;
+  const text = luminance(ink) + .05;
+  if (Math.min(from, to) / text >= 4.5 || text / Math.max(from, to) >= 4.5) {
+    return `linear-gradient(${angle}deg in srgb-linear, ${fill}, ${fade})`;
   }
-  return true;
 }
 
 function errorInk(background: string) {

@@ -475,15 +475,20 @@ it("continues the visible phone, keeps the cover, and retries only the same desi
     });
     const expandedMenu = dialog.querySelector('[role="menu"]');
     expect(expandedMenu).toBeTruthy();
+    // Close the preview before the menu's deferred focus restoration runs.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await act(async () => expandedMenu?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
-    await wait(() => expect(dialog.querySelector('[role="menu"]')).toBeNull());
+    expect(dialog.querySelector('[role="menu"]')).toBeNull();
     expect(host.querySelector('aside[role="dialog"]')).toBe(dialog);
     desktopWidth = 0;
     mobileWidth = 52;
     await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
     expect(host.querySelector('aside[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(mobile);
+    await act(async () => { vi.advanceTimersByTime(0); });
+    expect(document.activeElement).toBe(mobile);
   } finally {
+    vi.useRealTimers();
     await act(async () => root.unmount());
     host.remove();
     client.clear();

@@ -95,7 +95,7 @@ it("renders asymmetric groups with independent lettering and colors without a pr
     expect(row.style.gap).toBe("12px");
     expect(row.querySelector<HTMLElement>('[data-json-layout="stack"]')!.style.borderRadius).toBe("3px 18px 3px 18px");
     expect([...row.querySelectorAll("p")].map(text => text.style.fontSize)).toEqual(["26px", "13px"]);
-    expect(row.querySelector("button")!.style.background).toContain("212, 238, 130");
+    expect(row.querySelector("button")!.style.backgroundColor).toContain("212, 238, 130");
     await press(customer, "Добавить «Капучино»");
     await press(customer, "Корзина · 1 шт. 250 ₽");
     expect(customer.textContent).toContain("Заказать за 250 ₽");
@@ -194,9 +194,12 @@ it("routes a canvas and the live primary action, retaining booking and the activ
   }
 });
 
-it("keeps text legible when the middle of a gradient is darker than both stops", () => {
-  expect(readableGradient("#ff0000", "#008f00", "#000000")).toBe(false);
-  expect(readableGradient("#eeddfe", "#fdef88", "#220033")).toBe(true);
+it("uses linear light for opposing hues and falls back to solid fill if contrast crosses the text", () => {
+  for (const [from, to] of [["#ff0000", "#008f00"], ["#f91984", "#23d713"]]) {
+    expect(readableGradient(from, to, "#000000")).toContain("in srgb-linear");
+  }
+  expect(readableGradient("#ffffff", "#000000", "#767676")).toBeUndefined();
+  expect(readableGradient("#eeddfe", "#220033", "#220033")).toBeUndefined();
 });
 
 it("rejects overflowing, overlapping and nested canvases and unsafe decoration before rendering", () => {
