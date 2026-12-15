@@ -7,6 +7,11 @@
   overflow-wrap: anywhere;
 }
 .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7rem, 40%)), 1fr)); }
+.stack:has(> .grid[data-split]) { container: layout-row / inline-size; }
+@container layout-row (min-width: 17rem) {
+  .grid[data-split] { grid-template-columns: var(--tracks); }
+}
+.stack, .grid, .copy, .link { box-sizing: border-box; }
 .grid > *, .stack > * { min-inline-size: 0; }
 .stack[data-gap="tight"], .grid[data-gap="tight"] { gap: 8px; }
 .stack[data-gap="airy"], .grid[data-gap="airy"] { gap: 22px; }

@@ -508,22 +508,36 @@ ElementId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,
 LayoutGap = Literal["tight", "normal", "airy"]
 
 
-class StackProps(StrictInput):
+class LayoutStyle(VisualPart):
+    """Local styling for authored elements, independent of the app's base theme."""
+
+    size: Annotated[int, Field(strict=True, ge=12, le=64)] | None = None
+    padding: Annotated[int, Field(strict=True, ge=0, le=40)] | None = None
+    gap: Annotated[int, Field(strict=True, ge=0, le=48)] | None = None
+    tracking: Annotated[int, Field(strict=True, ge=-5, le=15)] | None = None
+
+
+class StyledProps(StrictInput):
+    style: LayoutStyle | None = None
+
+
+class StackProps(StyledProps):
     gap: LayoutGap = "normal"
     surface: Literal["plain", "card", "tint"] = "plain"
 
 
-class GridProps(StrictInput):
+class GridProps(StyledProps):
     gap: LayoutGap = "normal"
+    split: Annotated[int, Field(strict=True, ge=25, le=75)] | None = None
 
 
-class TextProps(StrictInput):
+class TextProps(StyledProps):
     value: InterfaceText
     variant: Literal["heading", "body", "caption"] = "body"
     align: TextAlignment = "left"
 
 
-class LinkProps(StrictInput):
+class LinkProps(StyledProps):
     section: InterfaceSection
     label: InterfaceTitle
     tone: Literal["plain", "accent", "outline"] = "plain"
@@ -582,9 +596,9 @@ class ModuleLayoutSpec(StrictInput):
             raise ValueError("Корень макета должен быть Stack")
         visited: set[str] = set()
         slots: set[str] = set()
-        pending = [(self.root, 1)]
+        pending = [(self.root, 1, False)]
         while pending:
-            key, depth = pending.pop()
+            key, depth, in_grid = pending.pop()
             node = self.elements.get(key)
             if node is None or key in visited or depth > 5:
                 raise ValueError("Проверьте связи и глубину макета")
@@ -593,12 +607,13 @@ class ModuleLayoutSpec(StrictInput):
                 if node.props.name in slots:
                     raise ValueError("Блок приложения можно разместить только один раз")
                 slots.add(node.props.name)
-            if isinstance(node, GridElement) and any(
-                not isinstance(self.elements.get(child), TextElement | LinkElement)
-                for child in node.children
+            if in_grid and (
+                isinstance(node, GridElement)
+                or (isinstance(node, SlotElement) and node.props.name != "artwork")
             ):
-                raise ValueError("В сетке допустимы только текст и переходы")
-            pending.extend((child, depth + 1) for child in node.children)
+                raise ValueError("Для сетки и рабочих блоков нужна полная ширина экрана")
+            inside = in_grid or isinstance(node, GridElement)
+            pending.extend((child, depth + 1, inside) for child in node.children)
         if len(visited) != len(self.elements):
             raise ValueError("Все элементы должны входить в макет")
         return self

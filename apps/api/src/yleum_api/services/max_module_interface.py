@@ -47,6 +47,12 @@ INTERFACE_FILES = frozenset((
 _PRE_RENDER_LOCK = "e7a2deb624ecbd7f77827591f444cd2e3c41394ba3d29617ce1aaa67279ef5bb"
 # The automatic update only replaces known stock presentation files.
 _COMPATIBLE_SOURCES = {
+    "src/lib/modular/json-layout.tsx": (
+        "80dac727e0c3639020ede66145c9383702dde1c869e6f31ea0ea148cd7e5db09",
+    ),
+    "src/lib/modular/json-layout.module.css": (
+        "cb130a25232b58795c949ed5e6eee90f3e60c3731b7db9df2084a2affc429a24",
+    ),
     _APP_STYLE: (
         "9fdd2c168555b269bbfbaa8cd76c02eb286f085967b174f6f854fb655ceedc6d",
         "ef800d79546996cf6f09aae359c1a6ca8f16016200d5803b1bab1770b0669df3",
@@ -83,6 +89,7 @@ _COMPATIBLE_SOURCES = {
         "9f253d45eea31187f7d42b554236866a1a8af9340f95d97e13c93d4904e0ec9d",
     ),
     "src/lib/modular/interface-visual.tsx": (
+        "1496f69c63558e281854a56cd2f06661b4ede965fe24ade5e237ab3b035b23b6",
         "14c914e57f3b873b8e5243bc8c2e804a3d687c10141cc45e68a35692793b79f5",
         "e070c8c4c4312d1cc06d1442f44871c17b9a60f604f431690083ed53f2c2092a",
         "d73bff935c09b6cb6981b75bd718d8fc1b2c1dbd09377f4d378a7df7ba54d37d",
@@ -94,6 +101,7 @@ _COMPATIBLE_SOURCES = {
         "22651029a892e90f42fa6367357cb82d549242aaa5d69a7b7514b20e91699a3d",
     ),
     "src/lib/modular/interface-visual.module.css": (
+        "4d5126d0c0970cabb6cc2b64ae53a02d9526bf549d256fa16c4eac3cfd9e3a46",
         "a05e59f3a962526b2e7dd3b1851811a7e687b11ee29d4b3e80c068a03beffe5e",
         "46d78afa62515f6e9f0c30fa63c3a868dc27233498a09fad41031364fa4f17b7",
         "efe54141bdba28674f2da805f58cd8791f9772c68e3a0cf3422238c868a4d44d",

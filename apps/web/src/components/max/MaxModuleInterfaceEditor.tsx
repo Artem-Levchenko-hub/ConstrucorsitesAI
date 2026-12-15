@@ -257,7 +257,7 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
       <div ref={thread} role="log" aria-label="Диалог о дизайне" className={ui.thread} tabIndex={0}>
         {!review && !update.blocked && <DesignerMessage>
           <p>Каким будет «{project.name}»?</p>
-          <p>{supportsIdeas ? "Опишите свой стиль или выберите пример под чатом. Текст можно изменить до отправки."
+          <p>{supportsIdeas ? "Расскажите, для кого это приложение и какое впечатление оно должно производить. Стиль я могу придумать сам."
             : "Расскажите, как расположить разделы и основные действия."}</p>
           {supportsIdeas && <p>{current.supports_form_steps
             ? "Можно настроить один экран. Например, «В анкете сначала покажи телефон, затем адрес»."
@@ -337,7 +337,6 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
           allowApply={Boolean(checkedDesign)} applyAction="apply_design" applyLabel="Применить интерфейс" />
       </div>
       {canEdit ? <DesignComposer editor={suggestion} busy={busy} brief={brief} change={changeBrief}
-        start={project.composition.modules.includes("catalog") ? "Каталог" : project.composition.modules.includes("booking") ? "Запись" : undefined}
         ideasBrief={ideasBrief} chat={{ role, section, base: showOriginal ? undefined : draft }} open={!!proposal} />
         : <DesignAllowanceStatus editor={suggestion} supportsIdeas={supportsIdeas} />}
     </div>

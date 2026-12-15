@@ -194,32 +194,35 @@ type DirectionAttributes = {
   "data-visual-press"?: NonNullable<VisualDirection["press"]>;
 };
 
+export function partAppearance(part: VisualPart, background?: string) {
+  const { edge, stroke, corners, weight, font } = part;
+  const fill = color(part.fill);
+  const ink = color(part.ink);
+  const surface = fill ?? background;
+  const outline = color(part.outline);
+  return {
+    fill,
+    ink: (fill || ink) && surface ? readableInk(surface, ink) : ink,
+    border: stroke != null || outline || edge
+      ? `${pixel(stroke) ?? "1px"} ${edge ?? "solid"} ${outline ?? "currentColor"}` : undefined,
+    radius: corners?.map(pixel).join(" "),
+    font: font ? fontFamilies[font] : undefined,
+    weight: weight ?? undefined,
+  };
+}
+
 function partTokens(
   base: VisualDirection | null | undefined, screen: VisualDirection | null | undefined,
   backgrounds: Partial<Record<PartName, string>>,
 ) {
-  const vars: Record<string, string | number | undefined> = {};
+  const vars: Record<string, string | number> = {};
   for (const name of partNames) {
-    const rolePart = base?.parts?.[name];
-    const local = screen?.parts?.[name];
-    const get = <K extends keyof VisualPart>(key: K) => local?.[key] ?? rolePart?.[key] ?? undefined;
-    const prefix = `--part-${name}-`;
-    const fill = color(get("fill"));
-    const ink = color(get("ink"));
-    const font = get("font");
-    const stroke = get("stroke");
-    const outline = color(get("outline"));
-    if (fill) vars[prefix + "fill"] = fill;
-    const background = fill ?? backgrounds[name];
-    if (fill || ink) vars[prefix + "ink"] = background ? readableInk(background, ink) : ink;
-    if (stroke != null || outline || get("edge")) {
-      vars[prefix + "border"] = `${pixel(stroke) ?? "1px"} ${get("edge") ?? "solid"} ${outline ?? "currentColor"}`;
+    const overrides = Object.entries(screen?.parts?.[name] ?? {}).filter(([, value]) => value != null);
+    const part = { ...base?.parts?.[name], ...Object.fromEntries(overrides) };
+    const appearance = partAppearance(part, backgrounds[name]);
+    for (const [key, value] of Object.entries(appearance)) {
+      if (value != null) vars[`--part-${name}-${key}`] = value;
     }
-    const corners = get("corners");
-    const weight = get("weight");
-    if (corners) vars[prefix + "radius"] = corners.map(pixel).join(" ");
-    if (font) vars[prefix + "font"] = fontFamilies[font];
-    if (weight) vars[prefix + "weight"] = weight;
   }
   const names = Object.keys(vars).map(key => key.slice("--part-".length)).join(" ");
   return { vars, names: names || undefined };

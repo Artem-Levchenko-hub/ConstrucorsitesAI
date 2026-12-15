@@ -84,7 +84,7 @@ async def test_editor_accepts_json_render_without_treating_node_ids_as_image_req
     editor.finish.assert_awaited_once()
 
 
-async def test_redesign_completes_composition_preserving_intent_and_cached_result(editor):
+async def test_redesign_keeps_the_model_layout_and_preserves_intent_and_cached_result(editor):
     editor.state.design = ModuleInterfaceDesign.model_validate({"roles": {"customer": {
         "primary": "catalog", "primary_label": "Открыть меню", "navigation": ["catalog", "cart"],
     }}})
@@ -97,7 +97,7 @@ async def test_redesign_completes_composition_preserving_intent_and_cached_resul
     }, "staff": {"direction": {"composition": "studio"}}}})
     proposal = await editor.suggest(payload)
     customer = proposal.roles["customer"]
-    assert customer.direction.composition == "atelier"
+    assert customer.direction.composition is None
     assert customer.direction.accent == "#783E2C"
     assert customer.navigation == ["catalog", "cart"]
     assert customer.primary == "catalog"
@@ -113,13 +113,16 @@ async def test_redesign_completes_composition_preserving_intent_and_cached_resul
     assert sent["user_message"] == brief
     instructions, raw_context = sent["system_prompt"].split("Данные проекта в JSON: ", 1)
     assert all(word in instructions for word in (
-        "atelier", "journal", "studio", 'home_layout: "direct"',
-        "screens.catalog.artwork", "screens.booking.artwork",
+        "авторский", 'home_layout: "direct"', "json-render", "props.style",
+        "props.split", "Slot module", "direction.composition",
     ))
+    presets = ("atelier", "journal", "studio", "layout_priorities")
+    assert all(word not in instructions for word in presets)
     assert "private answer fixture" not in raw_context
     context = json.loads(raw_context)
     assert context["preview"] == {"role": "customer", "section": "forms"}
-    assert set(context["layout_priorities"]) == set(get_args(ModuleId)) | {"team"}
+    assert "layout_priorities" not in context
+    assert set(context["modules"]) == set(get_args(ModuleId)) | {"team"}
     assert "cart" in context["sections"]["customer"] and "cart" not in context["sections"]["staff"]
 
     editor.reserve.return_value = editor.finish.await_args.args[2]
@@ -155,40 +158,43 @@ async def test_screen_only_patch_does_not_restyle_the_entire_role(editor):
     assert customer.screens["booking"].direction.composition == "journal"
 
 
-@pytest.mark.parametrize(("expected", "description", "entry"), [
-    ("atelier", (
-        "Премиальный бутик. Крупные снимки, тонкие заголовки, спокойные цвета "
-        "и один выразительный акцент."
-    ), " Открывай клиенту сразу раздел «Каталог»."),
-    ("journal", (
-        "Журнальная вёрстка. Асимметричная сетка, выразительная типографика, "
-        "чередование крупных и небольших карточек."
-    ), ""),
-    ("studio", (
-        "Деловой сервис. Компактные списки, понятные статусы, удобные поля "
-        "и заметное главное действие."
-    ), ""),
+@pytest.mark.parametrize("description", [
+    "Премиальный бутик", "Журнальная вёрстка", "Деловой сервис", "Сделай на свой вкус",
 ])
-async def test_composer_brief_retains_the_named_style_when_the_model_omits_it(
-    editor, expected, description, entry,
-):
+async def test_full_redesign_never_infers_presets_or_fabricates_role_edits(editor, description):
     editor.state.design = ModuleInterfaceDesign.model_validate({"roles": {
-        "customer": {"direction": {"composition": "studio" if expected != "studio" else "journal"}},
+        "customer": {"primary": "catalog", "home_layout": "direct"},
         "staff": {"navigation": ["booking", "orders"]},
     }})
-    brief = (
-        f"Переработай весь интерфейс для всех ролей. {description}{entry}"
-        " Учитывай задачи каждого раздела. Сохрани данные и действия."
-    )
-    customer_patch = {"home_layout": "direct", "primary": "catalog"} if entry else {}
-    editor.answer({"roles": {"customer": customer_patch}})
+    brief = f"Переработай весь интерфейс для всех ролей. {description}."
+    patch = {"customer": {"direction": {"ink": "#302539", "columns": 2}}}
+    editor.answer({"roles": patch})
     proposal = await editor.suggest(editor.request(brief, chat={}))
-    assert set(proposal.roles) == {"customer", "staff", "admin"}
-    assert all(layout.direction.composition == expected for layout in proposal.roles.values())
-    assert proposal.roles["staff"].navigation == ["booking", "orders"]
-    assert proposal.roles["customer"].home_layout == ("direct" if entry else "standard")
+    assert set(proposal.roles) == {"customer", "staff"}
+    customer = proposal.roles["customer"]
+    assert customer.direction.model_dump(exclude_defaults=True) == patch["customer"]["direction"]
+    assert (customer.home_layout, customer.primary) == ("direct", "catalog")
+    assert proposal.roles["staff"] == editor.state.design.roles["staff"]
     editor.gateway.assert_awaited_once()
     editor.finish.assert_awaited_once()
+
+
+async def test_model_can_remove_legacy_styles_without_affecting_a_targeted_edit(editor):
+    editor.state.design = ModuleInterfaceDesign.model_validate({"roles": {"customer": {
+        "direction": {"composition": "journal", "ink": "#334455"}, "visual_style": "gallery",
+    }}})
+    editor.answer({"roles": {"customer": {"direction": {"accent": "#122334"}}}})
+    touch = await editor.suggest(editor.request("Меняй только акцент"))
+    assert touch.roles["customer"].direction.composition == "journal"
+    assert touch.roles["customer"].visual_style == "gallery"
+    editor.answer({"roles": {"customer": {
+        "direction": {"composition": None, "accent": "#122334"}, "visual_style": None,
+    }}})
+    fresh = await editor.suggest(editor.request("Придумай дизайн с нуля"))
+    assert fresh.roles["customer"].direction.composition is None
+    assert fresh.roles["customer"].direction.ink == "#334455"
+    assert fresh.roles["customer"].visual_style is None
+    assert editor.state.design.roles["customer"].direction.composition == "journal"
 
 
 @pytest.mark.parametrize("section", get_args(ModuleId))

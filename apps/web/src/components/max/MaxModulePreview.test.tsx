@@ -5,6 +5,7 @@ import type { ModuleInterfaceDesign } from "@/lib/api/max-module-projects";
 import { compileComposition, modules, type ModuleId } from "@/lib/max-composer";
 import { formatDemoPrice } from "@/lib/max-composer-demo";
 import { Artwork, formPages } from "@/lib/max-module-visual/interface-visual";
+import { readLayout } from "@/lib/max-module-visual/json-layout";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
 import { MaxModulePreview } from "./MaxModulePreview";
 import { keepCafeMenuLanding } from "./max-cafe-navigation";
@@ -68,6 +69,53 @@ it("renders the same json-render slots through navigation, product details and c
     expect(customer.textContent).toContain("Заказ №1");
     expect(staff.textContent).toContain("Капучино");
   });
+});
+
+it("renders asymmetric groups with independent lettering and colors without a preset", async () => {
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    primary: "catalog", home_layout: "direct", screens: { catalog: {
+      direction: { columns: 2 },
+      spec: { root: "page", elements: {
+        page: { type: "Stack", props: {}, children: ["row", "items"] },
+        row: { type: "Grid", props: { split: 65, style: { gap: 12 } }, children: ["group", "seat"] },
+        group: { type: "Stack", props: { style: { fill: "#102037", padding: 12, corners: [3, 18, 3, 18] } },
+          children: ["title", "subtitle"] },
+        title: { type: "Text", props: { value: "Утро", style: { font: "serif", weight: 630, size: 26 } } },
+        subtitle: { type: "Text", props: { value: "Кофе с собой", style: { size: 13 } } },
+        seat: { type: "Link", props: { section: "booking", label: "Столик", style: { fill: "#d4ee82" } } },
+        items: { type: "Slot", props: { name: "module" } },
+      } },
+    } },
+  } } };
+  await preview(<MaxModulePreview preset="cafe" composition={composition} design={design} />, async ({ customer }) => {
+    const row = customer.querySelector<HTMLElement>('[data-json-layout="grid"]')!;
+    expect(row.closest("[data-composition]")).toBeNull();
+    expect(row.closest('[data-visual-columns="2"]')).toBeTruthy();
+    expect(row.style.getPropertyValue("--tracks")).toContain("65fr");
+    expect(row.style.gap).toBe("12px");
+    expect(row.querySelector<HTMLElement>('[data-json-layout="stack"]')!.style.borderRadius).toBe("3px 18px 3px 18px");
+    expect([...row.querySelectorAll("p")].map(text => text.style.fontSize)).toEqual(["26px", "13px"]);
+    expect(row.querySelector("button")!.style.background).toContain("212, 238, 130");
+    await press(customer, "Добавить «Капучино»");
+    await press(customer, "Корзина · 1 шт. 250 ₽");
+    expect(customer.textContent).toContain("Заказать за 250 ₽");
+  });
+});
+
+it("rejects styles outside the design vocabulary and nested narrow working modules", () => {
+  const page = { type: "Stack", props: {}, children: ["title", "work"] };
+  const title = { type: "Text", props: { value: "Добро пожаловать" } };
+  const work = { type: "Slot", props: { name: "module" } };
+  for (const style of [{ position: "fixed" }, { size: "23px" }, { fill: "url(/foo)" }, { stroke: 999 }]) {
+    expect(readLayout({ root: "page", elements: {
+      page: { ...page, props: { style } }, title, work,
+    } }, "screen")).toBeNull();
+  }
+  expect(readLayout({ root: "page", elements: {
+    page: { ...page, children: ["columns"] }, title, work,
+    columns: { type: "Grid", props: {}, children: ["title", "group"] },
+    group: { type: "Stack", props: {}, children: ["work"] },
+  } }, "screen")).toBeNull();
 });
 
 it("falls back to the original module for an invalid layout", async () => {

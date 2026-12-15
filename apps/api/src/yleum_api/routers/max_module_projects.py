@@ -98,8 +98,6 @@ from yleum_api.services.max_module_art_direction import (
     ART_DIRECTION_INSTRUCTIONS,
     DIRECT_ENTRY_INSTRUCTIONS,
     JSON_LAYOUT_INSTRUCTIONS,
-    LAYOUT_PRIORITIES,
-    complete_redesign_composition,
 )
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
 from yleum_api.services.max_module_images import (
@@ -156,15 +154,8 @@ _INTERFACE_RECOVERY_INSTRUCTIONS = (
     "Перечисли только изменённые поля. Без текста и Markdown вне JSON."
 )
 _VISUAL_DESIGN_INSTRUCTIONS = (
-    'Работай как арт-директор. Придумай запоминающийся приём именно для этого бизнеса. '
-    'Учитывай замысел владельца, даже если он необычный. Если дано мало деталей, '
-    'сам выбери образ, ритм, асимметрию, акценты и характер графики. Не повторяй '
-    'демонстрационные рисунки из инструкции. Для точечной правки меняй только запрошенное. '
-    'Если просят стиль или редизайн, в каждом варианте создай авторскую систему '
-    'в roles.<роль>.direction. Вырази характер через макет, типографику, пространство '
-    'и один выразительный акцент. '
-    'Она действует и внутри модулей. Для отдельного экрана задай только отличия '
-    'в screens.<раздел>.direction. Не перечисляй идентичные настройки для всех разделов. '
+    'Общее оформление в roles.<роль>.direction действует и внутри модулей. '
+    'На отдельных экранах можно переопределить любое свойство в screens.<раздел>.direction. '
     'Все поля direction необязательны, пропуск сохраняет значение, null сбрасывает. '
     'Цвета #RRGGBB: paper (фон), ink (текст), surface (панели), accent (действие), '
     'outline (рамка), shadow_color. Подбери читаемый контраст. font и heading_font '
@@ -180,54 +171,27 @@ _VISUAL_DESIGN_INSTRUCTIONS = (
     'Прорабатывай детали живого приложения через direction.parts: action (основное действие), '
     'field (ввод), price (цена или сумма), status (метка статуса). У каждой детали свои '
     'необязательные fill, ink, outline (#RRGGBB), stroke 0..5, edge solid/dashed/dotted/double, '
-    'corners (как card_corners), font, weight 400..1000. При сравнении меняй также '
-    'композицию, графику и визуальную иерархию, одного перекрашивания мало. '
-    'В direction все числа целые. Старое поле visual_style (editorial/gallery/poster) '
-    'можно сбросить через null при смене стиля. Не подставляй туда названия стилей. '
-    'Создавай свои визуальные блоки в components роли (на главной) или '
-    'screens.<раздел>.components. До 6 блоков, каждый содержит title и slot '
-    '(top перед заголовком, body после вступления, bottom после содержимого). '
+    'corners (как card_corners), font, weight 400..1000. '
+    'Значения чисел в direction целые. '
+    'Декоративные элементы можно добавить в components роли или экрана. '
+    'До 6 элементов с title и slot (top, body, bottom). '
     'Дополнительно можно указать eyebrow (короткая надпись), caption (описание), '
     'background и ink в #RRGGBB, align left/center/right, span 1 (полстроки) или 2 '
     '(вся строка), целые radius 0..40, tilt -5..5 градусов, artwork с рисунком '
     'и art_position top/left/right/bottom. Блоки декоративные, без имитации кнопок. '
-    'Располагай их по смыслу, не отодвигай основное действие вниз. '
-    'Для изменения стиля сохрани исходные тексты, переходы, порядок и действия, '
-    'если пользователь не попросил их изменить. Не добавляй лишние тексты. '
-    'Для явной перестановки на главной используй home_blocks: порядок блоков '
-    '"intro", "artwork", "cards", "sections". Блок "action" отделяет существующую '
-    'главную кнопку от intro и переносит её целиком, сохраняя подпись и переход. '
-    'Указывай action, только если кнопку просят расположить отдельно. '
-    'В screens.<раздел>.screen_blocks можно переставлять существующие блоки экрана: '
-    'top (верхние декоративные блоки), intro (заголовок), body (вводные блоки), '
-    'artwork (иллюстрация), module (рабочее содержимое), bottom (нижние блоки). '
-    'В списке порядок отображения, без повторов. Пропущенные блоки остаются, '
-    'null восстанавливает исходный порядок. Сохрани доступы и действия внутри блоков. '
-    'home_cards: до четырёх ссылок-карточек '
-    '{"section":"forms","title":"Оформить доставку","description":"Короткая анкета",'
-    '"tone":"accent"} с разными доступными разделами; tone также может быть plain. '
-    'В home_artwork или screens.<раздел>.artwork создай собственную декоративную иллюстрацию '
-    'на холсте 320×160. Формат: {"background":"#101820","shapes":['
-    '{"kind":"rect","x":18,"y":16,"width":284,"height":128,"radius":14,"color":"#173447"},'
-    '{"kind":"line","points":[[40,115],[95,52],[186,83],[272,40]],"width":4,"color":"#b8ff6e"},'
-    '{"kind":"circle","x":272,"y":40,"radius":10,"color":"#f6fafc"}]}. '
-    'Собери одну композицию с ясным '
-    'центром, воздухом и 2–4 согласованными цветами. Используй до 28 фигур, '
-    'x от 0 до 320, y от 0 до 160, ширина линии от 1 до 18, в линии от 2 до 16 точек. '
-    'Держи композицию в границах холста и не помещай текст в иллюстрацию. '
-    'Везде в shapes доступны произвольные залитые контуры любой формы '
-    '{"kind":"path","d":"M40 118 Q160 8 280 118 Z","color":"#193A38"}. '
-    'В d только команды пути SVG и числа, до 900 символов. Для силуэта используй '
-    'плавные кривые, внутренние детали и свет. Без разметки, ссылок или кода. '
-    'Для главной кнопки необычной формы нарисуй сам предмет как кнопку внутри '
-    'roles.<роль>.primary_art = {"shapes":[...],"motion":{"rotate":-8,"rise":6,'
-    '"scale":1.05,"duration_ms":650}} на прозрачном холсте 320×160. Используй почти '
-    'весь холст. Подпись и переход уже есть. Сохрани primary и primary_label, '
-    'когда просят только изменить вид. Не дублируй кнопку в home_artwork. '
-    'Для движения сам выбери целые rotate от -35 до 35°, rise от -16 до 16 px вверх, '
-    'duration_ms от 250 до 1800 и scale от 0.85 до 1.15. Для статичной кнопки '
-    'опусти motion. Чтобы убрать графику, передай null. '
-    'Не добавляй вымышленные товары, цены, отзывы или статистику. '
+    'Для перестановки готовых блоков доступны home_blocks и screens.<раздел>.screen_blocks. '
+    'Это списки имён Slot без повторов. Пропущенные блоки останутся в конце. '
+    'home_cards — до четырёх карточек с разными section, title, необязательным description '
+    'и tone plain или accent. '
+    'Собственную графику можно рисовать на холсте 320×160. В artwork укажи background '
+    'в #RRGGBB и массив shapes до 28 фигур с color в #RRGGBB. Виды фигур по kind — '
+    'rect с x, y, width, height и radius, circle с x, y, radius, '
+    'line с points из 2..16 пар координат и width 1..18, '
+    'path с d из команд SVG и чисел до 900 символов. Без разметки, ссылок или кода. '
+    'Для фигурной главной кнопки используй primary_art с shapes на прозрачном холсте. '
+    'Можно добавить motion с rotate от -35 до 35°, rise от -16 до 16 px, '
+    'duration_ms 250..1800 и scale 0.85..1.15. Подпись и переход уже есть. '
+    'Сохраняй реальные данные и действия приложения. '
 )
 _IDEAS_RESPONSE = (
     'Верни только JSON {"choices":[{"title":"Короткое название идеи",'
@@ -692,18 +656,12 @@ async def suggest_module_interface(
         "current": images.context(base),
         "preview": {"role": role, "section": section},
     }
-    if state.supports_visual_design:
-        context["layout_priorities"] = {key: LAYOUT_PRIORITIES[key] for key in modules}
 
     def resolve(patch: ModuleInterfaceDesign) -> ModuleInterfaceDesign:
         design = validate_capability(apply_design_patch(base, patch, composition))
-        # Preserve explicit undo of an unsaved proposal.
-        if design != base and design == state.design and not payload.ideas:
-            return state.design
-        if state.supports_visual_design and not (payload.ideas or state.custom_module_styles):
-            design = complete_redesign_composition(payload.brief, design, patch, allowed)
         if design == base or (payload.ideas and design == state.design):
             raise ApiError("validation_failed", "Предложение совпало с текущим интерфейсом", 422)
+        # A single edit can explicitly undo an unsaved proposal.
         return state.design if design == state.design else design
 
     def parse_suggestion(answer: str) -> ModuleInterfaceDesign | ModuleInterfaceIdeas:
@@ -765,7 +723,7 @@ async def suggest_module_interface(
     )
     if state.supports_visual_design:
         instructions += (
-            DIRECT_ENTRY_INSTRUCTIONS + ART_DIRECTION_INSTRUCTIONS + _VISUAL_DESIGN_INSTRUCTIONS
+            ART_DIRECTION_INSTRUCTIONS + DIRECT_ENTRY_INSTRUCTIONS + _VISUAL_DESIGN_INSTRUCTIONS
             + JSON_LAYOUT_INSTRUCTIONS
         )
         if images.enabled:

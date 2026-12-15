@@ -1,17 +1,32 @@
 import { schema } from "@json-render/react/schema";
 import { renderSpec, type ServerComponents } from "@json-render/react/server";
+import type { CSSProperties } from "react";
 import { z } from "zod4";
+import { partAppearance } from "./interface-visual";
 import styles from "./json-layout.module.css";
 
+const px = (min: number, max: number) => z.int().min(min).max(max);
+const hex = z.string().regex(/^#[0-9a-f]{6}$/i).nullish();
+const radius = px(0, 40);
+const style = z.strictObject({
+  fill: hex, ink: hex, outline: hex,
+  stroke: px(0, 5).nullish(), edge: z.enum(["solid", "dashed", "dotted", "double"]).nullish(),
+  corners: z.tuple([radius, radius, radius, radius]).nullish(),
+  font: z.enum(["sans", "serif", "mono", "condensed", "rounded", "display"]).nullish(),
+  weight: px(400, 1000).nullish(), size: px(12, 64).nullish(), tracking: px(-5, 15).nullish(),
+  padding: px(0, 40).nullish(), gap: px(0, 48).nullish(),
+}).nullish();
 const gap = z.enum(["tight", "normal", "airy"]).optional();
-const stack = z.strictObject({ gap, surface: z.enum(["plain", "card", "tint"]).optional() });
-const grid = z.strictObject({ gap });
+const stack = z.strictObject({ style, gap, surface: z.enum(["plain", "card", "tint"]).optional() });
+const grid = z.strictObject({ style, gap, split: px(25, 75).nullish() });
 const text = z.strictObject({
+  style,
   value: z.string().trim().min(1).max(160),
   variant: z.enum(["heading", "body", "caption"]).optional(),
   align: z.enum(["left", "center", "right"]).optional(),
 });
 const link = z.strictObject({
+  style,
   section: z.string().regex(/^[a-z_]{1,32}$/),
   label: z.string().trim().min(1).max(60),
   tone: z.enum(["plain", "accent", "outline"]).optional(),
@@ -56,7 +71,7 @@ export function readLayout(source: unknown, scope: "home" | "screen"): LayoutSpe
   const seen = new Set<string>();
   const names = new Set<string>();
   const allowed = new Set<string>(scope === "home" ? homeSlots : screenSlots);
-  function visit(key: string, depth: number): boolean {
+  function visit(key: string, depth: number, inGrid = false): boolean {
     if (depth > 5 || seen.has(key) || !Object.hasOwn(elements, key)) return false;
     seen.add(key);
     const node = elements[key];
@@ -64,24 +79,44 @@ export function readLayout(source: unknown, scope: "home" | "screen"): LayoutSpe
       if (!allowed.has(node.props.name) || names.has(node.props.name)) return false;
       names.add(node.props.name);
     }
-    if (node.type === "Grid" && node.children.some(child =>
-      elements[child]?.type !== "Text" && elements[child]?.type !== "Link")) return false;
-    return !node.children || node.children.every(child => visit(child, depth + 1));
+    if (inGrid && (node.type === "Grid" || (node.type === "Slot" && node.props.name !== "artwork"))) return false;
+    return !node.children || node.children.every(child => visit(child, depth + 1, inGrid || node.type === "Grid"));
   }
   return visit(root, 1) && seen.size === count && names.has(scope === "home" ? "action" : "module")
     ? result.data : null;
 }
 
+function localStyle(value: z.infer<typeof style>): CSSProperties | undefined {
+  if (!value) return;
+  const part = partAppearance(value);
+  return {
+    background: part.fill, color: part.ink, border: part.border, borderRadius: part.radius,
+    fontFamily: part.font, fontWeight: part.weight, fontSize: value.size ?? undefined,
+    letterSpacing: value.tracking == null ? undefined : `${value.tracking / 100}em`,
+    padding: value.padding == null ? undefined : `min(${value.padding}px, 9%)`,
+    gap: value.gap ?? undefined,
+  };
+}
+
 const components: Omit<ServerComponents<typeof catalog>, keyof LayoutBindings> = {
   Stack: ({ props, children }) =>
-    <div className={styles.stack} data-json-layout="stack" data-gap={props.gap} data-surface={props.surface}>
+    <div className={styles.stack} data-json-layout="stack" data-gap={props.gap} data-surface={props.surface}
+      style={localStyle(props.style)}>
       {children}
     </div>,
-  Grid: ({ props, children }) =>
-    <div className={styles.grid} data-json-layout="grid" data-gap={props.gap}>{children}</div>,
+  Grid: ({ props, children }) => {
+    const split = props.split;
+    const css = {
+      ...localStyle(props.style),
+      "--tracks": split == null ? undefined : `minmax(25%, ${split}fr) minmax(25%, ${100 - split}fr)`,
+    } as CSSProperties;
+    return <div className={styles.grid} data-json-layout="grid" data-gap={props.gap}
+      data-split={split} style={css}>{children}</div>;
+  },
   Text: ({ props }) => {
     const Tag = props.variant === "heading" ? "h2" : "p";
-    return <Tag className={styles.copy} data-variant={props.variant} style={{ textAlign: props.align }}>
+    return <Tag className={styles.copy} data-variant={props.variant}
+      style={{ ...localStyle(props.style), textAlign: props.align }}>
       {props.value}
     </Tag>;
   },
@@ -104,11 +139,12 @@ export function renderLayout(spec: LayoutSpec | null, order: readonly SlotName[]
 
 const TransparentStack: ServerComponents<typeof catalog>["Stack"] = ({ children }) => <>{children}</>;
 
-export function LayoutLink({ label, tone, href, onClick }: z.infer<typeof link> & {
+export function LayoutLink({ label, tone, href, onClick, style }: z.infer<typeof link> & {
   href?: string; onClick?: () => void;
 }) {
   const content = <>{label}<span aria-hidden="true">→</span></>;
+  const appearance = { className: styles.link, "data-tone": tone, style: localStyle(style) };
   return href
-    ? <a href={href} className={styles.link} data-tone={tone}>{content}</a>
-    : <button type="button" onClick={onClick} className={styles.link} data-tone={tone}>{content}</button>;
+    ? <a href={href} {...appearance}>{content}</a>
+    : <button type="button" onClick={onClick} {...appearance}>{content}</button>;
 }

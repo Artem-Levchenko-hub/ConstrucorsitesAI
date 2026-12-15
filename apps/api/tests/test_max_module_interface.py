@@ -66,6 +66,10 @@ def layout_spec(slot="module"):
     ("title", {"props": {"value": {"$state": "/customer"}}}),
     ("next", {"on": {"press": {"action": "submit"}}}),
     ("next", {"props": {"label": "Ссылка", "section": "cart", "href": "/elsewhere"}}),
+    ("title", {"props": {"value": "Текст", "style": {"fill": "url(/foo)"}}}),
+    ("title", {"props": {"value": "Текст", "style": {"position": "fixed"}}}),
+    ("title", {"props": {"value": "Текст", "style": {"size": 1000}}}),
+    ("grid", {"props": {"split": 95}}),
     ("live", {"props": {"name": "action"}}),
     ("live", {"type": "Text", "props": {"value": "Вместо модуля"}}),
 ])
@@ -73,6 +77,27 @@ def test_screen_layout_rejects_invalid_trees_and_untrusted_bindings(node, edits)
     spec = layout_spec()
     spec["elements"][node].update(edits)
     with pytest.raises(ValidationError):
+        design({"customer": {"screens": {"catalog": {"spec": spec}}}})
+
+
+def test_free_layout_roundtrips_local_styles_but_keeps_nested_module_full_width():
+    spec = layout_spec()
+    nodes = spec["elements"]
+    nodes["grid"]["props"]["split"] = 65
+    nodes["grid"]["children"] = ["lead", "next"]
+    nodes["lead"] = {
+        "type": "Stack", "props": {"style": {"fill": "#122230", "corners": [2, 18, 2, 18]}},
+        "children": ["title", "image"],
+    }
+    nodes["title"]["props"]["style"] = {"font": "serif", "size": 32, "tracking": -2}
+    nodes["image"] = {"type": "Slot", "props": {"name": "artwork"}}
+    proposal = design({"customer": {"screens": {"catalog": {"spec": spec}}}})
+    saved = proposal.model_dump_json(exclude_defaults=True)
+    assert json.loads(saved)["roles"]["customer"]["screens"]["catalog"]["spec"] == spec
+    assert read_design({DESIGN_PATH: saved}) == proposal
+    nodes["lead"]["children"].append("live")
+    nodes["page"]["children"].remove("live")
+    with pytest.raises(ValidationError, match="полная ширина"):
         design({"customer": {"screens": {"catalog": {"spec": spec}}}})
 
 

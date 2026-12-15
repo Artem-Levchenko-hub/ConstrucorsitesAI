@@ -311,11 +311,12 @@ it("gets two ideas with one explicit request, opens them without another submiss
     expect(host.querySelector("textarea")?.value).toBe("");
     expect(button("Предложить интерфейс")?.disabled).toBe(true);
     const brief = host.querySelector("textarea")!;
-    for (const label of ["Бутик", "Журнал", "Сервис"]) {
+    for (const preset of ["Бутик", "Журнал", "Сервис"]) expect(button(preset)).toBeUndefined();
+    for (const label of ["Дизайн с нуля", "Только этот экран"]) {
       await click(label);
       expect(document.activeElement).toBe(brief);
-      expect(brief.value).toContain("для всех ролей");
-      expect(brief.value.includes("«Каталог»")).toBe(label === "Бутик");
+      expect(brief.value).toContain(label === "Дизайн с нуля" ? "для всех ролей" : "только этого экрана");
+      expect(brief.value).not.toMatch(/бутик|журнал|сервис|колонк|«Каталог»/i);
       expect(suggest).not.toHaveBeenCalled();
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(brief, "");
