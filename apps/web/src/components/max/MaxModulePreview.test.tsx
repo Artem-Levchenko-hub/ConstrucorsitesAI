@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import type { ModuleInterfaceDesign } from "@/lib/api/max-module-projects";
 import { compileComposition, modules, type ModuleId } from "@/lib/max-composer";
 import { formatDemoPrice } from "@/lib/max-composer-demo";
-import { Artwork, formPages } from "@/lib/max-module-visual/interface-visual";
+import { Artwork, formPages, readableGradient } from "@/lib/max-module-visual/interface-visual";
 import { readLayout } from "@/lib/max-module-visual/json-layout";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
 import { MaxModulePreview } from "./MaxModulePreview";
@@ -138,6 +138,87 @@ it("makes the authored composition itself clickable without injecting old home c
     await press(customer, "Корзина · 1 шт. 250 ₽");
     expect(customer.textContent).toContain("Заказать за 250 ₽");
   });
+});
+
+it("routes a canvas and the live primary action, retaining booking and the active chat context across roles", async () => {
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    primary: "catalog", primary_label: "К завтракам", navigation_position: "top",
+    navigation: ["booking", "catalog"],
+    spec: { root: "root", elements: {
+      root: { type: "Stack", props: {}, children: ["banner"] },
+      banner: { type: "Canvas", children: ["booking", "launch"], props: {
+        cells: [[2, 1, 5, 2], [7, 2, 6, 2]], row_height: 36,
+        style: { fill: "#EEDDFE", fade: "#FDEF88", art: [{ kind: "path", color: "#321123", d: "M0 0H30V35Z" }] },
+      } },
+      booking: { type: "Link", props: { label: "За столик", section: "booking",
+        style: { fill: "#310026", pill: true, height: 38, shadow: { x: 3, y: 3, blur: 1, color: "#131313" } } } },
+      launch: { type: "Slot", props: { name: "action" } },
+    } },
+  } } };
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const sections: (string | undefined)[] = [];
+  const onSection = (section?: string) => { sections.push(section); };
+  const show = (role: "customer" | "staff") => act(async () => root.render(
+    <MaxModulePreview preset="cafe" layout="draft" composition={composition}
+      review={{ role, title: "Макет", onSection }} design={design} />,
+  ));
+  try {
+    await show("customer");
+    const customer = host.querySelector<HTMLElement>('[data-role="customer"]')!;
+    const nav = customer.querySelector("nav")!;
+    expect(nav.nextElementSibling?.getAttribute("data-visual-content")).toBe("home");
+    const canvas = customer.querySelector<HTMLElement>('[data-json-layout="canvas"]')!;
+    expect(canvas.querySelector("svg path")?.getAttribute("d")).toBe("M0 0H30V35Z");
+    expect(canvas.querySelector("button")?.style.minHeight).toBe("44px");
+    await press(canvas, "За столик→");
+    expect(nav.querySelector('[aria-pressed="true"]')?.textContent).toBe("Бронь");
+    const body = customer.querySelector<HTMLElement>('[data-visual-content="booking"]')!;
+    body.scrollTop = 83;
+    await show("staff");
+    expect(customer.closest("[hidden]")).toBeTruthy();
+    expect(sections.at(-1)).not.toBe("booking");
+    await show("customer");
+    expect(customer.closest("[hidden]")).toBeNull();
+    expect(body.isConnected).toBe(true);
+    expect(body.scrollTop).toBe(83);
+    expect(sections.at(-1)).toBe("booking");
+    await press(nav, "Главная");
+    await press(customer, "К завтракам");
+    expect(sections.at(-1)).toBe("catalog");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("keeps text legible when the middle of a gradient is darker than both stops", () => {
+  expect(readableGradient("#ff0000", "#008f00", "#000000")).toBe(false);
+  expect(readableGradient("#eeddfe", "#fdef88", "#220033")).toBe(true);
+});
+
+it("rejects overflowing, overlapping and nested canvases and unsafe decoration before rendering", () => {
+  const read = (cells: number[][], style = {}, inner: unknown = { type: "Text", props: { value: "Сад" } }) =>
+    readLayout({ root: "page", elements: {
+      page: { type: "Stack", props: {}, children: ["scene"] },
+      scene: { type: "Canvas", props: { cells, style }, children: ["label", "link"] },
+      label: inner, link: { type: "Link", props: { label: "Меню", section: "catalog" } },
+    } }, "home");
+  const valid = [[1, 1, 6, 2], [7, 1, 6, 2]];
+  expect(read(valid)).not.toBeNull();
+  for (const cells of [valid.slice(0, 1), [[2, 2, 6, 3], valid[1]], [[1, 12, 6, 2], valid[1]]]) {
+    expect(read(cells)).toBeNull();
+  }
+  expect(read(valid, { art: [{ kind: "path", d: "M0 0<script>", color: "#123456" }] })).toBeNull();
+  expect(read(valid, { fade: "url(/image)" })).toBeNull();
+  expect(read(valid, {}, { type: "Slot", props: { name: "sections" } })).toBeNull();
+  const outer = { type: "Canvas", props: { cells: [[1, 1, 12, 1]] }, children: ["nested"] };
+  expect(readLayout({ root: "page", elements: {
+    page: { type: "Stack", props: {}, children: ["outer"] }, outer,
+    nested: { ...outer, children: ["menu"] }, menu: { type: "Link", props: { label: "Меню", section: "catalog" } },
+  } }, "home")).toBeNull();
 });
 
 it("rejects interactive descendants, executable icon data and links replacing a working module", () => {

@@ -115,6 +115,7 @@ async def test_redesign_keeps_the_model_layout_and_preserves_intent_and_cached_r
     assert all(word in instructions for word in (
         "авторский", 'home_layout: "direct"', "json-render", "props.style",
         "props.split", "Slot module", "direction.composition", "children у Link", "Icon",
+        "Canvas", "props.cells", "navigation_position", "direction.form", "style.art",
     ))
     presets = ("atelier", "journal", "studio", "layout_priorities")
     assert all(word not in instructions for word in presets)

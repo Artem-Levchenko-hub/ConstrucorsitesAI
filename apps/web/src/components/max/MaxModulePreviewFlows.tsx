@@ -134,10 +134,10 @@ export function PreviewReservation({ children, cafe, ready, bookings, closed, se
         </button>)}</div>
         : <p>Свободного времени пока нет.</p>}
       {slot && !valid && <p role="status">Это время больше недоступно.</p>}
-      {slot && valid && <div className={styles.review} data-visual-card="">
+      {slot && valid && <div className={styles.review} data-visual-card="" data-visual-form="">
         <strong>Проверьте бронь</strong>
         <p>{name} · сегодня в {slot} · {service ? <span data-visual-price="">{formatDemoPrice(service.price)}</span> : cafe ? "гостей " + guests : "визит"}</p>
-        <button className={styles.previewPrimary} type="button" data-visual-primary="" onClick={() => {
+        <button className={styles.previewPrimary} type="button" data-visual-primary="" data-visual-form-action="" onClick={() => {
           reserve(slot, guests); setSlot(null); setMine(true);
         }}>{cafe ? "Забронировать" : "Подтвердить запись"}</button>
       </div>}</>}

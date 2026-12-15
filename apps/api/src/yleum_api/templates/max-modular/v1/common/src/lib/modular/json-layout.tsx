@@ -2,12 +2,15 @@ import { schema } from "@json-render/react/schema";
 import { renderSpec, type ServerComponents } from "@json-render/react/server";
 import { Children, type CSSProperties, type ReactNode } from "react";
 import { z } from "zod4";
-import { partAppearance } from "./interface-visual";
+import { partAppearance, readableGradient } from "./interface-visual";
 import styles from "./json-layout.module.css";
 
 const px = (min: number, max: number) => z.int().min(min).max(max);
-const hex = z.string().regex(/^#[0-9a-f]{6}$/i).nullish();
+const color = z.string().regex(/^#[0-9a-f]{6}$/i);
+const hex = color.nullish();
 const radius = px(0, 40);
+const align = z.enum(["left", "center", "right"]).optional();
+const path = z.string().trim().min(4).max(900).regex(/^[Mm][MmLlHhVvCcSsQqTtAaZz0-9., +\-]*$/);
 const style = z.strictObject({
   fill: hex, ink: hex, outline: hex,
   stroke: px(0, 5).nullish(), edge: z.enum(["solid", "dashed", "dotted", "double"]).nullish(),
@@ -15,11 +18,20 @@ const style = z.strictObject({
   font: z.enum(["sans", "serif", "mono", "condensed", "rounded", "display"]).nullish(),
   weight: px(400, 1000).nullish(), size: px(12, 64).nullish(), tracking: px(-5, 15).nullish(),
   padding: px(0, 40).nullish(), gap: px(0, 48).nullish(),
+  width: px(25, 100).nullish(), anchor: align.nullable(), height: px(0, 400).nullish(),
+  valign: z.enum(["top", "center", "bottom"]).nullish(), pill: z.boolean().nullish(),
+  fade: hex, angle: px(0, 360).nullish(),
+  shadow: z.strictObject({ x: px(-12, 12), y: px(-12, 12), blur: px(0, 32), color }).nullish(),
+  art: z.array(z.strictObject({ kind: z.literal("path"), d: path, color })).min(1).max(8).nullish(),
 }).nullish();
 const gap = z.enum(["tight", "normal", "airy"]).optional();
 const stack = z.strictObject({ style, gap, surface: z.enum(["plain", "card", "tint"]).optional() });
 const grid = z.strictObject({ style, gap, split: px(25, 75).nullish() });
-const align = z.enum(["left", "center", "right"]).optional();
+const unit = px(1, 12);
+const canvas = z.strictObject({
+  style, row_height: px(16, 80).optional(),
+  cells: z.array(z.tuple([unit, unit, px(3, 12), unit])).min(1).max(12),
+});
 const text = z.strictObject({
   style,
   value: z.string().trim().min(1).max(160),
@@ -27,7 +39,7 @@ const text = z.strictObject({
   align,
 });
 const icon = z.strictObject({
-  d: z.string().trim().min(4).max(900).regex(/^[Mm][MmLlHhVvCcSsQqTtAaZz0-9., +\-]*$/),
+  d: path,
   size: px(12, 96).optional(), color: hex, stroke: px(0, 5).optional(), align,
 });
 const link = z.strictObject({
@@ -44,6 +56,7 @@ const catalog = schema.createCatalog({
   components: {
     Stack: { props: stack, slots: ["default"] },
     Grid: { props: grid, slots: ["default"] },
+    Canvas: { props: canvas, slots: ["default"] },
     Text: { props: text },
     Icon: { props: icon },
     Link: { props: link, slots: ["default"] },
@@ -59,6 +72,7 @@ const leaf = z.array(id).max(0).optional();
 const element = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("Stack"), props: stack, children: z.array(id).min(1).max(31) }),
   z.strictObject({ type: z.literal("Grid"), props: grid, children: z.array(id).min(2).max(8) }),
+  z.strictObject({ type: z.literal("Canvas"), props: canvas, children: z.array(id).min(1).max(12) }),
   z.strictObject({ type: z.literal("Text"), props: text, children: leaf }),
   z.strictObject({ type: z.literal("Icon"), props: icon, children: leaf }),
   z.strictObject({ type: z.literal("Link"), props: link, children: z.array(id).max(31).optional() }),
@@ -67,6 +81,22 @@ const element = z.discriminatedUnion("type", [
 const layout = z.strictObject({ root: id, elements: z.record(id, element) });
 export type LayoutSpec = z.infer<typeof layout>;
 export type LayoutBindings = Pick<ServerComponents<typeof catalog>, "Slot" | "Link">;
+
+function validCells(cells: z.infer<typeof canvas>["cells"], count: number) {
+  if (cells.length !== count) return false;
+  const occupied = new Set<number>();
+  for (const [x, y, width, height] of cells) {
+    if (x + width > 13 || y + height > 13) return false;
+    for (let row = y; row < y + height; row++) {
+      for (let col = x; col < x + width; col++) {
+        const key = row * 12 + col;
+        if (occupied.has(key)) return false;
+        occupied.add(key);
+      }
+    }
+  }
+  return true;
+}
 
 export function readLayout(source: unknown, scope: "home" | "screen"): LayoutSpec | null {
   if (source == null) return null;
@@ -79,7 +109,7 @@ export function readLayout(source: unknown, scope: "home" | "screen"): LayoutSpe
   const names = new Set<string>();
   const allowed = new Set<string>(scope === "home" ? homeSlots : screenSlots);
   let hasLink = false;
-  function visit(key: string, depth: number, inGrid = false, inLink = false): boolean {
+  function visit(key: string, depth: number, grid?: "Grid" | "Canvas", inLink = false): boolean {
     if (depth > 5 || seen.has(key) || !Object.hasOwn(elements, key)) return false;
     seen.add(key);
     const node = elements[key];
@@ -91,21 +121,35 @@ export function readLayout(source: unknown, scope: "home" | "screen"): LayoutSpe
       if (!allowed.has(node.props.name) || names.has(node.props.name)) return false;
       names.add(node.props.name);
     }
-    if (inGrid && node.type === "Grid") return false;
-    if ((inGrid || inLink) && node.type === "Slot" && node.props.name !== "artwork") return false;
+    const container = node.type === "Grid" || node.type === "Canvas" ? node.type : undefined;
+    if (grid && container) return false;
+    if (node.type === "Canvas" && !validCells(node.props.cells, node.children.length)) return false;
+    if ((grid || inLink) && node.type === "Slot" && node.props.name !== "artwork" &&
+        !(grid === "Canvas" && !inLink && node.props.name === "action")) return false;
     return !node.children || node.children.every(child =>
-      visit(child, depth + 1, inGrid || node.type === "Grid", inLink || node.type === "Link"));
+      visit(child, depth + 1, grid ?? container, inLink || node.type === "Link"));
   }
   if (!visit(root, 1) || seen.size !== count) return null;
   const actionable = scope === "home" ? hasLink || names.has("action") : names.has("module");
   return actionable ? result.data : null;
 }
 
-function localStyle(value: z.infer<typeof style>): CSSProperties | undefined {
+type LocalStyle = z.infer<typeof style>;
+
+function localStyle(value: LocalStyle, interactive = false): CSSProperties | undefined {
   if (!value) return;
   const part = partAppearance(value);
+  const { shadow, width, anchor, height, valign, fade } = value;
+  const gradient = part.fill && fade && part.ink && readableGradient(part.fill, fade, part.ink);
   return {
-    background: part.fill, color: part.ink, border: part.border, borderRadius: part.radius,
+    background: gradient ? `linear-gradient(${value.angle ?? 135}deg, ${part.fill}, ${fade})` : part.fill,
+    color: part.ink, border: part.border, borderRadius: value.pill ? "999px" : part.radius,
+    boxShadow: shadow ? `${shadow.x}px ${shadow.y}px ${shadow.blur}px ${shadow.color}` : undefined,
+    width: width ? `clamp(min(100%, 44px), ${width}%, 100%)` : undefined,
+    justifySelf: anchor ?? undefined,
+    minHeight: height == null ? undefined : Math.max(interactive ? 44 : 0, height),
+    alignContent: valign === "top" ? "start" : valign === "bottom" ? "end" : valign ?? undefined,
+    isolation: value.art ? "isolate" : undefined, position: value.art ? "relative" : undefined,
     fontFamily: part.font, fontWeight: part.weight, fontSize: value.size ?? undefined,
     letterSpacing: value.tracking == null ? undefined : `${value.tracking / 100}em`,
     padding: value.padding == null ? undefined : `min(${value.padding}px, 9%)`,
@@ -113,10 +157,19 @@ function localStyle(value: z.infer<typeof style>): CSSProperties | undefined {
   };
 }
 
+function Pattern({ art }: { art: NonNullable<LocalStyle>["art"] }) {
+  if (!art) return null;
+  return <svg className={styles.pattern} viewBox="0 0 320 160" preserveAspectRatio="none"
+    aria-hidden="true" focusable="false">
+    {art.map(({ d, color }, index) => <path key={index} d={d} fill={color} />)}
+  </svg>;
+}
+
 const components: Omit<ServerComponents<typeof catalog>, keyof LayoutBindings> = {
   Stack: ({ props, children }) =>
     <div className={styles.stack} data-json-layout="stack" data-gap={props.gap} data-surface={props.surface}
       style={localStyle(props.style)}>
+      <Pattern art={props.style?.art} />
       {children}
     </div>,
   Grid: ({ props, children }) => {
@@ -126,13 +179,37 @@ const components: Omit<ServerComponents<typeof catalog>, keyof LayoutBindings> =
       "--tracks": split == null ? undefined : `minmax(25%, ${split}fr) minmax(25%, ${100 - split}fr)`,
     } as CSSProperties;
     return <div className={styles.grid} data-json-layout="grid" data-gap={props.gap}
-      data-split={split} style={css}>{children}</div>;
+      data-split={split} style={css}><Pattern art={props.style?.art} />{children}</div>;
+  },
+  Canvas: ({ props, children }) => {
+    const { gap, ...appearance } = localStyle(props.style) ?? {};
+    const css = {
+      "--row": `${props.row_height ?? 32}px`,
+      rowGap: gap, columnGap: `min(1.5%, ${gap ?? 8}px)`,
+    } as CSSProperties;
+    return <div className={styles.canvas} data-json-layout="canvas" style={appearance}>
+      <Pattern art={props.style?.art} />
+      <div className={styles.tracks} style={css}>
+        {Children.map(children, (child, index) => {
+          const [x, y, width, height] = props.cells[index];
+          const cell = { "--cell-col": `${x} / span ${width}`, "--cell-row": `${y} / span ${height}` } as CSSProperties;
+          return <div className={styles.cell} style={cell}>{child}</div>;
+        })}
+      </div>
+    </div>;
   },
   Text: ({ props }) => {
     const Tag = props.variant === "heading" ? "h2" : "p";
+    // Limit display type by the longest word in its own cell, not by the device width.
+    const longest = Math.max(...props.value.split(/\s+/).map(word => word.length));
+    const fit = props.variant === "heading" ? Math.round(120 / longest) : undefined;
+    const css = {
+      ...localStyle(props.style), textAlign: props.align,
+      "--fit-word": fit && `${fit}cqi`, "--copy-size": props.style?.size && `${props.style.size}px`,
+    } as CSSProperties;
     return <Tag className={styles.copy} data-variant={props.variant}
-      style={{ ...localStyle(props.style), textAlign: props.align }}>
-      {props.value}
+      style={css}>
+      <Pattern art={props.style?.art} />{props.value}
     </Tag>;
   },
   Icon: ({ props: { d, size = 24, color, stroke = 2, align } }) =>
@@ -166,11 +243,13 @@ export function LayoutLink({ label, tone, href, onClick, style, children }: z.in
 }) {
   const composed = Children.count(children) > 0;
   const custom = composed || tone === "bare";
-  const content = composed ? children : <>{label}{!custom && <span aria-hidden="true">→</span>}</>;
+  const content = <><Pattern art={style?.art} />
+    {composed ? children : <>{label}{!custom && <span aria-hidden="true">→</span>}</>}
+  </>;
   const appearance = {
     className: custom ? styles.target : styles.link,
     "aria-label": composed ? label : undefined,
-    "data-tone": tone, style: localStyle(style),
+    "data-tone": tone, style: localStyle(style, true),
   };
   return href
     ? <a href={href} {...appearance}>{content}</a>

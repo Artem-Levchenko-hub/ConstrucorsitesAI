@@ -26,6 +26,7 @@ import { ClientLink, Clients } from "@/lib/modular/clients";
 import { ModuleTeam } from "@/lib/modular/team";
 import { CafeTasks, ModuleViews } from "@/lib/modular/views";
 import { resolveAppearance } from "@/lib/modular/appearance";
+import layoutStyles from "@/lib/modular/json-layout.module.css";
 import styles from "./module-app.module.css";
 
 export const dynamic = "force-dynamic";
@@ -328,7 +329,8 @@ export default async function ModuleAppPage({ searchParams }: Props) {
     blocks.body = null;
     blocks.module = <>{place}{!sheet && section !== "home" && section !== "catalog" && <>{intro}{body}</>}{work}</>;
   }
-  return <div className={`${styles.main} ${visual.surface}`} data-sheet={sheet} data-salon={salon}
+  return <div className={`${styles.main} ${visual.surface} ${layoutStyles.shell}`} data-sheet={sheet} data-salon={salon}
+    data-dock={design.navigation_position}
     {...direction}
     data-visual-style={design.visual_style ?? undefined}
     data-custom-colors={appearance.customColors} data-custom-font={appearance.customFont}

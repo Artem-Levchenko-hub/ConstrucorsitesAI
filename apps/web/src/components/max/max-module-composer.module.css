@@ -618,6 +618,13 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
 }
 .previewSecondary:hover { text-decoration: underline; }
 .previewSecondary svg { width: 16px; height: 16px; flex: none; }
+.miniApp:has(> .previewModules) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.miniApp[data-dock="floating"] .previewModules {
+  margin: 6px 9px 8px;
+  padding: 4px;
+  border-radius: var(--part-navigation-radius, 24px);
+  box-shadow: 0 4px 20px #14102224;
+}
 .previewModules {
   display: grid;
   grid-auto-flow: column;
@@ -1282,6 +1289,7 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   flex: 1; min-width: 0; min-height: 0; background: transparent; padding: 7px 9px 10px;
   grid-template-rows: minmax(0,1fr);
 }
+.preview[data-interface-review] .rolePreview[hidden] { display: none; }
 .preview[data-interface-review] .rolePreview {
   height: 100%; inline-size: 100%; min-height: 0; grid-template-rows: minmax(0,1fr);
 }

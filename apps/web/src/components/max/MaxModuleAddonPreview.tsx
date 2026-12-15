@@ -95,8 +95,18 @@ function exampleQuestions(order: InterfaceScreen["field_order"]) {
     previewQuestions[i] ?? { id: `field:${i + 1}`, label: `Поле ${i + 1}` });
 }
 
-function FormContent({ order, ...blocks }: { order?: FormBlock[] | null } & Record<FormBlock, ReactNode>) {
-  return orderedFormBlocks(order).map(id => <Fragment key={id}>{blocks[id]}</Fragment>);
+function FormContent({ order, header, fields, total, actions }: {
+  order?: FormBlock[] | null; header?: ReactNode;
+} & Record<FormBlock, ReactNode>) {
+  const blocks = {
+    fields: <div className={visual.formContents} data-visual-form-fields="">{fields}</div>,
+    total,
+    actions: actions && <div className={visual.formContents} data-visual-form-actions="">{actions}</div>,
+  };
+  return <div className={visual.formContents} data-visual-form="">
+    {header}
+    {orderedFormBlocks(order).map(id => <Fragment key={id}>{blocks[id]}</Fragment>)}
+  </div>;
 }
 
 function DesignedFormExample({ screen, action, draft, total, quantity, onChange, onSave }: {
@@ -109,28 +119,26 @@ function DesignedFormExample({ screen, action, draft, total, quantity, onChange,
   const step = Math.min(draft.step, groups.length - 1);
   const group = groups[step];
   const last = step === groups.length - 1;
-  return <>
-    <header className={visual.formStep} data-visual-card="">
+  return <FormContent order={screen.form_blocks} total={last && total}
+    header={<header className={visual.formStep} data-visual-card="">
       {!!screen.field_order?.length && <small>Пример. Порядок меняется внутри шага, если в анкете есть все указанные поля.</small>}
       {groups.length > 1 && <small>Шаг {step + 1} из {groups.length}</small>}
       {group.title && <h4>{group.title}</h4>}{group.description && <p>{group.description}</p>}
-    </header>
-    <FormContent order={screen.form_blocks} total={last && total}
-      fields={<>{quantity}{orderedFields(questions, screen.field_order, group.fields).map(field =>
-        <label key={field.id}>{field.label}
-          <textarea value={answers[field.id] ?? ""} onChange={event =>
-            onChange({ answers: { ...answers, [field.id]: event.target.value } })} />
-        </label>)}</>}
-      actions={<>
-        {step > 0 && <button type="button" onClick={() => onChange({ step: step - 1 })}>Назад</button>}
-        <button type="button" className={styles.previewPrimary} data-visual-primary=""
-          disabled={group.fields.some(field => !answers[field.id]?.trim())}
-          onClick={() => {
-            if (!last) { onChange({ step: step + 1 }); return; }
-            onSave(questions.map(field => answers[field.id]?.trim()).filter(Boolean).join(" · "));
-          }}>{last ? action : "Дальше"}</button>
-      </>} />
-  </>;
+    </header>}
+    fields={<>{quantity}{orderedFields(questions, screen.field_order, group.fields).map(field =>
+      <label key={field.id}>{field.label}
+        <textarea value={answers[field.id] ?? ""} onChange={event =>
+          onChange({ answers: { ...answers, [field.id]: event.target.value } })} />
+      </label>)}</>}
+    actions={<>
+      {step > 0 && <button type="button" onClick={() => onChange({ step: step - 1 })}>Назад</button>}
+      <button type="button" className={styles.previewPrimary} data-visual-primary=""
+        disabled={group.fields.some(field => !answers[field.id]?.trim())}
+        onClick={() => {
+          if (!last) { onChange({ step: step + 1 }); return; }
+          onSave(questions.map(field => answers[field.id]?.trim()).filter(Boolean).join(" · "));
+        }}>{last ? action : "Дальше"}</button>
+    </>} />;
 }
 
 export function AddonPreview({ id, role, demo: d, has, navigate, screen, switchRequests }: {
@@ -200,13 +208,13 @@ export function AddonPreview({ id, role, demo: d, has, navigate, screen, switchR
           {link("requests", "Открыть заявки")}
         </>;
       case "calculator": {
-        const quantity = <>
+        const quantity = <div className={visual.formContents} data-visual-form-wide="">
           <p>{units} × {d.rate} ₽</p>
           <div className={styles.timeOptions}>
             <button type="button" disabled={units <= 1} onClick={() => changeUnits(-1)}>Меньше</button>
             <button type="button" onClick={() => changeUnits(1)}>Больше</button>
           </div>
-        </>;
+        </div>;
         if (customer && designed) return <>
           <DesignedFormExample screen={screen} action="Рассчитать и сохранить"
             total={total} quantity={quantity} draft={draft} onChange={updateDraft} onSave={saveResponse} />

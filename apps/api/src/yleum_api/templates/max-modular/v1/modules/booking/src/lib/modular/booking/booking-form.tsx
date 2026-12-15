@@ -12,7 +12,7 @@ export function BookingForm({ saveAction, fallbackAction, children }: {
 }) {
   const submitted = useRef(false);
   const [state, setState] = useState<"idle" | "saving" | "unknown">("idle");
-  return <form className={styles.form} action={fallbackAction} aria-busy={state === "saving"}
+  return <form className={styles.form} data-visual-form="" action={fallbackAction} aria-busy={state === "saving"}
     onSubmit={async event => {
       event.preventDefault();
       if (submitted.current) return;

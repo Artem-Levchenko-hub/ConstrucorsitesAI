@@ -133,6 +133,64 @@ def test_custom_home_can_open_a_section_without_a_stock_button():
         }}})
 
 
+def test_free_canvas_survives_install_and_can_move_just_one_form_action():
+    composition = ModuleComposition(preset="cafe", modules=["catalog", "booking", "forms"])
+    package = assemble_module_sources(
+        uuid4(), MaxProjectConfigPayload.default_for("Сад"), composition,
+    ).files
+    board = {"root": "page", "elements": {
+        "page": {"type": "Stack", "props": {}, "children": ["scene"]},
+        "scene": {"type": "Canvas", "children": ["title", "go"], "props": {
+            "cells": [[1, 1, 6, 2], [8, 2, 5, 3]], "row_height": 26,
+            "style": {"fill": "#113366", "fade": "#001122", "angle": 165,
+                      "art": [{"kind": "path", "d": "M0 0H80L0 80Z", "color": "#cc2266"}]},
+        }},
+        "title": {"type": "Text", "props": {"value": "Тихий сад", "variant": "heading"}},
+        "go": {"type": "Link", "props": {"section": "booking", "label": "За столик",
+               "style": {"pill": True, "width": 85, "anchor": "right", "height": 72,
+                         "shadow": {"x": 2, "y": 4, "blur": 6, "color": "#222222"}}}},
+    }}
+    original = design({"customer": {
+        "navigation_position": "top", "spec": board,
+        "direction": {"form": {
+            "action_align": "left", "action_width": 68, "field_style": "filled",
+        }},
+    }})
+    updated = apply_design_patch(original, design({"customer": {
+        "direction": {"form": {"action_align": "right"}},
+    }}), composition)
+    changes = design_overlay(package, updated, composition)
+    assert set(changes) == {DESIGN_PATH}
+    saved = read_design(package | changes)
+    assert saved == updated
+    role = saved.roles["customer"]
+    assert role.spec.model_dump(mode="json", exclude_defaults=True) == board
+    assert role.direction.form.action_width == 68 and role.direction.form.action_align == "right"
+    assert role.direction.form.field_style == "filled"
+    assert role.navigation_position == "top"
+    assert design_overlay(package | changes, saved, composition) == {}
+    with pytest.raises(ValueError):
+        apply_design_patch(
+            ModuleInterfaceDesign(), original,
+            ModuleComposition(preset="retail", modules=["forms"]),
+        )
+
+
+@pytest.mark.parametrize("cells", [
+    [[1, 1, 6, 2]], [[1, 1, 6, 2], [6, 2, 5, 2]], [[1, 1, 6, 2], [8, 2, 6, 1]],
+    [[1, 1, 6, 2], [8, 12, 5, 2]], [[0, 1, 6, 2], [7, 1, 5, 2]],
+    [[1, 1, 2, 2], [7, 1, 5, 2]], [[True, 1, 4, 2], [7, 1, 5, 2]],
+])
+def test_canvas_rejects_hidden_or_unreachable_targets(cells):
+    with pytest.raises(ValidationError):
+        design({"customer": {"spec": {"root": "root", "elements": {
+            "root": {"type": "Stack", "props": {}, "children": ["board"]},
+            "board": {"type": "Canvas", "props": {"cells": cells}, "children": ["a", "b"]},
+            "a": {"type": "Text", "props": {"value": "Кофе"}},
+            "b": {"type": "Link", "props": {"label": "Меню", "section": "catalog"}},
+        }}}})
+
+
 def test_layout_is_role_scoped_replaceable_and_reversible_without_touching_module_code():
     package = assemble_module_sources(
         uuid4(), MaxProjectConfigPayload.default_for("Пекарня"), CAFE,
@@ -360,14 +418,18 @@ def test_module_parts_preserve_partial_edits_and_clear_only_named_properties():
     assert cleared.roles == {}
 
 
-def test_visual_hooks_upgrade_only_identical_stock_views_and_never_change_logic():
+@pytest.mark.parametrize("markers", [
+    r' data-visual-(?:card|list|primary|status|price|form|form-action)=(?:""|\{[^{}]+\})',
+    r' data-visual-form(?:-action)?=""',
+])
+def test_visual_hooks_upgrade_only_identical_stock_views_and_never_change_logic(markers):
     composition = ModuleComposition(
         preset="retail", modules=list(get_args(ModuleId)), integrations=["max-notifications"],
     )
     package = assemble_module_sources(
         uuid4(), MaxProjectConfigPayload.default_for("Студия"), composition,
     ).files
-    markers = re.compile(r' data-visual-(?:card|list|primary|status|price)=(?:""|\{[^{}]+\})')
+    markers = re.compile(markers)
     old = {
         path: markers.sub("", content)
         if path.endswith(".tsx") and path != "src/app/page.tsx" else content
@@ -378,12 +440,17 @@ def test_visual_hooks_upgrade_only_identical_stock_views_and_never_change_logic(
     old["src/lib/modular/workflow.tsx"] = old["src/lib/modular/workflow.tsx"].replace("\n", "\r\n")
     proposal = design({"customer": {"direction": {"parts": {"price": {"fill": "#223344"}}}}})
     changes = design_overlay(old, proposal, composition)
-    marked = {path for path in package if package[path] != old[path]}
+    marked = {path for path in package if package[path] != old[path].replace("\r\n", "\n")}
     assert set(changes) == (marked - {custom}) | {DESIGN_PATH}
-    assert "data-visual-price" in changes["src/lib/modular/catalog/view.tsx"]
-    assert "data-visual-status" in changes["src/lib/modular/workflow.tsx"]
-    assert "data-visual-price" in changes["src/lib/modular/analytics/view.tsx"]
-    assert "data-visual-card" in changes["src/app/ModuleSheet.tsx"]
+    for path, marker in (
+        ("src/lib/modular/catalog/view.tsx", "price"),
+        ("src/lib/modular/workflow.tsx", "status"),
+        ("src/lib/modular/analytics/view.tsx", "price"),
+        ("src/app/ModuleSheet.tsx", "card"),
+        ("src/lib/modular/cart/checkout.tsx", "form-action"),
+        ("src/lib/modular/booking/view.tsx", "form-action"),
+    ):
+        assert f"data-visual-{marker}" in (old | changes)[path]
     assert all(content == package[path] for path, content in changes.items() if path != DESIGN_PATH)
     assert design_overlay(old | changes, proposal, composition) == {}
 

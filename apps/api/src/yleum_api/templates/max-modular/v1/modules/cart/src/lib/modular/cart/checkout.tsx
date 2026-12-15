@@ -145,7 +145,7 @@ export function Checkout({ request, quote, amount, available, cafe, hasPayments,
       setMessage("Не получили подтверждение. Проверьте свои заказы. Если заказа нет, повторите отправку здесь.");
     } finally { lock.current=false; setSending(false); }
   }
-  return <form className={`${styles.form} ${styles.checkout}`} action={fallbackAction} onSubmit={submit} aria-busy={busy}>
+  return <form className={`${styles.form} ${styles.checkout}`} data-visual-form="" action={fallbackAction} onSubmit={submit} aria-busy={busy}>
     <input type="hidden" name="request" value={key}/>
     <input type="hidden" name="quote" value={quote}/>
     {schedule.scheduled ? <PickupChoice windows={schedule.windows} selected={data.selected} onPick={selected=>save({...data,selected})}/> : <>
@@ -168,6 +168,6 @@ export function Checkout({ request, quote, amount, available, cafe, hasPayments,
     </ul>}
     {review && available && <label className={ui.agree}><input type="checkbox" required checked={accepted===quote} onChange={e=>setAccepted(e.target.checked ? quote : "")}/>
       Подтверждаю обновлённый состав и сумму {rubles.format(amount/100)}</label>}
-    <button data-visual-primary="" type="submit" disabled={busy || !allowed}>{busy ? "Проверяем заказ…" : `Заказать за ${rubles.format(amount/100)}`}</button>
+    <button data-visual-primary="" data-visual-form-action="" type="submit" disabled={busy || !allowed}>{busy ? "Проверяем заказ…" : `Заказать за ${rubles.format(amount/100)}`}</button>
   </form>;
 }

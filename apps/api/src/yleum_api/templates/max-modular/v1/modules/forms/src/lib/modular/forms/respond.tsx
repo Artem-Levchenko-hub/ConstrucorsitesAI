@@ -322,29 +322,33 @@ export function RespondForm({
     setDraft((current) => ({ ...current, sequence }));
   }
   const blocks = {
-    fields: page.map((field) => (
-      <div key={field.id}>
-        <ResponseInput
-          field={field}
-          answer={answers[field.id] ?? ""}
-          error={errors[field.id]}
-          update={(value) => {
-            update({ ...answers, [field.id]: value }, step);
-            setErrors((prev) => ({ ...prev, [field.id]: "" }));
-          }}
-        />
-        {priced && field.priceMinor !== null && (
-          <small>
-            {rubles.format(field.priceMinor / 100)} {field.kind === "number" ? "за единицу" : "дополнительно"}
-            {field.tiers?.map((t) => " · от " + t.from + " по " + rubles.format(t.minor / 100)).join("")}
-          </small>
-        )}
+    fields: page.length > 0 && (
+      <div className={visual.formContents} data-visual-form-fields="">
+        {page.map((field) => (
+          <div key={field.id}>
+            <ResponseInput
+              field={field}
+              answer={answers[field.id] ?? ""}
+              error={errors[field.id]}
+              update={(value) => {
+                update({ ...answers, [field.id]: value }, step);
+                setErrors((prev) => ({ ...prev, [field.id]: "" }));
+              }}
+            />
+            {priced && field.priceMinor !== null && (
+              <small>
+                {rubles.format(field.priceMinor / 100)} {field.kind === "number" ? "за единицу" : "дополнительно"}
+                {field.tiers?.map((tier) => " · от " + tier.from + " по " + rubles.format(tier.minor / 100)).join("")}
+              </small>
+            )}
+          </div>
+        ))}
       </div>
-    )),
+    ),
     total: last && priced && <LiveQuote definition={definition} answers={answers} />,
     actions: <>
       {message && <p role="alert" className={ui.error}>{message}</p>}
-      <div className={ui.pair}>
+      <div className={ui.pair} data-visual-form-actions="">
         {step > 0 && (
           <button type="button" className={styles.secondaryAction} onClick={() => {
             setErrors({});
@@ -360,7 +364,7 @@ export function RespondForm({
     </>,
   };
   return (
-    <form className={styles.form} noValidate aria-busy={busy} onSubmit={submit} method="post">
+    <form className={styles.form} data-visual-form="" noValidate aria-busy={busy} onSubmit={submit} method="post">
       <header className={title ? visual.formStep : undefined}>
         {title && pages > 1 && <small>Шаг {step + 1} из {pages}</small>}
         <h3 ref={heading} tabIndex={-1}>
@@ -381,7 +385,7 @@ export function RespondForm({
       {priced && !!definition.minimumMinor && (
         <small>Минимальная стоимость · {rubles.format(definition.minimumMinor / 100)}</small>
       )}
-      <fieldset className={ui.fields} disabled={busy}>
+      <fieldset className={ui.fields} data-visual-form-blocks="" disabled={busy}>
         {orderedFormBlocks(order?.blocks).map(id => <Fragment key={id}>{blocks[id]}</Fragment>)}
       </fieldset>
       <small role="status">{status}</small>

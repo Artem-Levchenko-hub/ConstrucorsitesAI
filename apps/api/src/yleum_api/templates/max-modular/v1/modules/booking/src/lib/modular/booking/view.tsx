@@ -222,7 +222,7 @@ async function Waitlist({ actor, query, hasCatalog, page }: ModuleViewProps & {h
           <label>Начало до<input type="time" name="latest" defaultValue="23:59" required /></label>
         </div>
         <small>По местному времени расписания. Для одного дня укажите одинаковые даты.</small>
-        <button type="submit">Подобрать время</button>
+        <button data-visual-form-action="" type="submit">Подобрать время</button>
       </ScheduleForm>
     </Editor>}
     {!rows.length && <p className={styles.empty}>{customer ? "Здесь появятся ваши пожелания и подходящее время." : "Пока никто не ждёт записи."}</p>}
@@ -242,7 +242,7 @@ async function Waitlist({ actor, query, hasCatalog, page }: ModuleViewProps & {h
             <input type="hidden" name="request" value={row.id} />
             <input type="hidden" name="target" value={match.slot_id} />
             {match.seats && !row.guests && <CountField name="guests" label="Гостей" max={match.seats} initial={1} />}
-            <button data-visual-primary="" type="submit">{cafe ? "Подтвердить бронь" : "Записаться на это время"}</button>
+            <button data-visual-primary="" data-visual-form-action="" type="submit">{cafe ? "Подтвердить бронь" : "Записаться на это время"}</button>
           </ScheduleForm>}
         </div>}
         {customer && <ScheduleForm saveAction={waitAction}>
@@ -280,7 +280,7 @@ function Offer({ customer, canManage, slot, offer }: { customer:boolean; canMana
     <p>Цена и длительность прежние. Пока перенос не подтверждён, действует исходная запись.</p>
     {customer && offer.free && <ScheduleForm saveAction={respond}>
       {fields}<input type="hidden" name="decision" value="accept" />
-      <button type="submit">Согласиться и перенести</button>
+      <button data-visual-form-action="" type="submit">Согласиться и перенести</button>
     </ScheduleForm>}
     {(customer || canManage) && <ScheduleForm saveAction={respond}>
       {fields}<input type="hidden" name="decision" value="dismiss" />
@@ -488,7 +488,7 @@ async function TimePicker({ actor, query, page }: ModuleViewProps & { page: numb
       {move && !managing && selected.specialistChanged && <input type="hidden" name="switch" value="yes" />}
       {move?.guests && <p>Гостей · {move.guests}</p>}
       {!move && selected.seats && <CountField name="guests" label={`Гостей (до ${selected.seats})`} max={selected.seats} initial={guests || 1} />}
-      <button data-visual-primary="" type="submit">{proposing ? "Предложить перенос" : selected.specialistChanged ? "Перейти к другому специалисту" : move ? "Перенести на новое время" : cafe ? "Забронировать" : "Записаться"}</button>
+      <button data-visual-primary="" data-visual-form-action="" type="submit">{proposing ? "Предложить перенос" : selected.specialistChanged ? "Перейти к другому специалисту" : move ? "Перенести на новое время" : cafe ? "Забронировать" : "Записаться"}</button>
     </ScheduleForm>
     <a className={styles.scheduleLink} href={href({ ...params, page: String(page) })}>Выбрать другое время</a>
     {move && <div>{keep}</div>}

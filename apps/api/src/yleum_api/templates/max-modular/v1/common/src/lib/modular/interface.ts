@@ -53,6 +53,12 @@ const part = z.object({
   edge: z.enum(["solid", "dashed", "dotted", "double"]).nullish(), corners, font, weight: integer(400, 1000),
 }).strict().nullish();
 const direction = z.object({
+  form: z.object({
+    columns: columns.nullish(), action_align: z.enum(["left", "center", "right", "stretch"]).nullish(),
+    action_width: integer(40, 100), gap: integer(6, 28), padding: integer(0, 28),
+    surface: z.enum(["plain", "panel", "outline", "tinted"]).nullish(),
+    field_style: z.enum(["outline", "filled", "underline"]).nullish(),
+  }).strict().nullish(),
   composition: z.enum(["atelier", "journal", "studio"]).nullish(),
   parts: z.object({
     header: part, navigation: part, selected: part,
@@ -94,6 +100,7 @@ const screen = z.object({
   field_order: fieldOrder,
 }).strict();
 const role = z.object({
+  navigation_position: z.enum(["top", "bottom", "floating"]).optional(),
   spec: z.unknown().transform(value => readLayout(value, "home")).optional(),
   direction, components,
   navigation: z.array(section).max(sections.length).default([]),

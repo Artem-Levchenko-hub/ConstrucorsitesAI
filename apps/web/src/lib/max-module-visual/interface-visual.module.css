@@ -164,6 +164,7 @@
 }
 .formStep h3 { font-family: var(--module-heading, var(--preview-heading-font, inherit)); }
 .formStep p { margin: 4px 0 0; }
+.formContents { display: contents; }
 
 .surface[data-visual-style] {
   --visual-ink: var(--ink, var(--preview-ink, #17201d));
@@ -339,6 +340,7 @@
 }
 
 .surface[data-role][data-visual-colors] :is([data-visual-chrome], [data-visual-navigation], dialog),
+.surface[data-role][data-visual-colors][data-visual-form-surface="panel"] [data-visual-content] [data-visual-form],
 .surface[data-role][data-visual-colors] [data-visual-content]
   :is([data-visual-intro], [data-visual-content] > header, [data-visual-card], [data-visual-list] > li,
       .cards > li:not([data-tone="accent"]), .formStep) {
@@ -1001,4 +1003,159 @@
   :is([role="log"], [data-visual-card]) {
   line-height: 1.52;
   overflow-wrap: anywhere;
+}
+
+.surface[data-role][data-visual-form-design] [data-visual-content] [data-visual-form] {
+  --form-paper: var(--paper, var(--preview-paper, Canvas));
+  --form-ink: var(--ink, var(--preview-ink, CanvasText));
+  --form-stroke: var(--line, var(--preview-line, currentColor));
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--direction-form-gap, var(--direction-gap, 12px));
+  overflow-wrap: anywhere;
+}
+.surface[data-role][data-visual-form-padding] [data-visual-content] [data-visual-form] {
+  padding: var(--direction-form-padding);
+}
+.surface[data-role][data-visual-form-surface="plain"] [data-visual-content] [data-visual-form] {
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.surface[data-role]:is([data-visual-form-surface="panel"], [data-visual-form-surface="outline"], [data-visual-form-surface="tinted"])
+  [data-visual-content] [data-visual-form] {
+  padding: var(--direction-form-padding, clamp(10px, 4cqi, 22px));
+  border: var(--direction-stroke, 1px) solid var(--form-stroke);
+  border-radius: var(--direction-card-corners, var(--module-radius, var(--preview-radius, 12px)));
+  background: var(--form-face, transparent);
+  color: var(--form-face-ink, inherit);
+  box-shadow: var(--form-shadow, none);
+}
+.surface[data-role][data-visual-form-surface="panel"] [data-visual-content] [data-visual-form] {
+  --form-face: var(--direction-surface, var(--form-paper));
+  --form-face-ink: var(--direction-on-surface, var(--form-ink));
+  --form-shadow: var(--direction-shadow, 0 12px 30px -24px currentColor);
+}
+.surface[data-role][data-visual-form-surface="tinted"] [data-visual-content] [data-visual-form] {
+  --form-face: var(--direction-selection, var(--selection, var(--preview-tonal, var(--form-paper))));
+  --form-face-ink: var(--direction-on-selection, var(--module-on-selection, var(--preview-on-tonal, var(--form-ink))));
+  --form-shadow: inset 0 3px var(--direction-accent, var(--module-accent, var(--preview-accent, currentColor)));
+}
+.surface[data-role][data-visual-colors][data-visual-form-surface="tinted"] [data-visual-content] [data-visual-form] {
+  --paper: var(--direction-selection);
+  --ink: var(--direction-on-selection);
+  --muted: var(--ink);
+  --module-error: var(--direction-selection-error);
+  --module-accent: var(--ink);
+  --module-on-accent: var(--paper);
+  --preview-paper: var(--paper);
+  --preview-ink: var(--ink);
+  --preview-muted: var(--muted);
+  --preview-accent: var(--module-accent);
+  --preview-on-accent: var(--module-on-accent);
+}
+
+.surface[data-role][data-visual-form-design] [data-visual-content] [data-visual-form] [data-visual-form-blocks] {
+  min-inline-size: 0;
+  gap: var(--direction-form-gap, var(--direction-gap, 12px));
+}
+.surface[data-role][data-visual-form-design] [data-visual-content] [data-visual-form-fields] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--direction-form-gap, var(--direction-gap, 12px));
+  min-inline-size: 0;
+}
+.surface[data-role][data-visual-form-design] [data-visual-content] [data-visual-form-fields] > [data-visual-form-wide] {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: inherit;
+  min-inline-size: 0;
+}
+.surface[data-role][data-visual-form-columns="2"] [data-visual-content] [data-visual-form]:has([data-visual-form-fields]) {
+  container: module-form / inline-size;
+}
+@container module-form (min-width: 25rem) {
+  .surface[data-visual-form-columns="2"] [data-visual-content] [data-visual-form-fields]:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.surface[data-role][data-visual-form-align] [data-visual-content] [data-visual-form]
+  :is([data-visual-form-actions], [data-visual-form-action]) {
+  box-sizing: border-box;
+  justify-self: var(--direction-form-align);
+  inline-size: var(--direction-form-action-width, auto);
+  min-inline-size: min(8rem, 100%);
+  max-inline-size: 100%;
+}
+.surface[data-role][data-visual-form-align] [data-visual-content] [data-visual-form-actions] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: var(--direction-form-align);
+  gap: var(--direction-form-gap, 8px);
+}
+.surface[data-role][data-visual-form-align="stretch"] [data-visual-content] [data-visual-form]
+  :is([data-visual-form-actions], [data-visual-form-action]) {
+  inline-size: var(--direction-form-action-width, 100%);
+}
+.surface[data-role][data-visual-form-align] [data-visual-content] [data-visual-form-actions] > button {
+  inline-size: auto;
+  min-inline-size: min(7rem, 100%);
+  max-inline-size: 100%;
+}
+.surface[data-role][data-visual-form-align="stretch"] [data-visual-content] [data-visual-form-actions] > button {
+  flex: 1 1 8rem;
+}
+.surface[data-role][data-visual-form-align] [data-visual-content]
+  :is([data-visual-form-actions] > button, [data-visual-form-action]) {
+  justify-content: center;
+  min-block-size: 44px;
+  text-align: center;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+/* Paired dates and times share a baseline even if only one label wraps. */
+.surface[data-role][data-visual-form-design] [data-visual-content="booking"] [data-visual-form]
+  label:has(> input:is([type="date"], [type="time"])) {
+  align-self: end;
+}
+.surface[data-role][data-visual-form-field-style] [data-visual-content] [data-visual-form]
+  :is(input, textarea, select):not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"],
+    [type="file"], [type="submit"], [type="button"], [type="reset"]) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 8px var(--form-field-inline, 12px);
+  border: 1px solid var(--form-field-line, color-mix(in srgb, var(--form-ink) 82%, var(--form-paper)));
+  border-width: var(--form-field-stroke, 1px);
+  border-radius: var(--form-field-radius, var(--direction-button-radius, var(--module-radius, var(--preview-radius, 12px))));
+  background: var(--form-field-fill, var(--form-paper));
+  color: var(--form-field-ink, var(--form-ink));
+  font: inherit;
+  font-size: max(1rem, 16px);
+}
+.surface[data-role][data-visual-form-field-style] [data-visual-content] [data-visual-form] :is(input, textarea)::placeholder {
+  color: inherit;
+  opacity: 1;
+  font-style: italic;
+}
+.surface[data-role][data-visual-form-field-style] [data-visual-content] [data-visual-form] [aria-invalid="true"] {
+  --form-field-line: var(--form-field-error, var(--module-error, #9c2c2c));
+  outline-color: var(--form-field-line);
+}
+.surface[data-role][data-visual-form-field-style="filled"] [data-visual-content] [data-visual-form] {
+  --form-field-fill: var(--direction-selection, color-mix(in srgb, var(--form-ink) 8%, var(--form-paper)));
+  --form-field-ink: var(--direction-on-selection, var(--form-ink));
+  --form-field-error: var(--direction-selection-error, var(--module-error, #9c2c2c));
+}
+.surface[data-role][data-visual-form-field-style="underline"] [data-visual-content] [data-visual-form] {
+  --form-field-inline: 4px;
+  --form-field-stroke: 0 0 2px;
+  --form-field-radius: 0;
+  --form-field-fill: var(--form-face, var(--form-paper));
+  --form-field-ink: var(--form-face-ink, var(--form-ink));
 }

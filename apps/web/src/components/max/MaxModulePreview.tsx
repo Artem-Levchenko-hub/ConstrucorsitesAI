@@ -181,8 +181,15 @@ export function MaxModulePreview(props: Props) {
   const themeStyle = previewTheme(props.theme, palette, typography, props.appearance?.custom_colors);
   const reviewDefaultColors = props.review && !palette && !props.appearance?.custom_colors &&
     (!props.theme || !legacyThemeAxes(props.theme).colors);
-  const roles: readonly ComposerRole[] = props.review ? [props.review.role] : draft ? ["customer"] : team ? ["staff", "admin"] : composerRoles;
-  const requestDemo = roles.includes("staff") && roles.includes("admin") &&
+  // Keep each visited phone mounted. Switching roles must not discard an
+  // in-progress form, details page or scroll position in the designer.
+  const currentRole = props.review?.role;
+  const [visited, setVisited] = useState<ComposerRole[]>(() => currentRole ? [currentRole] : []);
+  if (currentRole && !visited.includes(currentRole)) setVisited([...visited, currentRole]);
+  const roles: readonly ComposerRole[] = currentRole
+    ? [currentRole, ...visited.filter(role => role !== currentRole)]
+    : draft ? ["customer"] : team ? ["staff", "admin"] : composerRoles;
+  const requestDemo = !currentRole && roles.includes("staff") && roles.includes("admin") &&
     props.composition.selectedModules.some(module => module.id === "requests");
   function openRequestPage(role: RequestPreviewRole, page: "forms" | "requests") {
     setPhone(role);
@@ -223,12 +230,14 @@ export function MaxModulePreview(props: Props) {
       {expandError && <small role="status">Браузер не разрешил полноэкранный режим.</small>}
       {props.action}
     </header>
-    {!draft && <div className={styles.roleTabs} role="group" aria-label="Чей экран показать">
+    {!draft && !currentRole && <div className={styles.roleTabs} role="group" aria-label="Чей экран показать">
       {roles.map(role => <button key={role} type="button" aria-pressed={phone === role}
         onClick={() => setPhone(role)}>{roleLabel[role]}</button>)}
     </div>}
     <div className={styles.canvas}>
-      {roles.map(role => <section key={role} data-current-phone={draft || phone === role} className={styles.rolePreview} aria-labelledby={`${roleHeadingPrefix}-${role}`}>
+      {roles.map(role => <section key={role} hidden={!!currentRole && currentRole !== role}
+        data-current-phone={currentRole ? currentRole === role : draft || phone === role}
+        className={styles.rolePreview} aria-labelledby={`${roleHeadingPrefix}-${role}`}>
         {!draft && <div className={styles.roleHeading}>
           <h3 id={`${roleHeadingPrefix}-${role}`}>{roleLabel[role]}</h3>
           {project && <p>{requestDemo && role === "staff" ? "Создание и обработка заявок" : roleDescription[role]}</p>}
@@ -426,7 +435,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const explicitSection = visible.find(module => module.id === selected);
   const fromHome = !showMore && !explicitSection && !!landing;
   const active = fromHome ? visible.find(module => module.id === landing) : explicitSection;
-  const onSection = review?.onSection;
+  const onSection = review?.role === role ? review.onSection : undefined;
   useLayoutEffect(() => { onSection?.(active?.id); }, [onSection, active?.id]);
   const detail = isCustomer && active?.id === "catalog" ? menu.find(item => item.id === detailId) : undefined;
   const screenDesign = active && roleDesign?.screens?.[active.id];
@@ -660,12 +669,32 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   for (const [name, block] of Object.entries(homeBlocks)) {
     if (block) homeContent[name as HomeBlock] = <div data-home-block={name}>{block}</div>;
   }
+  const topNavigation = roleDesign?.navigation_position === "top";
+  const navigation = visible.length > 0 && <nav data-visual-navigation="" aria-label={roleModuleLabel[role]} className={styles.previewModules}>
+      <DockButton icon={landing ? sectionIcons[landing] : House}
+        label={directLanding ? directLabel(directLanding) : salonStart ? salonStart === "catalog" ? "Услуги" : "Записи"
+          : landing === "catalog" ? isCustomer ? "Меню" : "Наличие" : landing === "booking" ? "Столики" :
+          landing === "assistant" ? "Чат" : landing === "analytics" ? "Статистика" :
+          role === "staff" ? "Смена" : guided && isAdmin ? "Обзор" : roleTitle[role]}
+        active={!showMore && (homeActive || active?.id === landing && !!landing)} open={() => navigate(directLanding?.id ?? "home")} />
+      {dock.slice(0, directCount).map(module => {
+        const label = directLanding ? directLabel(module) : module.id === "catalog" ? salon && isAdmin ? "Каталог" : viewLabel(module)
+          : module.id === "booking" && guided ? isCustomer ? "Столики" : isAdmin ? "Расписание" : "Брони"
+          : module.id === "booking" && cafe ? isCustomer ? "Бронь" : isAdmin ? "Расписание" : "Записи"
+          : module.id === "cart" && guided && !isCustomer ? "Заказы"
+          : module.id === "orders" && role === "staff" ? "Выдача" : dockLabels[module.id] ?? viewLabel(module);
+        return <DockButton key={module.id} icon={sectionIcons[module.id]} label={label}
+          active={active?.id === module.id} open={() => navigate(module.id)} />;
+      })}
+      {extraNav.length > 0 && <DockButton icon={Ellipsis} label="Ещё"
+        active={showMore || extraNav.some(module => module.id === active?.id)} open={() => navigate("more")} />}
+    </nav>;
   const direction = directionProps(roleDesign?.direction, screenDesign?.direction, themeStyle);
   const phonePalette = screenComposition ? {
     backgroundColor: direction.style?.backgroundColor, color: direction.style?.color,
   } : undefined;
   return <PreviewPhone device={phoneDevice} palette={phonePalette}><div className={`${styles.miniApp} ${visual.surface}`}
-    {...direction}
+    {...direction} data-dock={roleDesign?.navigation_position}
     data-role={role} data-sheet={sheet} data-salon={salon} data-visual-style={roleDesign?.visual_style ?? undefined}>
     <header className={styles.appBar} data-visual-chrome=""><button type="button" onClick={() => navigate("home")}>
       {logo ? <span className={styles.previewLogo} aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }} />
@@ -677,6 +706,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         <ShoppingBag aria-hidden="true" />{count > 0 && <span>{count}</span>}
       </button>
     )}</header>
+    {topNavigation && navigation}
     {scene !== "app" ? <div className={styles.phoneScene} role="region" aria-label={`Экран · ${roleLabel[role]}`}>
       <h4>{scene === "loading" ? "Загружаем приложение" : scene === "empty" ? "Здесь пока пусто" : "Не удалось загрузить"}</h4>
       <p>{scene === "loading" ? "Готовим экран." : scene === "empty" ? "Данные появятся после первого действия."
@@ -838,17 +868,19 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           <span><strong>{item.name}</strong><small data-visual-price="">{formatDemoPrice(item.price)}</small></span>
           <Quantity item={item} count={item.quantity} change={changeQuantity} />
         </li>)}</ul>
-          {cafe && <>
-            <label className={styles.demoSetting}>Когда заберёте
-              <input value={pickup} maxLength={64} placeholder="По готовности" onChange={e => setPickup(e.target.value)} />
-            </label>
-            <p>Укажите пожелание по времени. Дождитесь статуса «Готов к выдаче».</p>
-            <label className={styles.demoSetting}>Комментарий
-              <input value={comment} maxLength={300} placeholder="Необязательно" onChange={e => setComment(e.target.value)} />
-            </label>
-          </>}
-          <button className={styles.previewPrimary} type="button" data-visual-primary="" onClick={placeOrder}>
-            {cafe ? "Заказать за" : "Оформить заказ"} <strong data-visual-price="">{formatDemoPrice(subtotal)}</strong></button></>
+          <div className={visual.formContents} data-visual-form="">
+            {cafe && <>
+              <label className={styles.demoSetting}>Когда заберёте
+                <input value={pickup} maxLength={64} placeholder="По готовности" onChange={e => setPickup(e.target.value)} />
+              </label>
+              <p>Укажите пожелание по времени. Дождитесь статуса «Готов к выдаче».</p>
+              <label className={styles.demoSetting}>Комментарий
+                <input value={comment} maxLength={300} placeholder="Необязательно" onChange={e => setComment(e.target.value)} />
+              </label>
+            </>}
+            <button className={styles.previewPrimary} type="button" data-visual-primary="" data-visual-form-action="" onClick={placeOrder}>
+              {cafe ? "Заказать за" : "Оформить заказ"} <strong data-visual-price="">{formatDemoPrice(subtotal)}</strong></button>
+          </div></>
           : !(cafe && !has("orders") && orders.length) && <p data-visual-empty="">Корзина пока пуста. Добавьте товар в каталоге.</p>}
         {cafe && <button type="button" className={styles.previewSecondary} onClick={() => navigate(landing === "catalog" ? "home" : "catalog")}>
           <ArrowLeft aria-hidden="true" />Вернуться в меню
@@ -922,24 +954,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       onClick={() => navigate("cart")}>
       <ShoppingBag aria-hidden="true" />Корзина · {count} шт. <strong data-visual-price="">{formatDemoPrice(subtotal)}</strong>
     </button></div>}
-    {visible.length > 0 && <nav data-visual-navigation="" aria-label={roleModuleLabel[role]} className={styles.previewModules}>
-      <DockButton icon={landing ? sectionIcons[landing] : House}
-        label={directLanding ? directLabel(directLanding) : salonStart ? salonStart === "catalog" ? "Услуги" : "Записи"
-          : landing === "catalog" ? isCustomer ? "Меню" : "Наличие" : landing === "booking" ? "Столики" :
-          landing === "assistant" ? "Чат" : landing === "analytics" ? "Статистика" :
-          role === "staff" ? "Смена" : guided && isAdmin ? "Обзор" : roleTitle[role]}
-        active={!showMore && (homeActive || active?.id === landing && !!landing)} open={() => navigate(directLanding?.id ?? "home")} />
-      {dock.slice(0, directCount).map(module => {
-        const label = directLanding ? directLabel(module) : module.id === "catalog" ? salon && isAdmin ? "Каталог" : viewLabel(module)
-          : module.id === "booking" && guided ? isCustomer ? "Столики" : isAdmin ? "Расписание" : "Брони"
-          : module.id === "cart" && guided && !isCustomer ? "Заказы"
-          : module.id === "orders" && role === "staff" ? "Выдача" : dockLabels[module.id] ?? viewLabel(module);
-        return <DockButton key={module.id} icon={sectionIcons[module.id]} label={label}
-          active={active?.id === module.id} open={() => navigate(module.id)} />;
-      })}
-      {extraNav.length > 0 && <DockButton icon={Ellipsis} label="Ещё"
-        active={showMore || extraNav.some(module => module.id === active?.id)} open={() => navigate("more")} />}
-    </nav>}
+      {!topNavigation && navigation}
     </footer>
   </div></PreviewPhone>;
 }

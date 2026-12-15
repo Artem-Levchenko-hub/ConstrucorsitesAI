@@ -468,6 +468,16 @@ class VisualParts(StrictInput):
     status: VisualPart | None = None
 
 
+class FormAppearance(StrictInput):
+    columns: ColumnCount | None = None
+    action_align: Literal["left", "center", "right", "stretch"] | None = None
+    action_width: Annotated[int, Field(strict=True, ge=40, le=100)] | None = None
+    gap: Annotated[int, Field(strict=True, ge=6, le=28)] | None = None
+    padding: Annotated[int, Field(strict=True, ge=0, le=28)] | None = None
+    surface: Literal["plain", "panel", "outline", "tinted"] | None = None
+    field_style: Literal["outline", "filled", "underline"] | None = None
+
+
 class VisualDirection(StrictInput):
     """Only presentation values. A section inherits omitted values from its role."""
 
@@ -489,6 +499,7 @@ class VisualDirection(StrictInput):
     radius: CornerRadius | None = None
     card_corners: Corners | None = None
     parts: VisualParts | None = None
+    form: FormAppearance | None = None
     texture: Literal["dots", "grid", "stripes", "none"] | None = None
     rhythm: Literal["equal", "lead", "alternate"] | None = None
     button_radius: Annotated[int, Field(strict=True, ge=0, le=48)] | None = None
@@ -522,6 +533,16 @@ ElementId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,
 LayoutGap = Literal["tight", "normal", "airy"]
 
 
+LayoutOffset = Annotated[int, Field(strict=True, ge=-12, le=12)]
+
+
+class LayoutShadow(StrictInput):
+    x: LayoutOffset
+    y: LayoutOffset
+    blur: Annotated[int, Field(strict=True, ge=0, le=32)]
+    color: Color
+
+
 class LayoutStyle(VisualPart):
     """Local styling for authored elements, independent of the app's base theme."""
 
@@ -529,6 +550,15 @@ class LayoutStyle(VisualPart):
     padding: Annotated[int, Field(strict=True, ge=0, le=40)] | None = None
     gap: Annotated[int, Field(strict=True, ge=0, le=48)] | None = None
     tracking: Annotated[int, Field(strict=True, ge=-5, le=15)] | None = None
+    width: Annotated[int, Field(strict=True, ge=25, le=100)] | None = None
+    anchor: TextAlignment | None = None
+    height: Annotated[int, Field(strict=True, ge=0, le=400)] | None = None
+    valign: Literal["top", "center", "bottom"] | None = None
+    pill: bool | None = None
+    fade: Color | None = None
+    angle: Annotated[int, Field(strict=True, ge=0, le=360)] | None = None
+    shadow: LayoutShadow | None = None
+    art: list[ArtPath] | None = Field(default=None, min_length=1, max_length=8)
 
 
 class StyledProps(StrictInput):
@@ -543,6 +573,15 @@ class StackProps(StyledProps):
 class GridProps(StyledProps):
     gap: LayoutGap = "normal"
     split: Annotated[int, Field(strict=True, ge=25, le=75)] | None = None
+
+
+GridUnit = Annotated[int, Field(strict=True, ge=1, le=12)]
+GridSpan = Annotated[int, Field(strict=True, ge=3, le=12)]
+
+
+class CanvasProps(StyledProps):
+    cells: list[tuple[GridUnit, GridUnit, GridSpan, GridUnit]] = Field(min_length=1, max_length=12)
+    row_height: Annotated[int, Field(strict=True, ge=16, le=80)] = 32
 
 
 class TextProps(StyledProps):
@@ -592,6 +631,26 @@ class GridElement(StrictInput):
     children: list[ElementId] = Field(min_length=2, max_length=8)
 
 
+class CanvasElement(StrictInput):
+    type: Literal["Canvas"]
+    props: CanvasProps
+    children: list[ElementId] = Field(min_length=1, max_length=12)
+
+    @model_validator(mode="after")
+    def check_cells(self) -> "CanvasElement":
+        if len(self.children) != len(self.props.cells):
+            raise ValueError("Для каждого элемента Canvas нужна одна область")
+        occupied: set[tuple[int, int]] = set()
+        for x, y, width, height in self.props.cells:
+            if x + width > 13 or y + height > 13:
+                raise ValueError("Область выходит за границы Canvas 12 × 12")
+            area = {(i, j) for i in range(x, x + width) for j in range(y, y + height)}
+            if occupied & area:
+                raise ValueError("Области Canvas не должны перекрываться")
+            occupied.update(area)
+        return self
+
+
 class LeafElement(StrictInput):
     children: list[ElementId] = Field(default_factory=list, max_length=0)
 
@@ -618,7 +677,8 @@ class SlotElement(LeafElement):
 
 
 LayoutElement = Annotated[
-    StackElement | GridElement | TextElement | IconElement | LinkElement | SlotElement,
+    StackElement | GridElement | CanvasElement | TextElement
+    | IconElement | LinkElement | SlotElement,
     Field(discriminator="type"),
 ]
 
@@ -635,9 +695,9 @@ class ModuleLayoutSpec(StrictInput):
             raise ValueError("Корень макета должен быть Stack")
         visited: set[str] = set()
         slots: set[str] = set()
-        pending = [(self.root, 1, False, False)]
+        pending: list[tuple[str, int, str | None, bool]] = [(self.root, 1, None, False)]
         while pending:
-            key, depth, in_grid, in_link = pending.pop()
+            key, depth, grid, in_link = pending.pop()
             node = self.elements.get(key)
             if node is None or key in visited or depth > 5:
                 raise ValueError("Проверьте связи и глубину макета")
@@ -651,12 +711,13 @@ class ModuleLayoutSpec(StrictInput):
                 if node.props.name in slots:
                     raise ValueError("Блок приложения можно разместить только один раз")
                 slots.add(node.props.name)
-            if in_grid and (
-                isinstance(node, GridElement)
-                or (isinstance(node, SlotElement) and node.props.name != "artwork")
-            ):
-                raise ValueError("Для сетки и рабочих блоков нужна полная ширина экрана")
-            grid = in_grid or isinstance(node, GridElement)
+            if isinstance(node, (GridElement, CanvasElement)):
+                if grid:
+                    raise ValueError("Для сетки и рабочих блоков нужна полная ширина экрана")
+                grid = node.type
+            if grid and isinstance(node, SlotElement) and node.props.name != "artwork":
+                if grid != "Canvas" or node.props.name != "action":
+                    raise ValueError("Для сетки и рабочих блоков нужна полная ширина экрана")
             link = in_link or isinstance(node, LinkElement)
             pending.extend((child, depth + 1, grid, link) for child in node.children)
         if len(visited) != len(self.elements):
@@ -720,6 +781,7 @@ class ModuleScreenDesign(InterfacePresentation):
 
 
 class ModuleRoleDesign(InterfacePresentation):
+    navigation_position: Literal["bottom", "top", "floating"] = "bottom"
     navigation: list[InterfaceSection] = Field(
         default_factory=list, max_length=len(get_args(ModuleId)) + 1,
     )

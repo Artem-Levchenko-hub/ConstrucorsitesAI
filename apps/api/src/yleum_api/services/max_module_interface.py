@@ -48,10 +48,12 @@ _PRE_RENDER_LOCK = "e7a2deb624ecbd7f77827591f444cd2e3c41394ba3d29617ce1aaa67279e
 # The automatic update only replaces known stock presentation files.
 _COMPATIBLE_SOURCES = {
     "src/lib/modular/json-layout.tsx": (
+        "66bad5da894a3663ee739080451c85a0a6c95f36fe85123f888f4e515cda6704",
         "0ce55fd397f589ba2bacba2ac14cef899f0cb119a3468234cb186c4da6d73d97",
         "80dac727e0c3639020ede66145c9383702dde1c869e6f31ea0ea148cd7e5db09",
     ),
     "src/lib/modular/json-layout.module.css": (
+        "746c63f0fbd7a03ddf06809a3ac5dd1ec8d0221c28f31999361c43707fe2d4bf",
         "8751bb2b46aa45d08f6b66ce9e19ba6a960f13a9b5fb2866e1dedec40c04592c",
         "cb130a25232b58795c949ed5e6eee90f3e60c3731b7db9df2084a2affc429a24",
     ),
@@ -61,6 +63,7 @@ _COMPATIBLE_SOURCES = {
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
     ),
     "src/app/page.tsx": (
+        "eea2bbb5f97486e453d6cafa1d9013673271fd64f3dd2a6930bcca53ca4e575c",
         "7844594a414f1fe114bfa0ded95896fe5d74f1ec80183ca205a1dc016c20de92",
         "d53b0e8ab4fed6013570a091c9741808612448abc9a5ec68d36d9a81c8d57a71",
         "b4a18b6336f7ea745359b90cc873a6d90789e5803c1cf4d35b2364f5756e0ced",
@@ -73,6 +76,7 @@ _COMPATIBLE_SOURCES = {
         "e3ca8b677330b871430365faa5509d0db0fa3864ec4fc9f20464fd4373240242",
     ),
     "src/lib/modular/interface.ts": (
+        "b030fb5b2bc561982133a57b3551143304ff35df0234960254c1253435e39065",
         "adbf8157c1c017ef9e7417441cee5c9c515b50e77877c09efe45870ca9f10c92",
         "5d1a70145b71f9066d92ed959b233a5f1d0eaabe542ce6aba57e11945aba94b7",
         "fa4cd8d9caff78d1b32799df1117b816ad8d614857d40b601f7955eef8054c43",
@@ -88,11 +92,13 @@ _COMPATIBLE_SOURCES = {
         "67df8ffa028c6e3c173c3135b8af54d74a07fce5659f9eb9c02d62f6b5bf2167",
     ),
     "src/lib/modular/forms/respond.tsx": (
+        "1167a7ae6f09c890a225288821ac8447efcf0157217b3bad37e964f1a19e23a4",
         "0bf95e49616cbf03f96e490c960556558f8f0e5bca5a32d36617eeaae3c7b673",
         "59c0b4f48336082e9e4b6ab8df77a0926424db9bf84775fbe3b9290d95361f4b",
         "9f253d45eea31187f7d42b554236866a1a8af9340f95d97e13c93d4904e0ec9d",
     ),
     "src/lib/modular/interface-visual.tsx": (
+        "942015fd7a8a027b1be9faeb41dccd44d7f5ca88b7aa0858b86361a65864c747",
         "d7ca275c89a31242fce7fc9163116252694ba7c256cf836c9a270f7e0cd3013f",
         "1496f69c63558e281854a56cd2f06661b4ede965fe24ade5e237ab3b035b23b6",
         "14c914e57f3b873b8e5243bc8c2e804a3d687c10141cc45e68a35692793b79f5",
@@ -106,6 +112,7 @@ _COMPATIBLE_SOURCES = {
         "22651029a892e90f42fa6367357cb82d549242aaa5d69a7b7514b20e91699a3d",
     ),
     "src/lib/modular/interface-visual.module.css": (
+        "d8d767baace34dc59796fc8d686fcfd923d2da018156e7bc2c17c2852077c773",
         "2d78d9428644a4dcb21334d0336cdb980e1be588740ed442081135d83fcfcf5b",
         "4d5126d0c0970cabb6cc2b64ae53a02d9526bf549d256fa16c4eac3cfd9e3a46",
         "a05e59f3a962526b2e7dd3b1851811a7e687b11ee29d4b3e80c068a03beffe5e",
@@ -201,7 +208,8 @@ def has_design_renderer(files: dict[str, str]) -> bool:
 
 def uses_visual_design(design: ModuleInterfaceDesign) -> bool:
     return any(
-        layout.home_layout == "direct" or layout.direction or layout.components or layout.spec
+        layout.home_layout == "direct" or layout.navigation_position != "bottom"
+        or layout.direction or layout.components or layout.spec
         or layout.visual_style or layout.home_blocks
         or layout.home_artwork or layout.home_cards or layout.primary_art
         or any(
@@ -375,10 +383,11 @@ def apply_design_patch(
 
 
 @cache
-def _marked_views() -> dict[str, tuple[str, str]]:
+def _marked_views() -> dict[str, tuple[frozenset[str], str]]:
     """Only add presentation attributes to an otherwise byte-identical old view."""
     views = {}
     marker = re.compile(r' data-visual-(?:card|list|primary|status|price)=""')
+    form_marker = re.compile(r' data-visual-form(?:-action)?=""')
     for root in (
         _TEMPLATES / "common", _TEMPLATES / "integrations/transactions",
         *(_TEMPLATES / "modules").iterdir(),
@@ -388,10 +397,12 @@ def _marked_views() -> dict[str, tuple[str, str]]:
             paths.append(root / "src/app/ModuleSheet.tsx")
         for path in paths:
             source = path.read_text(encoding="utf-8")
-            previous = marker.sub("", source)
-            previous = re.sub(r" data-visual-price=\{[^{}]+\}", "", previous)
-            if previous != source:
-                views[path.relative_to(root).as_posix()] = (previous, source)
+            previous = form_marker.sub("", source)
+            original = marker.sub("", previous)
+            original = re.sub(r" data-visual-price=\{[^{}]+\}", "", original)
+            candidates = frozenset((previous, original)) - {source}
+            if candidates:
+                views[path.relative_to(root).as_posix()] = (candidates, source)
     return views
 
 
@@ -424,7 +435,7 @@ def design_overlay(
                 encoding="utf-8",
             )
         for path, (previous, source) in _marked_views().items():
-            if installed.get(path, "").replace("\r\n", "\n") == previous:
+            if installed.get(path, "").replace("\r\n", "\n") in previous:
                 changes[path] = source
     if current != design:
         changes[DESIGN_PATH] = design.model_dump_json(exclude_defaults=True) + "\n"

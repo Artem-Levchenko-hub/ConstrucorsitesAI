@@ -25,7 +25,7 @@ const fontFamilies = {
   mono: '"IBM Plex Mono", "SFMono-Regular", Consolas, monospace',
   condensed: '"Barlow Condensed", "Roboto Condensed", "Arial Narrow", "Liberation Sans Narrow", sans-serif',
   rounded: 'ui-rounded, Nunito, "Trebuchet MS", sans-serif',
-  display: '"Archivo Black", Impact, "Arial Black", sans-serif',
+  display: '"Archivo Black", "Arial Black", "Golos Text", system-ui, sans-serif',
 };
 
 type DirectionFont = keyof typeof fontFamilies;
@@ -45,9 +45,20 @@ type VisualPart = {
 };
 
 type Composition = "atelier" | "journal" | "studio";
+type VisualFormDirection = {
+  columns?: 1 | 2 | null;
+  action_align?: VisualAlignment | "stretch" | null;
+  action_width?: number | null;
+  gap?: number | null;
+  padding?: number | null;
+  surface?: "plain" | "panel" | "outline" | "tinted" | null;
+  field_style?: "outline" | "filled" | "underline" | null;
+};
+
 export type VisualDirection = {
   composition?: Composition | null;
   parts?: Partial<Record<PartName, VisualPart | null>> | null;
+  form?: VisualFormDirection | null;
   card_corners?: Corners | null;
   texture?: "dots" | "grid" | "stripes" | "none" | null;
   rhythm?: "equal" | "lead" | "alternate" | null;
@@ -152,6 +163,18 @@ function readableInk(background: string, preferred?: string) {
   return isDarkColor(background) ? "#ffffff" : "#000000";
 }
 
+export function readableGradient(fill: string, fade: string, ink: string) {
+  // Two readable end stops can still mix into a low-contrast middle.
+  for (let step = 0; step <= 8; step++) {
+    if (readableInk(mixColor(fill, fade, step / 8), ink) !== ink) return false;
+  }
+  return true;
+}
+
+function errorInk(background: string) {
+  return readableInk(background, isDarkColor(background) ? "#ffaaa5" : "#a01c27");
+}
+
 function backgroundForInk(ink?: string) {
   return ink && !isDarkColor(ink) ? "#17191b" : "#f6f4ee";
 }
@@ -192,6 +215,12 @@ type DirectionAttributes = {
   "data-visual-columns"?: 1 | 2;
   "data-visual-enter"?: NonNullable<VisualDirection["enter"]>;
   "data-visual-press"?: NonNullable<VisualDirection["press"]>;
+  "data-visual-form-design"?: "";
+  "data-visual-form-columns"?: 1 | 2;
+  "data-visual-form-align"?: NonNullable<VisualFormDirection["action_align"]>;
+  "data-visual-form-padding"?: "";
+  "data-visual-form-surface"?: NonNullable<VisualFormDirection["surface"]>;
+  "data-visual-form-field-style"?: NonNullable<VisualFormDirection["field_style"]>;
 };
 
 export function partAppearance(part: VisualPart, background?: string) {
@@ -233,14 +262,24 @@ export function directionProps(
 ): DirectionAttributes {
   const directions = [base, override];
   if (!directions.some(value => value && Object.values(value).some(field => field != null))) return {};
-  // A small edit to a price or field should not reset the rest of the theme.
+  // Local appearance edits use their own selectors to preserve the ambient theme.
   const global = directions.some(value => value && Object.entries(value).some(
-    ([key, field]) => field != null && key !== "parts" && key !== "texture",
+    ([key, field]) => field != null && key !== "parts" && key !== "texture" && key !== "form",
   ));
   const composition = override?.composition ?? base?.composition ?? undefined;
   const defaults = composition && compositionDefaults[composition];
   const get = <Key extends keyof VisualDirection>(key: Key) =>
     override?.[key] ?? base?.[key] ?? defaults?.[key] ?? undefined;
+  const form = <Key extends keyof VisualFormDirection>(key: Key) =>
+    override?.form?.[key] ?? base?.form?.[key] ?? undefined;
+  const formColumns = form("columns");
+  const formSurface = form("surface");
+  const formField = form("field_style");
+  const formGap = pixel(form("gap"));
+  const formPadding = pixel(form("padding"));
+  const actionWidth = form("action_width");
+  const formActionWidth = typeof actionWidth === "number" && Number.isFinite(actionWidth) ? `${actionWidth}%` : undefined;
+  const formAlign = form("action_align") ?? (formActionWidth ? "stretch" : undefined);
   const tokens = theme as Record<string, string | undefined> | undefined;
   const paper = color(get("paper"));
   const ink = color(get("ink"));
@@ -288,8 +327,9 @@ export function directionProps(
       "--direction-on-surface-control": palette.onSurfaceControl,
       "--direction-selection": palette.selection,
       "--direction-on-selection": palette.onSelection,
-      "--module-error": readableInk(palette.paper, palette.dark ? "#ffaaa5" : "#a01c27"),
-      "--direction-surface-error": readableInk(palette.surface, isDarkColor(palette.surface) ? "#ffaaa5" : "#a01c27"),
+      "--module-error": errorInk(palette.paper),
+      "--direction-surface-error": errorInk(palette.surface),
+      "--direction-selection-error": errorInk(palette.selection),
       "--dock": palette.surface, "--ink": palette.ink, "--muted": palette.muted, "--paper": palette.paper,
       "--wash": palette.paper, "--selection": palette.selection,
       "--module-surface": palette.surface, "--module-accent": palette.control, "--module-on-accent": palette.onControl,
@@ -320,6 +360,10 @@ export function directionProps(
     "--direction-button-radius": pixel(get("button_radius")),
     "--direction-gap": pixel(get("gap")),
     "--direction-padding": pixel(get("padding")),
+    "--direction-form-gap": formGap,
+    "--direction-form-padding": formPadding,
+    "--direction-form-align": formAlign,
+    "--direction-form-action-width": formActionWidth,
     "--direction-shadow": shadowColor || shadowX || shadowY || shadowBlur
       ? `${shadowX ?? 0} ${shadowY ?? "3px"} ${shadowBlur ?? 0} ${shadowColor ?? "var(--line, currentColor)"}` : undefined,
     "--direction-duration": typeof duration === "number" && Number.isFinite(duration) ? `${duration}ms` : undefined,
@@ -328,7 +372,11 @@ export function directionProps(
     "data-visual-direction": global ? "" : undefined, "data-visual-colors": palette ? "" : undefined,
     "data-visual-parts": parts.names, "data-visual-texture": get("texture"), "data-visual-rhythm": get("rhythm"),
     "data-visual-accent": action ? "" : undefined,
-    "data-visual-columns": get("columns"), "data-visual-enter": get("enter"), "data-visual-press": get("press") };
+    "data-visual-columns": get("columns"), "data-visual-enter": get("enter"), "data-visual-press": get("press"),
+    "data-visual-form-design": formColumns || formAlign || formGap || formPadding || formSurface || formField ? "" : undefined,
+    "data-visual-form-columns": formColumns, "data-visual-form-align": formAlign,
+    "data-visual-form-padding": formPadding ? "" : undefined,
+    "data-visual-form-surface": formSurface, "data-visual-form-field-style": formField };
 }
 
 export type VisualCard<Section extends string> = {

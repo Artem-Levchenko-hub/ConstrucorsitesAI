@@ -198,6 +198,7 @@ export type InterfaceScreen = InterfacePresentation & {
   field_order?: number[] | string[] | null;
 };
 export type InterfaceRoleDesign = InterfacePresentation & {
+  navigation_position?: "top" | "bottom" | "floating";
   navigation?: InterfaceSection[];
   home_title?: string | null;
   home_description?: string | null;
