@@ -180,7 +180,10 @@ const components: Omit<ServerComponents<typeof catalog>, keyof LayoutBindings> =
       "--tracks": split == null ? undefined : `minmax(25%, ${split}fr) minmax(25%, ${100 - split}fr)`,
     } as CSSProperties;
     return <div className={styles.grid} data-json-layout="grid" data-gap={props.gap}
-      data-split={split} style={css}><Pattern art={props.style?.art} />{children}</div>;
+      data-split={split} style={css}>
+      <Pattern art={props.style?.art} />
+      {Children.map(children, child => <div className={styles.column}>{child}</div>)}
+    </div>;
   },
   Canvas: ({ props, children }) => {
     const { gap, ...appearance } = localStyle(props.style) ?? {};
@@ -200,13 +203,14 @@ const components: Omit<ServerComponents<typeof catalog>, keyof LayoutBindings> =
     </div>;
   },
   Text: ({ props }) => {
-    const Tag = props.variant === "heading" ? "h2" : "p";
-    // Limit display type by the longest word in its own cell, not by the device width.
-    const longest = Math.max(...props.value.split(/\s+/).map(word => word.length));
-    const fit = props.variant === "heading" ? Math.round(120 / longest) : undefined;
+    const heading = props.variant === "heading";
+    const Tag = heading ? "h2" : "p";
+    const { fontSize, ...appearance } = localStyle(props.style) ?? {};
+    const longest = heading ? Math.max(...props.value.split(/\s+/).map(word => word.length)) : 0;
     const css = {
-      ...localStyle(props.style), textAlign: props.align,
-      "--fit-word": fit && `${fit}cqi`, "--copy-size": props.style?.size && `${props.style.size}px`,
+      ...appearance, textAlign: props.align, fontSize: heading ? undefined : fontSize,
+      "--fit-word": longest ? `${Math.round(120 / longest)}cqi` : undefined,
+      "--copy-size": heading && props.style?.size != null ? `${props.style.size}px` : undefined,
     } as CSSProperties;
     return <Tag className={styles.copy} data-variant={props.variant}
       style={css}>

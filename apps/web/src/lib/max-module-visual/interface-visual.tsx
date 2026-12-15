@@ -45,6 +45,22 @@ type VisualPart = {
 };
 
 type Composition = "atelier" | "journal" | "studio";
+
+// Only the small navigation bar needs short labels. Keep full titles on pages and in menus.
+const dockLabels = new Map([
+  ["Расписание", "График"], ["Выдача заказов", "Выдача"], ["Итоги работы", "Итоги"],
+  ["Мои заявки", "Заявки"], ["Бронь ресурсов", "Ресурсы"], ["Брони ресурсов", "Ресурсы"],
+  ["Расчёт цены", "Расчёт"], ["Настройка ИИ", "ИИ"], ["ИИ по анкете", "ИИ"],
+  ["Активность", "Итоги"], ["Статистика", "Итоги"], ["Товары и услуги", "Каталог"],
+  ["Ресурсы и брони", "Ресурсы"], ["Настройка ИИ-задачи", "ИИ"],
+  ["Настройка анкет", "Анкеты"], ["Настройка тарифов", "Тарифы"], ["Управление заявками", "Заявки"],
+]);
+
+export function compactDockLabel(label: string) {
+  if (label === "Напоминания" || label === "Настройка напоминаний") return <>Напоми<wbr />нания</>;
+  return dockLabels.get(label) ?? label;
+}
+
 type VisualFormDirection = {
   columns?: 1 | 2 | null;
   action_align?: VisualAlignment | "stretch" | null;
@@ -59,6 +75,7 @@ export type VisualDirection = {
   composition?: Composition | null;
   parts?: Partial<Record<PartName, VisualPart | null>> | null;
   form?: VisualFormDirection | null;
+  catalog_action?: VisualFormDirection["action_align"];
   card_corners?: Corners | null;
   texture?: "dots" | "grid" | "stripes" | "none" | null;
   rhythm?: "equal" | "lead" | "alternate" | null;
@@ -219,6 +236,7 @@ type DirectionAttributes = {
   "data-visual-enter"?: NonNullable<VisualDirection["enter"]>;
   "data-visual-press"?: NonNullable<VisualDirection["press"]>;
   "data-visual-form-design"?: "";
+  "data-visual-catalog-action"?: NonNullable<VisualDirection["catalog_action"]>;
   "data-visual-form-columns"?: 1 | 2;
   "data-visual-form-align"?: NonNullable<VisualFormDirection["action_align"]>;
   "data-visual-form-padding"?: "";
@@ -267,7 +285,7 @@ export function directionProps(
   if (!directions.some(value => value && Object.values(value).some(field => field != null))) return {};
   // Local appearance edits use their own selectors to preserve the ambient theme.
   const global = directions.some(value => value && Object.entries(value).some(
-    ([key, field]) => field != null && key !== "parts" && key !== "texture" && key !== "form",
+    ([key, field]) => field != null && !["parts", "texture", "form", "catalog_action"].includes(key),
   ));
   const composition = override?.composition ?? base?.composition ?? undefined;
   const defaults = composition && compositionDefaults[composition];
@@ -375,6 +393,7 @@ export function directionProps(
     "data-visual-direction": global ? "" : undefined, "data-visual-colors": palette ? "" : undefined,
     "data-visual-parts": parts.names, "data-visual-texture": get("texture"), "data-visual-rhythm": get("rhythm"),
     "data-visual-accent": action ? "" : undefined,
+    "data-visual-catalog-action": get("catalog_action"),
     "data-visual-columns": get("columns"), "data-visual-enter": get("enter"), "data-visual-press": get("press"),
     "data-visual-form-design": formColumns || formAlign || formGap || formPadding || formSurface || formField ? "" : undefined,
     "data-visual-form-columns": formColumns, "data-visual-form-align": formAlign,

@@ -13,11 +13,11 @@ import {
 import { composerRoles, type ComposerRole, type ModuleId, type PresetId, type compileComposition } from "@/lib/max-composer";
 import {
   demoCart, demoOrderStatus, demoPresets, formatDemoPrice, previewQuantityLimit,
-  type DemoBooking, type DemoItem, type DemoOrder,
+  type DemoItem, type DemoOrder,
 } from "@/lib/max-composer-demo";
 import { cafePriority, cafeTaskHome } from "./max-cafe-navigation";
 import {
-  ActionArt, Artwork, directionProps, FeatureHeading, hasVisualHome, orderedHomeBlocks, orderedScreenBlocks,
+  ActionArt, Artwork, compactDockLabel, directionProps, FeatureHeading, hasVisualHome, orderedHomeBlocks, orderedScreenBlocks,
   type HomeBlock, type ScreenBlock, VisualCards, VisualComponents,
 } from "@/lib/max-module-visual/interface-visual";
 import {
@@ -26,7 +26,9 @@ import {
 import visual from "@/lib/max-module-visual/interface-visual.module.css";
 import { MaxPhoneFrame } from "./MaxPhoneFrame";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
-import { BookingList, CafeOverview, PreviewReservation, OrderList, Quantity } from "./MaxModulePreviewFlows";
+import {
+  BookingList, CafeOverview, PreviewReservation, OrderList, Quantity, previewBookingTimes, type PreviewBooking,
+} from "./MaxModulePreviewFlows";
 import styles from "./max-module-composer.module.css";
 import { ModuleSheet, OrderBreakdown } from "./ModuleSheet";
 import cover from "./module-sheet.module.css";
@@ -48,6 +50,7 @@ const customerSectionLabels: Partial<Record<ModuleId, string>> = {
   orders: "Заказы", booking: "Бронь", analytics: "Активность", assistant: "Помощник",
 };
 type PreviewPage = InterfaceSection | "home" | "more";
+type BookingDraft = { serviceId?: string; guests: number; time: string | null };
 type RequestPreviewRole = "staff" | "admin";
 type RequestPreviewNavigation = { open: (page: "forms" | "requests") => void };
 const teamDestination = {
@@ -139,7 +142,7 @@ function previewTheme(theme?: ModuleTheme, palette?: ModulePalette, typography?:
 function useDemoBusiness() {
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [orders, setOrders] = useState<DemoOrder[]>([]);
-  const [bookings, setBookings] = useState<DemoBooking[]>([]);
+  const [bookings, setBookings] = useState<PreviewBooking[]>([]);
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const [dayClosed, setDayClosed] = useState(false);
   const [assistantRole, setAssistantRole] = useState("Помощник по заказам и услугам");
@@ -324,7 +327,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const [focusedOrder, setFocusedOrder] = useState<number | null>(null);
   const [pickup, setPickup] = useState("");
   const [comment, setComment] = useState("");
-  const [serviceId, setServiceId] = useState<string>();
+  const [bookingDraft, setBookingDraft] = useState<BookingDraft>({ guests: 2, time: null });
   const [showMyBookings, setShowMyBookings] = useState(false);
   const [orderFilter, setOrderFilter] = useState("Все");
   const [paymentFilter, setPaymentFilter] = useState("Все");
@@ -352,12 +355,17 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const emptyCatalog = preset === "cafe" ? "Меню пока пусто." : "Каталог пока пуст.";
   const showEmptyCatalog = menu.length === 0 && !catalog?.pending && !catalog?.failed && !catalog?.more;
   const has = (id: ModuleId) => composition.selectedModules.some(module => module.id === id);
+  const showInventory = !isCustomer && has("catalog");
+  const showActivity = has("cart") || has("booking") || has("payments");
   const bookable = (item: DemoItem) => has("booking") &&
     (item.kind ? item.kind === "service" : preset === "beauty" || !!item.bookable);
   const canAdd = (item: DemoItem) => !bookable(item) && !isHidden(item) && previewQuantityLimit(item) > 0;
   const services = has("catalog") ? menu.filter(item => bookable(item) && !isHidden(item)) : [];
-  const service = services.find(item => item.id === serviceId);
-  const needsService = !cafe && has("catalog") && (preset === "beauty" || services.length > 0 || !!serviceId);
+  const service = services.find(item => item.id === bookingDraft.serviceId);
+  // The salon example uses one specialist; the other examples use separate appointments per service.
+  const bookingSchedule = salon ? undefined : service?.id;
+  const bookingTime = service?.id === bookingDraft.serviceId ? bookingDraft.time : null;
+  const needsService = !cafe && has("catalog") && (preset === "beauty" || services.length > 0 || !!bookingDraft.serviceId);
   const catalogStatus = <>
         {catalog?.pending && <p role="status">Загружаем каталог…</p>}
         {catalog?.failed && <>
@@ -402,7 +410,10 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       if (salon && !isAdmin) return "Услуги";
     }
     if (salon && isAdmin && module.id === "booking") return "Расписание";
-    if (cafe && module.id === "booking") return isCustomer ? "Бронь столика" : isAdmin ? "Расписание" : "Брони";
+    if (cafe && module.id === "booking") {
+      if (!isCustomer) return isAdmin ? "Расписание" : "Брони";
+      return service ? "Запись на услугу" : "Бронь столика";
+    }
     if (module.id === "booking" && role === "staff") return "Записи";
     return module.views[role];
   }
@@ -467,7 +478,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const openBookings = bookings.filter(booking => !booking.done && !booking.cancelled)
     .sort((a, b) => a.time.localeCompare(b.time));
   const historyPage = has("orders") ? "orders" : "cart";
-  const payOrder = cafe && has("payments") ? (order: DemoOrder) => markPaid("order", order.id) : undefined;
+  const payOrder = has("payments") && (cafe || !isCustomer)
+    ? (order: DemoOrder) => markPaid("order", order.id) : undefined;
   const searchEnabled = menu.length > (isCustomer ? 5 : 0) || !!catalog?.more || !!search;
   const categories = [...new Set(menu.flatMap(item => item.category ? [item.category] : []))];
   const selectedCategory = categories.includes(category) ? category : "";
@@ -501,7 +513,6 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     setSectionQuery("");
     menuScroll.current = null;
     setFocusedOrder(null);
-    setServiceId(undefined);
     setSelected(module);
     setOrderFilter("Все");
     setPaymentFilter("Все");
@@ -516,9 +527,13 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     window.requestAnimationFrame(() => scrollport.current?.focus());
   } }));
 
-  function chooseTime(item: DemoItem) {
+  function chooseService(serviceId?: string) {
+    setBookingDraft(current => current.serviceId === serviceId ? current : { ...current, serviceId, time: null });
+  }
+
+  function openBooking(serviceId?: string) {
     navigate("booking");
-    setServiceId(item.id);
+    chooseService(serviceId);
     setShowMyBookings(false);
   }
 
@@ -564,10 +579,12 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const payBooking = has("payments") ? (id: number) => markPaid("booking", id) : undefined;
 
   function moveBooking(id: number, slot: string) {
-    if (dayClosed) return;
-    setBookings(current => current.some(entry => !entry.cancelled && entry.time === slot) ? current :
-      current.map(entry => entry.id === id && !entry.done && !entry.cancelled && !entry.paid
-        ? { ...entry, time: slot } : entry));
+    setBookings(current => {
+      const visit = current.find(entry => entry.id === id);
+      if (!visit || visit.done || visit.cancelled || visit.paid ||
+          !previewBookingTimes(current, dayClosed, visit.schedule).includes(slot)) return current;
+      return current.map(entry => entry === visit ? { ...entry, time: slot } : entry);
+    });
   }
 
   function updateBooking(id: number, change: "done" | "cancelled") {
@@ -579,9 +596,13 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
 
   function reserve(slot: string, guests: number) {
     if (needsService && !service) return;
-    if (!slot || dayClosed || bookings.some(booking => !booking.cancelled && booking.time === slot)) return;
-    setBookings(current => [...current, { id: current.length + 1, time: slot, name: service?.name ?? (cafe ? "Столик · гостей " + guests : "Визит"),
-      total: service?.price ?? 0, paid: false, done: false }]);
+    if (!previewBookingTimes(bookings, dayClosed, bookingSchedule).includes(slot)) return;
+    const name = service?.name ?? (cafe ? "Столик · гостей " + guests : "Визит");
+    setBookings(current => previewBookingTimes(current, dayClosed, bookingSchedule).includes(slot)
+      ? [...current, { id: current.length + 1, time: slot, schedule: bookingSchedule, name, total: service?.price ?? 0, paid: false, done: false }]
+      : current);
+    setBookingDraft(current => ({ ...current, time: null }));
+    setShowMyBookings(true);
     setNotice(cafe ? "" : "Тестовая запись подтверждена.");
   }
 
@@ -632,7 +653,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const actionInHeader = !separateAction && primary && (primaryArt || roleDesign?.visual_style || roleDesign?.direction);
   const autoBooking = !homeSpec && !roleDesign?.home_cards?.some(card => card.section === "booking");
   const bookingAction = autoBooking && isCustomer && primary?.id !== "booking" && has("booking") &&
-    <button className={styles.previewSecondary} type="button" onClick={() => navigate("booking")}>
+    <button className={styles.previewSecondary} type="button" onClick={() => cafe ? openBooking() : navigate("booking")}>
       {cafe ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
     </button>;
   const homeHeader = <header data-visual-intro="" className={`${styles.screenHeadline} ${cafeHome ? styles.cafeHeadline : layout === "draft" && isCustomer ? styles.previewIntro : ""}`}>
@@ -690,6 +711,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         active={showMore || extraNav.some(module => module.id === active?.id)} open={() => navigate("more")} />}
     </nav>;
   const direction = directionProps(roleDesign?.direction, screenDesign?.direction, themeStyle);
+  const serviceActionInPriceRow = salon || Boolean(direction["data-visual-catalog-action"]);
   const phonePalette = screenComposition ? {
     backgroundColor: direction.style?.backgroundColor, color: direction.style?.color,
   } : undefined;
@@ -809,7 +831,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           onClick={() => { changeQuantity(detail, 1); setNotice("Добавлено в корзину."); }}>
           {cafe && canAdd(detail) ? "Добавить за " + formatDemoPrice(detail.price) : "Добавить в корзину"}<Plus aria-hidden="true" />
         </button>}
-        {has("booking") && bookable(detail) && <button type="button" className={styles.previewPrimary} data-visual-primary="" onClick={() => chooseTime(detail)}>
+        {has("booking") && bookable(detail) && <button type="button" className={styles.previewPrimary} data-visual-primary="" onClick={() => openBooking(detail.id)}>
           Выбрать время<ArrowRight aria-hidden="true" />
         </button>}
       </div> : active?.id === "catalog" && <>
@@ -823,8 +845,12 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             <ChevronRight aria-hidden="true" />
           </button>}
           {has("booking") && <button className={styles.reserveTable} data-visual-primary=""
-            type="button" onClick={() => { setShowMyBookings(!!openBookings.length); navigate("booking"); }}>
-            {openBookings.length ? "Столик · " + openBookings[0].time : "Забронировать столик"}<CalendarDays aria-hidden="true" />
+            type="button" onClick={() => {
+              if (!openBookings.length) return openBooking();
+              setShowMyBookings(true);
+              navigate("booking");
+            }}>
+            {openBookings.length ? "Мои брони · " + openBookings[0].time : "Забронировать столик"}<CalendarDays aria-hidden="true" />
           </button>}
         </>}
         {searchEnabled && <label className={styles.demoSetting}>Поиск в каталоге
@@ -840,16 +866,18 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             const hidden = isHidden(item);
             const isService = bookable(item);
             const status = hidden ? "Скрыто в предпросмотре" : item.stock === 0 && !isService ? "Нет в наличии" : undefined;
+            const serviceAction = isCustomer && isService && <button type="button" data-visual-primary=""
+              className={salon ? styles.previewPrimary : undefined} aria-label={salon ? `Выбрать время · ${item.name}` : undefined}
+              onClick={() => openBooking(item.id)}>Выбрать время</button>;
             return <li key={item.id} data-visual-product="">
               {(isCustomer || cafe) && <ProductPhoto key={item.photo} url={item.photo} />}
               <span>{isCustomer ? <button type="button" className={styles.productLink} onClick={() => showItem(item.id)}>{item.name}</button>
                 : <strong>{item.name}</strong>}
                 {(status || item.detail) && <small data-visual-status={status ? "" : undefined}>{status ?? item.detail}</small>}
-                {isCustomer && !salon && isService && <button type="button" data-visual-primary="" onClick={() => chooseTime(item)}>Выбрать время</button>}
+                {!serviceActionInPriceRow && serviceAction}
               </span>
               <span className={styles.demoActions}><strong data-visual-price="">{formatDemoPrice(item.price)}</strong>
-                {salon && isCustomer && isService && <button type="button" className={styles.previewPrimary} data-visual-primary=""
-                  aria-label={`Выбрать время · ${item.name}`} onClick={() => chooseTime(item)}>Выбрать время</button>}
+                {serviceActionInPriceRow && serviceAction}
                 {!isCustomer && isService && <small data-visual-status="">По записи</small>}
                 {!isCustomer && !isService && item.stock !== undefined && <small>Остаток · {item.stock} шт.</small>}
                 {isAdmin && <button type="button" onClick={() => setUnavailable(current => current.includes(item.id)
@@ -891,15 +919,18 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       {active?.id === "booking" && <>
         {isAdmin && <label className={styles.demoSetting}><input type="checkbox" checked={!dayClosed}
           onChange={event => setDayClosed(!event.target.checked)} /> Принимать записи на сегодня</label>}
-        {isCustomer && <PreviewReservation key={service?.id ?? "general"} cafe={cafe} mine={showMyBookings}
+        {isCustomer && <PreviewReservation cafe={cafe} mine={showMyBookings}
           setMine={setShowMyBookings} bookings={bookings} closed={dayClosed} service={service}
+          schedule={bookingSchedule} sharedSchedule={salon}
+          guests={bookingDraft.guests} selectGuests={guests => setBookingDraft(current => ({ ...current, guests }))}
+          slot={bookingTime} selectSlot={time => setBookingDraft(current => ({ ...current, serviceId: service?.id, time }))}
           ready={(!needsService || !!service) && !(has("catalog") && !cafe && !service && (catalog?.pending || catalog?.failed))}
           reserve={reserve} pay={payBooking} move={moveBooking} cancel={id => updateBooking(id, "cancelled")}>
           {has("catalog") && <>
             {!!services.length && <div className={styles.serviceChoices} role="group" aria-label="Что забронировать">
-              {cafe && <button type="button" aria-pressed={!service} onClick={() => setServiceId(undefined)}>Столик</button>}
+              {cafe && <button type="button" aria-pressed={!service} onClick={() => chooseService()}>Столик</button>}
               {services.map(item => <button type="button" key={item.id} aria-pressed={service === item}
-                onClick={() => setServiceId(item.id)}>{item.name}<strong data-visual-price="">{formatDemoPrice(item.price)}</strong></button>)}
+                onClick={() => chooseService(item.id)}>{item.name}<strong data-visual-price="">{formatDemoPrice(item.price)}</strong></button>)}
             </div>}
             {needsService && !service && (services.length ? <p>Выберите услугу, чтобы увидеть время.</p> :
               !catalog?.failed && !catalog?.pending && !catalog?.more && <p>Пока нет доступных услуг для записи.</p>)}
@@ -929,21 +960,37 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             && <button type="button" data-visual-primary="" onClick={() => markPaid(entry.kind, entry.id)}>Демо-оплата</button>}</span></li>)}</ul>
           : <p>{receipts.length ? "Таких платежей пока нет." : "Платёж появится после тестового заказа или записи."}</p>}
       </>}
-      {active?.id === "analytics" && (has("cart") || has("booking") || has("payments") ? <dl className={styles.previewStats}>
-        {has("cart") && <div data-visual-card=""><dt>{isCustomer ? "Мои заказы" : "Заказы за смену"}</dt><dd>{orders.filter(order => order.status !== "cancelled").length}</dd></div>}
-        {has("booking") && <div data-visual-card=""><dt>{isCustomer ? "Мои записи" : "Записи за смену"}</dt><dd>{bookings.filter(booking => !booking.cancelled).length}</dd></div>}
-        {has("payments") && <div data-visual-card=""><dt>{isCustomer ? "Мои оплаты" : "Оплачено за смену"}</dt><dd data-visual-price="">{formatDemoPrice(revenue)}</dd></div>}
-      </dl> : <p>Показатели появятся после подключения модулей с заказами, записями или оплатой.</p>)}
-      {active?.id === "analytics" && has("cart") && <OrderBreakdown counts={[
-        orders.filter(order => order.status === "accepted").length,
-        orders.filter(order => order.status === "ready").length,
-        orders.filter(order => order.status === "completed").length,
-      ]} />}
-      {active?.id === "assistant" && (isAdmin ? <>
-        <label className={styles.demoSetting} data-visual-card="">Роль помощника<input value={assistantRole}
-          onChange={event => setAssistantRole(event.target.value)} maxLength={180} /></label>
-        <p>После установки владелец выбирает провайдера, добавляет ключ и задаёт инструкцию для ответов.</p>
-      </> : <PreviewChat role={assistantRole} />)}
+      {active?.id === "analytics" && <>
+        {showActivity && <dl className={styles.previewStats}>
+          {has("cart") && <div data-visual-card=""><dt>{isCustomer ? "Мои заказы" : "Заказы за смену"}</dt><dd>{orders.filter(order => order.status !== "cancelled").length}</dd></div>}
+          {has("booking") && <div data-visual-card=""><dt>{isCustomer ? "Мои записи" : "Записи за смену"}</dt><dd>{bookings.filter(booking => !booking.cancelled).length}</dd></div>}
+          {has("payments") && <div data-visual-card=""><dt>{isCustomer ? "Мои оплаты" : "Оплачено за смену"}</dt><dd data-visual-price="">{formatDemoPrice(revenue)}</dd></div>}
+        </dl>}
+        {has("cart") && <OrderBreakdown counts={[
+          orders.filter(order => order.status === "accepted").length,
+          orders.filter(order => order.status === "ready").length,
+          orders.filter(order => order.status === "completed").length,
+        ]} />}
+        {showInventory && <section className={styles.freeSchedule} data-visual-card="">
+          <strong>Каталог сейчас</strong>
+          <p>Сводка по остаткам и скрытым позициям доступна в приложении.</p>
+          <button className={styles.previewSecondary} type="button" onClick={() => navigate("catalog")}>
+            Открыть каталог в превью<ChevronRight aria-hidden="true" />
+          </button>
+        </section>}
+        {!showActivity && !showInventory && <p>Показатели появятся после подключения модулей с заказами, записями или оплатой.</p>}
+      </>}
+      {active?.id === "assistant" && (isCustomer ? <PreviewChat role={assistantRole} /> : <>
+        {isAdmin && <>
+          <label className={styles.demoSetting} data-visual-card="">Роль помощника<input value={assistantRole}
+            onChange={event => setAssistantRole(event.target.value)} maxLength={180} /></label>
+          <p>После установки владелец выбирает провайдера, добавляет ключ и задаёт инструкцию для ответов.</p>
+        </>}
+        <section className={styles.freeSchedule} data-visual-card="">
+          <strong>Вопросы клиентов</strong>
+          <p>Ответы доступны в приложении при выданном доступе. Переписка клиентов в превью не показывается.</p>
+        </section>
+      </>)}
       {active?.addon && <AddonPreview id={active.id} role={role} demo={business.addons}
         has={has} navigate={navigate} screen={screen} switchRequests={switchRequests} />}
       {notice && <p className={styles.demoNotice} role="status" data-visual-status=""><Check aria-hidden="true" />{notice}</p>}
@@ -992,8 +1039,8 @@ function SheetFilters({ label, options, value, select }: {
 function DockButton({ icon: Icon, label, active, open }: {
   icon: typeof Package; label: string; active: boolean; open: () => void;
 }) {
-  return <button type="button" aria-pressed={active} onClick={open}>
-    <Icon aria-hidden="true" /><span>{label}</span>
+  return <button type="button" title={label} aria-pressed={active} onClick={open}>
+    <Icon aria-hidden="true" /><span>{compactDockLabel(label)}</span>
   </button>;
 }
 

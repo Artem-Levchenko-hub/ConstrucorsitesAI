@@ -91,6 +91,12 @@ def test_long_home_copy_upgrades_the_previous_schema_and_preserves_custom_page(m
         assert wrapped[schema] == package.files[schema]
     assert style not in design_overlay(installed | {style: "custom stylesheet"}, long, CAFE)
 
+    extended = "stock schema supporting long copy"
+    monkeypatch.setattr(max_module_interface, "_PRE_CATALOG_ACTION", hashlib.sha256(
+        extended.encode(),
+    ).hexdigest())
+    assert set(design_overlay(installed | {schema: extended}, long, CAFE)) == {DESIGN_PATH}
+
     custom = installed | {schema: "custom schema"}
     assert set(design_overlay(custom, short, CAFE)) == {DESIGN_PATH}
     with pytest.raises(ValueError, match="обновите редактор экранов"):
@@ -182,6 +188,24 @@ def test_custom_home_can_open_a_section_without_a_stock_button():
         design({"customer": {"spec": {
             **spec, "elements": {k: nodes[k] for k in ("root", "title")},
         }}})
+
+
+@pytest.mark.parametrize("position", ["left", "center", "right", "stretch"])
+def test_catalog_action_is_presentation_only_and_scoped_to_the_selected_screen(position):
+    package = assemble_module_sources(uuid4(), MaxProjectConfigPayload.default_for("Кафе"), CAFE)
+    current = design({"customer": {"direction": {"ink": "#14283c"}}})
+    proposed = design({"customer": {"screens": {"catalog": {
+        "direction": {"catalog_action": position},
+    }}}})
+    updated = apply_design_patch(current, proposed, CAFE)
+    changes = design_overlay(package.files, updated, CAFE)
+    assert set(changes) == {DESIGN_PATH}
+    saved = read_design(package.files | changes).roles["customer"]
+    assert saved.direction.ink == "#14283c"
+    assert saved.direction.catalog_action is None
+    assert saved.screens["catalog"].direction.catalog_action == position
+    with pytest.raises(ValidationError):
+        design({"customer": {"direction": {"catalog_action": "hidden"}}})
 
 
 def test_free_canvas_survives_install_and_can_move_just_one_form_action():

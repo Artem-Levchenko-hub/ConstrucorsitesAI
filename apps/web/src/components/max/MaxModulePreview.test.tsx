@@ -320,7 +320,16 @@ it("starts at the menu, restores the dish scroll position and runs one paid pick
     expect(customer.textContent).toContain("Готов к выдаче");
     expect(staff.textContent).not.toContain("Выдать заказ");
     await press(customer, "Демо-оплата · 250 ₽");
+    const handover = Array.from(staff.querySelectorAll("button")).find(item => item.textContent === "Выдать заказ")!;
+    handover.focus();
     await press(staff, "Выдать заказ");
+    expect(document.activeElement).toBe(handover);
+    expect(customer.textContent).toContain("Готов к выдаче");
+    await press(staff, "Назад");
+    expect(document.activeElement).toBe(handover);
+    expect(staff.textContent).not.toContain("Подтвердить выдачу");
+    await press(staff, "Выдать заказ");
+    await press(staff, "Подтвердить выдачу");
     expect(customer.textContent).toContain("Выдан");
     expect(staff.textContent).toContain("Новых задач пока нет");
     expect(admin.textContent).toContain("Оплачено250 ₽");
@@ -354,6 +363,7 @@ it("keeps an empty project empty, routes its owner to setup and lets guests revi
     expect(admin.querySelector('[data-office="house"]')?.textContent).toBe("Обзор кафе");
     expect(customer.querySelector("[data-office]")).toBeNull();
     expect(staff.querySelector('[aria-label="Быстрый доступ"]')?.textContent).toContain("Расписание");
+    expect(admin.querySelector('nav button[title="Расписание"]')?.textContent).toBe("График");
     expect(admin.querySelector("a")?.getAttribute("href")).toBe("/manage");
     await press(customer, "Забронировать столик");
     expect(customer.querySelector('[data-sheet="booking"] header h4')?.textContent).toBe("Бронь столика");
@@ -376,6 +386,159 @@ it("keeps an empty project empty, routes its owner to setup and lets guests revi
     expect(staff.textContent).toContain("Выдача");
     await press(staff, "Ещё");
     expect(staff.textContent).toContain("Статус");
+  });
+});
+
+it("restores the selected party and time on return to booking in the same preview", async () => {
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    home_layout: "direct", primary: "booking",
+    direction: { paper: "#eef8ff", parts: { selected: { fill: "#d3e9fc" } } },
+  } } };
+  await preview(<MaxModulePreview preset="cafe" projectName="Пробное кафе" composition={composition} design={design} />,
+    async ({ customer, staff, host }) => {
+      await press(customer, "4 гостя");
+      await press(customer, "14:00");
+      await press(customer, "Корзина");
+      const roles = host.querySelector<HTMLElement>('[aria-label="Чей экран показать"]')!;
+      await press(roles, "Сотрудник");
+      expect(staff.textContent).not.toContain("14:00");
+      await press(roles, "Клиент");
+      await press(customer, "Бронь");
+      const guests = customer.querySelector('[aria-label="Сколько гостей"] [aria-pressed="true"]');
+      expect(guests?.textContent).toBe("4 гостя");
+      expect(guests?.querySelector('[aria-hidden="true"] svg.lucide-check')).not.toBeNull();
+      expect(customer.querySelector('[aria-label="Сколько гостей"] [aria-pressed="false"] svg')).toBeNull();
+      const slot = customer.querySelector('button[aria-label="14:00"]');
+      expect(slot?.getAttribute("aria-pressed")).toBe("true");
+      expect(slot?.querySelector('[aria-hidden="true"] svg.lucide-check')).not.toBeNull();
+      expect(customer.textContent).toContain("сегодня в 14:00 · гостей 4");
+      await press(customer, "Забронировать");
+      expect(staff.textContent).toContain("гостей 4");
+      await press(customer, "Выбрать время");
+      expect(customer.textContent).not.toContain("Проверьте бронь");
+    });
+
+  await preview(<MaxModulePreview preset="cafe" projectName="Другое кафе" composition={composition} design={design} />,
+    async ({ customer }) => {
+      expect(customer.querySelector('[aria-label="Сколько гостей"] [aria-pressed="true"]')?.textContent).toBe("2 гостя");
+      expect(customer.textContent).not.toContain("Проверьте бронь");
+    });
+});
+
+it("keeps the chosen service through navigation and clears time when the booking changes", async () => {
+  const service = { id: "tasting", name: "Дегустация", detail: "", price: 800, kind: "service" as const };
+  const catalog = { items: [service], pending: false, failed: false, retry() {} };
+  await preview(<MaxModulePreview preset="cafe" composition={composition} layout="project" catalog={catalog} />,
+    async ({ customer }) => {
+      await press(customer, "Забронировать столик");
+      await press(customer, "4 гостя");
+      await press(customer, "14:00");
+      await press(customer, service.name + formatDemoPrice(service.price));
+      expect(customer.textContent).not.toContain("Проверьте бронь");
+      await press(customer, "12:30");
+      await press(customer, "Корзина");
+      await press(customer, "Столики");
+      expect(customer.textContent).toContain("Дегустация · сегодня в 12:30");
+      await press(customer, "Меню");
+      await press(customer, "Забронировать столик");
+      expect(customer.querySelector('[aria-label="Сколько гостей"] [aria-pressed="true"]')?.textContent).toBe("4 гостя");
+      expect(customer.querySelector('[aria-label="Доступное время"] [aria-pressed="true"]')).toBeNull();
+      expect(customer.textContent).not.toContain("Проверьте бронь");
+    });
+});
+
+it.each([null, "right"] as const)("positions the catalog booking action with layout %s", async catalogAction => {
+  const service = { id: "tasting", name: "Дегустация", detail: "", price: 800, kind: "service" as const };
+  const catalog = { items: [service], pending: false, failed: false, retry() {} };
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    home_layout: "direct", primary: "catalog", screens: { catalog: { direction: { catalog_action: catalogAction } } },
+  } } };
+  await preview(<MaxModulePreview preset="cafe" composition={composition} layout="project" design={design} catalog={catalog} />,
+    async ({ customer }) => {
+      const product = customer.querySelector<HTMLElement>("[data-visual-product]")!;
+      const action = product.querySelector("button[data-visual-primary]")!;
+      expect(action.textContent).toBe("Выбрать время");
+      expect(action.hasAttribute("aria-label")).toBe(false);
+      expect(Boolean(action.parentElement?.querySelector("[data-visual-price]"))).toBe(catalogAction === "right");
+      await press(product, "Выбрать время");
+      expect(customer.querySelector('[data-visual-content="booking"]')?.textContent).toContain(service.name);
+    });
+});
+
+it.each(["cafe", "beauty"] as const)("keeps booking time in its example schedule for %s", async preset => {
+  const plan = compileComposition({ preset, modules: ["catalog", "booking"], integrations: [] });
+  const design: ModuleInterfaceDesign = { roles: { customer: { home_layout: "direct", primary: "booking" } } };
+  const first = { id: "first", name: "Первая услуга", detail: "", price: 400, kind: "service" as const };
+  const second = { id: "second", name: "Вторая услуга", detail: "", price: 500, kind: "service" as const };
+  const catalog = { items: [first, second], pending: false, failed: false, retry() {} };
+  await preview(<MaxModulePreview preset={preset} composition={plan} layout="project" design={design} catalog={catalog} />,
+    async ({ customer }) => {
+      const confirm = preset === "cafe" ? "Забронировать" : "Подтвердить запись";
+      await press(customer, first.name + formatDemoPrice(first.price));
+      await press(customer, "10:30");
+      await press(customer, confirm);
+      await press(customer, "Выбрать время");
+      expect(customer.querySelector('button[aria-label="10:30"]')).toBeNull();
+      await press(customer, second.name + formatDemoPrice(second.price));
+      expect(!!customer.querySelector('button[aria-label="10:30"]')).toBe(preset === "cafe");
+      await press(customer, "12:30");
+      await press(customer, confirm);
+      const latest = Array.from(customer.querySelectorAll<HTMLElement>("li")).find(row => row.textContent?.includes(second.name))!;
+      await press(latest, "Перенести");
+      const times = Array.from(latest.querySelectorAll("button"), button => button.textContent?.trim());
+      expect(times.includes("10:30")).toBe(preset === "cafe");
+      if (preset === "cafe") {
+        await press(latest, "10:30");
+        await press(latest, "Перенести на 10:30");
+        expect(latest.querySelector("strong")?.textContent).toBe("10:30");
+      }
+    });
+});
+
+it("shows a catalog-only analytics entry without estimating inventory from the preview list", async () => {
+  const plan = compileComposition({ preset: "retail", modules: ["catalog", "analytics"], integrations: [] });
+  const catalog = { items: [{ id: "item", name: "Кружка", detail: "", price: 300, stock: 123 }],
+    pending: false, failed: false, retry() {} };
+  await preview(<MaxModulePreview preset="retail" composition={plan} layout="project" catalog={catalog} />,
+    async ({ staff, admin }) => {
+      for (const member of [staff, admin]) {
+        await press(member, "Итоги");
+        const screen = member.querySelector<HTMLElement>('[data-visual-content="analytics"]')!;
+        expect(screen.textContent).toContain("Каталог сейчас");
+        expect(screen.textContent).toContain("Сводка по остаткам и скрытым позициям доступна в приложении");
+        expect(screen.textContent).not.toContain("123");
+        expect(screen.textContent).not.toContain("Показатели появятся после подключения");
+        await press(screen, "Открыть каталог в превью");
+        expect(member.querySelector('[data-visual-content="catalog"]')?.textContent).toContain("Кружка");
+      }
+    });
+});
+
+it("describes team operations for resources and the assistant without imitating permissions", async () => {
+  const plan = compileComposition({ preset: "retail", modules: ["assistant", "resources"], integrations: [] });
+  await preview(<MaxModulePreview preset="retail" composition={plan} layout="project" />, async ({ staff }) => {
+    await press(staff, "Чат");
+    const assistant = staff.querySelector('[data-visual-content="assistant"]')!;
+    expect(assistant.textContent).toContain("Вопросы клиентов");
+    expect(assistant.textContent).toContain("Ответы доступны в приложении при выданном доступе");
+    expect(assistant.querySelector("textarea")).toBeNull();
+    await press(staff, "Ресурсы");
+    const resources = staff.querySelector('[data-visual-content="resources"]')!;
+    expect(resources.textContent).toContain("Смена и календарь");
+    expect(resources.textContent).toContain("выдачу и возврат ресурсов");
+    expect(resources.textContent).not.toContain("Личные брони сотрудника");
+    expect(resources.querySelector("button")).toBeNull();
+  });
+});
+
+it("keeps the top mobile navigation compact and opens the full schedule", async () => {
+  const design: ModuleInterfaceDesign = { roles: { admin: { navigation_position: "top" } } };
+  await preview(<MaxModulePreview preset="cafe" composition={composition} design={design} />, async ({ admin }) => {
+    const nav = admin.querySelector<HTMLElement>("nav[data-visual-navigation]")!;
+    expect(nav.nextElementSibling?.hasAttribute("data-visual-content")).toBe(true);
+    expect(nav.querySelector('[title="Расписание"]')?.textContent).toBe("График");
+    await press(nav, "График");
+    expect(admin.querySelector('[data-visual-content="booking"]')).not.toBeNull();
   });
 });
 
@@ -450,6 +613,25 @@ it("keeps zero-stock bookable services distinct from sold-out goods and preserve
   });
 });
 
+it("keeps retail handover blocked until the order is paid", async () => {
+  const plan = compileComposition({ preset: "retail", modules: ["catalog", "cart", "orders", "payments"], integrations: [] });
+  const catalog = { items: [{ id: "mug", name: "Кружка", detail: "300 мл", price: 700, stock: 2 }],
+    pending: false, failed: false, retry() {} };
+  await preview(<MaxModulePreview preset="retail" composition={plan} layout="project" catalog={catalog}
+    design={{ roles: { customer: { home_layout: "direct", primary: "catalog" }, staff: { primary: "orders" } } }} />,
+    async ({ customer, staff }) => {
+      await press(customer, "Добавить «Кружка»");
+      await press(customer, "Корзина");
+      await press(customer, "Оформить заказ 700 ₽");
+      await press(staff, "Готов к выдаче");
+      expect(staff.textContent).not.toContain("Выдать заказ");
+      await press(customer, "Демо-оплата");
+      await press(staff, "Выдать заказ");
+      await press(staff, "Подтвердить выдачу");
+      expect(staff.textContent).not.toContain("Подтвердить выдачу");
+    });
+});
+
 it("keeps the payment step on a custom staff home", async () => {
   await preview(<MaxModulePreview preset="cafe" composition={composition}
     design={{ roles: { staff: { primary: "orders" } } }} />, async ({ customer, staff }) => {
@@ -460,6 +642,7 @@ it("keeps the payment step on a custom staff home", async () => {
     expect(staff.textContent).not.toContain("Выдать заказ");
     await press(staff, "Принять оплату");
     await press(staff, "Выдать заказ");
+    await press(staff, "Подтвердить выдачу");
     expect(customer.textContent).toContain("Выдан");
   });
 });
@@ -869,7 +1052,7 @@ it("opens a direct add-on and falls back when the target or role is incompatible
     customer: { home_layout: "direct", primary: "calculator" }, staff: { home_layout: "direct", primary: "calculator" },
   } }} />, async ({ customer, staff }) => {
     const nav = customer.querySelector<HTMLElement>("[data-visual-navigation]")!;
-    expect(nav.querySelector('[aria-pressed="true"]')?.textContent).toBe("Расчёт цены");
+    expect(nav.querySelector('[aria-pressed="true"][title="Расчёт цены"]')?.textContent).toBe("Расчёт");
     expect(customer.querySelector('[data-visual-content="calculator"] button[data-visual-primary]')).toBeTruthy();
     expect(staff.querySelector('[data-visual-content="home"]')).toBeTruthy();
     expect(staff.querySelector('[data-home-layout="direct"]')).toBeNull();
@@ -1180,7 +1363,7 @@ it("takes a staff request from the project preview to the owner and returns to i
       expect(staff.querySelector('article [data-visual-status]')?.textContent).toBe("Выполнена");
 
       await press(roleTabs, "Клиент");
-      await press(customer, "Мои заявки");
+      await press(customer, "Заявки");
       expect(customer.textContent).not.toContain("Нужно подготовить смету");
       await press(customer, "Заполнить анкету");
       expect(customer.querySelector("textarea")?.value).toBe("Личный черновик клиента");

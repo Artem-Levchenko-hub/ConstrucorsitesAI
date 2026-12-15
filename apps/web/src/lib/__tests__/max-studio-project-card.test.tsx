@@ -96,6 +96,22 @@ describe("Yleum project card", () => {
     return container.querySelector<HTMLElement>(`[data-project-status="${kind}"]`)!;
   }
 
+  it.each([
+    { done: [], tone: "build", action: "Посмотреть сборку", destination: "app" },
+    { done: ["build"], tone: "connect", action: "Проверить документы", destination: "documents&section=policies" },
+    { done: ["legal", "bot", "publish", "max_url"], tone: "live", action: "Статистика", destination: "operations&section=today" },
+  ])("opens the module workspace for $action without directing the owner to AI chat", async ({ done, tone, action, destination }) => {
+    mocks.readiness.mockResolvedValue(readiness(done));
+    await renderProject({ ...baseProject, source: "modules" });
+    const status = await waitForStatus(tone);
+    expect(status.textContent).not.toContain("чате");
+    if (tone === "build") expect(status.textContent).toContain("ход установки");
+    expect(container.querySelector("h2 a")?.getAttribute("href")).toBe("/max/modules/coffee?view=app");
+    const next = container.querySelector(".max-project-next");
+    expect(next?.textContent).toBe(action);
+    expect(next?.getAttribute("href")).toBe(`/max/modules/coffee?view=${destination}`);
+  });
+
   it("says what is happening with the app instead of naming a stage", async () => {
     // Владелец читал имя этапа («Сборка приложения») и не понимал, идёт она,
     // её надо начать или она сломалась. В строке стоит законченная фраза о его

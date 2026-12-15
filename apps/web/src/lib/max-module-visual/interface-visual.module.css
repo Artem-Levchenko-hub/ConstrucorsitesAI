@@ -477,6 +477,9 @@
   border-radius: var(--part-header-radius, 0);
 }
 .surface[data-role][data-visual-parts~="header-border"] [data-visual-chrome] { border: var(--part-header-border); }
+.surface[data-role]:is([data-visual-colors], [data-visual-parts*="header-"]) [data-visual-chrome] > span {
+  color: inherit;
+}
 .surface[data-role][data-visual-parts*="header-"] [data-visual-chrome] > :is(a, button),
 .surface[data-role][data-visual-parts*="header-"] [data-visual-chrome] > div > button[aria-haspopup="dialog"] {
   background: transparent;
@@ -1158,4 +1161,50 @@
   --form-field-radius: 0;
   --form-field-fill: var(--form-face, var(--form-paper));
   --form-field-ink: var(--form-face-ink, var(--form-ink));
+}
+
+/* Keep the same action and focus order when a purchase button becomes a stepper.
+   Preview uses a span and the installed catalog uses a server form or a link. */
+.surface[data-visual-catalog-action="center"] { --catalog-align: center; }
+.surface[data-visual-catalog-action="right"] { --catalog-align: end; }
+.surface[data-visual-catalog-action="stretch"] { --catalog-align: center; --catalog-width: 100%; }
+/* A service wraps its availability hint and booking link together. */
+.surface[data-role="customer"][data-visual-catalog-action] [data-visual-content="catalog"]
+  [data-visual-list] > li > :last-child:has(> [data-visual-price]),
+.surface[data-role="customer"][data-visual-catalog-action] [data-visual-content="catalog"]
+  [data-visual-list] > li > :last-child:has(> [data-visual-price]) > div:has(> small + a) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.surface[data-role="customer"][data-visual-catalog-action] [data-visual-content="catalog"]
+  [data-visual-list] > li > :last-child:has(> [data-visual-price]) > :is(form, [data-visual-quantity], [data-visual-primary]),
+.surface[data-role="customer"][data-visual-catalog-action] [data-visual-content="catalog"]
+  [data-visual-list] > li > :last-child:has(> [data-visual-price]) > div > small + a {
+  justify-self: var(--catalog-align, start);
+  width: var(--catalog-width, fit-content);
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  justify-content: center;
+  flex-wrap: wrap;
+  white-space: normal;
+}
+.surface[data-role="customer"][data-visual-catalog-action] [data-visual-content="catalog"]
+  [data-visual-list] > li > :last-child:has(> [data-visual-price]) :is(form, [data-visual-quantity]) > [data-visual-primary] {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+}
+.surface[data-role="customer"][data-visual-catalog-action] [data-visual-content="catalog"]
+  [data-visual-list] > li form > [role="group"]:has(button[name="quantity"]) {
+  margin-inline: auto;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 100%;
 }

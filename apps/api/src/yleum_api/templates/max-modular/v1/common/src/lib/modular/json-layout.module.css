@@ -7,12 +7,21 @@
   overflow-wrap: anywhere;
 }
 .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7rem, 40%)), 1fr)); }
+.column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+}
+.column:empty { display: none; }
 .stack:has(> .grid[data-split]), .target:has(> .grid[data-split]) {
   container: layout-row / inline-size;
 }
-.canvas {
-  /* An anchored grid item has no intrinsic width under inline-size containment. */
+/* A contained column contributes no intrinsic width to an anchored grid or
+   its wrappers. Explicit percentage widths set by the designer still win. */
+.grid, .stack:has(.grid), .target:has(.grid), .canvas {
   width: 100%;
+}
+.canvas {
   container: layout-canvas / inline-size;
 }
 .tracks { gap: 6px; }
@@ -49,7 +58,7 @@
   .grid[data-split] { grid-template-columns: var(--tracks); }
 }
 .stack, .grid, .canvas, .copy, .link { box-sizing: border-box; }
-.grid > *, .stack > * { min-inline-size: 0; }
+.grid > *, .stack > *, .column > * { min-inline-size: 0; }
 .stack[data-gap="tight"], .grid[data-gap="tight"] { gap: 8px; }
 .stack[data-gap="airy"], .grid[data-gap="airy"] { gap: 22px; }
 .stack:is([data-surface="card"], [data-surface="tint"]) {
@@ -74,16 +83,25 @@
 }
 .stack .copy[data-variant="heading"] {
   font-family: var(--module-heading, var(--preview-heading-font, inherit));
-  font-size: clamp(20px, min(14cqi, var(--direction-fluid-title, 7cqi)), var(--direction-title, 1.6rem));
+  --heading-size: clamp(20px, min(14cqi, var(--direction-fluid-title, 7cqi)), var(--direction-title, 1.6rem));
+  font-size: var(--copy-size, var(--heading-size));
   font-weight: var(--direction-weight, 680);
   line-height: 1.14;
   letter-spacing: var(--direction-tracking, -.025em);
   text-transform: var(--direction-case, none);
   text-wrap: balance;
 }
-.grid > .copy[data-variant="heading"] { font-size: clamp(18px, 5.5cqi, 24px); }
+/* Keep whole words where the track allows it, with the inherited emergency wrap for long tokens. */
+.column .copy[data-variant="heading"] {
+  --heading-size: var(--direction-title, 1.6rem);
+  font-size: min(var(--copy-size, var(--heading-size)), max(18px, var(--fit-word)));
+  text-wrap: wrap;
+  text-wrap: pretty;
+  hyphens: auto;
+}
+.column > .copy[data-variant="heading"] { --heading-size: clamp(18px, 10cqi, 24px); }
 .cell > .copy[data-variant="heading"] {
-  font-size: min(var(--copy-size, var(--direction-title, 1.6rem)), max(18px, var(--fit-word))) !important;
+  font-size: min(var(--copy-size, var(--direction-title, 1.6rem)), max(18px, var(--fit-word)));
 }
 .cell > [data-home-block="action"] > :is(a, button) {
   min-inline-size: 0;

@@ -55,9 +55,11 @@ const part = z.object({
   fill: hex.nullish(), ink: hex.nullish(), outline: hex.nullish(), stroke: integer(0, 5),
   edge: z.enum(["solid", "dashed", "dotted", "double"]).nullish(), corners, font, weight: integer(400, 1000),
 }).strict().nullish();
+const actionAlignment = z.enum(["left", "center", "right", "stretch"]).nullish();
 const direction = z.object({
+  catalog_action: actionAlignment,
   form: z.object({
-    columns: columns.nullish(), action_align: z.enum(["left", "center", "right", "stretch"]).nullish(),
+    columns: columns.nullish(), action_align: actionAlignment,
     action_width: integer(40, 100), gap: integer(6, 28), padding: integer(0, 28),
     surface: z.enum(["plain", "panel", "outline", "tinted"]).nullish(),
     field_style: z.enum(["outline", "filled", "underline"]).nullish(),

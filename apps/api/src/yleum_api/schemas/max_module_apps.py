@@ -446,6 +446,7 @@ class InterfaceFormStep(StrictInput):
 DirectionFont = Literal["sans", "serif", "mono", "condensed", "rounded", "display"]
 DirectionComposition = Literal["atelier", "journal", "studio"]
 TextAlignment = Literal["left", "center", "right"]
+ActionAlignment = Literal["left", "center", "right", "stretch"]
 CornerRadius = Annotated[int, Field(strict=True, ge=0, le=40)]
 ShadowOffset = Annotated[int, Field(strict=True, ge=-8, le=8)]
 ColumnCount = Annotated[int, Field(strict=True, ge=1, le=2)]
@@ -477,7 +478,7 @@ class VisualParts(StrictInput):
 
 class FormAppearance(StrictInput):
     columns: ColumnCount | None = None
-    action_align: Literal["left", "center", "right", "stretch"] | None = None
+    action_align: ActionAlignment | None = None
     action_width: Annotated[int, Field(strict=True, ge=40, le=100)] | None = None
     gap: Annotated[int, Field(strict=True, ge=6, le=28)] | None = None
     padding: Annotated[int, Field(strict=True, ge=0, le=28)] | None = None
@@ -507,6 +508,7 @@ class VisualDirection(StrictInput):
     card_corners: Corners | None = None
     parts: VisualParts | None = None
     form: FormAppearance | None = None
+    catalog_action: ActionAlignment | None = None
     texture: Literal["dots", "grid", "stripes", "none"] | None = None
     rhythm: Literal["equal", "lead", "alternate"] | None = None
     button_radius: Annotated[int, Field(strict=True, ge=0, le=48)] | None = None

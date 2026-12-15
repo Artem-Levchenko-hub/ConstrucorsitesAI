@@ -13,6 +13,7 @@ import { getMaxReadiness } from "@/lib/api/max-studio";
 import type { Project } from "@/lib/api/types";
 import { getMaxJourney } from "@/lib/max-journey";
 import type { ModuleDraftDeletionResult } from "@/lib/max-module-draft";
+import { moduleDestination, moduleLink } from "@/lib/max-module-navigation";
 import { maxProjectStateView } from "@/lib/max-project-state";
 import { relativeDateLabel } from "@/lib/relative-date";
 import { toast } from "sonner";
@@ -160,6 +161,8 @@ export function MaxStudioProjectCard({ project, fallbackFocus }: {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const row = useRef<HTMLElement>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
+  const modular = project.source === "modules";
+  const editorHref = modular ? moduleLink(project.id, "app") : `/max/${project.id}`;
   const readiness = useQuery({ queryKey: ["max-readiness", project.id], queryFn: () => getMaxReadiness(project.id), retry: false, staleTime: 20_000 });
   const items = readiness.data?.items ?? [];
   const publishedCurrent = readiness.isSuccess && items.some(item => item.id === "publish" && item.done);
@@ -168,11 +171,18 @@ export function MaxStudioProjectCard({ project, fallbackFocus }: {
   const cardItems = publishedCurrent ? items.map(item => item.id === "build" ? { ...item, done: true } : item) : items;
   const journey = getMaxJourney(project.id, cardItems);
   const nextStage = readiness.isSuccess ? journey.currentStage : undefined;
-  const nextHref = nextStage?.href ?? `/max/${project.id}/dashboard`;
+  const moduleBuild = modular && nextStage?.id === "build";
+  const destination = (path: string) => modular ? moduleDestination(project.id, path) : path;
+  const nextHref = modular && !readiness.isSuccess ? editorHref
+    : destination(nextStage?.href ?? `/max/${project.id}/dashboard`);
+  const actionLabel = moduleBuild ? "Посмотреть сборку"
+    : nextStage?.actionLabel ?? (publishedCurrent ? "Статистика" : "Открыть проект");
   const status = readiness.isError ? "error" : readiness.isSuccess ? "ready" : "loading";
   const publishedFollowup = publishedCurrent && (nextStage?.id === "app" || nextStage?.id === "bot")
     ? PUBLISHED_FOLLOWUP[nextStage.id] : undefined;
-  const state = { ...maxProjectStateView(nextStage, status), ...publishedFollowup };
+  const state = moduleBuild
+    ? { tone: "build", title: "Проверьте сборку модулей", hint: "Откройте проект, чтобы увидеть ход установки или продолжить её" }
+    : { ...maxProjectStateView(nextStage, status), ...publishedFollowup };
   // A confirmed public URL remains useful while documents or MAX setup are pending.
   const integration = useQuery({
     queryKey: ["max-integration", project.id],
@@ -189,7 +199,7 @@ export function MaxStudioProjectCard({ project, fallbackFocus }: {
       <div className="max-project-identity">
         <MaxProjectArtwork key={safeProjectPreviewUrl(project.preview_url) ?? "fallback"} project={project} />
         <div className="min-w-0">
-          <h2><Link data-product-action="open_project" href={`/max/${project.id}`} className="max-project-editor-link" aria-label={`Открыть редактор приложения ${project.name}`}>{project.name}</Link></h2>
+          <h2><Link data-product-action="open_project" href={editorHref} className="max-project-editor-link" aria-label={`Открыть редактор приложения ${project.name}`}>{project.name}</Link></h2>
           {changed && <p>Изменён {changed}</p>}
           {appUrl && (
             <button
@@ -213,11 +223,11 @@ export function MaxStudioProjectCard({ project, fallbackFocus }: {
         <small>{state.hint}</small>
       </div>
       <div className="max-project-actions">
-        <Link data-product-action="open_project" href={nextHref} className="max-project-next">{nextStage?.actionLabel ?? (publishedCurrent ? "Статистика" : "Открыть проект")}<ArrowRight className="size-4 shrink-0" /></Link>
+        <Link data-product-action="open_project" href={nextHref} className="max-project-next">{actionLabel}<ArrowRight className="size-4 shrink-0" /></Link>
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button ref={menuTrigger} type="button" variant="ghost" size="icon" aria-label={`Действия с проектом ${project.name}`} className="size-11 shrink-0"><MoreVertical className="size-4" /></Button></DropdownMenuTrigger>
           <DropdownMenuContent data-max-studio align="end">
-            <DropdownMenuItem asChild><Link href={`/max/${project.id}/catalog`}>Товары и услуги</Link></DropdownMenuItem>
+            <DropdownMenuItem asChild><Link href={destination(`/max/${project.id}/catalog`)}>Товары и услуги</Link></DropdownMenuItem>
             <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => setDeleteOpen(true)}><Trash2 className="size-4" />Удалить проект</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

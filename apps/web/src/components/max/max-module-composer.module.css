@@ -1137,13 +1137,19 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 }
 .slotList { display: grid; gap: 8px; }
 .slotList button {
-  display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 12px;
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 12px;
   min-height: 64px; padding: 8px; border: 1px solid #dcded4; border-radius: 12px;
   text-align: left; background: white; color: inherit; cursor: pointer; overflow-wrap: anywhere;
 }
 .slotList time { padding: 8px; background: #e1eee8; color: #245944; border-radius: 8px; font-variant-numeric: tabular-nums; }
 .slotList small { display: block; }
 .slotList button[aria-pressed="true"] { background: #dcece6; border-color: #245944; }
+.timeOptions.guestChoices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.guestChoices .bookingChoice { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-block-size: 44px; }
+.bookingCheck { display: block; inline-size: 16px; block-size: 16px; flex: none; }
+.bookingCheck svg { inline-size: 100%; block-size: 100%; stroke-width: 2.5; }
+.preview .miniApp button.bookingChoice[aria-pressed="true"] { border-color: currentColor; box-shadow: inset 0 0 0 2px currentColor; }
+.preview .miniApp button.bookingChoice[aria-pressed]:focus-visible { outline: 2px dashed currentColor; outline-offset: 2px; }
 
 .preview .miniApp[data-sheet] .timeOptions button { border-radius: 12px; min-height: 44px; }
 .preview .miniApp[data-sheet] .timeOptions button[aria-pressed="true"] {

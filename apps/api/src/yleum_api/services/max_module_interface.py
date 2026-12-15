@@ -47,14 +47,17 @@ INTERFACE_FILES = frozenset((
 ))
 _PRE_RENDER_LOCK = "e7a2deb624ecbd7f77827591f444cd2e3c41394ba3d29617ce1aaa67279ef5bb"
 _PRE_EXTENDED_HOME_COPY = "594547535e367d1714352af87b37f3a28365359b6fd54f15e8794a48af13d672"
+_PRE_CATALOG_ACTION = "c6ffc6891837c8f32a38e6aaa6bb2583a085fef459f6aadab4ea52d14d4b5564"
 # The automatic update only replaces known stock presentation files.
 _COMPATIBLE_SOURCES = {
     "src/lib/modular/json-layout.tsx": (
+        "df81a4071d65543722bc620c739e0226d0ace25361981e8f2c67040de8d98cec",
         "66bad5da894a3663ee739080451c85a0a6c95f36fe85123f888f4e515cda6704",
         "0ce55fd397f589ba2bacba2ac14cef899f0cb119a3468234cb186c4da6d73d97",
         "80dac727e0c3639020ede66145c9383702dde1c869e6f31ea0ea148cd7e5db09",
     ),
     "src/lib/modular/json-layout.module.css": (
+        "0bb769930acd91aa274ad333dcec9fb8bd127ff709c2bb84867a9d60cfe11c17",
         "746c63f0fbd7a03ddf06809a3ac5dd1ec8d0221c28f31999361c43707fe2d4bf",
         "8751bb2b46aa45d08f6b66ce9e19ba6a960f13a9b5fb2866e1dedec40c04592c",
         "cb130a25232b58795c949ed5e6eee90f3e60c3731b7db9df2084a2affc429a24",
@@ -66,6 +69,7 @@ _COMPATIBLE_SOURCES = {
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
     ),
     "src/app/page.tsx": (
+        "37a07b0a760e7751a4f08a285c85dad0d63203c66c3647c051f52af2be1c2979",
         "eea2bbb5f97486e453d6cafa1d9013673271fd64f3dd2a6930bcca53ca4e575c",
         "7844594a414f1fe114bfa0ded95896fe5d74f1ec80183ca205a1dc016c20de92",
         "d53b0e8ab4fed6013570a091c9741808612448abc9a5ec68d36d9a81c8d57a71",
@@ -91,6 +95,7 @@ _COMPATIBLE_SOURCES = {
         "a3a969ffe55ca29ce701b51641bc93c3e4e6ba98eb5927b00ef106d24562f8e5",
         "5e4b316591cfa529c05261110088ae4a2c3cf39e7c47244321120b56a29153df",
         _PRE_EXTENDED_HOME_COPY,
+        _PRE_CATALOG_ACTION,
     ),
     "src/lib/modular/form-design-context.tsx": (
         "67df8ffa028c6e3c173c3135b8af54d74a07fce5659f9eb9c02d62f6b5bf2167",
@@ -102,6 +107,7 @@ _COMPATIBLE_SOURCES = {
         "9f253d45eea31187f7d42b554236866a1a8af9340f95d97e13c93d4904e0ec9d",
     ),
     "src/lib/modular/interface-visual.tsx": (
+        "e44a5db2c1b3d1b3aaddbc049f032e8637d504878cd061c698a68a4cc754edbc",
         "942015fd7a8a027b1be9faeb41dccd44d7f5ca88b7aa0858b86361a65864c747",
         "d7ca275c89a31242fce7fc9163116252694ba7c256cf836c9a270f7e0cd3013f",
         "1496f69c63558e281854a56cd2f06661b4ede965fe24ade5e237ab3b035b23b6",
@@ -116,6 +122,7 @@ _COMPATIBLE_SOURCES = {
         "22651029a892e90f42fa6367357cb82d549242aaa5d69a7b7514b20e91699a3d",
     ),
     "src/lib/modular/interface-visual.module.css": (
+        "025fc81b38eb8a44975ac28c150bf8a2d5a74d08d6df725937ba234787a3a4be",
         "d8d767baace34dc59796fc8d686fcfd923d2da018156e7bc2c17c2852077c773",
         "2d78d9428644a4dcb21334d0336cdb980e1be588740ed442081135d83fcfcf5b",
         "4d5126d0c0970cabb6cc2b64ae53a02d9526bf549d256fa16c4eac3cfd9e3a46",
@@ -427,7 +434,10 @@ def _extended_home_copy_overlay(
     packaged = (_TEMPLATES / "common" / _INTERFACE_SCHEMA).read_text(encoding="utf-8")
     if current.replace("\r\n", "\n") == packaged:
         return {}
-    if _source_digest(current) == _PRE_EXTENDED_HOME_COPY:
+    digest = _source_digest(current)
+    if digest == _PRE_CATALOG_ACTION:
+        return {}
+    if digest == _PRE_EXTENDED_HOME_COPY:
         return {_INTERFACE_SCHEMA: packaged}
     return visual_renderer_overlay(installed)
 

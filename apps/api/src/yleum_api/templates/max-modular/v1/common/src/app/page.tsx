@@ -10,7 +10,7 @@ import { getYleumServerAppConfig } from "@/lib/omnia/catalog-server";
 import { resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { arrangeNavigation, readRoleDesign, type RoleDesign } from "@/lib/modular/interface";
 import {
-  ActionArt, Artwork, directionProps, FeatureHeading, hasVisualHome, orderedHomeBlocks, orderedScreenBlocks,
+  ActionArt, Artwork, compactDockLabel, directionProps, FeatureHeading, hasVisualHome, orderedHomeBlocks, orderedScreenBlocks,
   type HomeBlock, type ScreenBlock, VisualCards, VisualComponents,
 } from "@/lib/modular/interface-visual";
 import { LayoutLink, renderLayout, type LayoutBindings } from "@/lib/modular/json-layout";
@@ -42,10 +42,12 @@ const icons = {
 
 // Use document navigation for section changes. A discarded router response
 // in the embedded app can otherwise leave the previous section selected.
-function NavigationLink({ entry, active }: { entry: Destination; active: Section }) {
+function NavigationLink({ entry, active, compact }: { entry: Destination; active: Section; compact?: boolean }) {
   const Icon = entry.id === "home" && entry.label === "Столики" ? CalendarDays : icons[entry.id];
-  return <a href={sectionHref(entry.id)} aria-current={active === entry.id ? "page" : undefined}>
-    <Icon aria-hidden="true" /><span>{entry.label}</span>
+  const label = compact ? compactDockLabel(entry.label) : entry.label;
+  return <a href={sectionHref(entry.id)} aria-current={active === entry.id ? "page" : undefined}
+    title={label !== entry.label ? entry.label : undefined}>
+    <Icon aria-hidden="true" /><span>{label}</span>
   </a>;
 }
 
@@ -57,7 +59,7 @@ function AppNavigation({ entries, active }: { entries: Destination[]; active: Se
       {entries.map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
     </nav>
     <nav className={styles.dock} data-visual-navigation="" aria-label="Разделы приложения">
-      {entries.slice(0, visible).map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
+      {entries.slice(0, visible).map(entry => <NavigationLink key={entry.id} entry={entry} active={active} compact />)}
       {overflow.length > 0 && <div key={active} className={styles.more} data-current={overflow.some(entry => entry.id === active)}>
         <MoreSections icon={<Ellipsis aria-hidden="true" />} items={entries.map((entry, index) => ({
           ...entry, pinned: index < visible, link: <NavigationLink entry={entry} active={active} />,
@@ -289,11 +291,12 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const featureArt = (sheet === "catalog" || sheet === "booking") && !screenPlan &&
     (screen?.direction?.composition ?? design.direction?.composition) ? screen?.artwork : undefined;
   const artwork = screen?.artwork && !featureArt && <Artwork art={screen.artwork} />;
+  const bookingLabel = typeof query.service === "string" && query.service.trim() ? "Запись на услугу" : "Бронь столика";
   const heading = salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading} data-visual-intro="">
     <h1>{screen?.title || (sheet === "catalog" ? "Услуги" : "Запись")}</h1>
     {screen?.description && <p>{screen.description}</p>}
   </div> : sheet ? <ModuleSheet id={sheet} title={screen?.title} description={screen?.description}
-    label={cafe && sheet === "catalog" ? "Меню" : cafe && sheet === "booking" ? "Бронь столика" : entry?.label} />
+    label={cafe && sheet === "catalog" ? "Меню" : cafe && sheet === "booking" ? bookingLabel : entry?.label} />
     : section === "home" || section === "catalog" ? null
     : screen?.title || screen?.description ? <header className={styles.screenIntro}>
       <h1 className={styles.workTitle}>{screen.title ?? entry?.label}</h1>

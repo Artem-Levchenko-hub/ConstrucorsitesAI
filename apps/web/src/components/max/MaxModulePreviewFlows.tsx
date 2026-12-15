@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, CalendarDays, ChevronRight, Minus, Plus } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, ChevronRight, Minus, Plus } from "lucide-react";
 import { demoOrderStatus, demoTimes, formatDemoPrice, previewQuantityLimit,
   type DemoBooking, type DemoItem, type DemoOrder } from "@/lib/max-composer-demo";
 import type { ModuleId } from "@/lib/max-composer";
@@ -26,11 +26,15 @@ export function OrderList({ orders, advance, pay, cancel, empty = "Тестов�
   cancel?: (order: DemoOrder) => void;
   empty?: string;
 }) {
-  const [confirm, setConfirm] = useState<number | null>(null);
+  const [confirm, setConfirm] = useState<{ id: number; action: "cancel" | "handover" } | null>(null);
   return orders.length ? <ul className={`${styles.demoList} ${styles.queue}`}>{orders.map(order => {
     const cancelled = order.status === "cancelled";
     const due = !cancelled && pay && !order.paid && order.total > 0;
     const paymentStatus = !cancelled && pay && (order.paid ? "Оплачен" : order.total > 0 ? "К оплате" : undefined);
+    const canHandOver = order.status === "ready" && !due;
+    const pending = confirm?.id === order.id ? confirm.action : null;
+    const canCancel = cancel && !order.paid && (order.status === "accepted" || (advance && order.status === "ready"));
+    const cancelling = canCancel && pending === "cancel";
     return <li key={order.id} data-visual-card="">
       <div className={styles.queueTop}><strong>Заказ №{order.id}</strong>
         <span data-visual-status="">{demoOrderStatus[order.status]}</span>
@@ -43,16 +47,30 @@ export function OrderList({ orders, advance, pay, cancel, empty = "Тестов�
       </small>
       {due && (!advance || order.status === "ready") && <button type="button" className={styles.previewPrimary} data-visual-primary=""
         onClick={() => pay(order)}>{advance ? "Принять оплату" : `Демо-оплата · ${formatDemoPrice(order.total)}`}</button>}
-      {advance && !cancelled && order.status !== "completed" && !(due && order.status === "ready") &&
-        <button type="button" className={styles.previewPrimary} data-visual-primary="" onClick={() => advance(order)}>
-          {order.status === "accepted" ? "Готов к выдаче" : "Выдать заказ"}<ArrowRight aria-hidden="true" />
-        </button>}
-      {cancel && !order.paid && (order.status === "accepted" || (advance && order.status === "ready")) &&
-        (confirm === order.id ? <>
+      {advance && !cancelling && order.status === "accepted" && <button type="button" className={styles.previewPrimary}
+        data-visual-primary="" onClick={() => { setConfirm(null); advance(order); }}>
+        Готов к выдаче<ArrowRight aria-hidden="true" />
+      </button>}
+      {advance && !cancelling && canHandOver && <>
+        <button type="button" aria-expanded={pending === "handover"}
+          className={pending === "handover" ? undefined : styles.previewPrimary}
+          data-visual-primary={pending === "handover" ? undefined : ""}
+          onClick={() => setConfirm(pending === "handover" ? null : { id: order.id, action: "handover" })}>
+          {pending === "handover" ? "Назад" : <>Выдать заказ<ArrowRight aria-hidden="true" /></>}
+        </button>
+        {pending === "handover" && <>
+          <strong>Выдать заказ №{order.id}?</strong>
+          <small>Сверьте номер и состав с покупателем. Подтвердите после передачи заказа.</small>
+          <button type="button" className={styles.previewPrimary} data-visual-primary=""
+            onClick={() => { setConfirm(null); advance(order); }}>Подтвердить выдачу</button>
+        </>}
+      </>}
+      {canCancel && pending !== "handover" &&
+        (cancelling ? <>
           <strong>Отменить заказ №{order.id}?</strong>
           <button type="button" onClick={() => setConfirm(null)}>Оставить заказ</button>
           <button type="button" onClick={() => { cancel(order); setConfirm(null); }}>Подтвердить отмену</button>
-        </> : <button type="button" onClick={() => setConfirm(order.id)}>Отменить заказ</button>)}
+        </> : <button type="button" onClick={() => setConfirm({ id: order.id, action: "cancel" })}>Отменить заказ</button>)}
     </li>;
   })}</ul> : <p>{empty}</p>;
 }
@@ -60,8 +78,15 @@ export function OrderList({ orders, advance, pay, cancel, empty = "Тестов�
 type BookingActions = {
   pay?: (id: number) => void;
   move?: (id: number, time: string) => void;
-  times?: string[];
+  times?: (booking: PreviewBooking) => string[];
 };
+
+export type PreviewBooking = DemoBooking & { schedule?: string };
+
+export function previewBookingTimes(bookings: readonly PreviewBooking[], closed: boolean, schedule?: string) {
+  return closed ? [] : demoTimes.filter(time =>
+    !bookings.some(booking => booking.schedule === schedule && booking.time === time && !booking.cancelled));
+}
 
 function MoveVisit({ booking, times, move }: {
   booking: DemoBooking; times: string[]; move: NonNullable<BookingActions["move"]>;
@@ -81,7 +106,7 @@ function MoveVisit({ booking, times, move }: {
 }
 
 export function BookingList({ bookings, finish, cancel, pay, move, times }: BookingActions & {
-  bookings: DemoBooking[]; finish?: (id: number) => void; cancel?: (id: number) => void;
+  bookings: PreviewBooking[]; finish?: (id: number) => void; cancel?: (id: number) => void;
 }) {
   const [confirm, setConfirm] = useState<number | null>(null);
   return <ul className={`${styles.demoList} ${styles.queue}`}>{bookings.map(booking => <li key={booking.id} data-visual-card="">
@@ -92,7 +117,7 @@ export function BookingList({ bookings, finish, cancel, pay, move, times }: Book
     {!booking.done && !booking.cancelled && <>
       {pay && booking.total > 0 && (booking.paid ? <small><span data-visual-status="">Оплачено</span> · <span data-visual-price="">{formatDemoPrice(booking.total)}</span></small>
         : <button type="button" data-visual-primary="" onClick={() => pay(booking.id)}>{finish ? "Принять оплату" : "Демо-оплата"} · {formatDemoPrice(booking.total)}</button>)}
-      {move && times && !booking.paid && <MoveVisit key={booking.time} booking={booking} times={times} move={move} />}
+      {move && times && !booking.paid && <MoveVisit key={booking.time} booking={booking} times={times(booking)} move={move} />}
       {finish && (!pay || !booking.total || booking.paid) && <button type="button" className={styles.previewPrimary} data-visual-primary="" onClick={() => finish(booking.id)}>Завершить визит</button>}
       {cancel && !booking.paid && (confirm === booking.id ? <>
         <strong>Отменить бронь на {booking.time}?</strong>
@@ -103,43 +128,52 @@ export function BookingList({ bookings, finish, cancel, pay, move, times }: Book
   </li>)}</ul>;
 }
 
-export function PreviewReservation({ children, cafe, ready, bookings, closed, service, reserve, cancel, mine, setMine, pay, move }: BookingActions & {
+export function PreviewReservation({
+  children, cafe, ready, bookings, closed, service, schedule, sharedSchedule,
+  guests, selectGuests, slot, selectSlot, reserve, cancel, mine, setMine, pay, move,
+}: BookingActions & {
   children: React.ReactNode; cafe: boolean; ready: boolean;
   mine: boolean; setMine: (value: boolean) => void;
-  bookings: DemoBooking[]; closed: boolean; service?: DemoItem;
+  bookings: PreviewBooking[]; closed: boolean; service?: DemoItem;
+  schedule?: string; sharedSchedule: boolean;
+  guests: number; selectGuests: (count: number) => void;
+  slot: string | null; selectSlot: (time: string) => void;
   reserve: (time: string, guests: number) => void; cancel: (id: number) => void;
 }) {
   const name = service?.name ?? (cafe ? "Столик у окна" : "Визит");
-  const [guests, setGuests] = useState(2);
-  const [slot, setSlot] = useState<string | null>(null);
-  const available = closed ? [] : demoTimes.filter(time => !bookings.some(b => b.time === time && !b.cancelled));
+  const available = previewBookingTimes(bookings, closed, schedule);
   const valid = slot && available.includes(slot);
   return <>
     <div className={styles.timeOptions} role="group" aria-label="Бронирование">
       <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>Выбрать время</button>
       <button type="button" aria-pressed={mine} onClick={() => setMine(true)}>{cafe ? "Мои брони" : "Мои записи"}</button>
     </div>
-    {mine ? bookings.length ? <BookingList bookings={bookings} cancel={cancel} move={move} times={available} pay={pay} /> : <p>У вас пока нет броней.</p> : <>
+    {mine ? bookings.length ? <BookingList bookings={bookings} cancel={cancel} move={move}
+      times={booking => previewBookingTimes(bookings, closed, booking.schedule)} pay={pay} /> : <p>У вас пока нет броней.</p> : <>
       {children}
       {ready && <><p className={styles.bookingLine}><CalendarDays aria-hidden="true" />{name}</p>
-      {cafe && !service && <div className={styles.timeOptions} role="group" aria-label="Сколько гостей">
-        {[1, 2, 3, 4].map(n => <button type="button" key={n} aria-pressed={n === guests}
-          onClick={() => setGuests(n)}>{n} {n === 1 ? "гость" : "гостя"}</button>)}
+      {cafe && !service && <div className={`${styles.timeOptions} ${styles.guestChoices}`} role="group" aria-label="Сколько гостей">
+        {[1, 2, 3, 4].map(n => <button type="button" key={n} aria-pressed={n === guests} className={styles.bookingChoice}
+          onClick={() => selectGuests(n)}>{n} {n === 1 ? "гость" : "гостя"}
+          <span className={styles.bookingCheck} aria-hidden="true">{n === guests && <Check />}</span>
+        </button>)}
       </div>}
       <strong>Сегодня · пример расписания</strong>
-      {available.length ? <div className={styles.slotList} data-visual-card="">{available.map(time =>
-        <button type="button" key={time} aria-pressed={time === slot} aria-label={time} onClick={() => setSlot(time)}>
+      <small>{sharedSchedule ? "В этом примере у всех услуг один специалист. Рабочее расписание доступно в приложении."
+        : "Времена условные. Рабочее расписание доступно в приложении."}</small>
+      {available.length ? <div className={styles.slotList} data-visual-card="" role="group" aria-label="Доступное время">{available.map(time =>
+        <button type="button" key={time} aria-pressed={time === slot} aria-label={time} className={styles.bookingChoice} onClick={() => selectSlot(time)}>
           <time>{time}</time><span><strong>{name}</strong><small data-visual-price={service ? "" : undefined}
             data-visual-status={!service && !cafe ? "" : undefined}>{service ? formatDemoPrice(service.price) : cafe ? `Гостей · ${guests}` : "Свободно"}</small></span>
+          <span className={styles.bookingCheck} aria-hidden="true">{time === slot && <Check />}</span>
         </button>)}</div>
         : <p>Свободного времени пока нет.</p>}
       {slot && !valid && <p role="status">Это время больше недоступно.</p>}
       {slot && valid && <div className={styles.review} data-visual-card="" data-visual-form="">
         <strong>Проверьте бронь</strong>
         <p>{name} · сегодня в {slot} · {service ? <span data-visual-price="">{formatDemoPrice(service.price)}</span> : cafe ? "гостей " + guests : "визит"}</p>
-        <button className={styles.previewPrimary} type="button" data-visual-primary="" data-visual-form-action="" onClick={() => {
-          reserve(slot, guests); setSlot(null); setMine(true);
-        }}>{cafe ? "Забронировать" : "Подтвердить запись"}</button>
+        <button className={styles.previewPrimary} type="button" data-visual-primary="" data-visual-form-action=""
+          onClick={() => reserve(slot, guests)}>{cafe ? "Забронировать" : "Подтвердить запись"}</button>
       </div>}</>}
     </>}
   </>;

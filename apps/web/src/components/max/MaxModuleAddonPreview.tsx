@@ -30,7 +30,10 @@ function RentalPreview({ role, demo: d }: { role: ComposerRole; demo: ReturnType
   const overlaps = (item: Rental) => !item.cancelled && item.start < end && item.end > start;
   const busy = d.reserved.some(overlaps);
   const admin = role === "admin";
-  if (role === "staff") return <p>Личные брони сотрудника появятся здесь. Все брони доступны администратору.</p>;
+  if (role === "staff") return <section className={styles.freeSchedule} data-visual-card="">
+    <strong>Смена и календарь</strong>
+    <p>В приложении здесь можно проверить занятость и отметить выдачу и возврат ресурсов при выданном доступе.</p>
+  </section>;
   return <>
     <strong>Зал для встречи</strong>
     {admin ? <label>Цена за сутки, ₽<input type="number" min={0} value={d.daily || ""}
