@@ -495,6 +495,17 @@
   border-radius: var(--part-navigation-radius, 0);
 }
 .surface[data-role][data-visual-parts~="navigation-border"] [data-visual-navigation] { border: var(--part-navigation-border); }
+/* Keep inactive links on the designer's navigation background. The stock
+   hover fill belongs to the page palette and can erase light navigation text. */
+.surface[data-role]:is([data-visual-colors], [data-visual-parts*="navigation-"]) [data-visual-navigation]
+  > :is(a, button):not([aria-current="page"], [aria-pressed="true"]):hover,
+.surface[data-role]:is([data-visual-colors], [data-visual-parts*="navigation-"]) [data-visual-navigation]
+  dialog a:not([aria-current="page"]):hover {
+  color: inherit;
+  background-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
 .surface[data-role][data-visual-parts*="navigation-"] [data-visual-navigation] > :is(a, button),
 .surface[data-role][data-visual-parts*="navigation-"] [data-visual-navigation] > [data-current] > div > button {
   color: inherit;

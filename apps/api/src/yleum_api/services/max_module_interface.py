@@ -69,6 +69,7 @@ _COMPATIBLE_SOURCES = {
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
     ),
     "src/app/page.tsx": (
+        "326cf83cc6b6e4be755adc7f3764be575ec088dab1fd3fb2fad58e5196a009ee",
         "37a07b0a760e7751a4f08a285c85dad0d63203c66c3647c051f52af2be1c2979",
         "eea2bbb5f97486e453d6cafa1d9013673271fd64f3dd2a6930bcca53ca4e575c",
         "7844594a414f1fe114bfa0ded95896fe5d74f1ec80183ca205a1dc016c20de92",
@@ -122,6 +123,7 @@ _COMPATIBLE_SOURCES = {
         "22651029a892e90f42fa6367357cb82d549242aaa5d69a7b7514b20e91699a3d",
     ),
     "src/lib/modular/interface-visual.module.css": (
+        "38432edeab78f9b00df861a2b91135bd940e4694487050172da2aa60a5c5cbcd",
         "025fc81b38eb8a44975ac28c150bf8a2d5a74d08d6df725937ba234787a3a4be",
         "d8d767baace34dc59796fc8d686fcfd923d2da018156e7bc2c17c2852077c773",
         "2d78d9428644a4dcb21334d0336cdb980e1be588740ed442081135d83fcfcf5b",

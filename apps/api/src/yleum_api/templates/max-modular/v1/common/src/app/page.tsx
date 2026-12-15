@@ -291,7 +291,8 @@ export default async function ModuleAppPage({ searchParams }: Props) {
   const featureArt = (sheet === "catalog" || sheet === "booking") && !screenPlan &&
     (screen?.direction?.composition ?? design.direction?.composition) ? screen?.artwork : undefined;
   const artwork = screen?.artwork && !featureArt && <Artwork art={screen.artwork} />;
-  const bookingLabel = typeof query.service === "string" && query.service.trim() ? "Запись на услугу" : "Бронь столика";
+  // Both a table selection and a catalog service use the service query parameter.
+  const bookingLabel = typeof query.service === "string" && query.service.trim() ? "Бронирование" : "Бронь столика";
   const heading = salon && (sheet === "catalog" || sheet === "booking") ? <div className={styles.serviceHeading} data-visual-intro="">
     <h1>{screen?.title || (sheet === "catalog" ? "Услуги" : "Запись")}</h1>
     {screen?.description && <p>{screen.description}</p>}

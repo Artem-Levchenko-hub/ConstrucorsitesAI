@@ -132,13 +132,15 @@ test("an unresolved field order leaves every field in its original place", () =>
   assert.deepEqual(ids(orderedFields(fields, ["Адрес", "Тип заявки"], subset)), ["address", "topic"]);
 });
 
-test("the cafe booking sheet distinguishes a service from a table without replacing the owner's title", async () => {
+test("the cafe booking sheet handles tables and services without replacing the owner's title", async () => {
   const render = async (design, query) => {
     const { default: Page } = template("customer", design, "cafe", ["catalog", "booking"]).common("app/page");
     return renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ section: "booking", ...query }) }));
   };
   assert.match(await render({}, {}), /Бронь столика/);
-  assert.match(await render({}, { service: "Дегустация" }), /Запись на услугу/);
+  for (const query of [{ service: "Дегустация" }, { service: "У окна", day: "2026-12-18" }]) {
+    assert.match(await render({}, query), /Бронирование/);
+  }
   const custom = { screens: { booking: { title: "День на берегу" } } };
   assert.match(await render(custom, { service: "Дегустация" }), /День на берегу/);
 });

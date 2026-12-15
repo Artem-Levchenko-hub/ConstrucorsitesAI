@@ -412,7 +412,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     if (salon && isAdmin && module.id === "booking") return "Расписание";
     if (cafe && module.id === "booking") {
       if (!isCustomer) return isAdmin ? "Расписание" : "Брони";
-      return service ? "Запись на услугу" : "Бронь столика";
+      return service ? "Бронирование" : "Бронь столика";
     }
     if (module.id === "booking" && role === "staff") return "Записи";
     return module.views[role];
