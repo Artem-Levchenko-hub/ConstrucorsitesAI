@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isFrontend, type Frontend } from "./react-frontend";
 import { readLayout } from "./json-layout";
 import { moduleSectionIds, type Destination } from "./navigation";
 
@@ -92,7 +93,9 @@ const fieldOrder = z.union([
   z.array(z.string().trim().min(1).max(120)).min(1).max(16)
     .refine(entries => uniqueOrder(entries.map(title => title.toLocaleLowerCase("ru-RU")))),
 ]).nullish();
+const frontend = z.custom<Frontend>(isFrontend).nullish();
 const screen = z.object({
+  frontend, item_frontend: frontend,
   spec: z.unknown().transform(value => readLayout(value, "screen")).optional(),
   direction, components,
   title,
@@ -105,6 +108,7 @@ const screen = z.object({
   field_order: fieldOrder,
 }).strict();
 const role = z.object({
+  frontend,
   navigation_position: z.enum(["top", "bottom", "floating"]).optional(),
   spec: z.unknown().transform(value => readLayout(value, "home")).optional(),
   direction, components,

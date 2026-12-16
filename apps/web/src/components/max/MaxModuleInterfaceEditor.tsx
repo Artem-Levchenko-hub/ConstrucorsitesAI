@@ -15,12 +15,13 @@ import {
 import { compileComposition, composerRoles, readModuleInterfaceBrief, saveModuleInterfaceBrief } from "@/lib/max-composer";
 import { ModuleUpdateProgress, useModuleUpdate } from "./MaxModuleUpdate";
 import { DesignAllowanceStatus, useDesignSuggestion } from "./MaxDesignSuggestion";
+import { formatDemoPrice } from "@/lib/max-composer-demo";
 import { keepCafeMenuLanding } from "./max-cafe-navigation";
 import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { moduleLink } from "@/lib/max-module-navigation";
 import { describeChoice, DesignActivity, DesignAnswer, DesignComposer, DesignerMessage } from "./MaxInterfaceChat";
 import ui from "./max-interface-chat.module.css";
-import { MaxModulePreview } from "./MaxModulePreview";
+import { MaxModulePreview, type PreviewCatalog } from "./MaxModulePreview";
 import { useModulePreviewCatalog } from "./use-module-preview-catalog";
 import { useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
 import styles from "./max-module-composer.module.css";
@@ -52,12 +53,24 @@ function readReviewSelection(key: string, requestId: string, count: number, sour
 type IdeaPreview = { title: string; key: string };
 type PreparedCandidate = { design: ModuleInterfaceDesign; idea?: IdeaPreview };
 
-function DesignPhone({ project, design, role, title, onSection, onWidth }: {
+function catalogHint(catalog?: PreviewCatalog): InterfaceChat["catalog_hint"] {
+  const items = catalog?.items.slice(0, 100);
+  if (!items?.length) return;
+  return {
+    sample_size: items.length,
+    photos: items.filter(item => item.photo).length,
+    services: items.filter(item => item.kind === "service" || item.bookable).length,
+    longest_name: Math.max(...items.map(item => [...item.name].length)),
+    longest_price: Math.max(...items.map(item => formatDemoPrice(item.price).length)),
+  };
+}
+
+function DesignPhone({ project, products, design, role, title, onSection, onWidth }: {
+  products?: PreviewCatalog;
   project: ModuleProject; design: ModuleInterfaceDesign; role: InterfaceRole; title: string;
   onSection: (section?: InterfaceSection) => void; onWidth: (width: number) => void;
 }) {
   const savedTheme = useQuery(moduleThemeQuery(project.id));
-  const products = useModulePreviewCatalog(project);
   const theme = savedTheme.data?.theme;
   const hasCatalogTheme = Boolean(theme?.palette_id || theme?.typography_id);
   const catalog = useModuleAppearanceCatalog(hasCatalogTheme);
@@ -93,8 +106,10 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
   project: ModuleProject; current: ModuleInterfaceState; refreshDesign: () => Promise<unknown>; refreshingDesign: boolean;
   active: boolean; preserveAppTabs: boolean;
 }) {
+  const products = useModulePreviewCatalog(project);
   const [brief, setBrief] = useState(() => readModuleInterfaceBrief(project.id));
   const [role, setRole] = useState<InterfaceRole>("customer");
+  const [freeLayout, setFreeLayout] = useState<boolean>();
   const [review, setReview] = useState<InterfaceReview>();
   const [history, setHistory] = useState<Turn[]>([]);
   const [original, setOriginal] = useState(false);
@@ -148,6 +163,7 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
     preparation.reset();
   }
   function rememberSelection(next: InterfaceReview) {
+    setFreeLayout(undefined);
     setReview(next);
     const { requestId, index, firstScreen } = next;
     try { sessionStorage.setItem(selectionKey, JSON.stringify({ requestId, index, firstScreen })); }
@@ -213,6 +229,8 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
   const selectedIdea = review?.ideas && choice ? { title: choice.title, key: `${review.requestId}:${review.index}` } : undefined;
   const activeIdea = update.blocked ? checkedLocally?.idea : selectedIdea;
   const showOriginal = !draft || (!update.blocked && (original || restored));
+  const generateFrontend = current.supports_frontend === true && (freeLayout ?? showOriginal);
+  const hint = generateFrontend ? catalogHint(products) : undefined;
   const previewTitle = showOriginal ? "Текущий экран" : activeIdea?.title ?? "Предложенный экран";
   const pendingRequest = suggestion.previous && !suggestion.previous.delivered ? suggestion.previous : null;
   useEffect(() => {
@@ -257,12 +275,23 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
           <Smartphone aria-hidden="true" />Превью
         </button>
       </div>
+      {canEdit && current.supports_frontend && (
+        <div className={`${ui.toggle} ${ui.generationMode}`} role="group" aria-label="Режим дизайнера">
+          <button type="button" disabled={locked} aria-pressed={generateFrontend}
+            onClick={() => setFreeLayout(true)}>Свободная вёрстка</button>
+          <button type="button" disabled={locked} aria-pressed={!generateFrontend}
+            onClick={() => setFreeLayout(false)}>Точечная правка</button>
+        </div>
+      )}
       <div ref={thread} role="log" aria-label="Диалог о дизайне" className={ui.thread} tabIndex={0}>
         {!review && !update.blocked && <DesignerMessage>
           <p>Каким будет «{project.name}»?</p>
           <p>{supportsIdeas ? "Расскажите, для кого это приложение и какое впечатление оно должно производить. Стиль я могу придумать сам."
             : "Расскажите, как расположить разделы и основные действия."}</p>
-          {supportsIdeas && <p>{current.supports_form_steps
+          {current.supports_frontend ? <p>{generateFrontend
+            ? "Я могу заново сверстать экраны и карточки. Данные и действия приложения сохранятся."
+            : "Укажите, что изменить. Остальное оформление сохраню."}</p>
+            : supportsIdeas && <p>{current.supports_form_steps
             ? "Можно настроить один экран. Например, «В анкете сначала покажи телефон, затем адрес»."
             : "Можно поменять один экран или оформить сразу все разделы."}</p>}
         </DesignerMessage>}
@@ -340,7 +369,10 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
           allowApply={Boolean(checkedDesign)} applyAction="apply_design" applyLabel="Применить интерфейс" />
       </div>
       {canEdit ? <DesignComposer editor={suggestion} busy={busy} brief={brief} change={changeBrief}
-        ideasBrief={ideasBrief} chat={{ role, section, base: showOriginal ? undefined : draft }} open={!!proposal} />
+        ideasBrief={ideasBrief} chat={{
+          role, section, base: showOriginal ? undefined : draft,
+          ...(generateFrontend && { generate_frontend: true }), ...(hint && { catalog_hint: hint }),
+        }} open={!!proposal} />
         : <DesignAllowanceStatus editor={suggestion} supportsIdeas={supportsIdeas} />}
     </div>
     <aside ref={setPhone} className={ui.phone} aria-label="Превью приложения"
@@ -392,7 +424,7 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
         <button type="button" aria-pressed={showOriginal} onClick={() => setOriginal(true)}>Сейчас</button>
         <button type="button" aria-pressed={!showOriginal} onClick={() => setOriginal(false)}>Предложение</button>
       </div>}
-      <DesignPhone project={project} design={showOriginal || !draft ? current.design : draft}
+      <DesignPhone project={project} products={products} design={showOriginal || !draft ? current.design : draft}
         role={role} title={previewTitle} onSection={setSection} onWidth={updatePhoneWidth} />
       <p className={ui.caption}>{!showOriginal && activeIdea ? activeIdea.title : "Превью"} · Действия тестовые</p>
     </aside>

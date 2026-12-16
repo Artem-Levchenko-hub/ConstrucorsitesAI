@@ -263,6 +263,9 @@ it("gets two ideas with one explicit request, opens them without another submiss
     id: "cafe-ideas", state: "ready", name: "Кафе бариста", snapshot_id: "ideas-snapshot",
     composition: { preset: "cafe", modules: ["catalog", "cart", "orders", "booking"], integrations: [] },
   };
+  vi.mocked(getModuleCatalog).mockResolvedValueOnce({ items: [
+    { id: "item", name: "Чай", description: "Частный текст", price_minor: 22000, in_stock: 2 },
+  ], next_cursor: null });
   const choices: ModuleInterfaceChoice[] = [{
     title: "Плакат кофейни", design: { roles: { customer: { primary: "catalog", visual_style: "poster" } } },
   }, {
@@ -273,7 +276,7 @@ it("gets two ideas with one explicit request, opens them without another submiss
   }];
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData(moduleInterfaceQuery(project).queryKey, {
-    snapshot_id: project.snapshot_id, editable: true, supports_visual_design: true, design: { roles: {} },
+    snapshot_id: project.snapshot_id, editable: true, supports_frontend: true, supports_visual_design: true, design: { roles: {} },
   });
   client.setQueryData(["max-module-interface-update", project.id], null);
   client.setQueryData(moduleThemeQuery(project.id).queryKey, { theme: {} });
@@ -324,13 +327,21 @@ it("gets two ideas with one explicit request, opens them without another submiss
       });
     }
     expect(suggest).not.toHaveBeenCalled();
+    expect(button("Свободная вёрстка")?.getAttribute("aria-pressed")).toBe("true");
+    await click("Точечная правка");
+    expect(button("Свободная вёрстка")?.getAttribute("aria-pressed")).toBe("false");
+    await click("Свободная вёрстка");
     await click("Предложить 2 идеи");
     await wait(() => expect(button(choices[0].title)?.getAttribute("aria-pressed")).toBe("true"));
     await wait(() => expect(host.textContent).toContain("ИИ-правок доступно 0 из 1"));
     expect(suggest).toHaveBeenCalledExactlyOnceWith(project.id, {
       brief: expect.stringContaining("две разные идеи"), expected_snapshot_id: project.snapshot_id, request_id: expect.any(String),
-      ideas: true, chat: { role: "customer", section: "catalog" },
+      ideas: true, chat: {
+        role: "customer", section: "catalog", generate_frontend: true,
+        catalog_hint: { sample_size: 1, photos: 0, services: 0, longest_name: 3, longest_price: 5 },
+      },
     });
+    expect(button("Точечная правка")?.getAttribute("aria-pressed")).toBe("true");
     await click("Сначала обложка");
     expect(JSON.parse(sessionStorage.getItem(`yleum:interface-choice:${project.id}:${project.snapshot_id}`)!)).toEqual({
       requestId: suggest.mock.calls[0][1].request_id, index: 0, firstScreen: "cover",

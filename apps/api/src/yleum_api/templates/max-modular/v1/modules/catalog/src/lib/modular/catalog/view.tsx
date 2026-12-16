@@ -7,6 +7,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ComponentType } from "react";
 import { requireModuleAdmin, resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
+import { FrontendList } from "@/lib/modular/react-frontend";
 import type { ScreenDesign } from "@/lib/modular/interface";
 import { rubles } from "@/lib/modular/money";
 import { sectionHref } from "@/lib/modular/navigation";
@@ -178,6 +179,13 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
   const filtered = Boolean(search || category || visibility !== "all");
   const base = { ...(search ? { q: search } : {}), ...(visibility !== "all" ? { visibility } : {}) };
   const Heading = page ? "h1" : "h2";
+  const card = role === "customer" && page?.item_frontend;
+  const detailLink = (item: CatalogItem) => sectionHref("catalog", { ...detailQuery, item: item.id });
+  const buy = (item: CatalogItem) => (item.variant_count ?? 0) > 1 || (CartButton && !item.service && item.has_extras)
+    ? <Link data-visual-primary="" className={styles.primary} href={detailLink(item)} prefetch={false}>
+        {(item.variant_count ?? 0) > 1 ? "Выбрать вариант" : "С дополнениями"}
+      </Link>
+    : <Purchase item={item} quantity={quantities.get(item.id) ?? 0} bookingTimes={bookingTimes} CartButton={CartButton} />;
   return <section aria-labelledby="catalog-title" className={styles.section}>
     <Heading id="catalog-title">{page?.title ?? defaultTitle}</Heading>
     {page?.description && <p>{page.description}</p>}
@@ -226,7 +234,18 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
       <strong>{filtered ? "Ничего не найдено" : "Каталог пока пуст"}</strong>
       {filtered && <p>Измените поиск или сбросьте фильтр.</p>}
     </div>}
-    <ul data-visual-list="" className={`${styles.list} ${styles.catalogList} ${role === "customer" ? commerce.menu : ""}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id} data-service={item.service}>
+    {card ? <FrontendList source={card} columns={page.direction?.columns} items={items} fields={item => ({
+      name: <Link href={detailLink(item)} prefetch={false}>
+        {item.family && !item.service ? item.family : item.name}
+        {item.family && !item.service && <small>{(item.variant_count ?? 0) > 1 ? "Вариантов · " + item.variant_count : item.name}</small>}
+      </Link>,
+      photo: item.photo && <Link href={detailLink(item)} prefetch={false} aria-label={item.name}>
+        <ProductPhoto src={item.photo} crop={item} />
+      </Link>,
+      description: (item.variant_count ?? 0) <= 1 && item.description,
+      price: <strong>{(item.variant_count ?? 0) > 1 ? "от " : ""}{rubles.format(item.price_minor / 100)}</strong>,
+      buy: buy(item),
+    })} /> : <ul data-visual-list="" className={`${styles.list} ${styles.catalogList} ${role === "customer" ? commerce.menu : ""}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id} data-service={item.service}>
       {edit ? <><div className={styles.itemHeader}>
         <span>{item.name}{item.family && !item.service && <small>Карточка · {item.family}</small>}<small>{rubles.format(item.price_minor / 100)} · {item.service ? "По записи" : `остаток ${item.in_stock}`}</small></span>
         <WorkStatus tone={item.visible && (item.service || !item.paused_until) ? "active" : "neutral"}>
@@ -247,7 +266,7 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
         </form>
       </div></> : <>
         <div><h3>{role === "customer" ? <Link className={styles.productLink}
-          href={sectionHref("catalog", { ...detailQuery, item: item.id })} prefetch={false}>
+          href={detailLink(item)} prefetch={false}>
           <ProductPhoto src={item.photo} crop={item}/><span>{item.family && !item.service ? item.family : item.name}
             {item.family && !item.service && <small>{(item.variant_count ?? 0)>1 ? "Вариантов · "+item.variant_count : item.name}</small>}
             {item.description && (item.variant_count ?? 0)<=1 && <small>{item.description}</small>}</span><ChevronRight aria-hidden="true" size={16} />
@@ -257,15 +276,11 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
           {role === "staff" && <WorkStatus tone={item.visible && !item.paused_until && item.in_stock > 0 ? "done" : "neutral"}>
             {!item.visible ? "Скрыт" : item.service ? "По записи" : <>{item.in_stock} шт.{item.paused_until && <> · пауза до <PauseTime until={item.paused_until}/></>}</>}
           </WorkStatus>}
-          {role === "customer" && ((item.variant_count ?? 0)>1 || (CartButton && !item.service && item.has_extras))
-            ? <Link data-visual-primary="" className={styles.primary} href={sectionHref("catalog",{...detailQuery,item:item.id})} prefetch={false}>
-                {(item.variant_count ?? 0)>1 ? "Выбрать вариант" : "С дополнениями"}
-              </Link>
-            : role === "customer" && <Purchase item={item} quantity={quantities.get(item.id) ?? 0} bookingTimes={bookingTimes} CartButton={CartButton}/>}
+          {role === "customer" && buy(item)}
         </div>
         {stockEditable && !item.service && <StockEditor item={item} filters={detailQuery} />}
       </>}
-    </li>)}</ul>
+    </li>)}</ul>}
   </section>;
 }
 

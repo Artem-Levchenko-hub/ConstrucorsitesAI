@@ -1,5 +1,6 @@
 "use client";
 
+import { FrontendList, ReactFrontend, type Frontend } from "@/lib/max-module-visual/react-frontend";
 import { matchesSection } from "./section-search";
 import { createContext, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import {
@@ -276,6 +277,7 @@ function PreviewPhone({ children, device, palette }: {
 }
 
 type PreviewBindings = {
+  frontend?: Frontend | null;
   blocks: Partial<Record<HomeBlock | ScreenBlock, ReactNode>>;
   links: Map<string, () => void>;
 };
@@ -294,19 +296,21 @@ const previewBindings: LayoutBindings = {
   },
 };
 
-function PreviewLayout({ spec, order, blocks, links }: PreviewBindings & {
+function PreviewLayout({ spec, order, blocks, links, frontend }: PreviewBindings & {
   spec: LayoutSpec | null; order: (ScreenBlock | HomeBlock)[];
 }) {
+  if (frontend) return <ReactFrontend source={frontend} blocks={blocks} destination={id => links.get(id)} />;
   return <PreviewContext.Provider value={{ blocks, links }}>
     {renderLayout(spec, order, previewBindings)}
   </PreviewContext.Provider>;
 }
 
-function ScreenContent({ spec, links, order, children, ...blocks }: {
+function ScreenContent({ frontend, spec, links, order, children, ...blocks }: {
+  frontend?: Frontend | null;
   spec: LayoutSpec | null; links: PreviewBindings["links"];
   order?: ScreenBlock[] | null; children: ReactNode;
 } & Record<Exclude<ScreenBlock, "module">, ReactNode>) {
-  return <PreviewLayout spec={spec} order={orderedScreenBlocks(order)}
+  return <PreviewLayout frontend={frontend} spec={spec} order={orderedScreenBlocks(order)}
     links={links} blocks={{ ...blocks, module: children }} />;
 }
 
@@ -385,7 +389,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     ? { ...savedDesign, home_layout: "standard" as const } : savedDesign;
   const primaryArt = roleDesign?.primary_art;
   const guided = cafeTaskHome(preset, roleDesign);
-  const hasTeam = isAdmin && (review || primaryArt || roleDesign?.spec || Object.values(roleDesign?.screens ?? {}).some(entry => entry.spec) ||
+  const hasTeam = isAdmin && (review || primaryArt || roleDesign?.frontend || roleDesign?.spec || Object.values(roleDesign?.screens ?? {}).some(entry => entry.spec || entry.frontend) ||
     roleDesign?.screens?.team || roleDesign?.primary === "team" || roleDesign?.navigation?.includes("team") ||
     roleDesign?.home_cards?.some(card => card.section === "team"));
   const visible = hasTeam ? [...installed, teamDestination] : installed;
@@ -537,6 +541,11 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     setShowMyBookings(false);
   }
 
+  function catalogQuantity(item: DemoItem) {
+    if (!isCustomer || !has("cart") || !canAdd(item)) return null;
+    const count = Math.min(quantities[item.id] ?? 0, previewQuantityLimit(item));
+    return <Quantity item={item} count={count} change={changeQuantity} />;
+  }
   function changeQuantity(item: DemoItem, delta: number) {
     const id = item.id;
     setQuantities(current => ({
@@ -616,7 +625,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const screenSpec = readLayout(screen?.spec, "screen");
   const homeSpec = readLayout(roleDesign?.spec, "home");
   const links = new Map<string, () => void>(visible.map(item => [item.id, () => navigate(item.id)]));
-  const featureArt = (sheet === "catalog" || sheet === "booking") && screenComposition && !screenSpec && !screen?.screen_blocks?.length
+  const featureArt = (sheet === "catalog" || sheet === "booking") && screenComposition && !screen?.frontend && !screenSpec && !screen?.screen_blocks?.length
     ? screen?.artwork : undefined;
   const headline = active && <header className={styles.screenHeadline}>
     {detail && <button className={styles.detailBack} type="button" onClick={() => showItem(null)}>
@@ -649,9 +658,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     type="button" onClick={() => navigate(primary.id)}>
     {primaryArt ? <ActionArt art={primaryArt} label={primaryLabel} /> : <>{primaryLabel}<ArrowRight aria-hidden="true" /></>}
   </button> : <p>Выберите модули для этого приложения.</p>;
-  const separateAction = Boolean(homeSpec || roleDesign?.home_blocks?.includes("action"));
+  const separateAction = Boolean(roleDesign?.frontend || homeSpec || roleDesign?.home_blocks?.includes("action"));
   const actionInHeader = !separateAction && primary && (primaryArt || roleDesign?.visual_style || roleDesign?.direction);
-  const autoBooking = !homeSpec && !roleDesign?.home_cards?.some(card => card.section === "booking");
+  const autoBooking = !roleDesign?.frontend && !homeSpec && !roleDesign?.home_cards?.some(card => card.section === "booking");
   const bookingAction = autoBooking && isCustomer && primary?.id !== "booking" && has("booking") &&
     <button className={styles.previewSecondary} type="button" onClick={() => cafe ? openBooking() : navigate("booking")}>
       {cafe ? "Забронировать столик" : "Записаться"}<ChevronRight aria-hidden="true" />
@@ -738,7 +747,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       data-screen-layout={screen?.layout ?? undefined}
       data-home-layout={directLanding ? active?.id === directLanding.id ? "direct" : undefined
         : homeActive || fromHome ? roleDesign?.home_layout : undefined}>
-      <ScreenContent spec={screenSpec} links={links} order={screen?.screen_blocks}
+      <ScreenContent frontend={screen?.frontend} spec={screenSpec} links={links} order={screen?.screen_blocks}
         top={<VisualComponents items={components} slot="top" />}
         bottom={<VisualComponents items={components} slot="bottom" />}
         body={active && bodyComponents}
@@ -788,7 +797,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             </button>}
           </>}
         </>}
-      </> : visualHome ? <PreviewLayout spec={homeSpec} order={homeOrder} links={links} blocks={homeContent} /> : <>
+      </> : visualHome ? <PreviewLayout frontend={roleDesign?.frontend} spec={homeSpec} order={homeOrder} links={links} blocks={homeContent} /> : <>
         {roleDesign?.home_layout === "sections-first" && nav.length > 0 && <div className={styles.previewShortcuts}
           role="group" aria-label="Разделы на главной">
           {nav.map(module => <ModuleButton key={module.id} label={viewLabel(module)} active={false} open={() => navigate(module.id)} />)}
@@ -861,7 +870,19 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
             onClick={() => setCategory(name)}>{name || "Все"}</button>)}
         </div>}
         {menu.length > 0 && !results.length && <p data-visual-empty="">Среди загруженных позиций совпадений нет.</p>}
-        {results.length > 0 ? <ul className={`${styles.demoList} ${styles.catalogDemoList}`} data-visual-list="" data-layout={screen?.layout}>
+        {results.length > 0 && isCustomer && screen?.item_frontend
+          ? <FrontendList source={screen.item_frontend} columns={screen.direction?.columns} items={results} fields={item => ({
+              name: <button type="button" onClick={() => showItem(item.id)}>{item.name}</button>,
+              photo: item.photo && <button type="button" aria-label={item.name} onClick={() => showItem(item.id)}>
+                <ProductPhoto key={item.photo} url={item.photo} />
+              </button>,
+              description: item.detail,
+              price: <strong>{formatDemoPrice(item.price)}</strong>,
+              buy: bookable(item) ? <button type="button" onClick={() => openBooking(item.id)}>Выбрать время</button>
+                : item.stock === 0 ? <small>Нет в наличии</small>
+                : catalogQuantity(item) ?? <small>В наличии</small>,
+            })} />
+          : results.length > 0 ? <ul className={`${styles.demoList} ${styles.catalogDemoList}`} data-visual-list="" data-layout={screen?.layout}>
           {results.map(item => {
             const hidden = isHidden(item);
             const isService = bookable(item);
@@ -882,8 +903,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
                 {!isCustomer && !isService && item.stock !== undefined && <small>Остаток · {item.stock} шт.</small>}
                 {isAdmin && <button type="button" onClick={() => setUnavailable(current => current.includes(item.id)
                   ? current.filter(id => id !== item.id) : [...current, item.id])}>{hidden ? "Показать" : "Скрыть"}</button>}
-                {isCustomer && has("cart") && canAdd(item) &&
-                  <Quantity item={item} count={Math.min(quantities[item.id] ?? 0, previewQuantityLimit(item))} change={changeQuantity} />}
+                {catalogQuantity(item)}
               </span>
             </li>;
           })}</ul> : showEmptyCatalog && (guided && isCustomer ?

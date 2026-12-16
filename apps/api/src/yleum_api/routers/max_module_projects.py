@@ -13,6 +13,7 @@ import structlog
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import FileResponse
 from minio.error import S3Error
+from pydantic import ValidationError
 from sqlalchemy import select, text
 from urllib3.exceptions import HTTPError
 
@@ -28,6 +29,7 @@ from yleum_api.models.snapshot import Snapshot
 from yleum_api.routers.integration_runtime import _request_gateway_ai
 from yleum_api.routers.max_studio import _save_cell_business_config
 from yleum_api.routers.projects import attach_first_snapshot, prepare_new_project
+from yleum_api.schemas.max_frontend import FrontendError
 from yleum_api.schemas.max_module_apps import (
     MODULE_CATALOG_THEME_PREFIX,
     MODULE_THEME_PREFIX,
@@ -98,6 +100,9 @@ from yleum_api.services.max_module_art_direction import (
     ART_DIRECTION_IMAGES,
     ART_DIRECTION_INSTRUCTIONS,
     DIRECT_ENTRY_INSTRUCTIONS,
+    FRONTEND_BRIEF,
+    FRONTEND_REQUIRED,
+    FRONTEND_SDK,
     JSON_LAYOUT_INSTRUCTIONS,
 )
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
@@ -113,12 +118,14 @@ from yleum_api.services.max_module_interface import (
     apply_design_patch,
     available_sections,
     design_json_text,
+    frontend_sources,
     has_custom_module_styles,
     has_design_renderer,
     introduces_form_layout,
     parse_design_ideas,
     parse_design_suggestion,
     read_design,
+    supports_frontend,
     uses_visual_design,
     validate_design,
     visual_renderer_overlay,
@@ -255,6 +262,18 @@ def get_appearance_font(filename: str) -> Response:
     )
 
 
+def _frontend_diagnostic(exc: ValueError | ApiError) -> str:
+    # Never include raw provider output, field paths or invalid values in the next prompt.
+    if isinstance(exc, FrontendError):
+        return f" Проверка JSX и CSS. {exc}."
+    if isinstance(exc, ValidationError):
+        for problem in exc.errors(include_input=False, include_url=False):
+            error = problem.get("ctx", {}).get("error")
+            if isinstance(error, FrontendError):
+                return f" Проверка JSX и CSS. {error}."
+    return ""
+
+
 async def _suggest_appearance[
     Suggestion: ModuleTheme | ModuleInterfaceDesign | ModuleInterfaceIdeas,
 ](
@@ -312,7 +331,8 @@ async def _suggest_appearance[
                 reason=exc.code if isinstance(exc, ApiError) else type(exc).__name__,
             )
             # A correction is part of the original proposal and shares its unit.
-            result = await propose(f"{prompt}\n\n{recovery_instructions}", "retrying")
+            recovery = recovery_instructions + _frontend_diagnostic(exc)
+            result = await propose(f"{prompt}\n\n{recovery}", "retrying")
         if images and images.jobs and isinstance(
             result, ModuleInterfaceDesign | ModuleInterfaceIdeas,
         ):
@@ -546,6 +566,7 @@ class _InterfaceSource(NamedTuple):
     supports_visuals: bool
     supports_steps: bool
     custom_styles: bool
+    frontend: bool = False
 
 
 @lru_cache(maxsize=64)
@@ -562,6 +583,7 @@ def _interface_source(project_id: UUID, commit_sha: str) -> _InterfaceSource:
     steps = visuals and visual_renderer_overlay(files, with_form_layout=True) is not None
     return _InterfaceSource(
         design, requires_update, visuals, steps, has_custom_module_styles(files),
+        visuals and supports_frontend(files),
     )
 
 
@@ -579,6 +601,7 @@ async def _interface_state(
         editable=not source.requires_update and workspace.state in {"ready", "stopped"},
         requires_module_update=source.requires_update,
         supports_visual_design=source.supports_visuals,
+        supports_frontend=source.frontend,
         custom_module_styles=source.custom_styles,
         supports_form_steps=source.supports_steps and "forms" in composition.modules,
     )
@@ -626,8 +649,14 @@ async def suggest_module_interface(
     if payload.ideas and not state.supports_visual_design:
         raise ApiError("conflict", "Сначала обновите оформление через раздел «Модули»", 409)
 
+    generate = bool(payload.chat and payload.chat.generate_frontend)
+    if generate and not state.supports_frontend:
+        raise ApiError("conflict", "Сначала обновите модули для свободной вёрстки", 409)
+
     def validate_capability(design: ModuleInterfaceDesign) -> ModuleInterfaceDesign:
         validate_image_project(design, project_id)
+        if frontend_sources(design) and not state.supports_frontend:
+            raise ValueError("Черновик не поддерживает свободную вёрстку")
         if uses_visual_design(design) and not state.supports_visual_design:
             raise ValueError("Этот черновик поддерживает только стандартную компоновку")
         if introduces_form_layout(state.design, design) and not state.supports_form_steps:
@@ -662,8 +691,17 @@ async def suggest_module_interface(
         "preview": {"role": role, "section": section},
     }
 
+    if payload.chat and payload.chat.catalog_hint and "catalog" in allowed[role]:
+        context["catalog_hint"] = payload.chat.catalog_hint.model_dump(mode="json")
+
+    current_sources = frontend_sources(base)
+
     def resolve(patch: ModuleInterfaceDesign) -> ModuleInterfaceDesign:
         design = validate_capability(apply_design_patch(base, patch, composition))
+        if generate and not any(
+            current_sources.get(key) != value for key, value in frontend_sources(design).items()
+        ):
+            raise FrontendError("Измените видимую вёрстку frontend или item_frontend")
         if design == base or (payload.ideas and design == state.design):
             raise ApiError("validation_failed", "Предложение совпало с текущим интерфейсом", 422)
         # A single edit can explicitly undo an unsaved proposal.
@@ -728,10 +766,14 @@ async def suggest_module_interface(
         "Сохрани основной переход, если не просят его изменить. "
     )
     if state.supports_visual_design:
-        instructions += (
-            ART_DIRECTION_INSTRUCTIONS + DIRECT_ENTRY_INSTRUCTIONS + _VISUAL_DESIGN_INSTRUCTIONS
-            + JSON_LAYOUT_INSTRUCTIONS
-        )
+        if generate or current_sources:
+            instructions += FRONTEND_BRIEF + DIRECT_ENTRY_INSTRUCTIONS
+            instructions += _VISUAL_DESIGN_INSTRUCTIONS + FRONTEND_SDK
+            if generate:
+                instructions += FRONTEND_REQUIRED
+        else:
+            instructions += ART_DIRECTION_INSTRUCTIONS + DIRECT_ENTRY_INSTRUCTIONS
+            instructions += _VISUAL_DESIGN_INSTRUCTIONS + JSON_LAYOUT_INSTRUCTIONS
         if images.enabled:
             instructions += ART_DIRECTION_IMAGES + IMAGE_INSTRUCTIONS
     if state.supports_form_steps:
@@ -747,6 +789,8 @@ async def suggest_module_interface(
         confirm_applicable=confirm_snapshot,
         images=images,
         recovery_instructions=_INTERFACE_RECOVERY_INSTRUCTIONS + (
+            FRONTEND_REQUIRED if generate else ""
+        ) + (
             ' Для home_layout "direct" нужен доступный primary у customer.'
             if state.supports_visual_design else ""
         ) + (

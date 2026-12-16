@@ -19,6 +19,7 @@ from pydantic import (
     model_validator,
 )
 
+from yleum_api.schemas.max_frontend import FrontendSource
 from yleum_api.sections.palettes import contrast_ratio
 from yleum_api.services.max_module_appearance import PALETTE_IDS, TYPOGRAPHY_IDS
 
@@ -749,12 +750,23 @@ class ModuleLayoutSpec(StrictInput):
 
 
 class InterfacePresentation(StrictInput):
+    frontend: FrontendSource | None = None
     direction: VisualDirection | None = None
     components: list[VisualComponent] | None = Field(default=None, min_length=1, max_length=6)
     spec: ModuleLayoutSpec | None = None
 
 
 class ModuleScreenDesign(InterfacePresentation):
+    item_frontend: FrontendSource | None = None
+
+    @model_validator(mode="after")
+    def check_frontend(self) -> "ModuleScreenDesign":
+        if self.frontend:
+            self.frontend.check("screen")
+        if self.item_frontend:
+            self.item_frontend.check("item")
+        return self
+
     title: InterfaceTitle | None = None
     description: InterfaceText | None = None
     layout: Literal["list", "cards"] | None = None
@@ -790,6 +802,13 @@ class ModuleScreenDesign(InterfacePresentation):
 
 
 class ModuleRoleDesign(InterfacePresentation):
+    @field_validator("frontend")
+    @classmethod
+    def check_frontend(cls, value: FrontendSource | None) -> FrontendSource | None:
+        if value:
+            value.check("home")
+        return value
+
     navigation_position: Literal["bottom", "top", "floating"] = "bottom"
     navigation: list[InterfaceSection] = Field(
         default_factory=list, max_length=len(get_args(ModuleId)) + 1,
@@ -865,13 +884,26 @@ class ModuleInterfaceState(StrictInput):
     editable: bool
     requires_module_update: bool = False
     supports_visual_design: bool = False
+    supports_frontend: bool = False
     custom_module_styles: bool = False
     supports_form_steps: bool = False
     prepared_design: ModuleInterfaceDesign | None = None
     prepared_snapshot_id: UUID | None = None
 
 
+class CatalogLayoutHint(StrictInput):
+    """Sizing cues from the current preview. Never a source of app data."""
+
+    sample_size: int = Field(ge=1, le=100)
+    photos: int = Field(ge=0, le=100)
+    services: int = Field(ge=0, le=100)
+    longest_name: int = Field(ge=1, le=120)
+    longest_price: int = Field(ge=1, le=24)
+
+
 class InterfaceChat(StrictInput):
+    catalog_hint: CatalogLayoutHint | None = None
+    generate_frontend: bool = False
     role: InterfaceRole = "customer"
     section: InterfaceSection | None = None
     base: ModuleInterfaceDesign | None = None

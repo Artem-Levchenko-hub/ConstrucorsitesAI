@@ -5,6 +5,7 @@ import type { ModuleInterfaceDesign } from "@/lib/api/max-module-projects";
 import { compileComposition, modules, type ModuleId } from "@/lib/max-composer";
 import { formatDemoPrice } from "@/lib/max-composer-demo";
 import { Artwork, formPages, readableGradient } from "@/lib/max-module-visual/interface-visual";
+import type { Frontend } from "@/lib/max-module-visual/react-frontend";
 import { readLayout } from "@/lib/max-module-visual/json-layout";
 import { AddonPreview, useAddonDemo } from "./MaxModuleAddonPreview";
 import { MaxModulePreview } from "./MaxModulePreview";
@@ -1410,5 +1411,37 @@ it("reserves dates, retains the original total and lets the guest and owner canc
     await press(customer, "Отменить бронь");
     await press(customer, "Да, отменить");
     expect(admin.textContent).toContain("Бронь отменена");
+  });
+});
+
+it("binds generated React screens and product cards to the preview cart and checkout", async () => {
+  const source = (...children: Frontend["compiled"]["root"]["children"]): Frontend => ({
+    jsx: "<section/>", css: ".page {display:grid}",
+    compiled: {
+      scope: "0123456789abcdef", slots: [], links: [],
+      root: { tag: "section", className: "page", children },
+      rules: [{ selector: ".page", body: "display:grid" }],
+    },
+  });
+  const design: ModuleInterfaceDesign = { roles: { customer: {
+    frontend: source({ tag: "Go", to: "catalog", children: [{ text: "Попробовать кофе" }] }),
+    screens: { catalog: {
+      frontend: source({ text: "Наше утро" }, { tag: "Module", children: [] }),
+      item_frontend: source(...["Name", "Price", "Buy"].map(tag => ({ tag, children: [] }))),
+    } },
+  } } };
+  await preview(<MaxModulePreview preset="cafe" composition={composition} design={design} />, async ({ customer, staff }) => {
+    expect(staff.querySelector("[data-yleum-ui]")).toBeNull();
+    await press(customer, "Попробовать кофе");
+    expect(customer.textContent).toContain("Наше утро");
+    expect(customer.querySelectorAll("[data-yleum-items] style")).toHaveLength(1);
+    expect(customer.querySelector("[data-field=name]")?.textContent).toBe("Капучино");
+    await press(customer, "Капучино");
+    expect(customer.querySelector("[data-yleum-items]")).toBeNull();
+    await press(customer, "Назад в меню");
+    await press(customer, "Добавить «Капучино»");
+    await press(customer, "Корзина · 1 шт. 250 ₽");
+    await press(customer, "Заказать за 250 ₽");
+    expect(staff.textContent).toContain("Капучино");
   });
 });

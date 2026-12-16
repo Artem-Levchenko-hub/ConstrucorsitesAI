@@ -20,6 +20,7 @@ export function keepCafeMenuLanding(
     const screen = role?.screens?.catalog;
     return JSON.stringify([
       role?.direction, role?.components, screen?.direction, screen?.components, screen?.artwork, screen?.spec,
+      screen?.frontend, screen?.item_frontend,
     ]);
   };
   if (!changedStyle && menuPresentation(next) === menuPresentation(before)) return proposal;

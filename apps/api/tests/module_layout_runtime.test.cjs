@@ -227,3 +227,35 @@ test("customer form controls preserve conditional dependencies, pages, prices an
   assert.match(last, /data-visual-primary="" type="submit"/);
   assert.doesNotMatch(last, /Примечание|Адрес доставки/);
 });
+
+
+test("React design scopes CSS, keeps navigation and mounts the installed module once", async () => {
+  const source = child => ({
+    jsx: "<section/>", css: ".stage {display:grid}",
+    compiled: {
+      scope: "0123456789abcdef", slots: [], links: [],
+      root: { tag: "section", className: "stage", children: [child] },
+      rules: [{ selector: ".stage", body: "display:grid" }],
+    },
+  });
+  const home = source({ tag: "Go", to: "catalog", children: [{ text: "Открыть витрину" }] });
+  const catalog = source({ tag: "Module", children: [] });
+  const app = template("customer", {
+    frontend: home, screens: { catalog: { frontend: catalog } },
+  }, "retail", ["catalog", "cart", "orders"]);
+  const { default: Page } = app.common("app/page");
+  const render = async searchParams => renderToStaticMarkup(await Page({ searchParams: Promise.resolve(searchParams) }));
+  const landing = await render({});
+  assert.match(landing, /href="\/\?section=catalog"[^>]*>Открыть витрину/);
+  assert.match(landing, /data-yleum-ui="0123456789abcdef"/);
+  assert.match(landing, /\.yu-0123456789abcdef-stage\{display:grid\}/);
+  const section = await render({ section: "catalog" });
+  assert.equal(section.match(/Рабочее действие/g).length, 1);
+  assert.match(section, /class="yu-0123456789abcdef-stage"/);
+  const { isFrontend } = app.common("lib/modular/react-frontend");
+  assert.equal(isFrontend(home), true);
+  home.compiled.rules[0].body = "background:url(https://example.org)";
+  assert.equal(isFrontend(home), false);
+  home.compiled.rules[0] = { selector: ".stage,body", body: "display:grid" };
+  assert.equal(isFrontend(home), false);
+});

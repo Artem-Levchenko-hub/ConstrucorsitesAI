@@ -1,3 +1,4 @@
+import type { Frontend } from "@/lib/max-module-visual/react-frontend";
 import type { ComposerSelection, ModuleId } from "@/lib/max-composer";
 import type { LayoutSpec } from "@/lib/max-module-visual/json-layout";
 import type {
@@ -193,11 +194,13 @@ export function getModuleDesignProgress(id: string, requestId: string, signal?: 
 export type InterfaceRole = "customer" | "staff" | "admin";
 export type InterfaceSection = ModuleId | "team";
 type InterfacePresentation = {
+  frontend?: Frontend | null;
   spec?: LayoutSpec | null;
   direction?: VisualDirection | null;
   components?: VisualComponent[] | null;
 };
 export type InterfaceScreen = InterfacePresentation & {
+  item_frontend?: Frontend | null;
   title?: string | null; description?: string | null; layout?: "list" | "cards" | null;
   artwork?: VisualArtwork | null; form_steps?: VisualFormStep[] | null;
   screen_blocks?: ScreenBlock[] | null;
@@ -224,6 +227,7 @@ export type ModuleInterfaceState = {
   snapshot_id: string; design: ModuleInterfaceDesign; editable: boolean;
   requires_module_update?: boolean;
   supports_visual_design?: boolean;
+  supports_frontend?: boolean;
   custom_module_styles?: boolean;
   supports_form_steps?: boolean;
   prepared_design?: ModuleInterfaceDesign | null;
@@ -241,7 +245,13 @@ export function moduleInterfaceQuery(project: ModuleProject) {
   };
 }
 
-export type InterfaceChat = { role: InterfaceRole; section?: InterfaceSection; base?: ModuleInterfaceDesign };
+export type InterfaceChat = {
+  generate_frontend?: true;
+  catalog_hint?: { sample_size: number; photos: number; services: number; longest_name: number; longest_price: number };
+  role: InterfaceRole;
+  section?: InterfaceSection;
+  base?: ModuleInterfaceDesign;
+};
 export type ModuleInterfaceChoice = { title: string; design: ModuleInterfaceDesign; explanation?: string | null };
 type InterfaceReply = ModuleInterfaceDesign & { explanation?: string | null };
 

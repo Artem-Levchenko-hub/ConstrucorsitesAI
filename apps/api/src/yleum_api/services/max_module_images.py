@@ -125,6 +125,9 @@ class ImagePlan:
         self.previous = dict(_artwork(design))
 
         def substitute(obj: dict[str, Any]) -> dict[str, Any]:
+            # Send only editable sources to the model, not a second copy of the tree.
+            if "jsx" in obj and "css" in obj:
+                obj.pop("compiled", None)
             if (image := obj.get("image")) and "url" in image:
                 ref = image["url"].split("/")[-1].removesuffix(".png")[:12]
                 self.refs[ref] = image

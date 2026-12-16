@@ -247,3 +247,71 @@ async def test_legacy_prompt_and_cached_design_keep_the_standard_layout(editor):
     assert await editor.suggest(payload) == result
     editor.gateway.assert_awaited_once()
     editor.finish.assert_awaited_once()
+
+
+async def test_frontend_retry_with_sdk_diagnostic_and_real_data_binding(editor):
+    editor.state.supports_frontend = True
+
+    def answer(body):
+        screen = {
+            "frontend": {
+                "jsx": f'<div className="menu">{body}</div>',
+                "css": ".menu { display:grid; gap:12px }",
+            },
+            "item_frontend": {
+                "jsx": '<article className="item"><Name/><Price/><Buy/></article>',
+                "css": ".item { padding:12px }",
+            },
+        }
+        return SimpleNamespace(answer=json.dumps({
+            "roles": {"customer": {"screens": {"catalog": screen}}},
+            "explanation": "Кнопка покупки рядом с ценой",
+        }))
+
+    editor.gateway.side_effect = [answer("private rejected output"), answer("<Module/>")]
+    request = editor.request("Придумай новое меню", chat={
+        "role": "customer", "section": "catalog", "generate_frontend": True,
+        "catalog_hint": {
+            "sample_size": 2, "photos": 0, "services": 1, "longest_name": 27, "longest_price": 6,
+        },
+    })
+    result = await editor.suggest(request)
+    first, second = (c.kwargs["system_prompt"] for c in editor.gateway.await_args_list)
+    assert "Yleum React SDK" in first and "item_frontend" in first and "json-render" not in first
+    assert "Сохраните на экране рабочий блок <Module/>" in second
+    assert '"longest_name": 27' in first
+    assert "private rejected output" not in second
+    assert result.roles["customer"].screens["catalog"].item_frontend.compiled["slots"] == [
+        "Buy", "Name", "Price",
+    ]
+    editor.reserve.assert_awaited_once()
+    editor.finish.assert_awaited_once()
+    editor.release.assert_not_awaited()
+    editor.reserve.return_value = editor.finish.await_args.args[2]
+    assert await editor.suggest(request) == result
+    assert editor.gateway.await_count == 2
+
+    editor.reserve.return_value = uuid4()
+    editor.gateway.side_effect = None
+    editor.answer({"roles": {"customer": {"screens": {"catalog": {"title": "Завтраки"}}}}})
+    base = {"roles": result.model_dump(mode="json")["roles"]}
+    revised = await editor.suggest(editor.request("Измени заголовок", chat={"base": base}))
+    current = editor.gateway.await_args.kwargs["system_prompt"].split("Данные проекта в JSON: ")[1]
+    assert '"compiled"' not in current and "<Module/>" in current
+    assert revised.roles["customer"].screens["catalog"].title == "Завтраки"
+    assert revised.roles["customer"].screens["catalog"].frontend is not None
+
+
+async def test_frontend_generation_does_not_accept_a_palette_change(editor):
+    payload = editor.request("Переделай меню", chat={"generate_frontend": True})
+    with pytest.raises(ApiError, match="обновите модули"):
+        await editor.suggest(payload)
+    editor.reserve.assert_not_awaited()
+    editor.state.supports_frontend = True
+    editor.answer({"roles": {"customer": {"home_title": "Новое меню"}}})
+    with pytest.raises(ApiError, match="не вернула корректную схему"):
+        await editor.suggest(payload)
+    assert editor.gateway.await_count == 2
+    editor.reserve.assert_awaited_once()
+    editor.release.assert_awaited_once()
+    editor.finish.assert_not_awaited()

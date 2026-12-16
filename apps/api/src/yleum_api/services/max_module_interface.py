@@ -29,6 +29,7 @@ RENDERER_FILES = (
 )
 _TEMPLATES = Path(__file__).resolve().parent.parent / "templates" / "max-modular" / "v1"
 LAYOUT_FILES = (
+    "src/lib/modular/react-frontend.tsx",
     "src/lib/modular/json-layout.tsx",
     "src/lib/modular/json-layout.module.css",
 )
@@ -39,14 +40,17 @@ _VISUAL_FILES = (
     "src/lib/modular/interface-visual.module.css",
     "src/lib/modular/form-design-context.tsx",
 )
+_CATALOG_VIEW = "src/lib/modular/catalog/view.tsx"
 _FORM_VIEW = "src/lib/modular/forms/respond.tsx"
 _FORM_LAYOUT_FIELDS = ("form_steps", "form_blocks", "field_order")
 _APP_STYLE = "src/app/module-app.module.css"
 INTERFACE_FILES = frozenset((
-    DESIGN_PATH, *RENDERER_FILES, *_VISUAL_FILES, _FORM_VIEW, "package.json", "pnpm-lock.yaml",
+    DESIGN_PATH, *RENDERER_FILES, *_VISUAL_FILES, _FORM_VIEW, _CATALOG_VIEW,
+    "package.json", "pnpm-lock.yaml",
 ))
 _PRE_RENDER_LOCK = "e7a2deb624ecbd7f77827591f444cd2e3c41394ba3d29617ce1aaa67279ef5bb"
 _PRE_EXTENDED_HOME_COPY = "594547535e367d1714352af87b37f3a28365359b6fd54f15e8794a48af13d672"
+_PRE_FRONTEND_CATALOG = "d4598630126d575f262cd63ae4eb6819ba259fdad2f4bc3ab59739d742659b3b"
 _PRE_CATALOG_ACTION = "c6ffc6891837c8f32a38e6aaa6bb2583a085fef459f6aadab4ea52d14d4b5564"
 # The automatic update only replaces known stock presentation files.
 _COMPATIBLE_SOURCES = {
@@ -69,6 +73,7 @@ _COMPATIBLE_SOURCES = {
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
     ),
     "src/app/page.tsx": (
+        "386f7d147f9299cdd56b2857d9bbbe48808c38f91957ecdeec9e8ee7f71498f1",
         "326cf83cc6b6e4be755adc7f3764be575ec088dab1fd3fb2fad58e5196a009ee",
         "37a07b0a760e7751a4f08a285c85dad0d63203c66c3647c051f52af2be1c2979",
         "eea2bbb5f97486e453d6cafa1d9013673271fd64f3dd2a6930bcca53ca4e575c",
@@ -84,6 +89,7 @@ _COMPATIBLE_SOURCES = {
         "e3ca8b677330b871430365faa5509d0db0fa3864ec4fc9f20464fd4373240242",
     ),
     _INTERFACE_SCHEMA: (
+        "62343e751b04663b8b7a124e099db6424ee9ca53cdc12ddbb3cbc2ef92addd45",
         "b030fb5b2bc561982133a57b3551143304ff35df0234960254c1253435e39065",
         "adbf8157c1c017ef9e7417441cee5c9c515b50e77877c09efe45870ca9f10c92",
         "5d1a70145b71f9066d92ed959b233a5f1d0eaabe542ce6aba57e11945aba94b7",
@@ -108,6 +114,7 @@ _COMPATIBLE_SOURCES = {
         "9f253d45eea31187f7d42b554236866a1a8af9340f95d97e13c93d4904e0ec9d",
     ),
     "src/lib/modular/interface-visual.tsx": (
+        "67ba3dbf08bbf59fa7f9ddebf455e0febd30d94b4167584c35a3376c3895e90a",
         "e44a5db2c1b3d1b3aaddbc049f032e8637d504878cd061c698a68a4cc754edbc",
         "942015fd7a8a027b1be9faeb41dccd44d7f5ca88b7aa0858b86361a65864c747",
         "d7ca275c89a31242fce7fc9163116252694ba7c256cf836c9a270f7e0cd3013f",
@@ -187,7 +194,12 @@ def validate_design(
         if len(set(card_sections)) != len(card_sections):
             raise ValueError("Каждый раздел можно указать в карточках только один раз")
         sections = set(layout.navigation) | layout.screens.keys() | set(card_sections)
+        for section, screen in layout.screens.items():
+            if screen.item_frontend and (role != "customer" or section != "catalog"):
+                raise ValueError("Своя карточка товара доступна только в каталоге клиента")
         for area in (layout, *layout.screens.values()):
+            if area.frontend and not set(area.frontend.compiled["links"]) <= allowed[role]:
+                raise ValueError("Переход JSX ведёт в недоступный раздел")
             if area.spec:
                 sections.update(
                     node.props.section for node in area.spec.elements.values()
@@ -220,14 +232,33 @@ def has_design_renderer(files: dict[str, str]) -> bool:
     return DESIGN_PATH in files and all(path in files for path in RENDERER_FILES)
 
 
+def frontend_sources(design: ModuleInterfaceDesign) -> dict[str, str]:
+    """Index visible components without comparing untrusted compiled payloads."""
+    result = {}
+    for role, layout in design.roles.items():
+        if layout.frontend and layout.home_layout != "direct":
+            result[f"{role}/home"] = layout.frontend.compiled["scope"]
+        for section, screen in layout.screens.items():
+            if screen.frontend:
+                result[f"{role}/{section}"] = screen.frontend.compiled["scope"]
+            if screen.item_frontend:
+                result[f"{role}/{section}/item"] = screen.item_frontend.compiled["scope"]
+    return result
+
+
+def supports_frontend(files: dict[str, str]) -> bool:
+    return visual_renderer_overlay(files, with_catalog=_CATALOG_VIEW in files) is not None
+
+
 def uses_visual_design(design: ModuleInterfaceDesign) -> bool:
     return any(
         layout.home_layout == "direct" or layout.navigation_position != "bottom"
-        or layout.direction or layout.components or layout.spec
+        or layout.frontend or layout.direction or layout.components or layout.spec
         or layout.visual_style or layout.home_blocks
         or layout.home_artwork or layout.home_cards or layout.primary_art
         or any(
-            screen.direction or screen.components or screen.artwork or screen.spec
+            screen.frontend or screen.item_frontend or screen.direction
+            or screen.components or screen.artwork or screen.spec
             or screen.screen_blocks is not None or _has_form_layout(screen)
             for screen in layout.screens.values()
         )
@@ -300,10 +331,13 @@ def renderer_dependencies(installed: dict[str, str]) -> dict[str, str]:
 
 def visual_renderer_overlay(
     installed: dict[str, str], *, with_form_layout: bool = False, with_direction: bool = False,
+    with_catalog: bool = False,
 ) -> dict[str, str] | None:
     paths = {path: "common" for path in (
         "src/app/page.tsx", _INTERFACE_SCHEMA, *_VISUAL_FILES,
     )}
+    if with_catalog:
+        paths[_CATALOG_VIEW] = "modules/catalog"
     if with_form_layout:
         paths[_FORM_VIEW] = "modules/forms"
     if with_direction:
@@ -319,6 +353,9 @@ def visual_renderer_overlay(
             continue
         if current is None:
             if path not in _VISUAL_FILES:
+                return None
+        elif path == _CATALOG_VIEW:
+            if _source_digest(current) != _PRE_FRONTEND_CATALOG:
                 return None
         elif not _approved_source(path, current):
             if path == _APP_STYLE:
@@ -368,6 +405,10 @@ def _merge_direction(current: dict[str, Any], edits: dict[str, Any]) -> dict[str
 def _merge_presentation(current: dict[str, Any], edits: dict[str, Any]) -> dict[str, Any]:
     # Direction is independently editable. Artwork and ordered lists are atomic.
     merged = current | edits
+    if edits.get("frontend"):
+        merged.pop("spec", None)
+    elif edits.get("spec"):
+        merged.pop("frontend", None)
     if isinstance(edits.get("direction"), dict):
         merged["direction"] = _merge_direction(
             current.get("direction", {}), edits["direction"],
@@ -459,9 +500,12 @@ def design_overlay(
         layout.direction or any(screen.direction for screen in layout.screens.values())
         for layout in design.roles.values()
     )
+    customer = design.roles.get("customer")
+    card = customer and customer.screens.get("catalog")
     changes = (
         visual_renderer_overlay(
             installed, with_form_layout=with_form_layout, with_direction=with_direction,
+            with_catalog=bool(card and card.item_frontend),
         )
         if uses_visual_design(design) else _extended_home_copy_overlay(installed, design)
     )

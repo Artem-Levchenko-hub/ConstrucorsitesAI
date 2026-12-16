@@ -417,9 +417,9 @@ export type VisualStyle = "editorial" | "gallery" | "poster";
 
 export function hasVisualHome(design?: {
   home_blocks?: HomeBlock[] | null; home_artwork?: VisualArtwork | null; home_cards?: readonly unknown[] | null;
-  primary_art?: VisualActionArt | null; spec?: object | null;
+  primary_art?: VisualActionArt | null; spec?: object | null; frontend?: object | null;
 }) {
-  return Boolean(design?.spec || design?.home_blocks?.length || design?.home_artwork ||
+  return Boolean(design?.frontend || design?.spec || design?.home_blocks?.length || design?.home_artwork ||
     design?.home_cards?.length || design?.primary_art);
 }
 

@@ -146,6 +146,8 @@
 .caption { margin: 0; width: 100%; padding-inline: 16px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mobile { display: none; }
 .toggle { justify-content: center; padding: 3px; gap: 2px; background: #edeef2; border-radius: 11px; }
+.generationMode { flex-wrap: nowrap; margin: 10px 14px 0; }
+.generationMode button { flex: 1; padding-inline: 4px; line-height: 1.2; }
 .toggle button { color: var(--composer-muted); background: transparent; border: 0; min-height: 30px; border-radius: 8px; }
 .toggle button[aria-pressed=true] { color: var(--composer-accent); background: white; box-shadow: 0 1px 4px #0001; }
 .studio[data-expanded=true] { grid-template-columns: minmax(0,1fr); }
