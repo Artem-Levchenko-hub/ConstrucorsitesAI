@@ -137,6 +137,7 @@ from yleum_api.services.max_module_package import (
     assemble_module_sources,
     read_module_composition,
 )
+from yleum_api.services.max_module_unslop import unslop_review
 from yleum_api.services.module_refund_lines import RefundRequest, Row
 from yleum_api.services.phone_verification import (
     phone_verification_required,
@@ -769,8 +770,6 @@ async def suggest_module_interface(
         if generate or current_sources:
             instructions += FRONTEND_BRIEF + DIRECT_ENTRY_INSTRUCTIONS
             instructions += _VISUAL_DESIGN_INSTRUCTIONS + FRONTEND_SDK
-            if generate:
-                instructions += FRONTEND_REQUIRED
         else:
             instructions += ART_DIRECTION_INSTRUCTIONS + DIRECT_ENTRY_INSTRUCTIONS
             instructions += _VISUAL_DESIGN_INSTRUCTIONS + JSON_LAYOUT_INSTRUCTIONS
@@ -778,6 +777,8 @@ async def suggest_module_interface(
             instructions += ART_DIRECTION_IMAGES + IMAGE_INSTRUCTIONS
     if state.supports_form_steps:
         instructions += _FORM_LAYOUT_INSTRUCTIONS
+    if generate:
+        instructions += FRONTEND_REQUIRED + unslop_review(base, role, section)
 
     return await _suggest_appearance(
         session, project_id, owner, payload,

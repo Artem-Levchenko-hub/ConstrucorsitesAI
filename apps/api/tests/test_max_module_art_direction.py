@@ -79,6 +79,7 @@ async def test_editor_accepts_json_render_without_treating_node_ids_as_image_req
     ))
     instructions = editor.gateway.await_args.kwargs["system_prompt"]
     assert "json-render" in instructions and "Slot module" in instructions
+    assert "Unslop" not in instructions
     spec = proposal.roles["customer"].screens["catalog"].spec
     assert spec.elements["image"].props.value == "К завтраку"
     editor.finish.assert_awaited_once()
@@ -278,6 +279,7 @@ async def test_frontend_retry_with_sdk_diagnostic_and_real_data_binding(editor):
     result = await editor.suggest(request)
     first, second = (c.kwargs["system_prompt"] for c in editor.gateway.await_args_list)
     assert "Yleum React SDK" in first and "item_frontend" in first and "json-render" not in first
+    assert "Unslop" in first and "Unslop" in second
     assert "Сохраните на экране рабочий блок <Module/>" in second
     assert '"longest_name": 27' in first
     assert "private rejected output" not in second
@@ -298,6 +300,7 @@ async def test_frontend_retry_with_sdk_diagnostic_and_real_data_binding(editor):
     revised = await editor.suggest(editor.request("Измени заголовок", chat={"base": base}))
     current = editor.gateway.await_args.kwargs["system_prompt"].split("Данные проекта в JSON: ")[1]
     assert '"compiled"' not in current and "<Module/>" in current
+    assert "Unslop" not in editor.gateway.await_args.kwargs["system_prompt"]
     assert revised.roles["customer"].screens["catalog"].title == "Завтраки"
     assert revised.roles["customer"].screens["catalog"].frontend is not None
 
@@ -315,3 +318,64 @@ async def test_frontend_generation_does_not_accept_a_palette_change(editor):
     editor.reserve.assert_awaited_once()
     editor.release.assert_awaited_once()
     editor.finish.assert_not_awaited()
+
+
+async def test_unslop_audits_the_open_screen_inside_one_free_layout_generation(editor):
+    editor.state.supports_frontend = True
+    editor.state.design = ModuleInterfaceDesign.model_validate({"roles": {
+        "customer": {"screens": {"catalog": {"frontend": {
+            "jsx": '<div className="a"><h2>Добро пожаловать!</h2><Module/></div>',
+            "css": ".a {text-transform:uppercase; text-shadow:0 0 4px #caf}",
+        }}}},
+        "admin": {"home_title": "Привет!"},
+    }})
+    new_screen = {
+        "jsx": '<section className="menu"><h2>Чай на вес</h2><Module/></section>',
+        "css": ".menu {display:grid; gap:14px; background:linear-gradient(#fff,#eff)}",
+    }
+    editor.answer({"roles": {"customer": {"screens": {"catalog": {"frontend": new_screen}}}}})
+    result = await editor.suggest(editor.request("Покажи вес перед выбором", chat={
+        "role": "customer", "section": "catalog", "generate_frontend": True,
+    }))
+    instructions = editor.gateway.await_args.kwargs["system_prompt"]
+    review = instructions.split("Проверка Unslop")[1].split("Данные проекта в JSON")[0]
+    assert "приветствие вместо задачи" in review
+    assert "тень у текста" in review
+    assert "верхний регистр" in review
+    assert "Добро пожаловать" not in review and "Привет!" not in review
+    assert "linear-gradient" in result.roles["customer"].screens["catalog"].frontend.css
+    editor.gateway.assert_awaited_once()
+    editor.reserve.assert_awaited_once()
+    editor.finish.assert_awaited_once()
+
+
+async def test_unslop_reviews_both_ideas_without_importing_other_roles_or_screens(editor):
+    editor.state.supports_frontend = True
+    editor.state.design = ModuleInterfaceDesign.model_validate({"roles": {
+        "customer": {
+            "home_layout": "direct", "primary": "catalog",
+            "home_title": "Добро пожаловать!",
+            "screens": {"catalog": {"title": "Меню!!"}},
+        },
+        "admin": {"home_title": "ДОБРО ПОЖАЛОВАТЬ"},
+    }})
+    ideas = []
+    for title, style in (("Лента", "flex"), ("Витрина", "grid")):
+        frontend = {
+            "jsx": '<div className="items"><Module/></div>',
+            "css": f".items {{ display:{style} }}",
+        }
+        roles = {"customer": {"screens": {"catalog": {"frontend": frontend}}}}
+        ideas.append({"title": title, "design": {"roles": roles}})
+    editor.answer({"choices": ideas})
+    result = await editor.suggest(editor.request(
+        "Предложи две идеи", ideas=True, chat={"generate_frontend": True},
+    ))
+    assert len(result.choices) == 2
+    instructions = editor.gateway.await_args.kwargs["system_prompt"]
+    assert "Проверка Unslop" in instructions
+    assert "эмоциональные подписи" in instructions
+    assert "приветствие вместо задачи" not in instructions
+    assert "верхний регистр" not in instructions
+    editor.gateway.assert_awaited_once()
+    editor.finish.assert_awaited_once()
