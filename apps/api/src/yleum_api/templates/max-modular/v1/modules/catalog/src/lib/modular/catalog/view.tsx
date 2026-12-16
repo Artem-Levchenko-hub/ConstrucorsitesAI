@@ -5,7 +5,7 @@ import { Editor } from "@/lib/modular/controls";
 import { ArrowLeft, ChevronRight, Package } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { requireModuleAdmin, resolveModuleActor, type ModuleViewProps } from "@/lib/modular/actor";
 import { FrontendList } from "@/lib/modular/react-frontend";
 import type { ScreenDesign } from "@/lib/modular/interface";
@@ -137,7 +137,7 @@ const feedback: Record<string, string> = {
   conflict: "Позиция изменилась. Откройте свежую версию и повторите правку.",
 };
 
-type CartControl = ComponentType<{ item: CatalogItem; quantity: number; detail?: boolean }>;
+type CartControl = ComponentType<{ item: CatalogItem; quantity: number; detail?: boolean; addLabel?: ReactNode }>;
 type CartSummary = { lines: { id: string; quantity: number }[]; amount: number };
 
 type BookingTime = { dateTime: string; label: string };
@@ -181,11 +181,11 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
   const Heading = page ? "h1" : "h2";
   const card = role === "customer" && page?.item_frontend;
   const detailLink = (item: CatalogItem) => sectionHref("catalog", { ...detailQuery, item: item.id });
-  const buy = (item: CatalogItem) => (item.variant_count ?? 0) > 1 || (CartButton && !item.service && item.has_extras)
+  const buy = (item: CatalogItem, addLabel?: ReactNode) => (item.variant_count ?? 0) > 1 || (CartButton && !item.service && item.has_extras)
     ? <Link data-visual-primary="" className={styles.primary} href={detailLink(item)} prefetch={false}>
         {(item.variant_count ?? 0) > 1 ? "Выбрать вариант" : "С дополнениями"}
       </Link>
-    : <Purchase item={item} quantity={quantities.get(item.id) ?? 0} bookingTimes={bookingTimes} CartButton={CartButton} />;
+    : <Purchase item={item} addLabel={addLabel} quantity={quantities.get(item.id) ?? 0} bookingTimes={bookingTimes} CartButton={CartButton} />;
   return <section aria-labelledby="catalog-title" className={styles.section}>
     <Heading id="catalog-title">{page?.title ?? defaultTitle}</Heading>
     {page?.description && <p>{page.description}</p>}
@@ -222,8 +222,9 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
       <button type="submit">Найти</button>
       {filtered && <Link className={styles.secondary} href={sectionHref("catalog")} prefetch={false}>Сбросить</Link>}
     </form>}
-    {(categories.length > 0 || category) && <nav className={commerce.categories} aria-label="Категории">
+    {(categories.length > 0 || category) && <nav data-categories="" className={commerce.categories} aria-label="Категории">
       {["", ...categories].map(value => <Link key={value} prefetch={false} aria-current={value === category ? "page" : undefined}
+        data-category="" data-selected={value === category ? "" : undefined}
         href={sectionHref("catalog", value ? { ...base, category: value } : base)}>{value || "Все"}</Link>)}
     </nav>}
     {edit && !filtered && !items.length && <p className={styles.empty}>Каталог пока пуст. Добавьте первую позицию, укажите цену и остаток. Гости увидят только открытые позиции.</p>}
@@ -244,7 +245,7 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
       </Link>,
       description: (item.variant_count ?? 0) <= 1 && item.description,
       price: <strong>{(item.variant_count ?? 0) > 1 ? "от " : ""}{rubles.format(item.price_minor / 100)}</strong>,
-      buy: buy(item),
+      buy: label => buy(item, label),
     })} /> : <ul data-visual-list="" className={`${styles.list} ${styles.catalogList} ${role === "customer" ? commerce.menu : ""}`}>{items.map(item => <li className={`${styles.item} ${styles.catalogItem}`} key={item.id} data-service={item.service}>
       {edit ? <><div className={styles.itemHeader}>
         <span>{item.name}{item.family && !item.service && <small>Карточка · {item.family}</small>}<small>{rubles.format(item.price_minor / 100)} · {item.service ? "По записи" : `остаток ${item.in_stock}`}</small></span>
@@ -284,13 +285,14 @@ function CatalogView({ members, accessOpen, stockEditable, items, quantities, ad
   </section>;
 }
 
-function Purchase({item,quantity,CartButton,bookingTimes,detail}:{
+function Purchase({item,quantity,CartButton,bookingTimes,detail,addLabel}:{
+  addLabel?: ReactNode;
   item:CatalogItem; quantity:number; CartButton?:CartControl; bookingTimes?:BookingTimes; detail?:boolean;
 }) {
   if (item.service) return <CustomerAvailability service={item.name} time={bookingTimes?.get(item.id) ?? null}/>;
   if (item.paused_until) return <small>Продажа приостановлена до <PauseTime until={item.paused_until}/></small>;
   if (!item.in_stock) return <small>Нет в наличии</small>;
-  return CartButton ? <CartButton item={item} quantity={quantity} detail={detail}/> : <small data-visual-status="">В наличии</small>;
+  return CartButton ? <CartButton item={item} quantity={quantity} detail={detail} addLabel={addLabel}/> : <small data-visual-status="">В наличии</small>;
 }
 
 function ProductDetail({ item, filters, CartButton, bookingTimes, quantities, variants, extras }: {

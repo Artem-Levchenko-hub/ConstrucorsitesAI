@@ -1,21 +1,24 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowRight, CalendarDays, Check, ChevronRight, Minus, Plus } from "lucide-react";
 import { demoOrderStatus, demoTimes, formatDemoPrice, previewQuantityLimit,
   type DemoBooking, type DemoItem, type DemoOrder } from "@/lib/max-composer-demo";
 import type { ModuleId } from "@/lib/max-composer";
 import styles from "./max-module-composer.module.css";
 
-export function Quantity({ item, count, change }: {
+export function Quantity({ item, count, change, addLabel }: {
+  addLabel?: ReactNode;
   item: DemoItem; count: number; change: (item: DemoItem, delta: number) => void;
 }) {
-  return <span className={styles.quantity} data-visual-quantity="">
+  return <span className={styles.quantity} data-visual-quantity="" data-stepper={count ? "" : undefined}>
     {count > 0 && <>
-      <button type="button" aria-label={`Убрать «${item.name}»`} onClick={() => change(item, -1)}><Minus aria-hidden="true" /></button>
-      <strong aria-live="polite">{count}</strong>
+      <button type="button" data-minus="" aria-label={`Убрать «${item.name}»`} onClick={() => change(item, -1)}><Minus aria-hidden="true" /></button>
+      <strong data-count="" aria-live="polite">{count}</strong>
     </>}
     <button type="button" data-visual-primary={count === 0 ? "" : undefined}
+      data-add={count ? undefined : ""} data-custom-add={!count && addLabel ? "" : undefined}
+      data-plus={count ? "" : undefined}
       aria-label={`Добавить «${item.name}»`} disabled={count >= previewQuantityLimit(item)}
-      onClick={() => change(item, 1)}>{count ? <Plus aria-hidden="true" /> : "В корзину"}</button>
+      onClick={() => change(item, 1)}>{count ? <Plus aria-hidden="true" /> : addLabel ?? "В корзину"}</button>
   </span>;
 }
 

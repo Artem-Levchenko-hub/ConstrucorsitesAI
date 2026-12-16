@@ -291,6 +291,12 @@ async def test_frontend_retry_with_sdk_diagnostic_and_real_data_binding(editor):
     first, second = (c.kwargs["system_prompt"] for c in editor.gateway.await_args_list)
     assert "Yleum React SDK" in first and "item_frontend" in first and "json-render" not in first
     assert "Unslop" in first and "Unslop" in second
+    for prompt in (first, second):
+        assert all(key in prompt for key in (
+            "[data-items]", "[data-selected]", "[data-add]", "[data-stepper]",
+            "</Buy>", "aria-label", "[data-visual-card]", "[data-visual-primary]",
+        ))
+    assert "layout: list или cards" not in first
     assert "Сохраните на экране рабочий блок <Module/>" in second
     assert '"longest_name": 27' in first
     assert "private rejected output" not in second

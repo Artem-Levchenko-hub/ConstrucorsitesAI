@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Checkout } from "./checkout";
 import { pickupSchedule } from "./pickup";
 import { Operations, PromiseTime, QueueSettings, queueAccess } from "./queue";
@@ -64,17 +65,20 @@ async function changeFromMenu(form: FormData) {
   revalidatePath("/");
 }
 
-export function CatalogCartButton({ item, quantity, detail }: { item: CatalogItem; quantity: number; detail?: boolean }) {
+export function CatalogCartButton({ item, quantity, detail, addLabel }: {
+  item: CatalogItem; quantity: number; detail?: boolean; addLabel?: ReactNode;
+}) {
   return <form className={styles.form} action={changeFromMenu}>
     <input type="hidden" name="item" value={item.id} />
-    {quantity ? <div className={styles.stepper} role="group" aria-label={item.name}>
-      <button type="submit" name="quantity" value="subtract" className={styles.secondaryAction}
+    {quantity ? <div data-stepper="" className={styles.stepper} role="group" aria-label={item.name}>
+      <button type="submit" name="quantity" value="subtract" data-minus="" className={styles.secondaryAction}
         aria-label={`Уменьшить количество · ${item.name}`}>−</button>
-      <output aria-label="В корзине">{quantity}</output>
-      <button type="submit" name="quantity" value="add" className={styles.secondaryAction}
+      <output data-count="" aria-label="В корзине">{quantity}</output>
+      <button type="submit" name="quantity" value="add" data-plus="" className={styles.secondaryAction}
         disabled={quantity >= Math.min(99, item.in_stock)} aria-label={`Увеличить количество · ${item.name}`}>+</button>
-    </div> : <button data-visual-primary="" type="submit" name="quantity" value="add" className={detail ? undefined : commerce.add}
-      aria-label={`В корзину · ${item.name}`}>{detail ? `Добавить за ${rubles.format(item.price_minor / 100)}` : "В корзину"}</button>}
+    </div> : <button data-visual-primary="" data-add="" data-custom-add={!detail && addLabel ? "" : undefined}
+      type="submit" name="quantity" value="add" className={detail ? undefined : commerce.add}
+      aria-label={`В корзину · ${item.name}`}>{detail ? `Добавить за ${rubles.format(item.price_minor / 100)}` : addLabel ?? "В корзину"}</button>}
   </form>;
 }
 

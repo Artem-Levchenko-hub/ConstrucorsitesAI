@@ -41,11 +41,12 @@ _VISUAL_FILES = (
     "src/lib/modular/form-design-context.tsx",
 )
 _CATALOG_VIEW = "src/lib/modular/catalog/view.tsx"
+_CART_VIEW = "src/lib/modular/cart/view.tsx"
 _FORM_VIEW = "src/lib/modular/forms/respond.tsx"
 _FORM_LAYOUT_FIELDS = ("form_steps", "form_blocks", "field_order")
 _APP_STYLE = "src/app/module-app.module.css"
 INTERFACE_FILES = frozenset((
-    DESIGN_PATH, *RENDERER_FILES, *_VISUAL_FILES, _FORM_VIEW, _CATALOG_VIEW,
+    DESIGN_PATH, *RENDERER_FILES, *_VISUAL_FILES, _FORM_VIEW, _CATALOG_VIEW, _CART_VIEW,
     "package.json", "pnpm-lock.yaml",
 ))
 _PRE_RENDER_LOCK = "e7a2deb624ecbd7f77827591f444cd2e3c41394ba3d29617ce1aaa67279ef5bb"
@@ -53,7 +54,17 @@ _PRE_EXTENDED_HOME_COPY = "594547535e367d1714352af87b37f3a28365359b6fd54f15e8794
 _PRE_FRONTEND_CATALOG = "d4598630126d575f262cd63ae4eb6819ba259fdad2f4bc3ab59739d742659b3b"
 _PRE_CATALOG_ACTION = "c6ffc6891837c8f32a38e6aaa6bb2583a085fef459f6aadab4ea52d14d4b5564"
 # The automatic update only replaces known stock presentation files.
+_STOCK_SHOP_VIEWS = {
+    _CATALOG_VIEW: (
+        _PRE_FRONTEND_CATALOG,
+        "0163895813ec2cbe188e8281d4ef2f4a489d7d342af64828248ea55350c28dc8",
+    ),
+    _CART_VIEW: ("9d33bbe2d1059ee6080e832bb7ed24551baf1acbc5bb489d918375b58dd57953",),
+}
 _COMPATIBLE_SOURCES = {
+    "src/lib/modular/react-frontend.tsx": (
+        "e75a2a3679955a19380d44177e50a938d6e0da8824c77390852d36b42ef715af",
+    ),
     "src/lib/modular/json-layout.tsx": (
         "df81a4071d65543722bc620c739e0226d0ace25361981e8f2c67040de8d98cec",
         "66bad5da894a3663ee739080451c85a0a6c95f36fe85123f888f4e515cda6704",
@@ -339,6 +350,8 @@ def visual_renderer_overlay(
     )}
     if with_catalog:
         paths[_CATALOG_VIEW] = "modules/catalog"
+        if _CART_VIEW in installed:
+            paths[_CART_VIEW] = "modules/cart"
     if with_form_layout:
         paths[_FORM_VIEW] = "modules/forms"
     if with_direction:
@@ -355,8 +368,8 @@ def visual_renderer_overlay(
         if current is None:
             if path not in _VISUAL_FILES:
                 return None
-        elif path == _CATALOG_VIEW:
-            if _source_digest(current) != _PRE_FRONTEND_CATALOG:
+        elif path in _STOCK_SHOP_VIEWS:
+            if _source_digest(current) not in _STOCK_SHOP_VIEWS[path]:
                 return None
         elif not _approved_source(path, current):
             if path == _APP_STYLE:
@@ -506,7 +519,7 @@ def design_overlay(
     changes = (
         visual_renderer_overlay(
             installed, with_form_layout=with_form_layout, with_direction=with_direction,
-            with_catalog=bool(card and card.item_frontend),
+            with_catalog=bool(card and (card.frontend or card.item_frontend)),
         )
         if uses_visual_design(design) else _extended_home_copy_overlay(installed, design)
     )

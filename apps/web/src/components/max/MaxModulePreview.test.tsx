@@ -585,7 +585,9 @@ it("filters project categories, omits unsafe photos and removes failed images wi
     await act(async () => { image.dispatchEvent(new Event("error")); });
     expect(customer.querySelector("img")).toBeNull();
     expect(customer.textContent).toContain("Чай");
+    expect(customer.querySelector("[data-categories] [data-category][data-selected]")?.textContent).toBe("Все");
     await press(customer, "Десерты");
+    expect(customer.querySelector("[data-categories] [data-category][data-selected]")?.textContent).toBe("Десерты");
     expect(customer.textContent).not.toContain("Чай");
     expect(customer.textContent).toContain("Торт");
   });
@@ -1428,7 +1430,10 @@ it("binds generated React screens and product cards to the preview cart and chec
     frontend: source({ tag: "Go", to: "catalog", children: [{ text: "Попробовать кофе" }] }),
     screens: { catalog: {
       frontend: source({ text: "Наше утро" }, { tag: "Module", children: [] }),
-      item_frontend: source(...["Name", "Price", "Buy"].map(tag => ({ tag, children: [] }))),
+      item_frontend: source({ tag: "Name", children: [] }, { tag: "Price", children: [] },
+        { tag: "Buy", className: "order", children: [
+          { tag: "Icon", d: "M2 12h20", children: [] }, { text: "Хочу" },
+        ] }),
     } },
   } } };
   await preview(<MaxModulePreview preset="cafe" composition={composition} design={design} />, async ({ customer, staff }) => {
@@ -1436,7 +1441,7 @@ it("binds generated React screens and product cards to the preview cart and chec
     const rules = () => customer.querySelector("[data-yleum-ui] style")?.textContent;
     const bodyFont = () => customer.querySelector<HTMLElement>('[data-role="customer"]')?.style.getPropertyValue("--preview-body-font");
     expect(bodyFont()).toMatch(/^"Yleum Module Golos Text"/);
-    expect(rules()).toContain("clamp(42px,16cqw,72px);gap:2.5cqh;padding:1cqmin");
+    expect(rules()).toContain("clamp(42px,16cqw,72px)!important;gap:2.5cqh!important;padding:1cqmin!important");
     expect(design.roles.customer?.frontend?.compiled.rules[0].body).toContain("16vw");
     await press(customer, "Попробовать кофе");
     expect(bodyFont()).toMatch(/^"Yleum Module Golos Text"/);
@@ -1445,9 +1450,19 @@ it("binds generated React screens and product cards to the preview cart and chec
     expect(customer.textContent).toContain("Наше утро");
     expect(customer.querySelectorAll("[data-yleum-items] style")).toHaveLength(1);
     expect(customer.querySelector("[data-field=name]")?.textContent).toBe("Капучино");
+    const first = () => customer.querySelector("[data-items] [data-item]");
+    expect(first()?.querySelector("[data-add]")?.textContent).toBe("Хочу");
+    expect(first()?.querySelector("[data-add] svg path")?.getAttribute("d")).toBe("M2 12h20");
     await press(customer, "Капучино");
     expect(customer.querySelector("[data-yleum-items]")).toBeNull();
     await press(customer, "Назад в меню");
+    await press(customer, "Добавить «Капучино»");
+    expect(first()?.querySelector("[data-add]")).toBeNull();
+    expect(first()?.querySelector("[data-stepper] [data-count]")?.textContent).toBe("1");
+    expect(first()?.querySelector("[data-plus]")).toBeTruthy();
+    expect(first()?.querySelector("[data-minus]")).toBeTruthy();
+    await press(customer, "Убрать «Капучино»");
+    expect(first()?.querySelector("[data-add]")?.textContent).toBe("Хочу");
     await press(customer, "Добавить «Капучино»");
     await press(customer, "Корзина · 1 шт. 250 ₽");
     await press(customer, "Заказать за 250 ₽");

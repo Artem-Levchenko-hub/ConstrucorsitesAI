@@ -114,3 +114,71 @@ def test_frontend_upgrades_missing_runtime_and_preserves_custom_catalog():
     with pytest.raises(ValueError, match="обновите редактор"):
         design_overlay(old, new, CAFE)
     assert view not in design_overlay(old, customer(frontend=frontend()), CAFE)
+
+
+def test_item_button_accepts_original_artwork_and_scoped_control_states():
+    jsx = ITEM.replace(
+        "<Buy/>", '<Buy className="order"><span>Хочу</span><Icon d="M2 12h20"/></Buy>',
+    )
+    css = (
+        ".order [data-add]{border-radius:50%;height:48px}"
+        ".order svg{fill:none;stroke:currentColor;stroke-width:2}"
+        ".order [data-stepper]{display:inline-flex}.order [data-plus]:disabled{color:#777}"
+        ".order [data-minus]{color:#123}.order [data-count]{font-weight:700}"
+    )
+    screen = frontend(
+        '<section><Module className="menu"/></section>',
+        ".menu [data-items]{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}"
+        ".menu [data-item]:nth-child(odd){grid-column:1/-1}"
+        ".menu [data-categories]{display:flex}.menu [data-category]{border:0}"
+        ".menu [data-selected]{border-bottom:2px solid}.menu [data-visual-card]{border:0}"
+        ".menu [data-visual-primary]{border-radius:0}.menu ul{padding:0}.menu li{gap:5px}",
+    )
+    design = customer(screens={"catalog": {
+        "frontend": screen, "item_frontend": frontend(jsx, css),
+    }})
+    validate_design(design, CAFE)
+    program = design.roles["customer"].screens["catalog"].item_frontend.compiled
+    assert program["slots"].count("Buy") == 1
+    assert program["root"]["children"][-1]["children"][1]["tag"] == "Icon"
+
+
+@pytest.mark.parametrize("label", [
+    "<Name/>", "<Artwork/>", "<div>Да</div>", "<Buy/>", "<span><Go to='cart'>Заказ</Go></span>",
+    "<span onClick='run'>Да</span>", "{add()}", "  ", "<br/>",
+])
+def test_buy_label_cannot_change_behavior_or_leave_a_blank_button(label):
+    with pytest.raises(ValueError):
+        frontend_item = frontend(ITEM.replace("<Buy/>", f"<Buy>{label}</Buy>"))
+        customer(screens={"catalog": {"item_frontend": frontend_item}})
+
+
+@pytest.mark.parametrize("css", [
+    ".paper [data-role]{color:red}", ".paper [data-add] *{color:red}",
+    ".paper [data-add]{border:0!important}", ".paper [data-add]{display:none}",
+])
+def test_control_styles_cannot_target_other_attributes_or_override_guards(css):
+    with pytest.raises(ValueError):
+        customer(frontend=frontend(css=css))
+
+
+def test_icon_only_navigation_requires_an_accessible_name():
+    go = '<Go to="cart"><Icon d="M2 12h20"/></Go>'
+    with pytest.raises(ValueError):
+        customer(frontend=frontend(f"<section>{go}</section>"))
+    named = go.replace("<Go ", '<Go aria-label="Корзина" ')
+    design = customer(frontend=frontend(f"<section>{named}</section>"))
+    assert design.roles["customer"].frontend.compiled["links"] == ["cart"]
+    with pytest.raises(ValueError):
+        customer(frontend=frontend('<section><Go aria-label="Заказ" to="cart"/></section>'))
+
+
+def test_custom_cart_is_preserved_during_renderer_upgrades():
+    package = assemble_module_sources(uuid4(), MaxProjectConfigPayload.default_for("Зёрна"), CAFE)
+    path = "src/lib/modular/cart/view.tsx"
+    files = package.files | {path: package.files[path] + "// custom cart"}
+    assert not supports_frontend(files)
+    with pytest.raises(ValueError, match="обновите редактор"):
+        layout = customer(screens={"catalog": {"item_frontend": frontend(ITEM)}})
+        design_overlay(files, layout, CAFE)
+    assert path not in design_overlay(files, customer(frontend=frontend()), CAFE)

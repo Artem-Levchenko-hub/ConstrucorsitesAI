@@ -558,10 +558,10 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     setShowMyBookings(false);
   }
 
-  function catalogQuantity(item: DemoItem) {
+  function catalogQuantity(item: DemoItem, addLabel?: ReactNode) {
     if (!isCustomer || !has("cart") || !canAdd(item)) return null;
     const count = Math.min(quantities[item.id] ?? 0, previewQuantityLimit(item));
-    return <Quantity item={item} count={count} change={changeQuantity} />;
+    return <Quantity item={item} count={count} change={changeQuantity} addLabel={addLabel} />;
   }
   function changeQuantity(item: DemoItem, delta: number) {
     const id = item.id;
@@ -882,9 +882,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         {searchEnabled && <label className={styles.demoSetting}>Поиск в каталоге
           <input type="search" value={search} placeholder="Название или описание" onChange={e => setSearch(e.target.value)} />
         </label>}
-        {cafe && categories.length > 0 && <div className={styles.timeOptions} role="group" aria-label="Категории меню">
+        {cafe && categories.length > 0 && <div className={styles.timeOptions} role="group" data-categories="" aria-label="Категории меню">
           {["", ...categories].map(name => <button key={name} type="button" aria-pressed={name === selectedCategory}
-            onClick={() => setCategory(name)}>{name || "Все"}</button>)}
+            data-category="" data-selected={name === selectedCategory ? "" : undefined} onClick={() => setCategory(name)}>{name || "Все"}</button>)}
         </div>}
         {menu.length > 0 && !results.length && <p data-visual-empty="">Среди загруженных позиций совпадений нет.</p>}
         {results.length > 0 && isCustomer && screen?.item_frontend
@@ -895,9 +895,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
               </button>,
               description: item.detail,
               price: <strong>{formatDemoPrice(item.price)}</strong>,
-              buy: bookable(item) ? <button type="button" onClick={() => openBooking(item.id)}>Выбрать время</button>
+              buy: label => bookable(item) ? <button type="button" onClick={() => openBooking(item.id)}>Выбрать время</button>
                 : item.stock === 0 ? <small>Нет в наличии</small>
-                : catalogQuantity(item) ?? <small>В наличии</small>,
+                : catalogQuantity(item, label) ?? <small>В наличии</small>,
             })} />
           : results.length > 0 ? <ul className={`${styles.demoList} ${styles.catalogDemoList}`} data-visual-list="" data-layout={screen?.layout}>
           {results.map(item => {

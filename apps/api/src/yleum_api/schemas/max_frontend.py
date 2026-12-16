@@ -26,14 +26,19 @@ _SLOTS = set.union(*_BINDINGS.values()) - {"Go"}
 _CLASS = re.compile(r"[A-Za-z][a-zA-Z0-9_-]{0,39}")
 _SELECTOR = re.compile(
     r"\.[A-Za-z][a-zA-Z0-9_-]{0,39}"
-    r"(?: +(?:button|a|img|input|textarea|select|strong|small|svg))?"
-    r"(?::(?:hover|active|focus-visible|disabled|focus-within))?"
+    r"(?: +(?:button|a|img|input|textarea|select|strong|small|svg|ul|ol|li|"
+    r"\[data-(?:items|item|categories|category|selected|add|stepper|minus|count|plus|"
+    r"visual-card|visual-list|visual-primary)\]))?"
+    r"(?::(?:hover|active|focus-visible|disabled|focus-within|first-child|last-child|only-child|"
+    r"nth-child\((?:odd|even|[1-9])\)))?"
 )
 CSS_PROPERTIES = frozenset("""
 display flex flex-flow flex-shrink flex-grow flex-direction flex-wrap flex-basis
 align-items align-self align-content justify-content justify-items justify-self place-items
 grid-template-columns grid-template-rows grid-auto-flow grid-column grid-row gap row-gap column-gap
-width max-width min-width min-height aspect-ratio object-fit object-position box-sizing
+grid-auto-columns grid-auto-rows place-content place-self
+width max-width min-width height min-height max-height aspect-ratio object-fit object-position
+box-sizing
 margin margin-top margin-bottom margin-left margin-right margin-inline margin-block
 padding padding-top padding-bottom padding-left padding-right padding-inline padding-block
 border border-width border-color border-style border-radius border-bottom border-top border-left
@@ -42,7 +47,10 @@ border-top-right-radius outline outline-offset box-shadow text-shadow background
 background-image background-size background-position background-repeat color font-family font-size
 font-weight font-style line-height letter-spacing word-spacing text-align text-transform
 text-decoration text-decoration-color text-underline-offset text-wrap overflow-wrap hyphens
-vertical-align font-variant-numeric cursor
+vertical-align font-variant-numeric cursor border-inline border-block border-inline-start
+border-inline-end border-block-start border-block-end background-origin background-clip
+text-decoration-thickness text-decoration-style fill stroke stroke-width stroke-linecap
+stroke-linejoin
 """.split())
 CSS_FUNCTIONS = frozenset("""
 rgb rgba hsl hsla linear-gradient repeating-linear-gradient radial-gradient conic-gradient
@@ -127,7 +135,7 @@ def _root(jsx: str) -> Node:
 def _attributes(node: Node, tag: str) -> dict[str, str]:
     allowed = {"className"}
     if tag == "Go":
-        allowed.add("to")
+        allowed.update(("to", "aria-label"))
     if tag == "Icon":
         allowed.add("d")
     attrs: dict[str, str] = {}
@@ -137,13 +145,15 @@ def _attributes(node: Node, tag: str) -> dict[str, str]:
         name, value = attr.named_children
         key = _text(name)
         if key not in allowed or key in attrs or value.type != "string":
-            raise FrontendError("Допустимы className, to у Go и d у Icon")
+            raise FrontendError("Допустимы className, to и aria-label у Go и d у Icon")
         attrs[key] = html.unescape(_text(value)[1:-1]).strip()
     classes = attrs.get("className", "").split()
     if len(classes) > 6 or not all(_CLASS.fullmatch(c) for c in classes):
         raise FrontendError("Используйте короткие имена классов")
     if tag == "Go" and not _CLASS.fullmatch(attrs.get("to", "")):
         raise FrontendError("Укажите раздел в Go to")
+    if "aria-label" in attrs and not 1 <= len(attrs["aria-label"]) <= 100:
+        raise FrontendError("Нужна короткая подпись перехода")
     if tag == "Icon" and not re.fullmatch(
         r"[Mm][MmLlHhVvCcSsQqTtAaZz0-9., +\-]{1,899}", attrs.get("d", ""),
     ):
@@ -156,7 +166,9 @@ def _compile(jsx: str, css: str) -> dict[str, Any]:
     links: set[str] = set()
     count = 0
 
-    def visit(node: Node, depth: int, in_link: bool = False) -> dict[str, Any]:
+    def visit(
+        node: Node, depth: int, in_link: bool = False, in_buy: bool = False,
+    ) -> dict[str, Any]:
         nonlocal count
         count += 1
         if depth > 12 or count > 128:
@@ -176,7 +188,9 @@ def _compile(jsx: str, css: str) -> dict[str, Any]:
             raise FrontendError("Неизвестный тег JSX. Для действий используйте SDK")
         attrs = _attributes(opening, tag)
         nodes = node.named_children[1:-1] if paired else []
-        if tag in _SLOTS | {"Icon", "br"} and nodes:
+        if in_buy and tag not in {"span", "strong", "em", "b", "small", "br", "Icon"}:
+            raise FrontendError("Внутри Buy допустимы только текст, строчные элементы и Icon")
+        if tag != "Buy" and tag in _SLOTS | {"Icon", "br"} and nodes:
             raise FrontendError("У компонента данных не должно быть дочерних элементов")
         if tag in _SLOTS:
             if tag in slots or (in_link and tag != "Artwork"):
@@ -186,16 +200,25 @@ def _compile(jsx: str, css: str) -> dict[str, Any]:
             if in_link or attrs["to"] in links:
                 raise FrontendError("Уберите повторный или вложенный переход")
             links.add(attrs["to"])
-        children = [visit(child, depth + 1, in_link or tag == "Go") for child in nodes]
+        children = [
+            visit(child, depth + 1, in_link or tag == "Go", in_buy or tag == "Buy")
+            for child in nodes
+        ]
         if tag in {"p", "h1", "h2", "h3", "h4"} and any(
             child.get("tag") in {"div", "p", "h1", "h2", "h3", "h4", "Module", "Buy"}
             for child in children
         ):
             raise FrontendError("Перенесите блоки из абзацев и заголовков в div")
-        if tag == "Go" and not any(
-            n.type == "jsx_text" and _text(n).strip() for n in _walk(node)
-        ):
-            raise FrontendError("Добавьте видимый текст перехода внутрь Go")
+        if tag == "Go" or (tag == "Buy" and nodes):
+            content = _walk(node)
+            has_text = any(
+                n.type in {"jsx_text", "html_character_reference"}
+                and html.unescape(_text(n)).strip()
+                for n in content
+            )
+            has_icon = any(n.type == "identifier" and _text(n) == "Icon" for n in content)
+            if not has_text and not (has_icon and (tag == "Buy" or attrs.get("aria-label"))):
+                raise FrontendError("Добавьте текст или Icon (для Go с иконкой нужен aria-label)")
         return {"tag": tag, **attrs, "children": children}
 
     root = visit(_root(jsx), 1)
