@@ -49,10 +49,12 @@ from yleum_gateway.core.errors import (
 from yleum_gateway.providers import inflight_budget, native_stream
 from yleum_gateway.providers.rate_limit import bounded_error_body, refusal_retry_candidate
 from yleum_gateway.services.output_budget import (
+    ASTRA_MODEL,
     SOL_LATEST_MODEL,
-    is_sol_model,
+    disallowed_model_change,
+    is_openai_reasoning_model,
     output_tokens,
-    uses_provider_output_default,
+    uses_response_budget,
 )
 from yleum_gateway.services.provider_calls import ReceiptFailure
 from yleum_gateway.services.provider_failure_diagnostics import record_provider_failure
@@ -95,6 +97,7 @@ _MODEL_SLUG: dict[str, str] = {
     "~anthropic/claude-sonnet-latest": "~anthropic/claude-sonnet-latest",
     "gpt-6.2-sol": "openai/gpt-6.2-sol",
     SOL_LATEST_MODEL: SOL_LATEST_MODEL,
+    ASTRA_MODEL: ASTRA_MODEL,
 }
 
 # The native Messages response may add the provider prefix; accept both forms.
@@ -110,13 +113,15 @@ _SLUG_TO_OMNIA: dict[str, str] = {
     "openai/gpt-6.2-sol": "gpt-6.2-sol",
     "gpt-sol-latest": SOL_LATEST_MODEL,
     SOL_LATEST_MODEL: SOL_LATEST_MODEL,
+    ASTRA_MODEL: ASTRA_MODEL,
+    ASTRA_MODEL.removeprefix("openai/"): ASTRA_MODEL,
 }
 
 # Natively multimodal models — keep OpenAI image_url blocks instead of flattening
 # them (the acceptance/vision judge + the agent `see` tool send screenshots).
 _MULTIMODAL: frozenset[str] = frozenset(
     {"gemini-3.1-pro-preview-customtools", "claude-sonnet-5", "claude-sonnet-5.5",
-     "~anthropic/claude-sonnet-latest", "gpt-6.2-sol", SOL_LATEST_MODEL}
+     "~anthropic/claude-sonnet-latest", "gpt-6.2-sol", SOL_LATEST_MODEL, ASTRA_MODEL}
 )
 
 _DEFAULT_MAX_TOKENS = 32768
@@ -227,7 +232,7 @@ def _chat_payload(
         "messages": _to_messages(messages, vision=_is_vision(model)),
         "stream": stream,
     }
-    if is_sol_model(model):
+    if is_openai_reasoning_model(model):
         payload["reasoning_effort"] = "medium"
         if budget is not None:
             payload["max_completion_tokens"] = budget
@@ -688,17 +693,28 @@ async def astream(
                 raise val
             if kind == "receipt":
                 receipt.update(val)
-                resolve_response_model(
+                reported = resolve_response_model(
                     receipt.get("model", ""), model,
                     receipt.get("provider_request_id") or receipt.get("id"),
                 )
+                # Keep draining for the final usage receipt, but do not release any
+                # substituted output or let a later chunk erase a rejected identity.
+                if disallowed_model_change(model, reported) or (
+                    model == ASTRA_MODEL and not receipt.get("model")
+                    and (receipt.get("complete") or receipt.get("usage"))
+                ):
+                    receipt["model_mismatch"] = True
                 continue
+            if model == ASTRA_MODEL and not receipt.get("model"):
+                # A late usage chunk cannot attest to already emitted content.
+                receipt["model_mismatch"] = True
             if kind == "finish":
                 if "finish_reason" in receipt and receipt["finish_reason"] != val:
                     receipt["finish_reason_conflict"] = True
                 receipt["finish_reason"] = val
                 continue
-            yield val, slug_to_omnia(receipt.get("model", "")) or model
+            if not receipt.get("model_mismatch"):
+                yield val, slug_to_omnia(receipt.get("model", "")) or model
         await response_capture.finish_stream_capture()
     finally:
         stopped.set()
@@ -809,8 +825,7 @@ async def acompletion(
         raise last  # type: ignore[misc]  # unreachable — loop returns or raises
 
     try:
-        if (provider_scope == "aitunnel" or model == SOL_LATEST_MODEL
-                or uses_provider_output_default(model, max_tokens)):
+        if provider_scope == "aitunnel" or uses_response_budget(model, max_tokens):
             stream_options: dict[str, Any] = {}
             if provider_scope == "aitunnel" or deadline is not None:
                 stream_options.update(provider_scope=provider_scope, deadline=deadline)

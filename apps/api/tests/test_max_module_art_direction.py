@@ -436,7 +436,8 @@ async def test_vision_gets_both_widths_and_rechecks_before_spending_once(editor)
     assert review["preview_pngs"] == (b"test-320", b"test-390")
     assert "append_css" in review["system_prompt"]
     assert "overflow-wrap" in review["system_prompt"]
-    assert review["model"] == initial["model"] and review["included_module_edit"]
+    assert review["model"] == initial["model"] == "openai/gpt-6.3-astra"
+    assert review["included_module_edit"]
     context = json.loads(review["user_message"])
     assert context["brief"] == request.brief
     assert "compiled" not in review["user_message"]

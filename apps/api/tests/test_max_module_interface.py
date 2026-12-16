@@ -964,7 +964,7 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(
     expected_calls = 2 if interrupted else 1
     assert len(requests) == expected_calls
     payload = json.loads(requests[0].content)
-    assert payload["model"] == "openai/gpt-sol-latest"
+    assert payload["model"] == "openai/gpt-6.3-astra"
     assert payload["metadata"] == {
         "project_id": str(project_id), "free": True, "require_billing": False,
         "stage": "module_design",

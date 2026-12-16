@@ -40,7 +40,7 @@ from yleum_gateway.services import (
 from yleum_gateway.services import model_router as router_module
 from yleum_gateway.services.cache_pricing import anthropic_cache_write_factor
 from yleum_gateway.services.generation_identity import GenerationProviderIdentity
-from yleum_gateway.services.output_budget import is_sol_model, same_model_selection
+from yleum_gateway.services.output_budget import disallowed_model_change, same_model_selection
 from yleum_gateway.services.output_stop import output_stop_error
 from yleum_gateway.services.pricing import read_reported_cost, resolve_request_cost
 from yleum_gateway.services.provider_receipt_cleanup import await_provider_receipt
@@ -143,6 +143,8 @@ async def stream_completion(
         assert provider_call_id is not None
         if receipt_finished:
             return
+        if receipt.get("model_mismatch"):
+            raise BillingReconciliationRequiredError("Provider did not confirm the selected model")
         reported = read_reported_cost(receipt, receipt.get("headers", {}), **text_failover.scope_options(provider_scope))
         failure_type = provider_calls.classify_failure(upstream_error) if upstream_error else (
             "CancelledError" if cancelled else None
@@ -179,7 +181,7 @@ async def stream_completion(
         actual_model = llmgw.resolve_response_model(
             receipt.get("model", ""), actual_model, provider_request_id,
         )
-        if not same_model_selection(model, actual_model) and (is_sol_model(model) or is_sol_model(actual_model)):
+        if disallowed_model_change(model, actual_model):
             raise BillingReconciliationRequiredError("Provider returned a different selected model")
         if provider_scope == "aitunnel" and actual_model != model:
             raise BillingReconciliationRequiredError("Backup returned an unexpected model")

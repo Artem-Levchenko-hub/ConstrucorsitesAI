@@ -101,6 +101,7 @@ def test_list_models_covers_price_table() -> None:
         "~anthropic/claude-sonnet-latest",
         "gpt-6.2-sol",
         "openai/gpt-sol-latest",
+        "openai/gpt-6.3-astra",
     }
     assert {m["id"] for m in catalog} == set(PRICE_TABLE.keys())
     for m in catalog:

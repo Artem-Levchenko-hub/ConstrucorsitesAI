@@ -152,7 +152,8 @@ from yleum_api.services.restoration_runtime import HttpRestorationRuntime
 router = APIRouter(prefix="/api/max/module-projects", tags=["max-module-projects"])
 log = structlog.get_logger(__name__)
 
-_DESIGN_MODEL = "openai/gpt-sol-latest"
+_INTERFACE_MODEL = "openai/gpt-6.3-astra"
+_THEME_MODEL = "openai/gpt-sol-latest"
 # The provider's published output ceiling includes reasoning.
 _DESIGN_MAX_TOKENS = 128_000
 _DESIGN_GATEWAY_TIMEOUT_SECONDS = 250.0
@@ -305,6 +306,8 @@ async def _suggest_appearance[
     if isinstance(reservation, str):
         return parse_cached(reservation)
 
+    model = _INTERFACE_MODEL if isinstance(request, SuggestModuleInterface) else _THEME_MODEL
+
     async def progress(stage: ModuleDesignWorkStage) -> None:
         await module_design_allowance.record_progress(reservation, stage)
 
@@ -316,7 +319,7 @@ async def _suggest_appearance[
         await check_revision()
         response = await _request_gateway_ai(
             owner_id=owner, project_id=project_id, system_prompt=instructions,
-            user_message=brief, model=_DESIGN_MODEL, max_tokens=24_000,
+            user_message=brief, model=model, max_tokens=24_000,
             timeout_seconds=140, require_complete=True,
             included_module_edit=True, preview_pngs=pngs,
         )
@@ -326,7 +329,7 @@ async def _suggest_appearance[
         await progress(stage)
         answer = await _request_gateway_ai(
             owner_id=owner, project_id=project_id, system_prompt=instructions,
-            user_message=request.brief, model=_DESIGN_MODEL, max_tokens=_DESIGN_MAX_TOKENS,
+            user_message=request.brief, model=model, max_tokens=_DESIGN_MAX_TOKENS,
             timeout_seconds=_DESIGN_GATEWAY_TIMEOUT_SECONDS, require_complete=True,
             included_module_edit=True,
         )

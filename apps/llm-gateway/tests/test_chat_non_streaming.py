@@ -64,6 +64,7 @@ def test_models_endpoint_lists_all_supported(client: TestClient) -> None:
         "~anthropic/claude-sonnet-latest",
         "gpt-6.2-sol",
         "openai/gpt-sol-latest",
+        "openai/gpt-6.3-astra",
     }
     # No keys configured in test → all unavailable.
     assert all(m["available"] is False for m in body["data"])

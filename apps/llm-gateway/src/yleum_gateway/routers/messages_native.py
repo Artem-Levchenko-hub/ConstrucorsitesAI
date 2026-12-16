@@ -74,7 +74,7 @@ from yleum_gateway.services.native_request_validation import (
     validate_native_chat_request,
 )
 from yleum_gateway.services.output_budget import (
-    is_sol_model,
+    is_openai_reasoning_model,
     output_tokens,
     uses_provider_output_default,
 )
@@ -1124,7 +1124,7 @@ async def _native_messages_execute(
     elif model == KIMI_LLMGW_MODEL:
         model = KIMI_MODEL
 
-    if is_sol_model(model):
+    if is_openai_reasoning_model(model):
         return _err(
             400, "validation_failed",
             "This model is supported only by /v1/chat/completions; native Messages is unavailable",
@@ -1282,7 +1282,7 @@ async def _native_messages_execute(
         actual_model = model if kimi else slug_to_omnia(reported_model) if isinstance(reported_model, str) else None
         model_mismatch = (
             reported_model != kimi.wire_model if kimi else bool(reported_model) and (
-                actual_model is None or is_sol_model(actual_model) or not is_supported(actual_model)
+                actual_model is None or is_openai_reasoning_model(actual_model) or not is_supported(actual_model)
                 or (provider_scope == "aitunnel" and actual_model != model)
             )
         )

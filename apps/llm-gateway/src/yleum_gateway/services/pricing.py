@@ -18,7 +18,7 @@ import httpx
 
 from yleum_gateway.core.errors import ModelNotFoundError
 from yleum_gateway.services.kimi_native import KIMI_MODEL
-from yleum_gateway.services.output_budget import SOL_LATEST_MODEL, SOL_MODEL
+from yleum_gateway.services.output_budget import ASTRA_MODEL, SOL_LATEST_MODEL, SOL_MODEL
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +45,8 @@ PRICE_TABLE: Mapping[str, ModelPrice] = {
     ),
     # Public LLMGW alias quote, 2026-12-10. Catalog and receipts take precedence.
     SOL_LATEST_MODEL: ModelPrice(Decimal("0.34"), Decimal("1.70"), Decimal("0.05")),
+    # LLMGW, 2026-12-16. Fallback only, per million: 1360 in, 6800 out, 68 cached.
+    ASTRA_MODEL: ModelPrice(Decimal("1.36"), Decimal("6.80"), Decimal("0.05")),
 }
 
 _PER_1K = Decimal("1000")
@@ -288,6 +290,7 @@ _CATALOG_MODEL_IDS = {
     "~anthropic/claude-sonnet-latest": "~anthropic/claude-sonnet-latest",
     "openai/gpt-6.2-sol": "gpt-6.2-sol",
     SOL_LATEST_MODEL: SOL_LATEST_MODEL,
+    ASTRA_MODEL: ASTRA_MODEL,
 }
 _CATALOG_TTL = 15.0
 _catalog_cache: tuple[float, dict[str, tuple[Decimal, Decimal, Decimal]]] | None = None
@@ -587,6 +590,9 @@ _MODEL_META: Mapping[str, _ModelMeta] = {
     ),
     SOL_LATEST_MODEL: _ModelMeta(
         "GPT Sol Latest", "openai", 1_050_000, ("coding", "multimodal"),
+    ),
+    ASTRA_MODEL: _ModelMeta(
+        "GPT-6.3 Astra", "openai", 1_050_000, ("coding", "multimodal"),
     ),
 }
 

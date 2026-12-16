@@ -1,4 +1,4 @@
-"""Sol text-agent transport contracts, without a live provider or database."""
+"""OpenAI chat transport contracts, without a live provider or database."""
 from __future__ import annotations
 
 import json
@@ -21,6 +21,7 @@ from yleum_gateway.services.output_budget import output_tokens
 
 MODEL = "gpt-6.2-sol"
 SLUG = "openai/gpt-6.2-sol"
+ASTRA = "openai/gpt-6.3-astra"
 ACTION = '<omnia:action name="write_file">{"path":"src/app/page.tsx","content":"Привет 🌿"}</omnia:action>'
 MESSAGES = [{"role": "system", "content": "Return one tagged JSON action."}, {
     "role": "user", "content": [
@@ -43,7 +44,7 @@ def client(neutralize_lifespan, neutralize_side_effects, monkeypatch):
         yield value
 
 
-def upstream(monkeypatch, *, finish_reason="stop", reported_rub=None, reported_model=SLUG):
+def upstream(monkeypatch, *, finish_reason="stop", reported_rub=None, reported_model=SLUG, final_model=None):
     captured = []
 
     def reply(request):
@@ -56,7 +57,8 @@ def upstream(monkeypatch, *, finish_reason="stop", reported_rub=None, reported_m
         if body["stream"]:
             chunks = [
                 {**common, "choices": [{"delta": {"content": ACTION}}]},
-                {**common, "choices": [{"delta": {}, "finish_reason": finish_reason}], "usage": USAGE},
+                {**common, "model": final_model or reported_model,
+                 "choices": [{"delta": {}, "finish_reason": finish_reason}], "usage": USAGE},
             ]
             content = "".join("data: " + json.dumps(chunk) + "\n\n" for chunk in chunks)
             return httpx.Response(200, headers=headers, text=content + "data: [DONE]\n\n")
@@ -78,14 +80,39 @@ def response_body(response, stream):
     return json.loads(events[-2])
 
 
+@pytest.mark.parametrize("limit,reported", [(128_000, ASTRA), (24_000, "gpt-6.3-astra")])
+def test_module_designer_astra_keeps_preview_and_provider_receipt(client, monkeypatch, limit, reported):
+    captured = upstream(monkeypatch, reported_model=reported, reported_rub="0.7234")
+    response = client.post("/v1/chat/completions", json={
+        "model": ASTRA, "messages": MESSAGES, "max_tokens": limit, "temperature": 0.35,
+        "stream": False, "user": str(uuid4()),
+        "metadata": {"project_id": str(uuid4()), "stage": "module_design", "free": True},
+    }, headers={"x-yleum-provider-timeout-seconds": "140"})
+    assert response.status_code == 200, response.text
+    assert len(captured) == 1
+    wire = captured[0]
+    assert wire["model"] == ASTRA and wire["messages"] == MESSAGES
+    assert wire["max_completion_tokens"] == limit and wire["reasoning_effort"] == "medium"
+    assert "temperature" not in wire and "max_tokens" not in wire
+    metadata = response.json()["metadata"]
+    assert metadata["actual_model_used"] == ASTRA
+    assert metadata["fallback_used"] is False
+    assert metadata["cost_rub"] == "0.7234"
+    chat.billing.charge.assert_awaited_once()
+    usage = chat.billing.charge.await_args.kwargs
+    assert usage["free"] is True and usage["stage"] == "module_design"
+    assert usage["model_id"] == ASTRA and usage["cost_rub"] == Decimal("0.7234")
+
+
 @pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("model,slug", [(MODEL, SLUG), (ASTRA, ASTRA)])
 @pytest.mark.parametrize("limit", ["absent", None, 4096])
 @pytest.mark.parametrize("temperature", ["absent", 0.0, 0.9])
-def test_actual_chat_wire_uses_sol_policy_and_preserves_owner_multimodal_input(
-    client, monkeypatch, stream, limit, temperature,
+def test_actual_chat_wire_uses_reasoning_policy_and_preserves_owner_multimodal_input(
+    client, monkeypatch, stream, model, slug, limit, temperature,
 ):
-    captured = upstream(monkeypatch)
-    body = {"model": MODEL, "messages": MESSAGES, "stream": stream}
+    captured = upstream(monkeypatch, reported_model=slug)
+    body = {"model": model, "messages": MESSAGES, "stream": stream}
     if limit != "absent":
         body["max_tokens"] = limit
     if temperature != "absent":
@@ -94,7 +121,7 @@ def test_actual_chat_wire_uses_sol_policy_and_preserves_owner_multimodal_input(
     assert response.status_code == 200, response.text
     assert len(captured) == 1
     wire = captured[0]
-    assert wire["model"] == SLUG
+    assert wire["model"] == slug
     assert wire["messages"] == MESSAGES
     assert wire["reasoning_effort"] == "medium"
     assert "temperature" not in wire and "max_tokens" not in wire
@@ -110,7 +137,7 @@ def test_actual_chat_wire_uses_sol_policy_and_preserves_owner_multimodal_input(
                                 if line.startswith("data: ") and line[6:] != "[DONE]")
     else:
         assert response.json()["choices"][0]["message"]["content"] == ACTION
-    assert response_body(response, stream)["model"] == MODEL
+    assert response_body(response, stream)["model"] == model
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -141,9 +168,12 @@ def test_reasoning_completion_usage_is_billed_once_with_receipt_precedence(
 @pytest.mark.parametrize("requested,reported", [
     (MODEL, "anthropic/claude-sonnet-5.5"),
     ("claude-sonnet-5.5", SLUG),
+    (ASTRA, "anthropic/claude-sonnet-5.5"),
+    ("claude-sonnet-5.5", ASTRA),
+    (ASTRA, SLUG),
 ])
 @pytest.mark.parametrize("reported_rub", ["0", "0.9"])
-def test_sol_choice_isolation_rejects_model_substitution_but_keeps_known_expense(
+def test_openai_choice_isolation_rejects_model_substitution_but_keeps_known_expense(
     client, monkeypatch, stream, requested, reported, reported_rub,
 ):
     captured = upstream(monkeypatch, reported_model=reported, reported_rub=reported_rub)
@@ -156,6 +186,7 @@ def test_sol_choice_isolation_rejects_model_substitution_but_keeps_known_expense
     if stream:
         events = [line[6:] for line in response.text.splitlines() if line.startswith("data: ")]
         assert "[DONE]" not in events
+        assert not any(json.loads(event).get("choices") for event in events)
         assert not any(json.loads(event).get("usage") for event in events)
         error = json.loads(events[-1])["error"]
     else:
@@ -172,6 +203,26 @@ def test_sol_choice_isolation_rejects_model_substitution_but_keeps_known_expense
     assert receipt["provider_request_id"] == "synthetic-sol-provider-receipt"
     assert receipt["provider_cost_rub"] == Decimal(reported_rub)
     assert receipt.get("calculated_cost_rub") is None
+
+
+@pytest.mark.parametrize("requested,reported,final", [
+    ("claude-sonnet-5.5", ASTRA, "anthropic/claude-sonnet-5.5"),
+    (ASTRA, None, None),
+    (ASTRA, None, ASTRA),
+])
+def test_usage_frame_cannot_hide_unconfirmed_model(client, monkeypatch, requested, reported, final):
+    upstream(monkeypatch, reported_model=reported, final_model=final, reported_rub="0.9")
+    finish = AsyncMock()
+    monkeypatch.setattr(provider_calls, "finish_call", finish)
+    response = client.post("/v1/chat/completions", json={
+        "model": requested, "messages": MESSAGES, "stream": True, "user": str(uuid4()),
+    })
+    events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+    assert len(events) == 1 and events[0]["error"]["code"] == "billing_reconciliation_required"
+    chat.billing.charge.assert_not_awaited()
+    finish.assert_awaited_once()
+    assert finish.await_args.kwargs["status"] == "ambiguous"
+    assert finish.await_args.kwargs["provider_cost_rub"] == Decimal("0.9")
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -216,9 +267,9 @@ def test_filtered_sol_output_is_not_success_or_a_retry(client, monkeypatch, stre
     assert error["code"] == "provider_output_filtered" and error["details"]["retry_safe"] is False
 
 
-@pytest.mark.parametrize("model", [MODEL, SLUG])
+@pytest.mark.parametrize("model", [MODEL, SLUG, ASTRA, "gpt-6.3-astra"])
 @pytest.mark.parametrize("project_cell", [False, True])
-def test_native_messages_refuses_sol_before_provider_or_billing(
+def test_native_messages_refuses_openai_chat_before_provider_or_billing(
     client, monkeypatch, model, project_cell,
 ):
     monkeypatch.setattr(messages_native, "native_messages_route", lambda: pytest.fail("Sol must not reach native transport"))
@@ -275,27 +326,31 @@ def test_native_claude_request_cannot_adopt_sol_response_but_keeps_its_receipt(
     chat.billing.charge.assert_not_awaited()
 
 
-def test_model_registry_quote_and_real_catalog_use_exact_sol_identity():
-    assert llmgw.is_llmgw_model(MODEL) and model_router.is_supported(MODEL)
-    assert llmgw.native_slug(MODEL) == SLUG
-    assert llmgw.slug_to_omnia(SLUG) == llmgw.slug_to_omnia(MODEL) == MODEL
-    assert output_tokens(MODEL, None, fallback=8192) is None
-    assert output_tokens(MODEL, 4096, fallback=8192) == 4096
-    meta = next(item for item in pricing.list_models() if item["id"] == MODEL)
+@pytest.mark.parametrize("model,slug,price_in,price_out,cached", [
+    (MODEL, SLUG, "339.71", "1698.53", "16.99"),
+    (ASTRA, ASTRA, "1360", "6800", "68"),
+])
+def test_model_registry_quote_and_real_catalog_use_exact_identity(model, slug, price_in, price_out, cached):
+    assert llmgw.is_llmgw_model(model) and model_router.is_supported(model)
+    assert llmgw.native_slug(model) == slug
+    assert llmgw.slug_to_omnia(slug) == llmgw.slug_to_omnia(slug.removeprefix("openai/")) == model
+    assert output_tokens(model, None, fallback=8192) is None
+    assert output_tokens(model, 4096, fallback=8192) == 4096
+    meta = next(item for item in pricing.list_models() if item["id"] == model)
     assert meta["provider"] == "openai" and meta["context_window"] == 1_050_000
-    assert meta["price_rub_per_1k_in"] == 0.33971
-    assert meta["price_rub_per_1k_out"] == 1.69853
-    assert pricing.calculate_cost_rub(MODEL, 1_000_000, 0) == Decimal("339.71")
-    assert pricing.calculate_cost_rub(MODEL, 0, 1_000_000) == Decimal("1698.53")
-    assert pricing.calculate_cost_rub(MODEL, 1_000_000, 0, 1_000_000) == Decimal("16.99")
-    rates = {"input_text": "339.71", "output_text": "1698.53", "cached_input": "16.99"}
-    catalog = {"items": [{"model_name": SLUG, "pricing": {
+    assert meta["price_rub_per_1k_in"] == float(Decimal(price_in) / 1000)
+    assert meta["price_rub_per_1k_out"] == float(Decimal(price_out) / 1000)
+    assert pricing.calculate_cost_rub(model, 1_000_000, 0) == Decimal(price_in)
+    assert pricing.calculate_cost_rub(model, 0, 1_000_000) == Decimal(price_out)
+    assert pricing.calculate_cost_rub(model, 1_000_000, 0, 1_000_000) == Decimal(cached)
+    rates = {"input_text": price_in, "output_text": price_out, "cached_input": cached}
+    catalog = {"items": [{"model_name": slug, "pricing": {
         "currency": "RUB", "unit": "1M_tokens", "input_rub_per_mtok": rates["input_text"],
         "output_rub_per_mtok": rates["output_text"], "cached_input_rub_per_mtok": rates["cached_input"],
         "rates": [{"billable": key, "unit": "token", "quantity": "1000000", "variant": "",
                    "price_rub": value, "is_from_price": False} for key, value in rates.items()],
     }}]}
-    assert pricing._parse_catalog_prices(catalog) == {MODEL: tuple(Decimal(value) for value in rates.values())}
+    assert pricing._parse_catalog_prices(catalog) == {model: tuple(Decimal(value) for value in rates.values())}
 
 
 def test_upstream_parameter_translation_does_not_change_ingress_identity_protocol():

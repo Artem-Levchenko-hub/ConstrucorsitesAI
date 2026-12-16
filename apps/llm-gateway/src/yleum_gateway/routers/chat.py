@@ -48,10 +48,10 @@ from yleum_gateway.services import model_router as router_module
 from yleum_gateway.services import provider_calls as provider_calls
 from yleum_gateway.services.cache_pricing import anthropic_cache_write_factor
 from yleum_gateway.services.output_budget import (
-    SOL_LATEST_MODEL,
-    is_sol_model,
+    disallowed_model_change,
     same_model_selection,
     uses_provider_output_default,
+    uses_response_budget,
 )
 from yleum_gateway.services.output_stop import completion_finish_reason, output_stop_error
 from yleum_gateway.services.pricing import (
@@ -233,7 +233,7 @@ async def _dispatch_chat_provider(
                     "retry_preconnect": False, "provider_deadline": deadline,
                     "evidence": transport_evidence,
                 }
-            elif provider_default or req.model == SOL_LATEST_MODEL:
+            elif uses_response_budget(req.model, req.max_tokens):
                 remaining = _remaining_provider_budget(request, received_at, reserve=RECEIPT_RESERVE_SECONDS)
                 completion = llmgw.acompletion
                 completion_options = {"response_budget": remaining, "evidence": transport_evidence}
@@ -513,7 +513,7 @@ async def _chat_completions_impl(req: ChatCompletionRequest, request: Request) -
                 response.get("model", ""), req.model, known_receipt["provider_request_id"],
             )
             same_selection = same_model_selection(req.model, actual_model)
-            if not same_selection and (is_sol_model(req.model) or is_sol_model(actual_model)):
+            if disallowed_model_change(req.model, actual_model):
                 raise BillingReconciliationRequiredError("Provider returned a different selected model")
             if provider_scope == "aitunnel" and actual_model != req.model:
                 raise BillingReconciliationRequiredError("Backup returned an unexpected model")
