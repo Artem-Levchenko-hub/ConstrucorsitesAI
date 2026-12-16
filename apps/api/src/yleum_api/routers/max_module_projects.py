@@ -13,7 +13,6 @@ import structlog
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import FileResponse
 from minio.error import S3Error
-from pydantic import ValidationError
 from sqlalchemy import select, text
 from urllib3.exceptions import HTTPError
 
@@ -108,6 +107,7 @@ from yleum_api.services.max_module_art_direction import (
 )
 from yleum_api.services.max_module_browser import Fixture
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
+from yleum_api.services.max_module_frontend_batch import FrontendBatch, frontend_reason
 from yleum_api.services.max_module_images import (
     IMAGE_INSTRUCTIONS,
     ImagePlan,
@@ -160,6 +160,12 @@ _THEME_RECOVERY_INSTRUCTIONS = (
     "Верни новый вариант оформления целиком. Измени хотя бы один параметр "
     "в соответствии с запросом. Сохрани контраст обоих сочетаний не ниже 4.5:1. "
     "Верни ровно четыре поля из исходной инструкции, без пояснений и дополнительных ключей."
+)
+_FREE_LAYOUT_STYLE = (
+    "Для общих цветов и элементов навигации можно указать в roles у нужной роли "
+    "direction с полями paper, ink, surface, accent, outline в формате #RRGGBB. "
+    "Настройки интерфейса приложению передавай через roles, файлы JSX и CSS через files. "
+    "Файлы заменяют frontend и item_frontend по ключу. Не копируй остальные поля current. "
 )
 _INTERFACE_RECOVERY_INSTRUCTIONS = (
     "Предыдущий ответ не удалось применить целиком. Выполни исходную задачу заново "
@@ -265,18 +271,6 @@ def get_appearance_font(filename: str) -> Response:
     )
 
 
-def _frontend_diagnostic(exc: ValueError | ApiError) -> str:
-    # Never include raw provider output, field paths or invalid values in the next prompt.
-    if isinstance(exc, FrontendError):
-        return f" Проверка JSX и CSS. {exc}."
-    if isinstance(exc, ValidationError):
-        for problem in exc.errors(include_input=False, include_url=False):
-            error = problem.get("ctx", {}).get("error")
-            if isinstance(error, FrontendError):
-                return f" Проверка JSX и CSS. {error}."
-    return ""
-
-
 async def _suggest_appearance[
     Suggestion: ModuleTheme | ModuleInterfaceDesign | ModuleInterfaceIdeas,
 ](
@@ -352,7 +346,9 @@ async def _suggest_appearance[
                 reason=exc.code if isinstance(exc, ApiError) else type(exc).__name__,
             )
             # A correction is part of the original proposal and shares its unit.
-            recovery = recovery_instructions + _frontend_diagnostic(exc)
+            recovery = recovery_instructions
+            if diagnostic := frontend_reason(exc):
+                recovery += f" Проверка JSX и CSS. {diagnostic}."
             result = await propose(f"{prompt}\n\n{recovery}", "retrying")
         if images and images.jobs and isinstance(
             result, ModuleInterfaceDesign | ModuleInterfaceIdeas,
@@ -725,6 +721,7 @@ async def suggest_module_interface(
         context["catalog_hint"] = payload.chat.catalog_hint.model_dump(mode="json")
 
     current_sources = frontend_sources(base)
+    batch = FrontendBatch(composition, base) if generate and not payload.ideas else None
 
     def resolve(patch: ModuleInterfaceDesign) -> ModuleInterfaceDesign:
         design = validate_capability(apply_design_patch(base, patch, composition))
@@ -738,7 +735,8 @@ async def suggest_module_interface(
         return state.design if design == state.design else design
 
     def parse_suggestion(answer: str) -> ModuleInterfaceDesign | ModuleInterfaceIdeas:
-        answer = images.parse(design_json_text(answer))
+        raw = design_json_text(answer)
+        answer = images.parse(batch.assemble(raw) if batch else raw)
         if payload.ideas:
             proposals = parse_design_ideas(answer, resolve)
             for idea in proposals.choices:
@@ -769,9 +767,14 @@ async def suggest_module_interface(
             )
 
     instructions = "Ты редактируешь дизайн существующего мобильного приложения. "
-    instructions += _IDEAS_RESPONSE if payload.ideas else (
-        'Верни только JSON вида {"roles":{"customer":{...},"staff":{...},"admin":{...}}}. '
-    )
+    if batch:
+        instructions += batch.instructions()
+    elif payload.ideas:
+        instructions += _IDEAS_RESPONSE
+    else:
+        instructions += (
+            'Верни только JSON вида {"roles":{"customer":{...},"staff":{...},"admin":{...}}}. '
+        )
     if payload.chat:
         location = "в каждой идее рядом с title, вне design" if payload.ideas else "рядом с roles"
         instructions += (
@@ -801,21 +804,26 @@ async def suggest_module_interface(
     if state.supports_visual_design:
         if generate or current_sources:
             instructions += FRONTEND_BRIEF + DIRECT_ENTRY_INSTRUCTIONS
-            instructions += _VISUAL_DESIGN_INSTRUCTIONS + FRONTEND_SDK
+            instructions += FRONTEND_SDK
+            instructions += _FREE_LAYOUT_STYLE if batch else _VISUAL_DESIGN_INSTRUCTIONS
         else:
             instructions += ART_DIRECTION_INSTRUCTIONS + DIRECT_ENTRY_INSTRUCTIONS
             instructions += _VISUAL_DESIGN_INSTRUCTIONS + JSON_LAYOUT_INSTRUCTIONS
         if images.enabled:
             instructions += ART_DIRECTION_IMAGES + IMAGE_INSTRUCTIONS
-    if state.supports_form_steps:
+    if state.supports_form_steps and not batch:
         instructions += _FORM_LAYOUT_INSTRUCTIONS
     visual_task = None
     if generate:
         instructions += FRONTEND_REQUIRED + unslop_review(base, role, section)
         theme = (await _preview_theme(session, project, record)).theme
+        catalog = None
+        if "catalog" in composition.modules:
+            hint = payload.chat.catalog_hint if payload.chat else None
+            catalog = _catalog_loader(workspace, project_id, owner, hint.sample_size if hint else 1)
         visual_task = max_module_visual_review.Task(
             Fixture(project.name, composition, theme), current_sources,
-            f"{role}/{section or 'home'}", project_id,
+            f"{role}/{section or 'home'}", project_id, catalog,
         )
 
     return await _suggest_appearance(
@@ -828,7 +836,11 @@ async def suggest_module_interface(
         confirm_applicable=confirm_snapshot,
         images=images,
         visual_task=visual_task,
-        recovery_instructions=_INTERFACE_RECOVERY_INSTRUCTIONS + (
+        recovery_instructions=(
+            "Верни один исправленный JSON с files. Соблюдай справочник SDK. "
+            "Сохрани все запрошенные экраны, исправь указанные ошибки. "
+            if batch else _INTERFACE_RECOVERY_INSTRUCTIONS
+        ) + (
             FRONTEND_REQUIRED if generate else ""
         ) + (
             ' Для home_layout "direct" нужен доступный primary у customer.'
@@ -1298,6 +1310,32 @@ async def preview_module_project(
     return MaxPreviewSessionPublic(
         url=preview.bootstrap_url, expires_at=datetime.fromisoformat(preview.expires_at)
     )
+
+
+def _catalog_loader(
+    workspace: ProjectCellWorkspace, project_id: UUID, owner: UUID, count: int,
+) -> Callable[[], Awaitable[tuple[ModuleCatalogPage, ...]]]:
+    # Capture only immutable bindings before the reservation releases ORM state.
+    key, host = workspace.id, workspace.orchestrator
+    ready = workspace.state in {"ready", "stopped"}
+
+    async def load() -> tuple[ModuleCatalogPage, ...]:
+        if not ready:
+            raise ApiError("conflict", "Каталог пока недоступен", 409)
+        pages: list[ModuleCatalogPage] = []
+        cursor = None
+        async with asyncio.timeout(15):
+            for _ in range(4):
+                page = await orch.project_cell_module_catalog(
+                    key, project_id, owner, cursor, host=host,
+                )
+                pages.append(page)
+                cursor = page.next_cursor
+                if not cursor or sum(len(p.items) for p in pages) >= count:
+                    break
+        return tuple(pages)
+
+    return load
 
 
 @router.get("/{project_id}/catalog", response_model=ModuleCatalogPage)

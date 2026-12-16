@@ -7,17 +7,17 @@ server-side provider registry; user/model supplied URLs are not accepted.
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import re
-import socket
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Literal
-from urllib.parse import urljoin, urlparse, urlunparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
 from yleum_api.services import integration_providers
+from yleum_api.services.bounded_https import public_addresses as _assert_public_hostname
+from yleum_api.services.bounded_https import read_pinned
 from yleum_api.services.secret_safety import redact_provider_secrets
 
 _MAX_PAGE_BYTES = 512_000
@@ -75,25 +75,6 @@ class _TextExtractor(HTMLParser):
         return joined.strip()
 
 
-def _assert_public_hostname(hostname: str) -> tuple[str, ...]:
-    """Resolve once and return only public IPs used by the HTTP connection."""
-
-    if not hostname:
-        raise ValueError("documentation hostname is missing")
-    addresses = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
-    if not addresses:
-        raise ValueError("documentation hostname did not resolve")
-    public: list[str] = []
-    for entry in addresses:
-        address = ipaddress.ip_address(entry[4][0])
-        if not address.is_global:
-            raise ValueError("documentation hostname resolved to a non-public address")
-        value = address.compressed
-        if value not in public:
-            public.append(value)
-    return tuple(public)
-
-
 def _official_urls(provider: integration_providers.IntegrationProvider) -> list[str]:
     base = urlparse(provider.docs_url)
     if base.scheme != "https" or not base.hostname:
@@ -112,13 +93,6 @@ def _official_urls(provider: integration_providers.IntegrationProvider) -> list[
     return unique
 
 
-def _pinned_url(url: str, address: str) -> str:
-    parsed = urlparse(url)
-    ip = ipaddress.ip_address(address)
-    netloc = f"[{ip.compressed}]" if ip.version == 6 else ip.compressed
-    return urlunparse(("https", netloc, parsed.path or "/", "", parsed.query, ""))
-
-
 def _extract_text(response: httpx.Response, raw: bytes) -> str:
     content_type = response.headers.get("content-type", "").lower()
     if "text/plain" in content_type:
@@ -128,42 +102,6 @@ def _extract_text(response: httpx.Response, raw: bytes) -> str:
     parser = _TextExtractor()
     parser.feed(raw.decode(response.encoding or "utf-8", errors="replace"))
     return parser.text()
-
-
-async def _read_page(
-    client: httpx.AsyncClient,
-    url: str,
-    hostname: str,
-    addresses: tuple[str, ...],
-) -> tuple[httpx.Response, bytes] | None:
-    request_headers = {"Host": hostname}
-    for address in addresses:
-        try:
-            async with client.stream(
-                "GET",
-                _pinned_url(url, address),
-                headers=request_headers,
-                extensions={"sni_hostname": hostname},
-            ) as response:
-                if response.status_code != 200:
-                    continue
-                encoding = response.headers.get("content-encoding", "").lower()
-                if encoding not in {"", "identity"}:
-                    continue
-                content_length = response.headers.get("content-length")
-                if content_length and int(content_length) > _MAX_PAGE_BYTES:
-                    continue
-                raw = bytearray()
-                async for chunk in response.aiter_raw():
-                    if len(raw) + len(chunk) > _MAX_PAGE_BYTES:
-                        raw.clear()
-                        break
-                    raw.extend(chunk)
-                if raw:
-                    return response, bytes(raw)
-        except (httpx.HTTPError, ValueError):
-            continue
-    return None
 
 
 async def fetch_provider_docs(provider_key: str, query: str) -> ProviderDocsResult:
@@ -196,7 +134,9 @@ async def fetch_provider_docs(provider_key: str, query: str) -> ProviderDocsResu
             trust_env=False,
         ) as client:
             for url in urls:
-                page = await _read_page(client, url, hostname, addresses)
+                page = await read_pinned(
+                    client, url, hostname, addresses, max_bytes=_MAX_PAGE_BYTES,
+                )
                 if page is None:
                     continue
                 response, raw = page

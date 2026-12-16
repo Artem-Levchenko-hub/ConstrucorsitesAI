@@ -1420,7 +1420,7 @@ it("binds generated React screens and product cards to the preview cart and chec
     compiled: {
       scope: "0123456789abcdef", slots: [], links: [],
       root: { tag: "section", className: "page", children },
-      rules: [{ selector: ".page", body: "display:grid" }],
+      rules: [{ selector: ".page", body: "display:grid;font-size:clamp(42px,16vw,72px);gap:2.5dvh;padding:1vmin" }],
     },
   });
   const design: ModuleInterfaceDesign = { roles: { customer: {
@@ -1432,7 +1432,12 @@ it("binds generated React screens and product cards to the preview cart and chec
   } } };
   await preview(<MaxModulePreview preset="cafe" composition={composition} design={design} />, async ({ customer, staff }) => {
     expect(staff.querySelector("[data-yleum-ui]")).toBeNull();
+    const rules = () => customer.querySelector("[data-yleum-ui] style")?.textContent;
+    expect(rules()).toContain("clamp(42px,16cqw,72px);gap:2.5cqh;padding:1cqmin");
+    expect(design.roles.customer?.frontend?.compiled.rules[0].body).toContain("16vw");
     await press(customer, "Попробовать кофе");
+    expect(rules()).toContain("16cqw");
+    expect(customer.querySelector("[data-yleum-items] style")?.textContent).toContain("16cqw");
     expect(customer.textContent).toContain("Наше утро");
     expect(customer.querySelectorAll("[data-yleum-items] style")).toHaveLength(1);
     expect(customer.querySelector("[data-field=name]")?.textContent).toBe("Капучино");

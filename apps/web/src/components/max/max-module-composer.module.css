@@ -457,7 +457,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
   background: var(--preview-background, var(--preview-canvas, var(--composer-paper)));
   color: var(--preview-ink, var(--composer-ink));
 }
-.phoneViewport { display: grid; block-size: 100%; grid-template-rows: 30px minmax(0, 1fr) 16px; }
+.phoneViewport { display: grid; container-type: size; block-size: 100%; grid-template-rows: 30px minmax(0, 1fr) 16px; }
 .phoneViewport :is(.phoneStatus, .phoneGesture) { background: transparent; color: inherit; }
 .phoneViewport .phoneStatus { padding-inline: 8%; }
 .phoneViewport .phoneCamera {
@@ -485,7 +485,6 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
     inline-size: 393px;
     block-size: 852px;
     grid-template-rows: 59px minmax(0, 1fr) 28px;
-    container-type: inline-size;
     scale: calc(100cqw / 393px);
     transform-origin: top left;
   }
@@ -1317,6 +1316,13 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr);
   background: var(--composer-paper); overflow: clip;
 }
+.deviceSlot .measureScreen .phoneDisplay {
+  position: relative; inset: auto; width: 100%; height: 100%; border-radius: 0;
+}
+.deviceSlot .measureScreen .phoneViewport {
+  --device-width: 100vw; --device-height: 100dvh;
+  scale: none;
+}
 .measurePreview { --yleum-measure-ready: 1; position: fixed; inset: 0; z-index: 2147483647; }
 .measurePreview *, .measurePreview *::before, .measurePreview *::after {
   animation: none !important; transition: none !important; scroll-behavior: auto !important;
@@ -1408,10 +1414,10 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
 /* Keep the entire simulated screen, including navigation, at one scale. */
 @supports (scale: calc(100cqw / 320px)) {
   .deviceSlot .phoneViewport {
-    inline-size: 320px;
-    block-size: 694px;
+    inline-size: var(--device-width, 320px);
+    block-size: var(--device-height, 694px);
     grid-template-rows: 48px minmax(0, 1fr) 23px;
-    scale: calc(100cqw / 320px);
+    scale: calc(100cqw / var(--device-width, 320px));
   }
   .deviceSlot .phoneCamera { inset-block-start: 8px; block-size: 29px; }
   .deviceSlot .phoneStatus { font-size: .78rem; }

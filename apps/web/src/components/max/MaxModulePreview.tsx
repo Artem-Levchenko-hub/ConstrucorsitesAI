@@ -262,8 +262,8 @@ export function MaxModulePreview(props: Props) {
   </section>;
 }
 
-function PreviewPhone({ children, device, palette }: {
-  children: ReactNode; device: Props["phoneDevice"]; palette?: CSSProperties;
+function PreviewPhone({ children, device, palette, measure }: {
+  children: ReactNode; device: Props["phoneDevice"]; palette?: CSSProperties; measure?: boolean;
 }) {
   const screen = <>
     <div className={styles.phoneStatus} aria-hidden="true">
@@ -274,9 +274,23 @@ function PreviewPhone({ children, device, palette }: {
     {children}
     <div className={styles.phoneGesture} aria-hidden="true"><span /></div>
   </>;
-  return <MaxPhoneFrame className={styles.previewPhone} device={device}>
-    <div className={styles.phoneDisplay} style={palette}>{device ? <div className={styles.phoneViewport}>{screen}</div> : screen}</div>
-  </MaxPhoneFrame>;
+  // The review browser and editor share the entire screen, including the space
+  // reserved for device chrome. Only the outer case and display scale differ.
+  const display = <div className={styles.phoneDisplay} style={palette}>
+    {device ? <div className={styles.phoneViewport} data-measure-screen={measure ? "" : undefined}>{screen}</div> : screen}
+  </div>;
+  if (measure) return <div className={styles.measureScreen}>{display}</div>;
+  return <MaxPhoneFrame className={styles.previewPhone} device={device}>{display}</MaxPhoneFrame>;
+}
+
+// Generated CSS targets the phone, never the studio window. Work on the inert
+// render rules only. Installed mini-apps keep native viewport units and source IDs.
+function phoneSource(source: Frontend): Frontend {
+  const rules = source.compiled.rules.map(rule => ({
+    ...rule,
+    body: rule.body.replace(/(\d)(?:[sld]?v)(min|max|w|h|i|b)\b/gi, "$1cq$2"),
+  }));
+  return { ...source, compiled: { ...source.compiled, rules } };
 }
 
 type PreviewBindings = {
@@ -302,7 +316,7 @@ const previewBindings: LayoutBindings = {
 function PreviewLayout({ spec, order, blocks, links, frontend }: PreviewBindings & {
   spec: LayoutSpec | null; order: (ScreenBlock | HomeBlock)[];
 }) {
-  if (frontend) return <ReactFrontend source={frontend} blocks={blocks} destination={id => links.get(id)} />;
+  if (frontend) return <ReactFrontend source={phoneSource(frontend)} blocks={blocks} destination={id => links.get(id)} />;
   return <PreviewContext.Provider value={{ blocks, links }}>
     {renderLayout(spec, order, previewBindings)}
   </PreviewContext.Provider>;
@@ -874,7 +888,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
         </div>}
         {menu.length > 0 && !results.length && <p data-visual-empty="">Среди загруженных позиций совпадений нет.</p>}
         {results.length > 0 && isCustomer && screen?.item_frontend
-          ? <FrontendList source={screen.item_frontend} columns={screen.direction?.columns} items={results} fields={item => ({
+          ? <FrontendList source={phoneSource(screen.item_frontend)} columns={screen.direction?.columns} items={results} fields={item => ({
               name: <button type="button" onClick={() => showItem(item.id)}>{item.name}</button>,
               photo: item.photo && <button type="button" aria-label={item.name} onClick={() => showItem(item.id)}>
                 <ProductPhoto key={item.photo} url={item.photo} />
@@ -1027,8 +1041,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       {!topNavigation && navigation}
     </footer>
   </div>;
-  if (review?.measure) return <div className={styles.measureScreen} style={phonePalette} data-measure-screen="">{display}</div>;
-  return <PreviewPhone device={phoneDevice} palette={phonePalette}>{display}</PreviewPhone>;
+  return <PreviewPhone device={phoneDevice} palette={phonePalette} measure={Boolean(review?.measure)}>
+    {display}
+  </PreviewPhone>;
 }
 
 function PreviewChat({ role }: { role: string }) {

@@ -142,7 +142,10 @@ strong, small, svg, опционально :hover, :focus-visible, :active, :dis
 className стилизует обёртку, у Go — сам переход. Для Buy оформи .buy button и .buy a.
 Можно использовать flex, grid, grid-column, grid-row, gap, выравнивание, размеры, aspect-ratio,
 отступы, границы, фон, градиенты, тени, типографику, clamp, minmax. Без position, z-index,
-height, @-правил, CSS-переменных, !important и внешних ресурсов. До 128 узлов, 12 уровней,
+height, @-правил, CSS-переменных, !important и внешних ресурсов. Вместо height используй
+min-height или aspect-ratio. Не применяй overflow, transform, opacity и white-space.
+Не используй селекторы .class .class, .class h1 и .class > div. Дай каждому такому
+элементу свой класс. CSS пиши одной строкой без комментариев. До 128 узлов, 12 уровней,
 96 правил и 12000 символов отдельно на JSX и CSS. Исходники заменяются целиком, null сбрасывает.
 Не возвращай compiled и spec. На экранах сохрани существующие операции и доступы.
 """

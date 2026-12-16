@@ -14,6 +14,7 @@ export async function inspectFrame(expected: Expected) {
   const root = display.getBoundingClientRect();
   if (root.width !== innerWidth || root.height !== innerHeight || root.top !== 0 || root.left !== 0) return null;
   const images = Array.from(display.querySelectorAll("img"));
+  for (const image of images) image.loading = "eager";
   await Promise.all([document.fonts.ready, ...images.map(image => image.decode())]);
   for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
   if (!display.isConnected || host.dataset.measureId !== expected.id ||

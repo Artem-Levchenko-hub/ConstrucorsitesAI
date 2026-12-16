@@ -9,6 +9,7 @@ import pytest
 from yleum_api.core.errors import ApiError
 from yleum_api.routers import max_module_projects
 from yleum_api.schemas.max_module_apps import (
+    ModuleCatalogPage,
     ModuleComposition,
     ModuleId,
     ModuleInterfaceDesign,
@@ -30,8 +31,10 @@ def editor(monkeypatch):
     monkeypatch.setattr(max_module_projects, "_owned", AsyncMock(return_value=(
         SimpleNamespace(owner_id=owner_id, name="Медный чайник"),
         SimpleNamespace(composition=composition, customer_answer="private answer fixture"),
-        None,
+        SimpleNamespace(id=uuid4(), state="ready", orchestrator="test"),
     )))
+    catalog = AsyncMock(return_value=ModuleCatalogPage(items=[]))
+    monkeypatch.setattr(max_module_projects.orch, "project_cell_module_catalog", catalog)
     monkeypatch.setattr(max_module_projects, "_interface_state", AsyncMock(return_value=state))
     monkeypatch.setattr(max_module_images, "get_settings", lambda: SimpleNamespace(
         use_image_gen=False, image_gen_max_unique=0,
@@ -68,7 +71,7 @@ def editor(monkeypatch):
 
     return SimpleNamespace(
         session=session, state=state, composition=composition, gateway=gateway,
-        reserve=reserve, finish=finish,
+        reserve=reserve, finish=finish, catalog=catalog,
         release=release, answer=answer, request=request, suggest=suggest, capture=capture,
         progress=max_module_projects.module_design_allowance.record_progress,
     )
@@ -429,7 +432,7 @@ async def test_vision_gets_both_widths_and_rechecks_before_spending_once(editor)
     context = json.loads(review["user_message"])
     assert context["brief"] == request.brief
     assert "compiled" not in review["user_message"]
-    assert [(f["width"], f["height"]) for f in context["frames"]] == [(320, 720), (390, 844)]
+    assert [(f["width"], f["height"]) for f in context["frames"]] == [(320, 694), (390, 844)]
     assert [c.args[1] for c in editor.progress.await_args_list][-3:] == [
         "rendering", "reviewing", "rechecking",
     ]
@@ -527,3 +530,96 @@ async def test_two_ideas_share_one_visual_pass_with_separate_results(editor):
     assert len(editor.gateway.await_args.kwargs["preview_pngs"]) == 4
     editor.capture.assert_awaited_once()
     editor.finish.assert_awaited_once()
+
+
+def _multi_files():
+    return {
+        "customer/home": _draft()["roles"]["customer"]["frontend"],
+        "customer/catalog": {"jsx": '<section className="s"><Module/></section>',
+                             "css": ".s { display:grid }"},
+        "customer/catalog/item": {
+            "jsx": '<article className="s"><Name/><Price/><Buy/></article>',
+            "css": ".s { display:flex; gap:6px }",
+        },
+    }
+
+
+async def test_retry_repairs_one_file_without_regenerating_two_valid_files(editor):
+    editor.state.supports_frontend = True
+    files = _multi_files()
+    key = "customer/catalog/item"
+    bad = {"jsx": "<div>private text<Name/><Price/></div>", "css": ".card {color:#222}"}
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps({"files": files | {key: bad}})),
+        SimpleNamespace(answer=json.dumps({"files": {key: files[key]}})),
+        _review(),
+    ]
+    editor.capture.side_effect = _images
+    result = await editor.suggest(editor.request(
+        "Сверстай главную, меню и карточки", chat={"generate_frontend": True},
+    ))
+    role = result.roles["customer"]
+    assert role.frontend.jsx == files["customer/home"]["jsx"]
+    assert role.screens["catalog"].frontend.jsx == files["customer/catalog"]["jsx"]
+    assert role.screens["catalog"].item_frontend.jsx == files[key]["jsx"]
+    assert result.visual_check.screens == result.visual_check.total == 2
+    _, retry, review = [c.kwargs for c in editor.gateway.await_args_list]
+    assert "Исправь файлы customer/catalog/item" in retry["system_prompt"]
+    assert "Name, Price и Buy" in retry["system_prompt"]
+    assert "private text" not in retry["system_prompt"]
+    assert len(review["preview_pngs"]) == 4
+    assert json.loads(review["user_message"])["ideas"][0]["sources"] == files
+    editor.finish.assert_awaited_once()
+
+
+@pytest.mark.parametrize("defect", ["missing", "blocked", "unknown"])
+async def test_partial_retry_cannot_drop_or_bypass_a_broken_screen(editor, defect):
+    editor.state.supports_frontend = True
+    files = _multi_files()
+    bad = {"jsx": "<section><script/></section>", "css": ".s {display:grid}"}
+    files["customer/catalog"] = bad
+    repair = {"missing": {"customer/home": files["customer/home"]},
+              "blocked": {"customer/catalog": bad},
+              "unknown": {"customer/invalid": files["customer/catalog/item"]}}[defect]
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps({"files": content})) for content in (files, repair)
+    ]
+    with pytest.raises(ApiError):
+        await editor.suggest(editor.request("Обнови экраны", chat={"generate_frontend": True}))
+    editor.capture.assert_not_awaited()
+    editor.finish.assert_not_awaited()
+    editor.release.assert_awaited_once()
+
+
+async def test_review_uses_owned_products_once_for_both_render_passes(editor):
+    editor.state.supports_frontend = True
+    item = {"id": uuid4(), "name": "Раф с морской солью", "description": "Товар из проекта",
+            "price_minor": 32500, "in_stock": 6}
+    page = ModuleCatalogPage.model_validate({"items": [item]})
+    editor.catalog.return_value = page
+    editor.capture.side_effect = _images
+    edited = _draft(title="Посмотреть меню")["roles"]["customer"]["frontend"]
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps({"files": _multi_files()})),
+        _review({"key": "customer/home", **edited}),
+    ]
+    result = await editor.suggest(editor.request(
+        "Новый дизайн главной и каталога", chat={"generate_frontend": True},
+    ))
+    assert result.visual_check.status == "improved"
+    editor.catalog.assert_awaited_once()
+    assert editor.catalog.await_args.kwargs == {"host": "test"}
+    assert [call.args[0].catalog for call in editor.capture.await_args_list] == [(page,), (page,)]
+    assert "Раф с морской солью" not in editor.gateway.await_args.kwargs["user_message"]
+
+
+async def test_catalog_failure_never_substitutes_fake_products(editor):
+    editor.state.supports_frontend = True
+    editor.catalog.side_effect = TimeoutError()
+    editor.answer({"files": _multi_files()})
+    result = await editor.suggest(editor.request(
+        "Новый дизайн главной и каталога", chat={"generate_frontend": True},
+    ))
+    assert result.visual_check.status == "unavailable"
+    editor.capture.assert_not_awaited()
+    editor.gateway.assert_awaited_once()

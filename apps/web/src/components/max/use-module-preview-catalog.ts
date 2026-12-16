@@ -1,8 +1,16 @@
 "use client";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { getModuleCatalog, type ModuleProject } from "@/lib/api/max-module-projects";
+import { getModuleCatalog, type ModuleCatalogPage, type ModuleProject } from "@/lib/api/max-module-projects";
 import type { PreviewCatalog } from "./MaxModulePreview";
+
+export function previewProducts(page: ModuleCatalogPage): PreviewCatalog["items"] {
+  return page.items.map(item => ({
+    id: item.id, name: item.name, detail: item.description,
+    price: item.price_minor / 100, stock: item.in_stock, category: item.category, photo: item.photo,
+    bookable: item.bookable, kind: item.kind,
+  }));
+}
 
 export function useModulePreviewCatalog(project: ModuleProject): PreviewCatalog | undefined {
   const enabled = project.composition.modules.includes("catalog");
@@ -17,11 +25,7 @@ export function useModulePreviewCatalog(project: ModuleProject): PreviewCatalog 
   });
   if (!enabled) return undefined;
   return {
-    items: catalog.data?.pages.flatMap(page => page.items.map(item => ({
-      id: item.id, name: item.name, detail: item.description,
-      price: item.price_minor / 100, stock: item.in_stock, category: item.category, photo: item.photo,
-      bookable: item.bookable, kind: item.kind,
-    }))) ?? [],
+    items: catalog.data?.pages.flatMap(page => previewProducts(page)) ?? [],
     pending: catalog.isPending,
     failed: catalog.isError,
     retry: () => void (catalog.isFetchNextPageError ? catalog.fetchNextPage() : catalog.refetch()),

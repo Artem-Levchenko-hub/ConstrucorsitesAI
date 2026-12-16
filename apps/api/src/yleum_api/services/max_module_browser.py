@@ -6,11 +6,13 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+import httpx
 import structlog
 from PIL import Image
 from playwright.async_api import Browser, Page, Request, Route, async_playwright
 
-from yleum_api.schemas.max_module_apps import ModuleComposition, ModuleTheme
+from yleum_api.schemas.max_module_apps import ModuleCatalogPage, ModuleComposition, ModuleTheme
+from yleum_api.services.bounded_https import public_addresses, read_pinned
 from yleum_api.services.max_module_appearance import (
     EDITOR_FONT_ROOT,
     appearance_catalog,
@@ -20,7 +22,7 @@ from yleum_api.services.max_module_appearance import (
 
 log = structlog.get_logger()
 _WEB = "http://web:3000"
-VIEWPORTS = ((320, 720), (390, 844))
+VIEWPORTS = ((320, 694), (390, 844))
 _SLOTS = asyncio.Semaphore(2)
 
 
@@ -51,6 +53,36 @@ class Fixture:
     name: str
     composition: ModuleComposition
     theme: ModuleTheme
+    catalog: tuple[ModuleCatalogPage, ...] = ()
+
+
+async def _catalog_photo(route: Route, failures: set[str]) -> None:
+    # The renderer never connects to a merchant-supplied host. Only accept
+    # bounded, public HTTPS raster images. No ambient credentials or redirects.
+    try:
+        async with asyncio.timeout(5):
+            url = route.request.url
+            parsed = urlsplit(url)
+            host = parsed.hostname
+            if (parsed.scheme != "https" or not host or parsed.username is not None
+                    or parsed.password is not None or parsed.port not in (None, 443)):
+                raise ValueError("Invalid photo address")
+            addresses = await asyncio.to_thread(public_addresses, host)
+            async with httpx.AsyncClient(
+                trust_env=False, follow_redirects=False, headers={"Accept-Encoding": "identity"},
+            ) as client:
+                result = await read_pinned(client, url, host, addresses, max_bytes=5_000_000)
+            if result:
+                _, data = result
+                with Image.open(BytesIO(data), formats=["PNG", "JPEG", "WEBP"]) as image:
+                    still = not getattr(image, "is_animated", False)
+                    if still and image.width * image.height <= 16_000_000:
+                        await route.fulfill(body=data, content_type=Image.MIME[image.format or ""])
+                        return
+    except (TimeoutError, ValueError, OSError, httpx.HTTPError, Image.DecompressionBombError):
+        pass
+    failures.add("product photo")
+    await route.abort()
 
 
 async def _route(route: Route, artwork: set[str], failures: set[str]) -> None:
@@ -137,7 +169,19 @@ async def _render(
     try:
         failures: set[str] = set()
 
+        photos = {item.photo for page in fixture.catalog for item in page.items if item.photo}
+
+        photo_slots = asyncio.Semaphore(4)
+
         async def route(request: Route) -> None:
+            req = request.request
+            if req.method == "GET" and req.resource_type == "image" and req.url in photos:
+                async with photo_slots:
+                    if failures:
+                        await request.abort()
+                    else:
+                        await _catalog_photo(request, failures)
+                return
             await _route(request, artwork, failures)
 
         await context.route("**/*", route)
@@ -170,6 +214,13 @@ async def _render(
             "theme": fixture.theme.model_dump(mode="json"),
             "appearanceCatalog": appearance_catalog(),
         }
+        if fixture.catalog:
+            frame["catalog"] = {
+                "items": [
+                    item.model_dump(mode="json") for p in fixture.catalog for item in p.items
+                ],
+                "next_cursor": str(fixture.catalog[-1].next_cursor or "") or None,
+            }
         shots = []
         for screen in screens:
             for width, height in VIEWPORTS:

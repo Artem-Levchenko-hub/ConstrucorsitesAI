@@ -80,3 +80,23 @@ async def test_visual_browser_only_fetches_the_expected_artwork_and_never_follow
     route.fetch.assert_awaited_once_with(max_redirects=0, timeout=5000)
     route.fulfill.assert_not_awaited()
     assert failures == {"artwork"} and route.abort.await_count == 2
+
+
+@pytest.mark.parametrize("url", [
+    "http://example.org/i", "https://127.0.0.1/i", "https://user:password@example.org/i",
+    "https://example.org:8000/i",
+])
+async def test_catalog_photos_never_load_credentials_private_addresses_or_custom_ports(
+    monkeypatch, url,
+):
+    fetch = AsyncMock()
+    monkeypatch.setattr(browser, "read_pinned", fetch)
+    route = SimpleNamespace(
+        request=SimpleNamespace(url=url), abort=AsyncMock(), fulfill=AsyncMock(),
+    )
+    failures: set[str] = set()
+    await browser._catalog_photo(route, failures)
+    assert failures == {"product photo"}
+    fetch.assert_not_awaited()
+    route.abort.assert_awaited_once()
+    route.fulfill.assert_not_awaited()

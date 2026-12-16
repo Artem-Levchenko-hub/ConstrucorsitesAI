@@ -50,7 +50,7 @@ export function VisualResult({ check }: { check: NonNullable<ModuleInterfaceChoi
   return <div className={ui.visualResult}>
     <strong>{label}</strong>
     {check.comment && <p>{check.comment}</p>}
-    <span>Проверено экранов в превью {check.screens} из {check.total} · 320 и 390 px · Тестовые данные</span>
+    <span>Проверено экранов в превью {check.screens} из {check.total} · 320 и 390 px · Действия тестовые</span>
   </div>;
 }
 

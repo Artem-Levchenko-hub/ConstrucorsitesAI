@@ -5,15 +5,15 @@ import { inspectFrame } from "./inspect-frame";
 import { MaxModulePreview } from "@/components/max/MaxModulePreview";
 import styles from "@/components/max/max-module-composer.module.css";
 import type {
-  InterfaceRole, InterfaceSection, ModuleAppearanceCatalog, ModuleInterfaceDesign, ModuleTheme,
+  InterfaceRole, InterfaceSection, ModuleAppearanceCatalog, ModuleCatalogPage, ModuleInterfaceDesign, ModuleTheme,
 } from "@/lib/api/max-module-projects";
 import { compileComposition, type ComposerSelection } from "@/lib/max-composer";
-import { demoPresets } from "@/lib/max-composer-demo";
+import { previewProducts } from "@/components/max/use-module-preview-catalog";
 
 type Frame = {
   id: string; name: string; composition: ComposerSelection; design: ModuleInterfaceDesign;
   role: InterfaceRole; section: InterfaceSection | "home"; theme?: ModuleTheme;
-  appearanceCatalog?: ModuleAppearanceCatalog;
+  appearanceCatalog?: ModuleAppearanceCatalog; catalog?: ModuleCatalogPage;
 };
 
 export function DesignCheck() {
@@ -32,13 +32,16 @@ export function DesignCheck() {
   }, []);
   if (!frame) return null;
   const { id, composition, design, role, section, name, theme, appearanceCatalog } = frame;
-  const preset = composition.preset;
+  const catalog = frame.catalog;
   return <main key={id} data-measure-id={id} data-max-studio=""
     className={`max-studio-workspace ${styles.workspace} ${styles.measurePreview}`}>
-    <MaxModulePreview preset={preset} composition={compileComposition(composition)}
+    <MaxModulePreview preset={composition.preset} composition={compileComposition(composition)}
       projectName={name} layout="draft" projectData phoneDevice="iphone-15-pro"
       theme={theme} appearanceCatalog={appearanceCatalog} design={design}
-      catalog={{ items: demoPresets[preset].items, pending: false, failed: false, retry: () => {} }}
+      catalog={catalog && {
+        items: previewProducts(catalog), pending: false, failed: false, retry: () => {},
+        more: catalog.next_cursor ? () => {} : undefined,
+      }}
       review={{ title: name, role, measure: section }} />
   </main>;
 }
