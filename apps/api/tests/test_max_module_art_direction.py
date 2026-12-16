@@ -720,3 +720,24 @@ async def test_review_does_not_use_duplicate_or_unseen_screen_keys(editor, secon
     assert result.visual_check.status == "original"
     assert result.roles["customer"].frontend.css == files["customer/home"]["css"]
     editor.capture.assert_awaited_once()
+
+
+async def test_visual_review_keeps_safe_menu_rules_with_an_unsupported_selector(editor):
+    editor.state.supports_frontend = True
+    editor.capture.side_effect = _images
+    files = _multi_files()
+    css = ".s [data-category][data-selected]{color:#fff} .s [data-items]{gap:4px}"
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps({"files": files})),
+        _review({"key": "customer/catalog", "append_css": css + " .s [data-unknown]{gap:0}"}),
+    ]
+    result = await editor.suggest(editor.request("Оформи меню", chat={"generate_frontend": True}))
+    catalog = result.roles["customer"].screens["catalog"]
+    assert result.visual_check.status == "improved"
+    assert "часть" in result.visual_check.comment.lower()
+    assert catalog.frontend.css.endswith(css)
+    assert catalog.item_frontend.css == files["customer/catalog/item"]["css"]
+    assert editor.gateway.await_count == 2
+    assert editor.capture.await_count == 2
+    recheck = editor.capture.await_args.args[1]
+    assert recheck[1].sources["customer/catalog"] == catalog.frontend.compiled["scope"]

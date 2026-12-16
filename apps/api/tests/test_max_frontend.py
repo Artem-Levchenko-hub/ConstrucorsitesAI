@@ -182,3 +182,24 @@ def test_custom_cart_is_preserved_during_renderer_upgrades():
         layout = customer(screens={"catalog": {"item_frontend": frontend(ITEM)}})
         design_overlay(files, layout, CAFE)
     assert path not in design_overlay(files, customer(frontend=frontend()), CAFE)
+
+
+@pytest.mark.parametrize("selector", [
+    ".paper > .label", ".paper:hover .label svg path", ".paper .title + .price",
+    ".paper [data-category][data-selected]", ".paper [data-category]:not([data-selected])",
+    ".paper [data-categories] > button:first-child", ".paper [data-stepper] button:disabled",
+    ".paper [data-items] [data-item]:nth-child(even)", ".paper h1",
+])
+def test_local_styles_can_compose_selectors(selector):
+    design = customer(frontend=frontend(css=selector + "{color:#123}"))
+    assert design.roles["customer"].frontend.compiled["rules"][0]["selector"] == selector
+
+
+@pytest.mark.parametrize("selector", [
+    ".paper .link > body", ".paper > [data-role]", ".paper:has(input)", ".paper ~ *",
+    ".paper :global(.nav)", ".paper .x:not([data-role])", ".paper [data-add] >",
+    ".paper > > .label", "button.paper", ".paper .a .b .c .d .e .f", ".paper .x::before",
+])
+def test_composed_selectors_cannot_escape_the_local_scope(selector):
+    with pytest.raises(ValueError):
+        customer(frontend=frontend(css=selector + "{color:#123}"))

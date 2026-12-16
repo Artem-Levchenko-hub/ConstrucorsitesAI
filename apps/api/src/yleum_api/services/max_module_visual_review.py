@@ -10,7 +10,7 @@ import structlog
 from pydantic import Field
 
 from yleum_api.core.errors import ApiError
-from yleum_api.schemas.max_frontend import FrontendSource
+from yleum_api.schemas.max_frontend import FrontendSource, review_additions
 from yleum_api.schemas.max_module_apps import (
     DesignComment,
     ModuleCatalogPage,
@@ -70,14 +70,20 @@ class _Edit(StrictInput):
     css: str | None = Field(None, min_length=3, max_length=12_000)
     append_css: str | None = Field(None, min_length=3, max_length=12_000)
 
-    def apply(self, original: dict[str, Any], previous: str | None) -> FrontendSource:
+    def apply(
+        self, original: dict[str, Any], previous: str | None,
+    ) -> tuple[FrontendSource, bool]:
         if self.css and self.append_css:
             raise ValueError("Choose either stylesheet replacement or additional rules")
         if not (self.jsx or self.css or self.append_css):
             raise ValueError("Missing review changes")
         css = self.css or original["css"]
+        partial = False
         if self.append_css:
-            css += "\n" + self.append_css
+            additions = self.append_css
+            if not self.jsx:
+                additions, partial = review_additions(additions)
+            css += "\n" + additions
         source = FrontendSource(jsx=self.jsx or original["jsx"], css=css)
         _, section, *item = self.key.split("/")
         source.check("item" if item else "home" if section == "home" else "screen")
@@ -88,7 +94,7 @@ class _Edit(StrictInput):
             raise ValueError("Review removed content or changed a destination")
         if source.compiled["scope"] == previous:
             raise ValueError("Review reverted an edited screen")
-        return source
+        return source, partial
 
 
 class _Review(StrictInput):
@@ -199,12 +205,15 @@ def _revise(
     for edit in edits:
         area, field = _source(data, edit.key)
         try:
-            source = edit.apply(area[field], task.previous.get(edit.key))
+            source, partial = edit.apply(area[field], task.previous.get(edit.key))
         except ValueError as exc:
             rejected += 1
             log.info("max.visual_source_declined", key=edit.key,
                      reason=frontend_reason(exc) or type(exc).__name__)
             continue
+        if partial:
+            rejected += 1
+            log.info("max.visual_rules_declined", key=edit.key)
         area[field] = source.model_dump(mode="json")
     revised = validate_design(ModuleInterfaceDesign.model_validate(data), task.fixture.composition)
     if rejected:
@@ -212,7 +221,7 @@ def _revise(
             raise ValueError("No valid visual changes")
         # The model's comment may claim a rejected edit. Report only verified work.
         review.comment = (
-            "Часть правок не прошла проверку. Оставил эти блоки без изменений "
+            "Часть правок не прошла проверку. Сохранил допустимые изменения "
             "и перепроверил обновлённые экраны."
         )
     return revised

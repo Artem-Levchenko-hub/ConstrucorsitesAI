@@ -1422,7 +1422,11 @@ it("binds generated React screens and product cards to the preview cart and chec
     compiled: {
       scope: "0123456789abcdef", slots: [], links: [],
       root: { tag: "section", className: "page", children },
-      rules: [{ selector: ".page", body: "display:grid;font-size:clamp(42px,16vw,72px);gap:2.5dvh;padding:1vmin" }],
+      rules: [
+        { selector: ".page", body: "display:grid;font-size:clamp(42px,16vw,72px);gap:2.5dvh;padding:1vmin" },
+        { selector: ".page > .order [data-add] svg path", body: "stroke:currentColor" },
+        { selector: ".page [data-category][data-selected]", body: "color:#abc" },
+      ],
     },
   });
   const design: ModuleInterfaceDesign = { roles: { customer: {
@@ -1443,6 +1447,7 @@ it("binds generated React screens and product cards to the preview cart and chec
     expect(bodyFont()).toMatch(/^"Yleum Module Golos Text"/);
     expect(rules()).toContain("clamp(42px,16cqw,72px)!important;gap:2.5cqh!important;padding:1cqmin!important");
     expect(design.roles.customer?.frontend?.compiled.rules[0].body).toContain("16vw");
+    expect(rules()).toContain(".yu-0123456789abcdef-page > .yu-0123456789abcdef-order [data-add] svg path");
     await press(customer, "Попробовать кофе");
     expect(bodyFont()).toMatch(/^"Yleum Module Golos Text"/);
     expect(rules()).toContain("16cqw");

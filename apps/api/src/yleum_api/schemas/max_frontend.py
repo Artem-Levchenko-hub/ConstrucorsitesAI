@@ -6,6 +6,7 @@ Only the application supplies events, images, data and working controls.
 import hashlib
 import html
 import re
+from collections.abc import Iterator
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -24,13 +25,21 @@ _BINDINGS = {
 }
 _SLOTS = set.union(*_BINDINGS.values()) - {"Go"}
 _CLASS = re.compile(r"[A-Za-z][a-zA-Z0-9_-]{0,39}")
-_SELECTOR = re.compile(
-    r"\.[A-Za-z][a-zA-Z0-9_-]{0,39}"
-    r"(?: +(?:button|a|img|input|textarea|select|strong|small|svg|ul|ol|li|"
+_HOOK = (
     r"\[data-(?:items|item|categories|category|selected|add|stepper|minus|count|plus|"
-    r"visual-card|visual-list|visual-primary)\]))?"
-    r"(?::(?:hover|active|focus-visible|disabled|focus-within|first-child|last-child|only-child|"
-    r"nth-child\((?:odd|even|[1-9])\)))?"
+    r"visual-card|visual-list|visual-primary)\]"
+)
+_STATE = (
+    r":(?:hover|active|focus|focus-visible|disabled|focus-within|first-child|last-child|"
+    r"only-child|nth-child\((?:odd|even|[1-9][0-9]?)\))"
+)
+_TAG = (
+    r"div|section|article|header|footer|h[1-4]|p|span|em|b|br|button|a|img|input|textarea|"
+    r"select|strong|small|svg|path|ul|ol|li"
+)
+_TARGET = rf"(?:\.{_CLASS.pattern}|{_HOOK})"
+_COMPOUND = re.compile(
+    rf"(?:{_TAG}|{_TARGET})(?:{_TARGET}|{_STATE}|:not\((?:{_HOOK}|{_STATE})\)){{0,4}}"
 )
 CSS_PROPERTIES = frozenset("""
 display flex flex-flow flex-shrink flex-grow flex-direction flex-wrap flex-basis
@@ -63,18 +72,46 @@ class FrontendError(ValueError):
     """A fixed diagnostic safe to give to the designer on its one correction attempt."""
 
 
-def _rules(css: str) -> list[dict[str, str]]:
+def _local_selector(selector: str) -> bool:
+    # The first class belongs to this source. The renderer rewrites every class.
+    parts = re.split(r" *[>+~] *| +", selector)
+    return selector.startswith(".") and len(parts) <= 6 and all(
+        _COMPOUND.fullmatch(part) for part in parts
+    )
+
+
+def _blocks(css: str) -> Iterator[tuple[re.Match[str], list[str]]]:
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL).strip()
-    rules: list[dict[str, str]] = []
     offset = 0
     while offset < len(css):
         match = _CSS_RULE.match(css, offset)
         if not match:
             raise FrontendError("CSS: нужны отдельные правила .class { свойство: значение }")
         offset = match.end()
-        selectors = [s.strip() for s in match[1].split(",")]
-        if len(rules) + len(selectors) > 96 or not all(_SELECTOR.fullmatch(s) for s in selectors):
-            raise FrontendError("CSS: используйте локальный .class или .class button")
+        yield match, [s.strip() for s in match[1].split(",")]
+
+
+def review_additions(css: str) -> tuple[str, bool]:
+    """Keep independent local rules in CSS-only corrections, then recompile the whole file."""
+    kept = []
+    partial = False
+    for match, selectors in _blocks(css):
+        if all(map(_local_selector, selectors)):
+            kept.append(match[0])
+        else:
+            partial = True
+    if not kept:
+        raise FrontendError("CSS: для правок нужны локальные селекторы")
+    return ("".join(kept).strip() if partial else css), partial
+
+
+def _rules(css: str) -> list[dict[str, str]]:
+    rules: list[dict[str, str]] = []
+    for match, selectors in _blocks(css):
+        if len(rules) + len(selectors) > 96:
+            raise FrontendError("CSS: сократите число правил до 96")
+        if not all(map(_local_selector, selectors)):
+            raise FrontendError("CSS: проверьте локальный класс и вложенность селектора")
         lines = []
         for declaration in match[2].split(";"):
             if not declaration.strip():

@@ -64,6 +64,7 @@ _STOCK_SHOP_VIEWS = {
 _COMPATIBLE_SOURCES = {
     "src/lib/modular/react-frontend.tsx": (
         "e75a2a3679955a19380d44177e50a938d6e0da8824c77390852d36b42ef715af",
+        "43fa9b46475ec84a683ef4645950a40288cefb794b412dd3c00de8a6be628a63",
     ),
     "src/lib/modular/json-layout.tsx": (
         "df81a4071d65543722bc620c739e0226d0ace25361981e8f2c67040de8d98cec",

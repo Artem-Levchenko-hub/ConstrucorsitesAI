@@ -28,7 +28,19 @@ type Props = {
   destination?: (section: string) => string | (() => void) | undefined;
   styles?: boolean;
 };
-const selector = /^\.[A-Za-z][\w-]{0,39}(?: +(?:button|a|img|input|textarea|select|strong|small|svg|ul|ol|li|\[data-(?:items|item|categories|category|selected|add|stepper|minus|count|plus|visual-card|visual-list|visual-primary)\]))?(?::(?:hover|active|focus-visible|disabled|focus-within|first-child|last-child|only-child|nth-child\((?:odd|even|[1-9])\)))?$/;
+const hook = "\\[data-(?:items|item|categories|category|selected|add|stepper|minus|count|plus|visual-card|visual-list|visual-primary)\\]";
+const state = ":(?:hover|active|focus|focus-visible|disabled|focus-within|first-child|last-child|only-child|nth-child\\((?:odd|even|[1-9][0-9]?)\\))";
+const target = "(?:\\.[A-Za-z][\\w-]{0,39}|" + hook + ")";
+const element = [...tags, "button", "a", "img", "input", "textarea", "select", "svg", "path", "ul", "ol", "li"].join("|");
+const compound = new RegExp("^(?:" + element + "|" + target + ")(?:" + target + "|" + state +
+  "|:not\\((?:" + hook + "|" + state + ")\\)){0,4}$");
+
+function localSelector(selector: string) {
+  if (typeof selector !== "string" || selector.length > 320 || !selector.startsWith(".")) return false;
+  const parts = selector.split(/ *[>+~] *| +/);
+  return parts.length <= 6 && parts.every(part => compound.test(part));
+}
+
 const properties = new Set(`display flex flex-flow flex-shrink flex-grow flex-direction flex-wrap flex-basis
 align-items align-self align-content justify-content justify-items justify-self place-items
 grid-template-columns grid-template-rows grid-auto-flow grid-column grid-row gap row-gap column-gap
@@ -63,7 +75,7 @@ export function isFrontend(value: unknown): value is Frontend {
   return typeof src?.jsx === "string" && typeof src.css === "string" && !!program?.root &&
     /^[a-f0-9]{16}$/.test(program.scope) && Array.isArray(program.slots) &&
     Array.isArray(program.rules) && program.rules.length <= 96 &&
-    program.rules.every(rule => selector.test(rule?.selector) && typeof rule?.body === "string" &&
+    program.rules.every(rule => localSelector(rule?.selector) && typeof rule?.body === "string" &&
       rule.body.split(";").every(localDeclaration));
 }
 
@@ -90,7 +102,7 @@ function scopedStyles(source: Frontend) {
     area + " [data-custom-add]{" + important(control + ";display:inline-flex;align-items:center;" +
       "justify-content:center;min-height:44px;min-width:44px") + "}";
   const local = rules.map(({ selector, body }) =>
-    area + " .yu-" + scope + "-" + selector.slice(1) +
+    area + " " + selector.replaceAll(".", ".yu-" + scope + "-") +
     ":where(:not([hidden],input[type=hidden])){" + important(body) + "}").join("");
   return "@layer yleumItem,yleumScreen,yleumBase;@layer yleumBase{" + base + "}@layer " + layer + "{" + local + "}";
 }
