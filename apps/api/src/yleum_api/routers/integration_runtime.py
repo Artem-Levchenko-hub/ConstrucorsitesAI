@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -447,9 +448,20 @@ async def _request_gateway_ai(
     timeout_seconds: float | None = None,
     require_complete: bool = False,
     included_module_edit: bool = False,
+    preview_pngs: tuple[bytes, ...] = (),
 ) -> RuntimeAIPublic:
     """Visitor inference uses the owner's wallet; reserved editor edits are plan-funded."""
     settings = get_settings()
+    content: str | list[dict[str, Any]] = user_message
+    if preview_pngs:
+        if not included_module_edit or sum(map(len, preview_pngs)) > 6_000_000:
+            raise ValueError("Invalid design preview batch")
+        content = [{"type": "text", "text": user_message}]
+        for png in preview_pngs:
+            data = base64.b64encode(png).decode("ascii")
+            content.append({
+                "type": "image_url", "image_url": {"url": f"data:image/png;base64,{data}"},
+            })
     timeout = httpx.Timeout(35.0 if timeout_seconds is None else timeout_seconds, connect=5.0)
     selected_model = settings.max_runtime_ai_model if model is None else model
     headers = {
@@ -468,7 +480,7 @@ async def _request_gateway_ai(
                     "model": selected_model,
                     "messages": [
                         {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_message},
+                        {"role": "user", "content": content},
                     ],
                     "user": str(owner_id),
                     # The gateway still records provider expense on plan-funded edits.

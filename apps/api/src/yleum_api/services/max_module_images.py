@@ -71,10 +71,15 @@ def _artwork(design: ModuleInterfaceDesign) -> Iterator[tuple[str, Art]]:
                     yield f"{role}/{area_name}/{index}/{component.title}", component.artwork
 
 
+def project_artwork_urls(design: ModuleInterfaceDesign, project_id: UUID) -> set[str]:
+    urls = {art.image.url for _, art in _artwork(design) if art.image}
+    if any(url.split("/")[-2] != str(project_id) for url in urls):
+        raise ValueError("Изображение принадлежит другому проекту")
+    return urls
+
+
 def validate_image_project(design: ModuleInterfaceDesign, project_id: UUID) -> None:
-    for _, art in _artwork(design):
-        if art.image and art.image.url.split("/")[-2] != str(project_id):
-            raise ValueError("Изображение принадлежит другому проекту")
+    project_artwork_urls(design, project_id)
 
 
 def _png(encoded: str, transparent: bool) -> bytes:

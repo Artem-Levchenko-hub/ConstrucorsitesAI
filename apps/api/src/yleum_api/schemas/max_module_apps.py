@@ -263,7 +263,9 @@ class SuggestModuleTheme(StrictInput):
     request_id: UUID
 
 
-ModuleDesignWorkStage = Literal["generating", "checking", "retrying", "images"]
+ModuleDesignWorkStage = Literal[
+    "generating", "checking", "retrying", "images", "rendering", "reviewing", "rechecking",
+]
 
 
 class ModuleDesignProgress(StrictInput):
@@ -851,10 +853,18 @@ class ModuleInterfaceDesign(StrictInput):
     roles: dict[InterfaceRole, ModuleRoleDesign] = Field(default_factory=dict)
 
 
+class VisualCheck(StrictInput):
+    status: Literal["kept", "improved", "original", "unavailable"]
+    screens: int = Field(ge=0)
+    total: int = Field(ge=0)
+    comment: str | None = Field(default=None, max_length=300)
+
+
 class DesignComment(StrictInput):
     """Editorial copy for the conversation only. Never part of an installed design."""
 
     explanation: str | None = None
+    visual_check: VisualCheck | None = None
 
     @field_validator("explanation", mode="before")
     @classmethod

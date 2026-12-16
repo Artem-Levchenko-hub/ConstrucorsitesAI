@@ -16,6 +16,7 @@ from yleum_api.schemas.max_module_apps import (
     SuggestModuleInterface,
 )
 from yleum_api.services import max_module_images
+from yleum_api.services.max_module_browser import Shot
 
 
 @pytest.fixture
@@ -35,6 +36,11 @@ def editor(monkeypatch):
     monkeypatch.setattr(max_module_images, "get_settings", lambda: SimpleNamespace(
         use_image_gen=False, image_gen_max_unique=0,
     ))
+    monkeypatch.setattr(max_module_projects, "_preview_theme", AsyncMock(
+        return_value=SimpleNamespace(theme=max_module_projects.THEMES["cafe"]),
+    ))
+    capture = AsyncMock(return_value=[])
+    monkeypatch.setattr(max_module_projects.max_module_visual_review, "capture", capture)
     session = AsyncMock()
     session.scalar.return_value = snapshot_id
     user = SimpleNamespace(id=owner_id)
@@ -61,8 +67,10 @@ def editor(monkeypatch):
         )
 
     return SimpleNamespace(
-        state=state, composition=composition, gateway=gateway, reserve=reserve, finish=finish,
-        release=release, answer=answer, request=request, suggest=suggest,
+        session=session, state=state, composition=composition, gateway=gateway,
+        reserve=reserve, finish=finish,
+        release=release, answer=answer, request=request, suggest=suggest, capture=capture,
+        progress=max_module_projects.module_design_allowance.record_progress,
     )
 
 
@@ -378,4 +386,144 @@ async def test_unslop_reviews_both_ideas_without_importing_other_roles_or_screen
     assert "приветствие вместо задачи" not in instructions
     assert "верхний регистр" not in instructions
     editor.gateway.assert_awaited_once()
+    editor.finish.assert_awaited_once()
+
+
+def _draft(*, title="Выбрать чай"):
+    return {"roles": {"customer": {"frontend": {
+        "jsx": f'<section className="s"><Go to="catalog">{title}</Go></section>',
+        "css": ".s {display:grid}",
+    }}}}
+
+
+def _images(_fixture, screens, _art):
+    return [Shot(s, w, f"test-{w}".encode(), ()) for s in screens for w in (320, 390)]
+
+
+def _review(*edits):
+    return SimpleNamespace(answer=json.dumps({"reviews": [
+        {"comment": "Проверены переносы в меню", "edits": edits},
+    ]}))
+
+
+async def test_vision_gets_both_widths_and_rechecks_before_spending_once(editor):
+    editor.state.supports_frontend = True
+    editor.capture.side_effect = _images
+    edited = _draft(title="Подобрать чай")["roles"]["customer"]["frontend"]
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps(_draft())), _review({"key": "customer/home", **edited}),
+    ]
+    request = editor.request("Спроектируй экран чайной", chat={"generate_frontend": True})
+    result = await editor.suggest(request)
+    assert result.visual_check.status == "improved"
+    assert result.visual_check.screens == result.visual_check.total == 1
+    assert "Подобрать чай" in result.roles["customer"].frontend.jsx
+    assert editor.capture.await_count == 2
+    original, revised = [call.args[1][0] for call in editor.capture.await_args_list]
+    assert original.sources != revised.sources
+    assert revised.sources["customer/home"] == result.roles["customer"].frontend.compiled["scope"]
+    initial, review = [call.kwargs for call in editor.gateway.await_args_list]
+    assert "preview_pngs" not in initial
+    assert review["preview_pngs"] == (b"test-320", b"test-390")
+    assert review["model"] == initial["model"] and review["included_module_edit"]
+    context = json.loads(review["user_message"])
+    assert context["brief"] == request.brief
+    assert "compiled" not in review["user_message"]
+    assert [(f["width"], f["height"]) for f in context["frames"]] == [(320, 720), (390, 844)]
+    assert [c.args[1] for c in editor.progress.await_args_list][-3:] == [
+        "rendering", "reviewing", "rechecking",
+    ]
+    editor.finish.assert_awaited_once()
+    editor.reserve.return_value = editor.finish.await_args.args[2]
+    assert await editor.suggest(request) == result
+    assert editor.gateway.await_count == 2
+    assert editor.capture.await_count == 2
+
+
+async def test_changed_draft_during_render_does_not_send_images_or_charge(editor):
+    editor.state.supports_frontend = True
+    editor.capture.side_effect = _images
+    editor.answer(_draft())
+    editor.session.scalar.side_effect = [editor.state.snapshot_id, uuid4()]
+    with pytest.raises(ApiError) as error:
+        await editor.suggest(editor.request("Обнови чайную", chat={"generate_frontend": True}))
+    assert error.value.code == "revision_conflict"
+    editor.gateway.assert_awaited_once()
+    editor.finish.assert_not_awaited()
+    editor.release.assert_awaited_once()
+
+
+async def test_incomplete_render_cannot_claim_review_or_send_a_partial_frame(editor):
+    editor.state.supports_frontend = True
+    editor.capture.side_effect = lambda *args: _images(*args)[:1]
+    editor.answer({**_draft(), "visual_check": {"status": "kept", "screens": 1, "total": 1}})
+    result = await editor.suggest(editor.request("Обнови чайную", chat={"generate_frontend": True}))
+    assert result.visual_check.status == "unavailable" and not result.visual_check.screens
+    editor.gateway.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "failure", ["no-render", "stale-render", "overflow", "removed-link", "script"],
+)
+async def test_failed_review_never_replaces_a_sound_layout(editor, failure):
+    editor.state.supports_frontend = True
+    edited = _draft(title="Исправленное меню")["roles"]["customer"]["frontend"]
+    if failure == "removed-link":
+        edited["jsx"] = '<div className="s"><Action/></div>'
+    if failure == "script":
+        edited["jsx"] = '<div className="s"><script/><Action/></div>'
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps(_draft())), _review({"key": "customer/home", **edited}),
+    ]
+
+    def capture(*args):
+        if editor.capture.await_count == 1:
+            return _images(*args)
+        if failure == "no-render":
+            return []
+        if failure == "stale-render":
+            return _images(*editor.capture.await_args_list[0].args)
+        return [Shot(s.screen, s.width, s.png, ("overflow",)) for s in _images(*args)]
+
+    editor.capture.side_effect = capture
+    result = await editor.suggest(editor.request("Обнови чайную", chat={"generate_frontend": True}))
+    assert result.visual_check.status == "original"
+    assert "Выбрать чай" in result.roles["customer"].frontend.jsx
+    assert result.visual_check.comment is None
+    assert editor.gateway.await_count == 2
+
+
+async def test_unsolved_visible_defect_releases_unit(editor):
+    editor.state.supports_frontend = True
+    editor.capture.side_effect = lambda *args: [
+        Shot(s.screen, s.width, s.png, ("overflow",)) for s in _images(*args)
+    ]
+    editor.gateway.side_effect = [SimpleNamespace(answer=json.dumps(_draft())), _review()]
+    with pytest.raises(ApiError, match="не потрачена"):
+        await editor.suggest(editor.request("Исправь карточки", chat={"generate_frontend": True}))
+    editor.release.assert_awaited_once()
+    editor.finish.assert_not_awaited()
+    assert "overflow" in editor.gateway.await_args.kwargs["user_message"]
+
+
+async def test_two_ideas_share_one_visual_pass_with_separate_results(editor):
+    editor.state.supports_frontend = True
+    editor.capture.side_effect = _images
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps({"choices": [
+            {"title": "Этикетка", "design": _draft()},
+            {"title": "Карта", "design": _draft(title="Карта вкусов")},
+        ]})),
+        SimpleNamespace(answer=json.dumps({"reviews": [
+            {"comment": "Контраст и размеры подходят", "edits": []},
+            {"comment": "Переход на виду", "edits": []},
+        ]})),
+    ]
+    ideas = await editor.suggest(editor.request(
+        "Два варианта", ideas=True, chat={"generate_frontend": True},
+    ))
+    assert [c.visual_check.status for c in ideas.choices] == ["kept", "kept"]
+    assert "на виду" in ideas.choices[1].visual_check.comment
+    assert len(editor.gateway.await_args.kwargs["preview_pngs"]) == 4
+    editor.capture.assert_awaited_once()
     editor.finish.assert_awaited_once()

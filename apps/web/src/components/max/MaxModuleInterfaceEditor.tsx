@@ -19,7 +19,7 @@ import { formatDemoPrice } from "@/lib/max-composer-demo";
 import { keepCafeMenuLanding } from "./max-cafe-navigation";
 import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { moduleLink } from "@/lib/max-module-navigation";
-import { describeChoice, DesignActivity, DesignAnswer, DesignComposer, DesignerMessage } from "./MaxInterfaceChat";
+import { describeChoice, DesignActivity, DesignAnswer, DesignComposer, DesignerMessage, VisualResult } from "./MaxInterfaceChat";
 import ui from "./max-interface-chat.module.css";
 import { MaxModulePreview, type PreviewCatalog } from "./MaxModulePreview";
 import { useModulePreviewCatalog } from "./use-module-preview-catalog";
@@ -100,7 +100,7 @@ function DesignPhone({ project, products, design, role, title, onSection, onWidt
   </>;
 }
 
-type Turn = { id: string; brief: string; answer: string };
+type Turn = { id: string; brief: string; answer: string; visualCheck?: ModuleInterfaceChoice["visual_check"] };
 
 function InterfaceForm({ project, current, refreshDesign, refreshingDesign, active, preserveAppTabs }: {
   project: ModuleProject; current: ModuleInterfaceState; refreshDesign: () => Promise<unknown>; refreshingDesign: boolean;
@@ -193,12 +193,16 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
       }
       if (review) {
         const last = review.choices[review.index];
-        const turn = { id: review.requestId, brief: review.brief, answer: describeChoice(last, role) };
+        const turn = {
+          id: review.requestId, brief: review.brief,
+          answer: describeChoice(last, role), visualCheck: last.visual_check,
+        };
         setHistory(turns => [...turns.slice(-7), turn]);
       }
       const ideas = "choices" in result;
       const choices = ideas ? result.choices : [{
         title: "Предложение", design: { roles: result.roles }, explanation: result.explanation,
+        visual_check: result.visual_check,
       }];
       const selection = readReviewSelection(selectionKey, requestId, choices.length, source);
       selectChoice({ ...selection, choices, requestId, brief: submitted, ideas, open: true, source });
@@ -310,7 +314,10 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
         </p>}
         {history.map(turn => <div key={turn.id} className={ui.turn}>
           <p className={ui.user}>{turn.brief}</p>
-          <DesignerMessage><p>{turn.answer}</p></DesignerMessage>
+          <DesignerMessage>
+            <p>{turn.answer}</p>
+            {turn.visualCheck && <VisualResult check={turn.visualCheck} />}
+          </DesignerMessage>
         </div>)}
         {review && !update.blocked && <p className={ui.user}>{review.brief}</p>}
         {draft && <DesignerMessage>

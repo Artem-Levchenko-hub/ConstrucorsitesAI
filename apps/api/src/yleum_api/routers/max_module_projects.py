@@ -76,6 +76,7 @@ from yleum_api.schemas.project import ProjectCreate
 from yleum_api.schemas.restoration import RestoreOperation
 from yleum_api.services import (
     max_module_update,
+    max_module_visual_review,
     module_design_allowance,
     module_live_management,
     module_refunds,
@@ -105,6 +106,7 @@ from yleum_api.services.max_module_art_direction import (
     FRONTEND_SDK,
     JSON_LAYOUT_INSTRUCTIONS,
 )
+from yleum_api.services.max_module_browser import Fixture
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
 from yleum_api.services.max_module_images import (
     IMAGE_INSTRUCTIONS,
@@ -290,6 +292,7 @@ async def _suggest_appearance[
     confirm_applicable: Callable[[], Awaitable[None]],
     recovery_instructions: str,
     images: ImagePlan | None = None,
+    visual_task: max_module_visual_review.Task | None = None,
 ) -> Suggestion:
     # Bind this ID to the owner's actual request, independent of the current
     # system prompt or model. A deployed prompt update must not break replay.
@@ -306,15 +309,32 @@ async def _suggest_appearance[
     if isinstance(reservation, str):
         return parse_cached(reservation)
 
-    async def propose(instructions: str, stage: ModuleDesignWorkStage) -> Suggestion:
+    async def progress(stage: ModuleDesignWorkStage) -> None:
         await module_design_allowance.record_progress(reservation, stage)
+
+    async def check_revision() -> None:
+        await confirm_applicable()
+        await session.rollback()  # No database lock during image, browser or model I/O.
+
+    async def review(instructions: str, brief: str, pngs: tuple[bytes, ...]) -> str:
+        await check_revision()
+        response = await _request_gateway_ai(
+            owner_id=owner, project_id=project_id, system_prompt=instructions,
+            user_message=brief, model=_DESIGN_MODEL, max_tokens=24_000,
+            timeout_seconds=140, require_complete=True,
+            included_module_edit=True, preview_pngs=pngs,
+        )
+        return response.answer
+
+    async def propose(instructions: str, stage: ModuleDesignWorkStage) -> Suggestion:
+        await progress(stage)
         answer = await _request_gateway_ai(
             owner_id=owner, project_id=project_id, system_prompt=instructions,
             user_message=request.brief, model=_DESIGN_MODEL, max_tokens=_DESIGN_MAX_TOKENS,
             timeout_seconds=_DESIGN_GATEWAY_TIMEOUT_SECONDS, require_complete=True,
             included_module_edit=True,
         )
-        await module_design_allowance.record_progress(reservation, "checking")
+        await progress("checking")
         return parse(answer.answer)
 
     try:
@@ -337,11 +357,14 @@ async def _suggest_appearance[
         if images and images.jobs and isinstance(
             result, ModuleInterfaceDesign | ModuleInterfaceIdeas,
         ):
-            # Reject stale work before buying artwork. Never hold the row lock during I/O.
-            await confirm_applicable()
-            await session.rollback()
-            await module_design_allowance.record_progress(reservation, "images")
+            await check_revision()
+            await progress("images")
             await images.render(result)
+        if visual_task and isinstance(result, ModuleInterfaceReply | ModuleInterfaceIdeas):
+            await check_revision()
+            await max_module_visual_review.assess(
+                visual_task, result, request.brief, review, progress,
+            )
         await confirm_applicable()
     except Exception as exc:
         await session.rollback()
@@ -433,17 +456,11 @@ async def _style_config(session: SessionDep, project: Project) -> MaxProjectConf
     return config
 
 
-@router.get("/{project_id}/theme", response_model=ModuleThemeView, response_model_exclude_none=True)
-async def get_module_theme(
-    project_id: UUID,
-    session: SessionDep,
-    current_user: CurrentUserDep,
-    response: Response,
+async def _preview_theme(
+    session: SessionDep, project: Project, record: MaxModuleProject,
 ) -> ModuleThemeView:
-    project, record, _ = await _owned(session, project_id, current_user.id)
     config = await _style_config(session, project)
     catalog_state, catalog_choices = await _appearance_catalog_state(session, project)
-    response.headers["Cache-Control"] = "no-store"
     return ModuleThemeView(
         theme=_current_theme(
             MaxProjectConfigPayload.model_validate(config.config),
@@ -455,6 +472,18 @@ async def get_module_theme(
         catalog_status=catalog_state,
         catalog_choices=catalog_choices,
     )
+
+
+@router.get("/{project_id}/theme", response_model=ModuleThemeView, response_model_exclude_none=True)
+async def get_module_theme(
+    project_id: UUID,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+    response: Response,
+) -> ModuleThemeView:
+    project, record, _ = await _owned(session, project_id, current_user.id)
+    response.headers["Cache-Control"] = "no-store"
+    return await _preview_theme(session, project, record)
 
 
 @router.put(
@@ -711,7 +740,10 @@ async def suggest_module_interface(
     def parse_suggestion(answer: str) -> ModuleInterfaceDesign | ModuleInterfaceIdeas:
         answer = images.parse(design_json_text(answer))
         if payload.ideas:
-            return parse_design_ideas(answer, resolve)
+            proposals = parse_design_ideas(answer, resolve)
+            for idea in proposals.choices:
+                idea.visual_check = None  # Only the browser review may attest a result.
+            return proposals
         if payload.chat:
             reply = ModuleInterfaceReply.model_validate_json(design_json_text(answer))
             design = resolve(ModuleInterfaceDesign(roles=reply.roles))
@@ -777,8 +809,14 @@ async def suggest_module_interface(
             instructions += ART_DIRECTION_IMAGES + IMAGE_INSTRUCTIONS
     if state.supports_form_steps:
         instructions += _FORM_LAYOUT_INSTRUCTIONS
+    visual_task = None
     if generate:
         instructions += FRONTEND_REQUIRED + unslop_review(base, role, section)
+        theme = (await _preview_theme(session, project, record)).theme
+        visual_task = max_module_visual_review.Task(
+            Fixture(project.name, composition, theme), current_sources,
+            f"{role}/{section or 'home'}", project_id,
+        )
 
     return await _suggest_appearance(
         session, project_id, owner, payload,
@@ -789,6 +827,7 @@ async def suggest_module_interface(
         parse_cached=parse_cached,
         confirm_applicable=confirm_snapshot,
         images=images,
+        visual_task=visual_task,
         recovery_instructions=_INTERFACE_RECOVERY_INSTRUCTIONS + (
             FRONTEND_REQUIRED if generate else ""
         ) + (

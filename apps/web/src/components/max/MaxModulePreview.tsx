@@ -84,7 +84,10 @@ type Props = {
   appearanceCatalog?: ModuleAppearanceCatalog;
   appearanceStage?: boolean;
   layout?: "draft" | "project" | "team";
-  review?: { title: string; role: ComposerRole; onSection?: (section?: InterfaceSection) => void };
+  review?: {
+    title: string; role: ComposerRole; onSection?: (section?: InterfaceSection) => void;
+    measure?: InterfaceSection | "home";
+  };
   phoneDevice?: "iphone-15-pro";
   projectData?: boolean;
   logo?: string;
@@ -323,7 +326,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   requestNavigation?: Ref<RequestPreviewNavigation>;
   switchRequests?: () => void;
 }) {
-  const [selected, setSelected] = useState<PreviewPage>("home");
+  const [selected, setSelected] = useState<PreviewPage>(review?.measure ?? "home");
   const [detailId, setDetailId] = useState<string | null>(null);
   const scrollport = useRef<HTMLDivElement>(null);
   const menuScroll = useRef<number | null>(null);
@@ -724,7 +727,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
   const phonePalette = screenComposition ? {
     backgroundColor: direction.style?.backgroundColor, color: direction.style?.color,
   } : undefined;
-  return <PreviewPhone device={phoneDevice} palette={phonePalette}><div className={`${styles.miniApp} ${visual.surface}`}
+  const display = <div className={`${styles.miniApp} ${visual.surface}`}
     {...direction} data-dock={roleDesign?.navigation_position}
     data-role={role} data-sheet={sheet} data-salon={salon} data-visual-style={roleDesign?.visual_style ?? undefined}>
     <header className={styles.appBar} data-visual-chrome=""><button type="button" onClick={() => navigate("home")}>
@@ -1023,7 +1026,9 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     </button></div>}
       {!topNavigation && navigation}
     </footer>
-  </div></PreviewPhone>;
+  </div>;
+  if (review?.measure) return <div className={styles.measureScreen} style={phonePalette} data-measure-screen="">{display}</div>;
+  return <PreviewPhone device={phoneDevice} palette={phonePalette}>{display}</PreviewPhone>;
 }
 
 function PreviewChat({ role }: { role: string }) {

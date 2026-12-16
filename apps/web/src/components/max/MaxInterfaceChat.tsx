@@ -38,6 +38,22 @@ export function describeChoice(choice: ModuleInterfaceChoice, role: InterfaceRol
   return text[0].toUpperCase() + text.slice(1) + ".";
 }
 
+export function VisualResult({ check }: { check: NonNullable<ModuleInterfaceChoice["visual_check"]> }) {
+  if (check.status === "unavailable") return <p className={ui.muted}>
+    Визуальную проверку завершить не удалось. Проверьте исходный вариант в превью.
+  </p>;
+  const label = {
+    kept: "Дизайнер посмотрел превью и сохранил вариант.",
+    improved: "Дизайнер доработал вёрстку. Браузер повторно проверил результат.",
+    original: "Визуальная доработка не прошла проверку. Оставили исходный вариант.",
+  }[check.status];
+  return <div className={ui.visualResult}>
+    <strong>{label}</strong>
+    {check.comment && <p>{check.comment}</p>}
+    <span>Проверено экранов в превью {check.screens} из {check.total} · 320 и 390 px · Тестовые данные</span>
+  </div>;
+}
+
 export function DesignAnswer({ choice, role, children }: {
   choice: ModuleInterfaceChoice; role: InterfaceRole; children?: ReactNode;
 }) {
@@ -46,6 +62,7 @@ export function DesignAnswer({ choice, role, children }: {
   return <div className={ui.answer}>
     {children}
     <p>{describeChoice(choice, role)}</p>
+    {choice.visual_check && <VisualResult check={choice.visual_check} />}
     {colors.length > 1 && <div className={ui.colors} aria-label="Цвета варианта">
       {colors.map(c => <span key={c} title={c} style={{ backgroundColor: c }} />)}
     </div>}

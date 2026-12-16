@@ -203,3 +203,6 @@
 @media (pointer: coarse) {
   .ideas, .send, .toggle button, .phoneBar button, .roleItem, .choices button { min-height: 42px; }
 }
+.visualResult { display: grid; gap: 4px; border-top: 1px solid var(--composer-line); padding-top: 10px; }
+.visualResult strong { font-weight: 620; }
+.visualResult span { color: var(--composer-muted); font-size: .8rem; }

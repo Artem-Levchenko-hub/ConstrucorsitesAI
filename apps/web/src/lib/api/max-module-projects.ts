@@ -182,7 +182,7 @@ export function suggestModuleTheme(id: string, brief: string, requestId: string)
   });
 }
 
-export type ModuleDesignStage = "accepted" | "generating" | "checking" | "retrying" | "images" | "ready" | "ended";
+export type ModuleDesignStage = "accepted" | "generating" | "checking" | "retrying" | "images" | "rendering" | "reviewing" | "rechecking" | "ready" | "ended";
 
 export function getModuleDesignProgress(id: string, requestId: string, signal?: AbortSignal) {
   return apiFetch<{ stage: ModuleDesignStage | null; result_json?: string | null }>(
@@ -252,14 +252,21 @@ export type InterfaceChat = {
   section?: InterfaceSection;
   base?: ModuleInterfaceDesign;
 };
-export type ModuleInterfaceChoice = { title: string; design: ModuleInterfaceDesign; explanation?: string | null };
-type InterfaceReply = ModuleInterfaceDesign & { explanation?: string | null };
+type DesignComment = {
+  explanation?: string | null;
+  visual_check?: {
+    status: "kept" | "improved" | "original" | "unavailable";
+    screens: number; total: number; comment?: string | null;
+  } | null;
+};
+export type ModuleInterfaceChoice = DesignComment & { title: string; design: ModuleInterfaceDesign };
+type InterfaceReply = ModuleInterfaceDesign & DesignComment;
 
 export function suggestModuleInterface(id: string, input: {
   brief: string; expected_snapshot_id: string; request_id: string; ideas?: true; chat?: InterfaceChat;
 }) {
   return apiFetch<InterfaceReply | { choices: ModuleInterfaceChoice[] }>(`${path(id)}/interface/suggest`, {
-    method: "POST", json: input, timeoutMs: designTimeoutMs,
+    method: "POST", json: input, timeoutMs: input.chat?.generate_frontend ? 800_000 : designTimeoutMs,
   });
 }
 

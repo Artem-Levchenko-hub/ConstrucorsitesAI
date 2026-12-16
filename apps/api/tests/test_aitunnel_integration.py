@@ -264,3 +264,27 @@ async def test_nutrition_rejects_impossible_portion_in_provider_success(
             "sk-aitunnel-synthetic-project-test", "Рис отварной", 100,
         )
     assert raised.value.code == "integration_response_invalid"
+
+
+@pytest.mark.asyncio
+async def test_only_reserved_design_edits_attach_in_memory_pngs(monkeypatch):
+    capture = {}
+    response = httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+    monkeypatch.setattr(
+        integration_runtime.httpx, "AsyncClient",
+        lambda **kwargs: _FakeClient(response, capture, **kwargs),
+    )
+    kwargs = dict(
+        owner_id=UUID(int=1), project_id=UUID(int=2), system_prompt="Оцени",
+        user_message="Этот экран", preview_pngs=(b"PNG",),
+    )
+    with pytest.raises(ValueError):
+        await integration_runtime._request_gateway_ai(**kwargs)
+    assert not capture
+    await integration_runtime._request_gateway_ai(**kwargs, included_module_edit=True)
+    msg = capture["json"]["messages"][1]
+    assert msg["content"] == [
+        {"type": "text", "text": "Этот экран"},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,UE5H"}},
+    ]
+    assert capture["json"]["metadata"]["stage"] == "module_design"

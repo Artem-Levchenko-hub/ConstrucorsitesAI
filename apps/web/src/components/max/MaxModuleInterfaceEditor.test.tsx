@@ -411,7 +411,9 @@ it("continues the visible phone, keeps the cover, and retries only the same desi
   const cover: ModuleInterfaceDesign = { roles: { customer: { primary: "catalog", visual_style: "poster" } } };
   const blue: ModuleInterfaceDesign = { roles: { customer: { ...cover.roles.customer, direction: { accent: "#2145AA" } } } };
   const suggest = vi.mocked(suggestModuleInterface).mockClear()
-    .mockResolvedValueOnce({ ...cover, explanation: "Крупная кнопка сразу ведёт в меню." })
+    .mockResolvedValueOnce({ ...cover, explanation: "Крупная кнопка сразу ведёт в меню.",
+      visual_check: { status: "improved", screens: 2, total: 2, comment: "Уместил подпись на узком экране." },
+    })
     .mockResolvedValueOnce({ choices: [
       { title: "Тонкая рамка", design: { roles: { customer: { ...cover.roles.customer, direction: { stroke: 1 } } } } },
       { title: "Синий плакат", design: blue, explanation: "Акцент на меню." },
@@ -444,6 +446,9 @@ it("continues the visible phone, keeps the cover, and retries only the same desi
     await click("Синий плакат");
     await wait(() => expect(host.textContent).toContain("Акцент на меню."));
     expect(host.textContent).toContain("Крупная кнопка сразу ведёт в меню.");
+    expect(host.textContent).toContain("Браузер повторно проверил результат.");
+    expect(host.textContent).toContain("Уместил подпись на узком экране.");
+    expect(host.textContent).toContain("2 из 2 · 320 и 390 px");
     expect(suggest.mock.calls[1][1].chat).toEqual({ role: "customer", base: cover });
     expect(button("Сначала обложка")?.getAttribute("aria-pressed")).toBe("true");
     await click("Открыть меню");
