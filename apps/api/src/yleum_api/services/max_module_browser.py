@@ -1,4 +1,4 @@
-"""Render the same React preview the owner sees, with synthetic business data."""
+"""Render the same React preview the owner sees, with project products and simulated actions."""
 import asyncio
 from dataclasses import dataclass
 from io import BytesIO
@@ -56,6 +56,15 @@ class Fixture:
     catalog: tuple[ModuleCatalogPage, ...] = ()
 
 
+def _still_type(data: bytes) -> str | None:
+    # The browser also awaits decode() before accepting a frame. Check the
+    # actual format here so an extension or a misleading header is not enough.
+    with Image.open(BytesIO(data), formats=["PNG", "JPEG", "WEBP"]) as image:
+        if getattr(image, "is_animated", False) or image.width * image.height > 16_000_000:
+            return None
+        return Image.MIME.get(image.format or "")
+
+
 async def _catalog_photo(route: Route, failures: set[str]) -> None:
     # The renderer never connects to a merchant-supplied host. Only accept
     # bounded, public HTTPS raster images. No ambient credentials or redirects.
@@ -74,11 +83,9 @@ async def _catalog_photo(route: Route, failures: set[str]) -> None:
                 result = await read_pinned(client, url, host, addresses, max_bytes=5_000_000)
             if result:
                 _, data = result
-                with Image.open(BytesIO(data), formats=["PNG", "JPEG", "WEBP"]) as image:
-                    still = not getattr(image, "is_animated", False)
-                    if still and image.width * image.height <= 16_000_000:
-                        await route.fulfill(body=data, content_type=Image.MIME[image.format or ""])
-                        return
+                if mime := _still_type(data):
+                    await route.fulfill(body=data, content_type=mime)
+                    return
     except (TimeoutError, ValueError, OSError, httpx.HTTPError, Image.DecompressionBombError):
         pass
     failures.add("product photo")
@@ -106,13 +113,16 @@ async def _route(route: Route, artwork: set[str], failures: set[str]) -> None:
             if font:
                 await route.fulfill(path=font, content_type="font/woff2")
                 return
-        # Only schema-checked, project-owned PNGs. Never follow asset redirects.
+        # image_resolver keeps the project-scoped .png key even when the stored
+        # pixels are optimized to WebP. Preserve the original response for Chromium.
         if kind == "image" and url in artwork:
             try:
                 response = await route.fetch(max_redirects=0, timeout=5000)
-                if response.ok and response.headers.get("content-type", "").startswith("image/png"):
-                    await route.fulfill(response=response)
-                    return
+                mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+                if response.ok and mime in {"image/png", "image/webp"}:
+                    if _still_type(await response.body()) == mime:
+                        await route.fulfill(response=response)
+                        return
             except Exception:
                 pass
             failures.add("artwork")

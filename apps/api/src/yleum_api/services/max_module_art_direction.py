@@ -1,5 +1,7 @@
 """Creative brief and supported format for mobile interface proposals."""
 
+from yleum_api.services.max_module_appearance import MODULE_FONT_FAMILIES
+
 ART_DIRECTION_INSTRUCTIONS = (
     "Ты создаёшь авторский мобильный интерфейс. Придумай его для конкретного бизнеса "
     "и его аудитории. Замысел, композицию и все визуальные решения выбирай самостоятельно "
@@ -148,7 +150,9 @@ min-height или aspect-ratio. Не применяй overflow, transform, opaci
 элементу свой класс. CSS пиши одной строкой без комментариев. До 128 узлов, 12 уровней,
 96 правил и 12000 символов отдельно на JSX и CSS. Исходники заменяются целиком, null сбрасывает.
 Не возвращай compiled и spec. На экранах сохрани существующие операции и доступы.
-"""
+Шрифты бери из темы или задай font-family с полным именем встроенного шрифта.
+Системные шрифты различаются на устройствах. Доступны следующие семейства:
+""" + ", ".join(f"'{name}'" for name in MODULE_FONT_FAMILIES) + ".\n"
 
 FRONTEND_REQUIRED = (
     "Обязательно измени хотя бы один видимый исходник frontend или item_frontend. "

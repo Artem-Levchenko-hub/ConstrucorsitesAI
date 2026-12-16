@@ -1424,6 +1424,7 @@ it("binds generated React screens and product cards to the preview cart and chec
     },
   });
   const design: ModuleInterfaceDesign = { roles: { customer: {
+    direction: { font: "sans" },
     frontend: source({ tag: "Go", to: "catalog", children: [{ text: "Попробовать кофе" }] }),
     screens: { catalog: {
       frontend: source({ text: "Наше утро" }, { tag: "Module", children: [] }),
@@ -1433,9 +1434,12 @@ it("binds generated React screens and product cards to the preview cart and chec
   await preview(<MaxModulePreview preset="cafe" composition={composition} design={design} />, async ({ customer, staff }) => {
     expect(staff.querySelector("[data-yleum-ui]")).toBeNull();
     const rules = () => customer.querySelector("[data-yleum-ui] style")?.textContent;
+    const bodyFont = () => customer.querySelector<HTMLElement>('[data-role="customer"]')?.style.getPropertyValue("--preview-body-font");
+    expect(bodyFont()).toMatch(/^"Yleum Module Golos Text"/);
     expect(rules()).toContain("clamp(42px,16cqw,72px);gap:2.5cqh;padding:1cqmin");
     expect(design.roles.customer?.frontend?.compiled.rules[0].body).toContain("16vw");
     await press(customer, "Попробовать кофе");
+    expect(bodyFont()).toMatch(/^"Yleum Module Golos Text"/);
     expect(rules()).toContain("16cqw");
     expect(customer.querySelector("[data-yleum-items] style")?.textContent).toContain("16cqw");
     expect(customer.textContent).toContain("Наше утро");

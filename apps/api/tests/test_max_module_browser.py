@@ -100,3 +100,38 @@ async def test_catalog_photos_never_load_credentials_private_addresses_or_custom
     fetch.assert_not_awaited()
     route.abort.assert_awaited_once()
     route.fulfill.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("fmt", "mime", "valid"), [
+    ("WEBP", "image/webp", True),
+    ("PNG", "image/png; charset=binary", True),
+    ("WEBP", "image/png", False),
+    ("PNG", "image/png-untrusted", False),
+    ("JPEG", "image/jpeg", False),
+    ("invalid", "image/webp", False),
+])
+async def test_owned_png_path_can_serve_optimized_or_original_artwork(fmt, mime, valid):
+    with Image.new("RGB", (64, 36), "navy") as picture, BytesIO() as stream:
+        if fmt != "invalid":
+            picture.save(stream, format=fmt)
+        data = stream.getvalue()
+    response = SimpleNamespace(
+        ok=True, headers={"content-type": mime}, body=AsyncMock(return_value=data),
+    )
+    known = "https://yleum.ru/minio/omnia-images/project/owned.png"
+    request = SimpleNamespace(url=known, method="GET", resource_type="image")
+    route = SimpleNamespace(
+        request=request, fetch=AsyncMock(return_value=response),
+        abort=AsyncMock(), fulfill=AsyncMock(),
+    )
+    failures = set()
+    await browser._route(route, {known}, failures)
+    route.fetch.assert_awaited_once_with(max_redirects=0, timeout=5000)
+    if valid:
+        route.fulfill.assert_awaited_once_with(response=response)
+        route.abort.assert_not_awaited()
+        assert not failures
+    else:
+        route.fulfill.assert_not_awaited()
+        route.abort.assert_awaited_once()
+        assert failures == {"artwork"}

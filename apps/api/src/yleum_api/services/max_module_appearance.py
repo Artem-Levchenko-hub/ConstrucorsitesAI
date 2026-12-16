@@ -48,6 +48,7 @@ class Font(TypedDict):
 
 _SOURCE = cast(CatalogSource, json.loads((_DATA / "catalog.json").read_text(encoding="utf-8")))
 _FONTS = cast(dict[str, Font], json.loads((_DATA / "fonts.json").read_text(encoding="utf-8")))
+MODULE_FONT_FAMILIES = tuple(f"Yleum Module {family}" for family in _FONTS)
 PALETTE_IDS = frozenset(palette["id"] for palette in _SOURCE["palettes"])
 TYPOGRAPHY_IDS = frozenset(style["id"] for style in _SOURCE["typography"])
 _FONT_FILES = {

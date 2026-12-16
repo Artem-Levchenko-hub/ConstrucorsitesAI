@@ -114,6 +114,7 @@ _COMPATIBLE_SOURCES = {
         "9f253d45eea31187f7d42b554236866a1a8af9340f95d97e13c93d4904e0ec9d",
     ),
     "src/lib/modular/interface-visual.tsx": (
+        "ca68791c3a1574a18e8b179384b5328e0fedb5879cf463e9800319c0cc4d5223",
         "67ba3dbf08bbf59fa7f9ddebf455e0febd30d94b4167584c35a3376c3895e90a",
         "e44a5db2c1b3d1b3aaddbc049f032e8637d504878cd061c698a68a4cc754edbc",
         "942015fd7a8a027b1be9faeb41dccd44d7f5ca88b7aa0858b86361a65864c747",

@@ -19,13 +19,15 @@ export type VisualActionArt = {
   motion?: { rotate: number; rise: number; scale: number; duration_ms: number } | null;
 };
 
+// These are the actual @font-face names in the appearance catalog shared by
+// the editor, Chromium reviewer and installed app. OS fallbacks differ in width.
 const fontFamilies = {
-  sans: '"Golos Text", "Trebuchet MS", system-ui, sans-serif',
-  serif: '"PT Serif", Georgia, serif',
-  mono: '"IBM Plex Mono", "SFMono-Regular", Consolas, monospace',
-  condensed: '"Barlow Condensed", "Roboto Condensed", "Arial Narrow", "Liberation Sans Narrow", sans-serif',
-  rounded: 'ui-rounded, Nunito, "Trebuchet MS", sans-serif',
-  display: '"Archivo Black", "Arial Black", "Golos Text", system-ui, sans-serif',
+  sans: '"Yleum Module Golos Text", system-ui, sans-serif',
+  serif: '"Yleum Module Literata", Georgia, serif',
+  mono: '"Yleum Module JetBrains Mono", monospace',
+  condensed: '"Yleum Module IBM Plex Sans", "Arial Narrow", sans-serif',
+  rounded: '"Yleum Module Rubik", ui-rounded, sans-serif',
+  display: '"Yleum Module Unbounded", "Arial Black", sans-serif',
 };
 
 type DirectionFont = keyof typeof fontFamilies;

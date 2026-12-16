@@ -488,7 +488,7 @@ p.warning { padding: 8px 10px; color: #334769; background: #ecf1f9; border-radiu
     scale: calc(100cqw / 393px);
     transform-origin: top left;
   }
-  .phoneViewport .phoneStatus { font-family: system-ui, sans-serif; font-size: .9375rem; }
+  .phoneViewport .phoneStatus { font-family: "Inter", system-ui, sans-serif; font-size: .9375rem; }
   .phoneViewport .phoneCamera { inset-block-start: 11px; block-size: 36px; }
   .phoneViewport .phoneMeters { gap: 5px; }
   .phoneViewport .phoneMeters svg { width: 16px; height: 16px; }
