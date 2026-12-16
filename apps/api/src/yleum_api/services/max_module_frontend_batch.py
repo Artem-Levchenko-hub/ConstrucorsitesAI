@@ -27,6 +27,7 @@ class FrontendBatch:
         }
         if "catalog" in self.links["customer"]:
             self.keys.add("customer/catalog/item")
+        self._presentation: dict[str, Any] = {}
         self._required: set[str] = set()
         self._accepted: dict[str, dict[str, str]] = {}
 
@@ -88,6 +89,10 @@ class FrontendBatch:
             ) from exc
         if not isinstance(body, dict):
             raise FrontendError("Ожидается один объект с ключом files")
+        # A files-only correction may omit its previously planned artwork and
+        # typography. Carry only the non-source role patch through the regular
+        # image planner and full design validation. Explicit roles replace it.
+        body.setdefault("roles", self._presentation.copy())
         files = self._extract(body)
         roles = body["roles"]
         self._required.update(files)
@@ -101,6 +106,7 @@ class FrontendBatch:
                 problems.append(f"{key} — {reason}")
         missing = sorted(self._required - self._accepted.keys())
         if missing:
+            self._presentation = roles
             # Diagnostic keys come from the platform allowlist. No provider text is echoed.
             raise FrontendError(
                 "Исправь файлы " + ", ".join(missing) + ". " + ". ".join(problems[:6])

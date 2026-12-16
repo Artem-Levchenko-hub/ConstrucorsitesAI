@@ -428,6 +428,8 @@ async def test_vision_gets_both_widths_and_rechecks_before_spending_once(editor)
     initial, review = [call.kwargs for call in editor.gateway.await_args_list]
     assert "preview_pngs" not in initial
     assert review["preview_pngs"] == (b"test-320", b"test-390")
+    assert "append_css" in review["system_prompt"]
+    assert "overflow-wrap" in review["system_prompt"]
     assert review["model"] == initial["model"] and review["included_module_edit"]
     context = json.loads(review["user_message"])
     assert context["brief"] == request.brief
@@ -623,3 +625,92 @@ async def test_catalog_failure_never_substitutes_fake_products(editor):
     assert result.visual_check.status == "unavailable"
     editor.capture.assert_not_awaited()
     editor.gateway.assert_awaited_once()
+
+
+async def test_card_retry_preserves_the_first_home_direction_and_artwork(editor):
+    editor.state.supports_frontend = True
+    files = _multi_files()
+    key = "customer/catalog/item"
+    broken = {"jsx": "<div><Name/><Price/></div>", "css": ".s {display:grid}"}
+    fresh = {
+        "files": files | {key: broken},
+        "roles": {"customer": {
+            "direction": {"font": "mono"},
+            "home_artwork": {"background": "#123456", "shapes": [
+                {"kind": "circle", "x": 25, "y": 25, "radius": 10, "color": "#fefefe"},
+            ]},
+        }},
+    }
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps(fresh)),
+        SimpleNamespace(answer=json.dumps({"files": {key: files[key]}})),
+        _review(),
+    ]
+    editor.capture.side_effect = _images
+    result = await editor.suggest(editor.request(
+        "Главная, меню и карточка", chat={"generate_frontend": True},
+    ))
+    role = result.roles["customer"]
+    assert role.direction.font == "mono"
+    assert role.home_artwork.background == "#123456"
+
+
+@pytest.mark.parametrize("failure", ["bad-css", "script", "binding", "link"])
+async def test_multiscreen_review_retains_other_valid_changes_without_a_new_call(editor, failure):
+    editor.state.supports_frontend = True
+    editor.capture.side_effect = _images
+    files = _multi_files()
+    key = "customer/catalog/item"
+    invalid = {
+        "bad-css": {"append_css": ".s {position:fixed}"},
+        "script": {"jsx": "<section><script/></section>", "css": ".s {padding:12px}"},
+        "binding": {"jsx": "<div><Price/><Name/></div>"},
+        "link": {"jsx": "<div><Name/><Price/><Buy/><Go to='cart'>Купить</Go></div>"},
+    }[failure]
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps({"files": files})),
+        _review(
+            {"key": "customer/home", "append_css": ".s {gap:14px}"},
+            {"key": "customer/catalog", "css": ".s {display:flex}"},
+            {"key": key, **invalid},
+        ),
+    ]
+    request = editor.request("Оформи оба экрана", chat={"generate_frontend": True})
+    result = await editor.suggest(request)
+    role = result.roles["customer"]
+    assert result.visual_check.status == "improved"
+    assert result.visual_check.screens == result.visual_check.total == 2
+    assert "часть" in result.visual_check.comment.lower()
+    assert "Проверены переносы" not in result.visual_check.comment
+    assert role.frontend.css.startswith(files["customer/home"]["css"])
+    assert role.frontend.css.endswith(".s {gap:14px}")
+    assert role.frontend.jsx == files["customer/home"]["jsx"]
+    catalog = role.screens["catalog"]
+    assert catalog.frontend.css == ".s {display:flex}"
+    assert catalog.item_frontend.jsx == files[key]["jsx"]
+    assert catalog.item_frontend.css == files[key]["css"]
+    before, after = [call.args[1] for call in editor.capture.await_args_list]
+    keys = ["customer/home", "customer/catalog"]
+    assert [s.key for s in before] == [s.key for s in after] == keys
+    assert after[0].sources != before[0].sources
+    assert after[1].sources[key] == before[1].sources[key]
+    assert after[1].sources["customer/catalog"] == catalog.frontend.compiled["scope"]
+    assert editor.gateway.await_count == 2
+    editor.finish.assert_awaited_once()
+
+
+@pytest.mark.parametrize("second", ["customer/home", "staff/home", "customer/cart"])
+async def test_review_does_not_use_duplicate_or_unseen_screen_keys(editor, second):
+    editor.state.supports_frontend = True
+    editor.capture.side_effect = _images
+    files = _multi_files()
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps({"files": files})),
+        _review({"key": "customer/home", "append_css": ".s {gap:14px}"},
+                {"key": second, "append_css": ".s {padding:12px}"}),
+    ]
+    request = editor.request("Оформи оба экрана", chat={"generate_frontend": True})
+    result = await editor.suggest(request)
+    assert result.visual_check.status == "original"
+    assert result.roles["customer"].frontend.css == files["customer/home"]["css"]
+    editor.capture.assert_awaited_once()

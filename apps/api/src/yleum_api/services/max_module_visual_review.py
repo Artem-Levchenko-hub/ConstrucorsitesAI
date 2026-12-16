@@ -23,6 +23,7 @@ from yleum_api.schemas.max_module_apps import (
 )
 from yleum_api.services.max_module_art_direction import FRONTEND_SDK
 from yleum_api.services.max_module_browser import VIEWPORTS, Fixture, Screen, Shot, capture
+from yleum_api.services.max_module_frontend_batch import frontend_reason
 from yleum_api.services.max_module_images import project_artwork_urls
 from yleum_api.services.max_module_interface import (
     design_json_text,
@@ -50,18 +51,42 @@ _REVIEW = """
 Исправь видимые недостатки, в том числе перечисленные в issues. Сохрани удачные решения,
 переходы, данные, роли и рабочие компоненты. Прокрутка сама по себе допустима.
 Верни только JSON {"reviews":[{"comment":"Коротко что видно и что улучшено",
-"edits":[{"key":"customer/catalog","jsx":"...","css":"..."}]}]}.
+"edits":[{"key":"customer/catalog","append_css":".existingClass {gap:12px}"}]}]}.
 По одной записи на идею в исходном порядке, комментарий по-русски до 300 символов.
-В edits разрешены только ключи sources этой идеи. Для изменяемого компонента оба
-исходника нужны целиком. Если результат хорош, оставь edits пустым и укажи почему.
+Для каждой правки укажи ключ из sources этой идеи ровно один раз. Для изменения
+отступов, цвета, шрифта и размеров достаточно append_css с дополнительными правилами
+для существующих классов. Они допишутся в конец CSS. Для смены композиции можно
+передать новый jsx целиком и при необходимости новый css целиком вместо append_css.
+Не присылай неизменённые поля. Если результат хорош, оставь edits пустым и укажи почему.
 Не меняй стиль без причины, не обещай публикацию, не утверждай, что нажимал кнопки.
 """
 
 
 class _Edit(StrictInput):
     key: str = Field(min_length=1, max_length=80)
-    jsx: str = Field(min_length=3, max_length=12_000)
-    css: str = Field(min_length=3, max_length=12_000)
+    jsx: str | None = Field(None, min_length=3, max_length=12_000)
+    css: str | None = Field(None, min_length=3, max_length=12_000)
+    append_css: str | None = Field(None, min_length=3, max_length=12_000)
+
+    def apply(self, original: dict[str, Any], previous: str | None) -> FrontendSource:
+        if self.css and self.append_css:
+            raise ValueError("Choose either stylesheet replacement or additional rules")
+        if not (self.jsx or self.css or self.append_css):
+            raise ValueError("Missing review changes")
+        css = self.css or original["css"]
+        if self.append_css:
+            css += "\n" + self.append_css
+        source = FrontendSource(jsx=self.jsx or original["jsx"], css=css)
+        _, section, *item = self.key.split("/")
+        source.check("item" if item else "home" if section == "home" else "screen")
+        before = original["compiled"]
+        if set(before["links"]) != set(source.compiled["links"]) or not (
+            set(before["slots"]) <= set(source.compiled["slots"])
+        ):
+            raise ValueError("Review removed content or changed a destination")
+        if source.compiled["scope"] == previous:
+            raise ValueError("Review reverted an edited screen")
+        return source
 
 
 class _Review(StrictInput):
@@ -157,28 +182,37 @@ def _message(brief: str, shots: list[Shot], screens: list[Screen], count: int) -
 
 
 def _revise(
-    task: Task, design: ModuleInterfaceDesign, edits: list[_Edit], allowed: set[str],
+    task: Task, design: ModuleInterfaceDesign, review: _Review, allowed: set[str],
 ) -> ModuleInterfaceDesign:
+    edits = review.edits
     if not edits:
         return design
+    keys = {edit.key for edit in edits}
+    if len(keys) != len(edits) or not keys <= allowed:
+        raise ValueError("Unknown or repeated review key")
+    # Begin with a complete, previously rendered proposal. A failed correction
+    # keeps that source intact, never an empty placeholder or an unchecked edit.
     data = design.model_dump(mode="json", exclude_defaults=True, include={"roles"})
+    rejected = 0
     for edit in edits:
-        if edit.key not in allowed:
-            raise ValueError("Unknown or repeated review key")
-        allowed.remove(edit.key)
         area, field = _source(data, edit.key)
-        source = FrontendSource(jsx=edit.jsx, css=edit.css)
-        before = area[field]["compiled"]
-        if set(before["links"]) != set(source.compiled["links"]) or not (
-            set(before["slots"]) <= set(source.compiled["slots"])
-        ):
-            raise ValueError("Review removed content or changed a destination")
+        try:
+            source = edit.apply(area[field], task.previous.get(edit.key))
+        except ValueError as exc:
+            rejected += 1
+            log.info("max.visual_source_declined", key=edit.key,
+                     reason=frontend_reason(exc) or type(exc).__name__)
+            continue
         area[field] = source.model_dump(mode="json")
     revised = validate_design(ModuleInterfaceDesign.model_validate(data), task.fixture.composition)
-    if any(
-        task.previous.get(edit.key) == frontend_sources(revised).get(edit.key) for edit in edits
-    ):
-        raise ValueError("Review reverted an edited screen")
+    if rejected:
+        if revised.roles == design.roles:
+            raise ValueError("No valid visual changes")
+        # The model's comment may claim a rejected edit. Report only verified work.
+        review.comment = (
+            "Часть правок не прошла проверку. Оставил эти блоки без изменений "
+            "и перепроверил обновлённые экраны."
+        )
     return revised
 
 
@@ -216,7 +250,7 @@ async def assess(
         candidates = []
         for index, (_, design) in enumerate(choices):
             allowed = {key for s in screens if s.idea == index for key in s.sources}
-            candidates.append(_revise(task, design, reviews[index].edits, allowed))
+            candidates.append(_revise(task, design, reviews[index], allowed))
         if len(candidates) == 2 and candidates[0].roles == candidates[1].roles:
             raise ValueError("Review collapsed two ideas")
         changes = [d.roles != old.roles for d, old in zip(candidates, originals, strict=True)]

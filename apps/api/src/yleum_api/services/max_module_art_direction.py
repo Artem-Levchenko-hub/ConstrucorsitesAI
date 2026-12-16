@@ -1,5 +1,6 @@
 """Creative brief and supported format for mobile interface proposals."""
 
+from yleum_api.schemas.max_frontend import CSS_FUNCTIONS, CSS_PROPERTIES
 from yleum_api.services.max_module_appearance import MODULE_FONT_FAMILIES
 
 ART_DIRECTION_INSTRUCTIONS = (
@@ -142,8 +143,8 @@ FRONTEND_SDK = """
 CSS локальный. Селекторы .класс (латиница), .класс button, a, img, input, textarea, select,
 strong, small, svg, опционально :hover, :focus-visible, :active, :disabled. У элементов SDK
 className стилизует обёртку, у Go — сам переход. Для Buy оформи .buy button и .buy a.
-Можно использовать flex, grid, grid-column, grid-row, gap, выравнивание, размеры, aspect-ratio,
-отступы, границы, фон, градиенты, тени, типографику, clamp, minmax. Без position, z-index,
+Для display доступны flex, inline-flex, grid, inline-grid, block, inline и inline-block.
+Соблюдай список поддерживаемых свойств и функций в конце справочника. Без position, z-index,
 height, @-правил, CSS-переменных, !important и внешних ресурсов. Вместо height используй
 min-height или aspect-ratio. Не применяй overflow, transform, opacity и white-space.
 Не используй селекторы .class .class, .class h1 и .class > div. Дай каждому такому
@@ -151,8 +152,12 @@ min-height или aspect-ratio. Не применяй overflow, transform, opaci
 96 правил и 12000 символов отдельно на JSX и CSS. Исходники заменяются целиком, null сбрасывает.
 Не возвращай compiled и spec. На экранах сохрани существующие операции и доступы.
 Шрифты бери из темы или задай font-family с полным именем встроенного шрифта.
-Системные шрифты различаются на устройствах. Доступны следующие семейства:
-""" + ", ".join(f"'{name}'" for name in MODULE_FONT_FAMILIES) + ".\n"
+Системные шрифты различаются на устройствах.
+""" + (
+    "Встроенные семейства шрифтов • " + ", ".join(f"'{name}'" for name in MODULE_FONT_FAMILIES)
+    + "\nСвойства CSS • " + ", ".join(sorted(CSS_PROPERTIES))
+    + "\nФункции CSS • " + ", ".join(sorted(CSS_FUNCTIONS)) + "\n"
+)
 
 FRONTEND_REQUIRED = (
     "Обязательно измени хотя бы один видимый исходник frontend или item_frontend. "

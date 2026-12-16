@@ -29,7 +29,7 @@ _SELECTOR = re.compile(
     r"(?: +(?:button|a|img|input|textarea|select|strong|small|svg))?"
     r"(?::(?:hover|active|focus-visible|disabled|focus-within))?"
 )
-_PROPERTIES = frozenset("""
+CSS_PROPERTIES = frozenset("""
 display flex flex-flow flex-shrink flex-grow flex-direction flex-wrap flex-basis
 align-items align-self align-content justify-content justify-items justify-self place-items
 grid-template-columns grid-template-rows grid-auto-flow grid-column grid-row gap row-gap column-gap
@@ -44,7 +44,7 @@ font-weight font-style line-height letter-spacing word-spacing text-align text-t
 text-decoration text-decoration-color text-underline-offset text-wrap overflow-wrap hyphens
 vertical-align font-variant-numeric cursor
 """.split())
-_FUNCTIONS = frozenset("""
+CSS_FUNCTIONS = frozenset("""
 rgb rgba hsl hsla linear-gradient repeating-linear-gradient radial-gradient conic-gradient
 min max clamp calc minmax repeat fit-content
 """.split())
@@ -75,12 +75,14 @@ def _rules(css: str) -> list[dict[str, str]]:
             prop = prop.strip().lower()
             value = raw.strip()
             if (
-                prop not in _PROPERTIES
+                prop not in CSS_PROPERTIES
                 or not re.fullmatch(r"""[a-zA-Z0-9 .,#%()+*/'"\-]{1,300}""", value)
                 or value.count("(") != value.count(")")
                 or value.count("(") > 14
                 or "/*" in value or "*/" in value
-                or any(fn.lower() not in _FUNCTIONS for fn in re.findall(r"([\w-]+)\s*\(", value))
+                or any(
+                    fn.lower() not in CSS_FUNCTIONS for fn in re.findall(r"([\w-]+)\s*\(", value)
+                )
                 or _REPEAT.search(value)
                 or (prop == "display" and value not in {
                     "flex", "inline-flex", "grid", "inline-grid", "block", "inline", "inline-block",
