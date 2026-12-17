@@ -108,7 +108,7 @@ const screen = z.object({
   field_order: fieldOrder,
 }).strict();
 const role = z.object({
-  frontend,
+  frontend, navigation_frontend: frontend,
   navigation_position: z.enum(["top", "bottom", "floating"]).optional(),
   spec: z.unknown().transform(value => readLayout(value, "home")).optional(),
   direction, components,

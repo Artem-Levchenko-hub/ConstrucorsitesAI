@@ -742,3 +742,118 @@ async def test_visual_review_keeps_safe_menu_rules_with_an_unsupported_selector(
     assert editor.capture.await_count == 2
     recheck = editor.capture.await_args.args[1]
     assert recheck[1].sources["customer/catalog"] == catalog.frontend.compiled["scope"]
+
+
+_PLAN = {
+    "concepts": [
+        {"name": "Лавка", "first_action": "Собрать чай", "signature": "Весы для купажа"},
+        {"name": "Атлас", "first_action": "Выбрать регион", "signature": "Карта высот"},
+        {"name": "Время", "first_action": "Занять столик", "signature": "Циферблат"},
+    ],
+    "selected": [2],
+}
+_RAIL = {
+    "jsx": "<div className='rail'><Go to='home'>Дом</Go><Go to='catalog'>Чай</Go>"
+           "<Go to='more'>Ещё</Go></div>",
+    "css": ".rail{display:flex}.rail [data-go]{transition:transform 160ms ease-out}"
+           ".rail [data-go]:active{transform:scale(.96)}.rail [data-selected]{color:#123}",
+}
+
+
+async def test_fresh_design_excludes_old_sources_and_reviews_the_chosen_navigation(editor):
+    editor.state.supports_frontend = True
+    old = _draft(title="След старого шаблона")["roles"]["customer"]
+    editor.state.design = ModuleInterfaceDesign.model_validate({"roles": {
+        "customer": {**old, "primary": "catalog", "home_layout": "direct",
+                     "direction": {"paper": "#cccccc"}, "screens": {
+                         "catalog": {"layout": "cards"}, "forms": {"field_order": [2, 1]},
+                     }},
+        "staff": {"home_title": "Закрытый раздел"},
+    }})
+    editor.capture.side_effect = _images
+    files = _multi_files() | {"customer/navigation": _RAIL}
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps(_PLAN | {"files": files})),
+        _review({"key": "customer/navigation", "append_css": ".rail{gap:8px}"}),
+    ]
+    result = await editor.suggest(editor.request(
+        "Главная и меню", chat={"generate_frontend": True, "fresh_start": True},
+    ))
+    generation, review = [call.kwargs for call in editor.gateway.await_args_list]
+    prompt = generation["system_prompt"]
+    context = json.loads(prompt.split("Данные проекта в JSON: ")[1])
+    assert "current" not in context and "След старого" not in prompt and "Закрытый" not in prompt
+    assert "concepts" in prompt and "first_action" in prompt and "customer/navigation" in prompt
+    assert "Атлас" in result.explanation and "Выбрать регион" in review["user_message"]
+    assert "customer/navigation" in review["user_message"]
+    role = result.roles["customer"]
+    assert role.home_layout == "standard" and role.direction is None
+    assert role.screens["catalog"].layout is None and role.screens["forms"].field_order == [2, 1]
+    assert result.roles["staff"] == editor.state.design.roles["staff"]
+    assert role.navigation_frontend.css.endswith(".rail{gap:8px}")
+    assert result.visual_check.screens == result.visual_check.total == 2
+    assert editor.capture.await_count == 2
+    assert all("customer/navigation" in s.sources for s in editor.capture.await_args.args[1])
+
+
+async def test_fresh_ideas_repair_one_bad_card_without_paying_to_repeat_both_designs(editor):
+    editor.state.supports_frontend = True
+    editor.capture.side_effect = _images
+    files = _multi_files() | {"customer/navigation": _RAIL}
+    item = "customer/catalog/item"
+    second = files | {"customer/home": _draft(title="Карта")["roles"]["customer"]["frontend"],
+                      item: {"jsx": "<div>private</div>", "css": ".s{color:red}"}}
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps(_PLAN | {"selected": [1, 2], "choices": [
+            {"title": "Лавка", "files": files}, {"title": "Атлас", "files": second},
+        ]})),
+        SimpleNamespace(answer=json.dumps({"choices": [{}, {"files": {item: files[item]}}]})),
+        SimpleNamespace(answer=json.dumps({"reviews": [{"comment": "OK", "edits": []}] * 2})),
+    ]
+    result = await editor.suggest(editor.request(
+        "Две идеи", ideas=True, chat={"generate_frontend": True, "fresh_start": True},
+    ))
+    retry = editor.gateway.await_args_list[1].kwargs["system_prompt"]
+    assert "Идея 2" in retry and "Исправь файлы customer/catalog/item" in retry
+    assert "private" not in retry
+    assert [c.title for c in result.choices] == ["Лавка", "Атлас"]
+    assert all(c.design.roles["customer"].navigation_frontend for c in result.choices)
+    assert all(c.visual_check.screens == 2 for c in result.choices)
+    editor.finish.assert_awaited_once()
+
+
+@pytest.mark.parametrize("plan", [
+    {"concepts": [_PLAN["concepts"][1]] * 3}, {"selected": [4]},
+    {"concepts": [{**p, "first_action": "Читать"} for p in _PLAN["concepts"]]},
+])
+async def test_fresh_start_requires_three_distinct_routes_and_a_valid_selection(editor, plan):
+    editor.state.supports_frontend = True
+    editor.answer(_PLAN | plan | {"files": _multi_files() | {"customer/navigation": _RAIL}})
+    with pytest.raises(ApiError):
+        await editor.suggest(editor.request(
+            "Новый дизайн", chat={"generate_frontend": True, "fresh_start": True},
+        ))
+    editor.release.assert_awaited_once()
+    editor.finish.assert_not_awaited()
+
+
+async def test_invalid_role_settings_can_be_repaired_without_repeating_frontend(editor):
+    editor.state.supports_frontend = True
+    files = _multi_files() | {"customer/navigation": _RAIL}
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps(_PLAN | {
+            "files": files, "roles": {"customer": {"direction": {"untrusted_key": "secret"}}},
+        })),
+        SimpleNamespace(answer=json.dumps({"roles": {"customer": {"direction": {
+            "paper": "#123456",
+        }}}})),
+    ]
+    result = await editor.suggest(editor.request(
+        "Главная и меню", chat={"generate_frontend": True, "fresh_start": True},
+    ))
+    assert result.roles["customer"].direction.paper == "#123456"
+    assert result.roles["customer"].screens["catalog"].item_frontend
+    prompt = editor.gateway.await_args.kwargs["system_prompt"]
+    assert "roles.direction.extra_forbidden" in prompt
+    assert "untrusted_key" not in prompt and "secret" not in prompt
+    editor.finish.assert_awaited_once()

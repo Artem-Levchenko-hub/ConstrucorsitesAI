@@ -1429,8 +1429,18 @@ it("binds generated React screens and product cards to the preview cart and chec
       ],
     },
   });
+  const rail = source(...["home", "catalog", "more"].map((to, index) => ({
+    tag: "Go", to, className: "tab", children: [{ text: ["Пирс", "Напитки", "Другие разделы"][index] }],
+  })));
+  rail.compiled.scope = "0123456789abcd00";
+  rail.compiled.links = ["home", "catalog", "more"];
+  rail.compiled.rules = [
+    { selector: ".page", body: "display:flex" },
+    { selector: ".tab", body: "transition:transform 180ms ease" },
+    { selector: ".tab:active", body: "transform:scale(.95)" },
+  ];
   const design: ModuleInterfaceDesign = { roles: { customer: {
-    direction: { font: "sans" },
+    direction: { font: "sans" }, navigation_frontend: rail,
     frontend: source({ tag: "Go", to: "catalog", children: [{ text: "Попробовать кофе" }] }),
     screens: { catalog: {
       frontend: source({ text: "Наше утро" }, { tag: "Module", children: [] }),
@@ -1448,6 +1458,15 @@ it("binds generated React screens and product cards to the preview cart and chec
     expect(rules()).toContain("clamp(42px,16cqw,72px)!important;gap:2.5cqh!important;padding:1cqmin!important");
     expect(design.roles.customer?.frontend?.compiled.rules[0].body).toContain("16vw");
     expect(rules()).toContain(".yu-0123456789abcdef-page > .yu-0123456789abcdef-order [data-add] svg path");
+    const selected = () => customer.querySelector("[data-visual-navigation] [data-selected]")?.textContent;
+    expect(selected()).toBe("Пирс");
+    expect(customer.querySelector("[data-visual-navigation] style")?.textContent)
+      .toContain("prefers-reduced-motion:no-preference");
+    await press(customer, "Напитки");
+    expect(selected()).toBe("Напитки");
+    await press(customer, "Другие разделы");
+    expect(customer.querySelector('[aria-label="Найти раздел"]')).toBeTruthy();
+    await press(customer, "Пирс");
     await press(customer, "Попробовать кофе");
     expect(bodyFont()).toMatch(/^"Yleum Module Golos Text"/);
     expect(rules()).toContain("16cqw");

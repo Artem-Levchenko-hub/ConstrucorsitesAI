@@ -315,6 +315,7 @@ it("gets two ideas with one explicit request, opens them without another submiss
     expect(button("Предложить интерфейс")?.disabled).toBe(true);
     const brief = host.querySelector("textarea")!;
     for (const preset of ["Бутик", "Журнал", "Сервис"]) expect(button(preset)).toBeUndefined();
+    expect(button("С нуля")?.getAttribute("aria-pressed")).toBe("true");
     for (const label of ["Дизайн с нуля", "Только этот экран"]) {
       await click(label);
       expect(document.activeElement).toBe(brief);
@@ -331,13 +332,16 @@ it("gets two ideas with one explicit request, opens them without another submiss
     await click("Точечная правка");
     expect(button("Свободная вёрстка")?.getAttribute("aria-pressed")).toBe("false");
     await click("Свободная вёрстка");
+    expect(button("С нуля")?.getAttribute("aria-pressed")).toBe("false");
+    await click("С нуля");
+    expect(button("С нуля")?.getAttribute("aria-pressed")).toBe("true");
     await click("Предложить 2 идеи");
     await wait(() => expect(button(choices[0].title)?.getAttribute("aria-pressed")).toBe("true"));
     await wait(() => expect(host.textContent).toContain("ИИ-правок доступно 0 из 1"));
     expect(suggest).toHaveBeenCalledExactlyOnceWith(project.id, {
       brief: expect.stringContaining("две разные идеи"), expected_snapshot_id: project.snapshot_id, request_id: expect.any(String),
       ideas: true, chat: {
-        role: "customer", section: "catalog", generate_frontend: true,
+        role: "customer", section: "catalog", generate_frontend: true, fresh_start: true,
         catalog_hint: { sample_size: 1, photos: 0, services: 0, longest_name: 3, longest_price: 5 },
       },
     });

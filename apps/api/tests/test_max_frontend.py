@@ -203,3 +203,21 @@ def test_local_styles_can_compose_selectors(selector):
 def test_composed_selectors_cannot_escape_the_local_scope(selector):
     with pytest.raises(ValueError):
         customer(frontend=frontend(css=selector + "{color:#123}"))
+
+
+@pytest.mark.parametrize("extra", [
+    "transform:scale(2)", "transform:translateY(-100px)", "transition:all 2s",
+    "transition:transform 800ms", "transform:rotate(190deg)", "animation:spin 1s",
+])
+def test_bounded_motion_and_navigation_routes(extra):
+    rail = "<div className='x'><Go to='home'>Дом</Go><Go to='more'>Ещё</Go></div>"
+    css = (".x{transition:color 120ms linear, transform 240ms ease}"
+           ".x:active{transform:translateY(-2px)}")
+    valid = customer(navigation_frontend=frontend(rail, css))
+    validate_design(valid, CAFE)
+    with pytest.raises(ValueError):
+        customer(navigation_frontend=frontend(rail, css + ".x:active{" + extra + "}"))
+    for invalid in (rail.replace("more", "teamOnly"), rail.replace("home", "catalog"),
+                    rail.replace("</div>", "<Go to='forbidden'>X</Go></div>")):
+        with pytest.raises(ValueError):
+            validate_design(customer(navigation_frontend=frontend(invalid, css)), CAFE)

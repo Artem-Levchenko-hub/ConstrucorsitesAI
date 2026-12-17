@@ -27,8 +27,9 @@ type Props = {
   blocks: Blocks;
   destination?: (section: string) => string | (() => void) | undefined;
   styles?: boolean;
+  active?: string;
 };
-const hook = "\\[data-(?:items|item|categories|category|selected|add|stepper|minus|count|plus|visual-card|visual-list|visual-primary)\\]";
+const hook = "\\[data-(?:items|item|categories|category|selected|add|stepper|minus|count|plus|go|visual-card|visual-list|visual-primary)\\]";
 const state = ":(?:hover|active|focus|focus-visible|disabled|focus-within|first-child|last-child|only-child|nth-child\\((?:odd|even|[1-9][0-9]?)\\))";
 const target = "(?:\\.[A-Za-z][\\w-]{0,39}|" + hook + ")";
 const element = [...tags, "button", "a", "img", "input", "textarea", "select", "svg", "path", "ul", "ol", "li"].join("|");
@@ -62,9 +63,18 @@ const value = /^[a-zA-Z0-9 .,#%()+*/'"\-]{1,300}$/;
 const functions = new Set(["rgb", "rgba", "hsl", "hsla", "linear-gradient", "radial-gradient", "conic-gradient",
   "repeating-linear-gradient", "min", "max", "clamp", "calc", "repeat", "minmax", "fit-content"]);
 
-function localDeclaration(line: string) {
+const transition = /^(transform|color|background-color|border-color|box-shadow|fill|stroke) +([4-9]\d|[12]\d\d|3[0-5]\d|360)ms( +(linear|ease|ease-in|ease-out|ease-in-out))?$/;
+const transform = /^(scale\((0?\.9\d?|1(\.0\d?)?)\)|translate[XY]\(-?[0-6]px\)|rotate\(-?[0-8]deg\))$/;
+
+function localDeclaration(line: string, selector: string) {
   const [prop, content, ...extra] = line.split(":");
-  if (extra.length || !properties.has(prop) || (prop === "display" && !displays.has(content)) || !content || !value.test(content) ||
+  if (extra.length || !content) return false;
+  if (prop === "transform") return /:(?:active|hover|focus)|\[data-selected\]/.test(selector) && transform.test(content);
+  if (prop === "transition") {
+    const parts = content.split(",");
+    return parts.length <= 4 && parts.every(part => transition.test(part.trim()));
+  }
+  if (!properties.has(prop) || (prop === "display" && !displays.has(content)) || !value.test(content) ||
     content.includes("/*") || content.includes("*/")) return false;
   return [...content.matchAll(/([\w-]+)\s*\(/g)].every(match => functions.has(match[1].toLowerCase()));
 }
@@ -76,7 +86,7 @@ export function isFrontend(value: unknown): value is Frontend {
     /^[a-f0-9]{16}$/.test(program.scope) && Array.isArray(program.slots) &&
     Array.isArray(program.rules) && program.rules.length <= 96 &&
     program.rules.every(rule => localSelector(rule?.selector) && typeof rule?.body === "string" &&
-      rule.body.split(";").every(localDeclaration));
+      rule.body.split(";").every((line: string) => localDeclaration(line, rule.selector)));
 }
 
 // Only validated declarations enter these layers. With important rules the first layer
@@ -86,7 +96,7 @@ function important(body: string) {
   return body.split(";").map(line => line + "!important").join(";");
 }
 
-function scopedStyles(source: Frontend) {
+function scopedStyles(source: Frontend, navigation: boolean) {
   const { scope, rules, slots } = source.compiled;
   const area = '[data-yleum-ui="' + scope + '"]';
   const layer = slots.includes("Buy") ? "yleumItem" : "yleumScreen";
@@ -101,13 +111,22 @@ function scopedStyles(source: Frontend) {
       "{display:contents!important}" +
     area + " [data-custom-add]{" + important(control + ";display:inline-flex;align-items:center;" +
       "justify-content:center;min-height:44px;min-width:44px") + "}";
-  const local = rules.map(({ selector, body }) =>
-    area + " " + selector.replaceAll(".", ".yu-" + scope + "-") +
-    ":where(:not([hidden],input[type=hidden])){" + important(body) + "}").join("");
-  return "@layer yleumItem,yleumScreen,yleumBase;@layer yleumBase{" + base + "}@layer " + layer + "{" + local + "}";
+  const dock = navigation ? area + "{width:100%;flex:1 1 auto}" +
+    area + " [data-go]{" + important("min-height:44px;min-width:0;justify-content:center;line-height:1.2") + "}" +
+    area + " [data-go] svg{width:24px!important;height:24px!important}" : "";
+  const local = rules.map(({ selector, body }) => {
+    const target = area + " " + selector.replaceAll(".", ".yu-" + scope + "-") +
+      ":where(:not([hidden],input[type=hidden]))";
+    const motion: string[] = [], rest: string[] = [];
+    for (const line of body.split(";")) (/^(transition|transform):/.test(line) ? motion : rest).push(line);
+    const block = (lines: string[]) => target + "{" + important(lines.join(";")) + "}";
+    return (rest.length ? block(rest) : "") + (motion.length ?
+      "@media (prefers-reduced-motion:no-preference){" + block(motion) + "}" : "");
+  }).join("");
+  return "@layer yleumItem,yleumScreen,yleumBase;@layer yleumBase{" + base + dock + "}@layer " + layer + "{" + local + "}";
 }
 
-export function ReactFrontend({ source, blocks, destination, styles = true }: Props) {
+export function ReactFrontend({ source, blocks, destination, styles = true, active }: Props) {
   if (styles && !isFrontend(source)) return <>{blocks.module ?? blocks.action ?? null}</>;
   const { scope, root } = source.compiled;
   function render(node: ElementNode | { text: string }, index: number): ReactNode {
@@ -121,7 +140,9 @@ export function ReactFrontend({ source, blocks, destination, styles = true }: Pr
     }, <path d={node.d} />);
     if (tags.has(tag)) return createElement(tag, props, children.map(render));
     if (tag === "Go") {
-      const link = { ...props, "data-go": "", "aria-label": node["aria-label"] };
+      const selected = active && active === node.to;
+      const link = { ...props, "data-go": "", "aria-label": node["aria-label"],
+        "data-selected": selected ? "" : undefined, "aria-current": selected ? "page" : undefined };
       const to = node.to && destination?.(node.to);
       if (!to) return null;
       return typeof to === "string"
@@ -140,7 +161,7 @@ export function ReactFrontend({ source, blocks, destination, styles = true }: Pr
       { ...props, "data-field": name }, block);
   }
   return <div data-yleum-ui={scope}>
-    {styles && <style>{scopedStyles(source)}</style>}
+    {styles && <style>{scopedStyles(source, active !== undefined)}</style>}
     {render(root, 0)}
   </div>;
 }

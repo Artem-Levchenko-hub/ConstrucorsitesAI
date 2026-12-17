@@ -19,6 +19,7 @@ _ELEMENTS = frozenset(
 )
 _REPEAT = re.compile(r"\brepeat\((?!\s*(?:[1-9]|1[0-2]|auto-(?:fit|fill))\s*,)", re.I)
 _BINDINGS = {
+    "navigation": {"Go"},
     "home": {"Go", "Action", "Intro", "Artwork", "Sections", "Cards"},
     "screen": {"Go", "Module", "Intro", "Artwork"},
     "item": {"Name", "Photo", "Description", "Price", "Buy"},
@@ -27,7 +28,7 @@ _SLOTS = set.union(*_BINDINGS.values()) - {"Go"}
 _CLASS = re.compile(r"[A-Za-z][a-zA-Z0-9_-]{0,39}")
 _HOOK = (
     r"\[data-(?:items|item|categories|category|selected|add|stepper|minus|count|plus|"
-    r"visual-card|visual-list|visual-primary)\]"
+    r"go|visual-card|visual-list|visual-primary)\]"
 )
 _STATE = (
     r":(?:hover|active|focus|focus-visible|disabled|focus-within|first-child|last-child|"
@@ -59,7 +60,7 @@ text-decoration text-decoration-color text-underline-offset text-wrap overflow-w
 vertical-align font-variant-numeric cursor border-inline border-block border-inline-start
 border-inline-end border-block-start border-block-end background-origin background-clip
 text-decoration-thickness text-decoration-style fill stroke stroke-width stroke-linecap
-stroke-linejoin
+stroke-linejoin transition transform
 """.split())
 CSS_FUNCTIONS = frozenset("""
 rgb rgba hsl hsla linear-gradient repeating-linear-gradient radial-gradient conic-gradient
@@ -105,6 +106,24 @@ def review_additions(css: str) -> tuple[str, bool]:
     return ("".join(kept).strip() if partial else css), partial
 
 
+_TRANSITION = re.compile(
+    r"(?:transform|color|background-color|border-color|box-shadow|fill|stroke) +"
+    r"(?:[4-9]\d|[12]\d\d|3[0-5]\d|360)ms(?: +(?:linear|ease|ease-in|ease-out|ease-in-out))?"
+)
+_TRANSFORM = re.compile(
+    r"(?:scale\((?:0?\.9\d?|1(?:\.0\d?)?)\)|translate[XY]\(-?[0-6]px\)|rotate\(-?[0-8]deg\))"
+)
+
+
+def _motion(prop: str, value: str, selectors: list[str]) -> bool:
+    if prop == "transition":
+        parts = value.split(",")
+        return len(parts) <= 4 and all(_TRANSITION.fullmatch(item.strip()) for item in parts)
+    return bool(_TRANSFORM.fullmatch(value)) and all(
+        re.search(r":(?:active|hover|focus)|\[data-selected\]", s) for s in selectors
+    )
+
+
 def _rules(css: str) -> list[dict[str, str]]:
     rules: list[dict[str, str]] = []
     for match, selectors in _blocks(css):
@@ -119,6 +138,14 @@ def _rules(css: str) -> list[dict[str, str]]:
             prop, _, raw = declaration.partition(":")
             prop = prop.strip().lower()
             value = raw.strip()
+            if prop in {"transition", "transform"}:
+                if not _motion(prop, value, selectors):
+                    raise FrontendError(
+                        "Для transition нужен список свойств с 40–360ms. transform только в "
+                        "состоянии: scale(0.90–1.09), translateY/X до 6px или rotate до 8deg"
+                    )
+                lines.append(f"{prop}:{value}")
+                continue
             if (
                 prop not in CSS_PROPERTIES
                 or not re.fullmatch(r"""[a-zA-Z0-9 .,#%()+*/'"\-]{1,300}""", value)
@@ -283,11 +310,13 @@ class FrontendSource(BaseModel):
         self.compiled = _compile(self.jsx, self.css)
         return self
 
-    def check(self, kind: Literal["home", "screen", "item"]) -> None:
+    def check(self, kind: Literal["home", "screen", "item", "navigation"]) -> None:
         tags = set(self.compiled["slots"])
         links = self.compiled["links"]
         if not tags <= _BINDINGS[kind] or (kind == "item" and links):
             raise FrontendError("Эти компоненты недоступны в данном разделе")
+        if kind == "navigation" and (not {"home", "more"} <= set(links) or len(links) > 5):
+            raise FrontendError("Панели нужны Go to='home', Go to='more' и до трёх разделов")
         if kind == "screen" and "Module" not in tags:
             raise FrontendError("Сохраните на экране рабочий блок <Module/>")
         if kind == "home" and not links and "Action" not in tags:

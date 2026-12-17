@@ -29,6 +29,7 @@ RENDERER_FILES = (
 )
 _TEMPLATES = Path(__file__).resolve().parent.parent / "templates" / "max-modular" / "v1"
 LAYOUT_FILES = (
+    "src/lib/modular/frontend-dock.tsx",
     "src/lib/modular/react-frontend.tsx",
     "src/lib/modular/json-layout.tsx",
     "src/lib/modular/json-layout.module.css",
@@ -63,6 +64,7 @@ _STOCK_SHOP_VIEWS = {
 }
 _COMPATIBLE_SOURCES = {
     "src/lib/modular/react-frontend.tsx": (
+        "5054723c13e694fca1110974649089c55b1bd302229595eb793c38da548c9f08",
         "e75a2a3679955a19380d44177e50a938d6e0da8824c77390852d36b42ef715af",
         "43fa9b46475ec84a683ef4645950a40288cefb794b412dd3c00de8a6be628a63",
     ),
@@ -85,6 +87,7 @@ _COMPATIBLE_SOURCES = {
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
     ),
     "src/app/page.tsx": (
+        "775b34975f7340d0d1bfb1f14ec6f9e4a2437b3a86e36308afa2a017294fbfd0",
         "386f7d147f9299cdd56b2857d9bbbe48808c38f91957ecdeec9e8ee7f71498f1",
         "326cf83cc6b6e4be755adc7f3764be575ec088dab1fd3fb2fad58e5196a009ee",
         "37a07b0a760e7751a4f08a285c85dad0d63203c66c3647c051f52af2be1c2979",
@@ -101,6 +104,7 @@ _COMPATIBLE_SOURCES = {
         "e3ca8b677330b871430365faa5509d0db0fa3864ec4fc9f20464fd4373240242",
     ),
     _INTERFACE_SCHEMA: (
+        "ec0826f114efc8e32f36cb2561f3c1785cf4992fd16b0fcfc29c09eea3e8f892",
         "62343e751b04663b8b7a124e099db6424ee9ca53cdc12ddbb3cbc2ef92addd45",
         "b030fb5b2bc561982133a57b3551143304ff35df0234960254c1253435e39065",
         "adbf8157c1c017ef9e7417441cee5c9c515b50e77877c09efe45870ca9f10c92",
@@ -206,6 +210,10 @@ def validate_design(
         card_sections = [card.section for card in layout.home_cards or []]
         if len(set(card_sections)) != len(card_sections):
             raise ValueError("Каждый раздел можно указать в карточках только один раз")
+        if layout.navigation_frontend:
+            destinations = set(layout.navigation_frontend.compiled["links"]) - {"home", "more"}
+            if not destinations <= allowed[role]:
+                raise ValueError("Панель ведёт в недоступный раздел")
         sections = set(layout.navigation) | layout.screens.keys() | set(card_sections)
         for section, screen in layout.screens.items():
             if screen.item_frontend and (role != "customer" or section != "catalog"):
@@ -249,6 +257,8 @@ def frontend_sources(design: ModuleInterfaceDesign) -> dict[str, str]:
     """Index visible components without comparing untrusted compiled payloads."""
     result = {}
     for role, layout in design.roles.items():
+        if layout.navigation_frontend:
+            result[f"{role}/navigation"] = layout.navigation_frontend.compiled["scope"]
         if layout.frontend and layout.home_layout != "direct":
             result[f"{role}/home"] = layout.frontend.compiled["scope"]
         for section, screen in layout.screens.items():
@@ -266,7 +276,8 @@ def supports_frontend(files: dict[str, str]) -> bool:
 def uses_visual_design(design: ModuleInterfaceDesign) -> bool:
     return any(
         layout.home_layout == "direct" or layout.navigation_position != "bottom"
-        or layout.frontend or layout.direction or layout.components or layout.spec
+        or layout.navigation_frontend or layout.frontend or layout.direction
+        or layout.components or layout.spec
         or layout.visual_style or layout.home_blocks
         or layout.home_artwork or layout.home_cards or layout.primary_art
         or any(
@@ -435,13 +446,26 @@ def apply_design_patch(
     current: ModuleInterfaceDesign,
     patch: ModuleInterfaceDesign,
     composition: ModuleComposition,
+    *, fresh_start: bool = False,
 ) -> ModuleInterfaceDesign:
     roles = current.model_dump(mode="json", exclude_defaults=True).get("roles", {})
     for role, edits in patch.model_dump(mode="json", exclude_unset=True).get("roles", {}).items():
         existing = roles.get(role, {})
         screens = existing.get("screens", {}).copy()
+        if fresh_start and (edits.get("frontend") or edits.get("home_layout") == "direct"):
+            # Clear the old role theme and landing artwork only for a redesigned entry.
+            existing = {k: v for k, v in existing.items() if k in {
+                "primary", "primary_label", "home_title", "home_description",
+            }}
+            if "primary" in edits:
+                existing.pop("primary_label", None)
         for section, settings in edits.pop("screens", {}).items():
-            screens[section] = _merge_presentation(screens.get(section, {}), settings)
+            previous = screens.get(section, {})
+            if fresh_start and settings.get("frontend"):
+                previous = {k: v for k, v in previous.items() if k in {
+                    *_FORM_LAYOUT_FIELDS, "title", "description",
+                }}
+            screens[section] = _merge_presentation(previous, settings)
         roles[role] = _merge_presentation(existing, edits) | {"screens": screens}
     merged = ModuleInterfaceDesign.model_validate({"roles": roles})
     for role in merged.roles.values():

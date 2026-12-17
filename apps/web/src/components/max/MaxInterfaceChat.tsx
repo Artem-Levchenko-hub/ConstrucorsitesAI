@@ -11,8 +11,8 @@ import ui from "./max-interface-chat.module.css";
 
 const legacyLabels = { atelier: "Бутик", journal: "Журнал", studio: "Сервис" };
 const prompts = [
-  { label: "Дизайн с нуля", brief: "Придумай с нуля авторский дизайн приложения для всех ролей. Стиль и композицию выбери самостоятельно." },
-  { label: "Только этот экран", brief: "Переосмысли дизайн только этого экрана. Придумай своё оформление и расположение элементов." },
+  { fresh: true, label: "Дизайн с нуля", brief: "Придумай с нуля авторский дизайн приложения для всех ролей. Стиль и композицию выбери самостоятельно." },
+  { fresh: false, label: "Только этот экран", brief: "Переосмысли дизайн только этого экрана. Придумай своё оформление и расположение элементов." },
 ];
 
 function choicePalette(direction?: VisualDirection | null) {
@@ -88,9 +88,9 @@ export function DesignActivity({ editor }: { editor: Editor }) {
   </>;
 }
 
-export function DesignComposer({ editor, busy, brief, change, ideasBrief, chat, open }: {
+export function DesignComposer({ editor, busy, brief, change, ideasBrief, chat, open, onPreset }: {
   editor: Editor; busy: boolean; brief: string; change: (value: string) => void; ideasBrief?: string;
-  chat: InterfaceChat; open: boolean;
+  chat: InterfaceChat; open: boolean; onPreset: (fresh: boolean) => void;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const hint = useId();
@@ -108,6 +108,7 @@ export function DesignComposer({ editor, busy, brief, change, ideasBrief, chat, 
     </button>}
     {!text && !previous && !pending && ideasBrief && <div className={ui.prompts} role="group" aria-label="Заполнить пожелания к дизайну">
       {prompts.map(prompt => <button type="button" key={prompt.label} onClick={() => {
+        onPreset(prompt.fresh);
         change(prompt.brief);
         input.current?.focus();
       }}>{prompt.label}</button>)}

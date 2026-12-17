@@ -804,6 +804,15 @@ class ModuleScreenDesign(InterfacePresentation):
 
 
 class ModuleRoleDesign(InterfacePresentation):
+    navigation_frontend: FrontendSource | None = None
+
+    @field_validator("navigation_frontend")
+    @classmethod
+    def check_navigation(cls, value: FrontendSource | None) -> FrontendSource | None:
+        if value:
+            value.check("navigation")
+        return value
+
     @field_validator("frontend")
     @classmethod
     def check_frontend(cls, value: FrontendSource | None) -> FrontendSource | None:
@@ -914,6 +923,7 @@ class CatalogLayoutHint(StrictInput):
 class InterfaceChat(StrictInput):
     catalog_hint: CatalogLayoutHint | None = None
     generate_frontend: bool = False
+    fresh_start: bool = False
     role: InterfaceRole = "customer"
     section: InterfaceSection | None = None
     base: ModuleInterfaceDesign | None = None

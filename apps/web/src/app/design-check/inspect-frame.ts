@@ -25,7 +25,7 @@ export async function inspectFrame(expected: Expected) {
     images.some(img => !display.contains(img) || !img.complete || !img.naturalWidth || !img.naturalHeight) ||
     images.length !== display.querySelectorAll("img").length) return null;
 
-  const regions = Array.from(body.querySelectorAll<HTMLElement>("[data-yleum-ui]"));
+  const regions = Array.from(display.querySelectorAll<HTMLElement>("[data-yleum-ui]"));
   // ReactFrontend applies paint containment with its scoped stylesheet. A mounted
   // tree without the generated CSS must not count as a rendered component.
   const scopes = new Set(regions.filter(node => node.clientWidth > 0 && node.clientHeight > 0 &&
@@ -36,16 +36,21 @@ export async function inspectFrame(expected: Expected) {
   if (body.scrollWidth > body.clientWidth + 2 || regions.some(node => node.scrollWidth > node.clientWidth + 2)) {
     issues.add("вёрстка выходит за ширину экрана");
   }
-  const controls = Array.from(body.querySelectorAll<HTMLElement>(
+  const nav = display.querySelector<HTMLElement>("[data-visual-navigation] [data-yleum-ui]");
+  if (nav && nav.getBoundingClientRect().height > root.height * .22) issues.add("панель занимает слишком много места");
+  const controls = Array.from(display.querySelectorAll<HTMLElement>(
     "[data-go],[data-field=buy] button,[data-field=buy] a,[data-field=name] button,[data-field=name] a",
   )).filter(el => !el.closest("[hidden]"));
   const area = body.getBoundingClientRect();
   const boxes = controls.map(el => el.getBoundingClientRect());
   boxes.forEach((box, i) => {
     const el = controls[i];
-    if (box.width < 1 || box.height < 1 || box.left < area.left - 2 || box.right > area.right + 2 ||
+    const bounds = nav?.contains(el) ? root : area;
+    if (nav?.contains(el) && (box.width < 36 || box.height < 40)) issues.add("слишком маленькая кнопка навигации");
+    if (box.width < 1 || box.height < 1 || box.left < bounds.left - 2 || box.right > bounds.right + 2 ||
       (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 2)) issues.add("действие скрыто или обрезано");
-    if (boxes.slice(i + 1).some(other =>
+    if (boxes.slice(i + 1).some((other, j) =>
+      nav?.contains(el) === nav?.contains(controls[i + j + 1]) &&
       Math.min(box.right, other.right) - Math.max(box.left, other.left) > 3 &&
       Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top) > 3
     )) issues.add("элементы управления перекрывают друг друга");

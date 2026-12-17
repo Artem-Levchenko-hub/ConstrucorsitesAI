@@ -462,7 +462,8 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     : start ? nav.filter(module => module.id !== start)
     : guided ? [...new Set([...priority, ...visible])].filter(module => module.id !== landing) : nav;
   const directCount = dock.length <= 4 ? dock.length : 3;
-  const extraNav = dock.slice(directCount);
+  const customDock = roleDesign?.navigation_frontend;
+  const extraNav = customDock ? visible : dock.slice(directCount);
   const showMore = selected === "more" && extraNav.length > 0;
   const explicitSection = visible.find(module => module.id === selected);
   const fromHome = !showMore && !explicitSection && !!landing;
@@ -717,7 +718,12 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     if (block) homeContent[name as HomeBlock] = <div data-home-block={name}>{block}</div>;
   }
   const topNavigation = roleDesign?.navigation_position === "top";
+  const activeTab = showMore ? "more" : !active || active.id === start || active.id === landing ? "home" : active.id;
   const navigation = visible.length > 0 && <nav data-visual-navigation="" aria-label={roleModuleLabel[role]} className={styles.previewModules}>
+      {customDock ? <ReactFrontend source={phoneSource(customDock)} blocks={{}}
+        active={customDock.compiled.links.includes(activeTab) ? activeTab : "more"}
+        destination={id => id === "home" ? () => navigate(directLanding?.id ?? "home")
+          : id === "more" ? () => navigate("more") : links.get(id)} /> : <>
       <DockButton icon={landing ? sectionIcons[landing] : House}
         label={directLanding ? directLabel(directLanding) : salonStart ? salonStart === "catalog" ? "Услуги" : "Записи"
           : landing === "catalog" ? isCustomer ? "Меню" : "Наличие" : landing === "booking" ? "Столики" :
@@ -735,6 +741,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       })}
       {extraNav.length > 0 && <DockButton icon={Ellipsis} label="Ещё"
         active={showMore || extraNav.some(module => module.id === active?.id)} open={() => navigate("more")} />}
+      </>}
     </nav>;
   const direction = directionProps(roleDesign?.direction, screenDesign?.direction, themeStyle);
   const serviceActionInPriceRow = salon || Boolean(direction["data-visual-catalog-action"]);

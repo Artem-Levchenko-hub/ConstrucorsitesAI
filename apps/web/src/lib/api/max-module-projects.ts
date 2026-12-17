@@ -208,6 +208,7 @@ export type InterfaceScreen = InterfacePresentation & {
   field_order?: number[] | string[] | null;
 };
 export type InterfaceRoleDesign = InterfacePresentation & {
+  navigation_frontend?: Frontend | null;
   navigation_position?: "top" | "bottom" | "floating";
   navigation?: InterfaceSection[];
   home_title?: string | null;
@@ -247,6 +248,7 @@ export function moduleInterfaceQuery(project: ModuleProject) {
 
 export type InterfaceChat = {
   generate_frontend?: true;
+  fresh_start?: true;
   catalog_hint?: { sample_size: number; photos: number; services: number; longest_name: number; longest_price: number };
   role: InterfaceRole;
   section?: InterfaceSection;

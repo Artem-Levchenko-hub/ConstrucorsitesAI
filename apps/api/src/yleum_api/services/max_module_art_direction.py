@@ -163,7 +163,18 @@ strong, small, svg, ul, ol, li и указанные выше селекторы
 Для display доступны flex, inline-flex, grid, inline-grid, block, inline и inline-block.
 Соблюдай список поддерживаемых свойств и функций в конце справочника. Без position, z-index,
 @-правил, CSS-переменных, !important и внешних ресурсов. Оставляй место для переноса текста.
-Не применяй overflow, transform, opacity и white-space.
+Не применяй overflow, opacity и white-space.
+Своя панель навигации: файл роль/navigation (в roles это navigation_frontend), свой корневой
+div, внутри от 2 до 5 разных Go. Обязательны Go to='home' (старт) и Go to='more' (все разделы),
+остальные ведут в нужные разделы роли по их ID. Внутри Go свои Icon, подписи и композиция.
+Панель общая для роли. Через .класс [data-go] оформи ссылки и .класс [data-selected] для
+активной. Задай размер касания от 44px. В roles задай navigation_position: bottom, floating
+или top. Не дублируй панель внутри экрана. Для микровзаимодействий доступен transition со
+списком до 4 свойств (transform, color, background-color, border-color, box-shadow, fill, stroke),
+каждое со временем 40–360ms и ease, ease-out, ease-in, ease-in-out или linear. Пример синтаксиса:
+transition:transform 160ms ease-out, background-color 180ms ease. Только на :active, :hover,
+:focus-visible или [data-selected] можно задать transform: одна функция scale(0.90–1.09),
+translateY или translateX от -6px до 6px, rotate от -8deg до 8deg. Никаких animation и keyframes.
 Начни с локального класса. Можно сочетать классы одного исходника, теги, состояния и метки SDK
 до шести звеньев через пробел, >, +, ~. Например .card > .order [data-add] svg или
 .menu [data-category][data-selected]. Доступно :not с одной меткой или состоянием.
@@ -179,6 +190,6 @@ CSS пиши одной строкой без комментариев. До 128
 )
 
 FRONTEND_REQUIRED = (
-    "Обязательно измени хотя бы один видимый исходник frontend или item_frontend. "
+    "Обязательно измени видимый исходник frontend, item_frontend или navigation_frontend. "
     "Настройки direction дополняют вёрстку. Верни исходники внутри JSON. "
 )

@@ -13,6 +13,7 @@ import {
   ActionArt, Artwork, compactDockLabel, directionProps, FeatureHeading, hasVisualHome, orderedHomeBlocks, orderedScreenBlocks,
   type HomeBlock, type ScreenBlock, VisualCards, VisualComponents,
 } from "@/lib/modular/interface-visual";
+import { FrontendDock } from "@/lib/modular/frontend-dock";
 import { ReactFrontend } from "@/lib/modular/react-frontend";
 import { LayoutLink, renderLayout, type LayoutBindings } from "@/lib/modular/json-layout";
 import visual from "@/lib/modular/interface-visual.module.css";
@@ -52,7 +53,9 @@ function NavigationLink({ entry, active, compact }: { entry: Destination; active
   </a>;
 }
 
-function AppNavigation({ entries, active }: { entries: Destination[]; active: Section }) {
+function AppNavigation({ entries, active, source, start }: {
+  entries: Destination[]; active: Section; source?: RoleDesign["navigation_frontend"]; start?: Section;
+}) {
   const visible = entries.length <= 5 ? entries.length : 4;
   const overflow = entries.slice(visible);
   return <>
@@ -60,12 +63,17 @@ function AppNavigation({ entries, active }: { entries: Destination[]; active: Se
       {entries.map(entry => <NavigationLink key={entry.id} entry={entry} active={active} />)}
     </nav>
     <nav className={styles.dock} data-visual-navigation="" aria-label="Разделы приложения">
+      {source ? <FrontendDock source={source} active={active === start ? "home" : active}
+        home={sectionHref("home")} entries={entries.filter(entry => entry.id !== "home").map(entry => ({
+          id: entry.id, label: entry.label, href: sectionHref(entry.id),
+        }))} /> : <>
       {entries.slice(0, visible).map(entry => <NavigationLink key={entry.id} entry={entry} active={active} compact />)}
       {overflow.length > 0 && <div key={active} className={styles.more} data-current={overflow.some(entry => entry.id === active)}>
         <MoreSections icon={<Ellipsis aria-hidden="true" />} items={entries.map((entry, index) => ({
           ...entry, pinned: index < visible, link: <NavigationLink entry={entry} active={active} />,
         }))} />
       </div>}
+      </>}
     </nav>
   </>;
 }
@@ -364,7 +372,8 @@ export default async function ModuleAppPage({ searchParams }: Props) {
             {linkableMaxId(actor.id) && publishedIdentity() !== null && <AdminLinkForm/>}
           </MemberProfile>}
       </header>
-      <AppNavigation entries={tabs} active={section === landing ? "home" : section} />
+      <AppNavigation entries={tabs} active={section === landing ? "home" : section}
+        start={start?.id} source={design.navigation_frontend} />
       <main className={styles.content} id="module-content" data-visual-content={screenId}
         data-home-layout={directLanding?.id === screenId ? "direct" : undefined}
         data-visual-detail={productDetail ? "" : undefined}

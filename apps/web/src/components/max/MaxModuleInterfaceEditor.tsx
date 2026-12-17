@@ -110,6 +110,7 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
   const [brief, setBrief] = useState(() => readModuleInterfaceBrief(project.id));
   const [role, setRole] = useState<InterfaceRole>("customer");
   const [freeLayout, setFreeLayout] = useState<boolean>();
+  const [fromScratch, setFromScratch] = useState<boolean>();
   const [review, setReview] = useState<InterfaceReview>();
   const [history, setHistory] = useState<Turn[]>([]);
   const [original, setOriginal] = useState(false);
@@ -164,6 +165,7 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
   }
   function rememberSelection(next: InterfaceReview) {
     setFreeLayout(undefined);
+    setFromScratch(undefined);
     setReview(next);
     const { requestId, index, firstScreen } = next;
     try { sessionStorage.setItem(selectionKey, JSON.stringify({ requestId, index, firstScreen })); }
@@ -214,7 +216,8 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
   const proposal = choice?.design;
   const firstScreen = review?.firstScreen ?? "menu";
   const canEdit = current.editable && !update.blocked && !update.current.isPending && !update.current.isError;
-  const menuFirst = proposal && keepCafeMenuLanding(project.composition.preset, current.design, proposal);
+  const menuFirst = proposal && (proposal.roles.customer?.navigation_frontend
+    ? proposal : keepCafeMenuLanding(project.composition.preset, current.design, proposal));
   const selected = firstScreen === "cover" ? proposal : menuFirst;
   const restored = !!selected && JSON.stringify(selected.roles) === JSON.stringify(current.design.roles);
   useMaxWorkspaceDraftGuard(Boolean(selected) && !restored && !update.blocked, locked, preserveAppTabs ? "app" : "project");
@@ -234,6 +237,7 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
   const activeIdea = update.blocked ? checkedLocally?.idea : selectedIdea;
   const showOriginal = !draft || (!update.blocked && (original || restored));
   const generateFrontend = current.supports_frontend === true && (freeLayout ?? showOriginal);
+  const fresh = generateFrontend && (fromScratch ?? showOriginal);
   const hint = generateFrontend ? catalogHint(products) : undefined;
   const previewTitle = showOriginal ? "Текущий экран" : activeIdea?.title ?? "Предложенный экран";
   const pendingRequest = suggestion.previous && !suggestion.previous.delivered ? suggestion.previous : null;
@@ -281,8 +285,12 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
       </div>
       {canEdit && current.supports_frontend && (
         <div className={`${ui.toggle} ${ui.generationMode}`} role="group" aria-label="Режим дизайнера">
-          <button type="button" disabled={locked} aria-pressed={generateFrontend}
-            onClick={() => setFreeLayout(true)}>Свободная вёрстка</button>
+          <button type="button" disabled={locked} aria-pressed={fresh}
+            title="Сравнить три концепции и сверстать дизайн без прежнего оформления"
+            onClick={() => { setFreeLayout(true); setFromScratch(true); }}>С нуля</button>
+          <button type="button" disabled={locked} aria-pressed={generateFrontend && !fresh}
+            title="Изменить вёрстку с учётом текущего дизайна"
+            onClick={() => { setFreeLayout(true); setFromScratch(false); }}>Свободная вёрстка</button>
           <button type="button" disabled={locked} aria-pressed={!generateFrontend}
             onClick={() => setFreeLayout(false)}>Точечная правка</button>
         </div>
@@ -293,9 +301,8 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
           <p>{supportsIdeas ? "Расскажите, для кого это приложение и какое впечатление оно должно производить. Стиль я могу придумать сам."
             : "Расскажите, как расположить разделы и основные действия."}</p>
           {current.supports_frontend ? <p>{generateFrontend
-            ? products
-              ? "Я сверстаю экраны и проверю их по снимкам превью с товарами проекта. Действия в превью тестовые."
-              : "Я сверстаю экраны и проверю их по снимкам превью. Данные и действия приложения сохранятся."
+            ? <>{fresh ? "Сравню три концепции и сверстаю лучший вариант с нуля." : "Возьму за основу текущий дизайн."}
+              {" "}Проверю экраны по снимкам превью{products ? " с товарами проекта" : ""}. Действия в превью тестовые.</>
             : "Укажите, что изменить. Остальное оформление сохраню."}</p>
             : supportsIdeas && <p>{current.supports_form_steps
             ? "Можно настроить один экран. Например, «В анкете сначала покажи телефон, затем адрес»."
@@ -378,9 +385,10 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
           allowApply={Boolean(checkedDesign)} applyAction="apply_design" applyLabel="Применить интерфейс" />
       </div>
       {canEdit ? <DesignComposer editor={suggestion} busy={busy} brief={brief} change={changeBrief}
-        ideasBrief={ideasBrief} chat={{
+        ideasBrief={ideasBrief} onPreset={reset => { setFreeLayout(true); setFromScratch(reset); }} chat={{
           role, section, base: showOriginal ? undefined : draft,
-          ...(generateFrontend && { generate_frontend: true }), ...(hint && { catalog_hint: hint }),
+          ...(generateFrontend && { generate_frontend: true }), ...(fresh && { fresh_start: true }),
+          ...(hint && { catalog_hint: hint }),
         }} open={!!proposal} />
         : <DesignAllowanceStatus editor={suggestion} supportsIdeas={supportsIdeas} />}
     </div>

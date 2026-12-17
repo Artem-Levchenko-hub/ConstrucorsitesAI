@@ -48,6 +48,8 @@ _REVIEW = """
 Системные панели телефона не входят в вёрстку. Записи, заказы и оплаты тестовые.
 Сопоставь результат с задачей владельца. Для каждой идеи отдельно оцени иерархию,
 характер бизнеса, контраст, размеры, отступы, длинные слова, свободное место и кнопки.
+Сверь с замыслом concept, выделяется ли его первый шаг и узнаваемая деталь. Проверь, что
+панель разделов, активное состояние и кнопки выглядят частью именно этого продукта.
 Посмотри, вписываются ли действия, карточки и фильтры в дизайн. Если видны случайные
 остатки старой темы, оформи соответствующие элементы через локальные селекторы SDK.
 Исправь видимые недостатки, в том числе перечисленные в issues. Сохрани удачные решения,
@@ -86,7 +88,8 @@ class _Edit(StrictInput):
             css += "\n" + additions
         source = FrontendSource(jsx=self.jsx or original["jsx"], css=css)
         _, section, *item = self.key.split("/")
-        source.check("item" if item else "home" if section == "home" else "screen")
+        source.check("item" if item else "home" if section == "home" else
+                     "navigation" if section == "navigation" else "screen")
         before = original["compiled"]
         if set(before["links"]) != set(source.compiled["links"]) or not (
             set(before["slots"]) <= set(source.compiled["slots"])
@@ -128,17 +131,28 @@ def _targets(
     totals = []
     for index, design in enumerate(designs):
         grouped: dict[str, dict[str, str]] = {}
-        for key, scope in frontend_sources(design).items():
-            if task.previous.get(key) != scope:
+        sources = frontend_sources(design)
+        for key, scope in sources.items():
+            if not key.endswith("/navigation") and task.previous.get(key) != scope:
                 grouped.setdefault(key.removesuffix("/item"), {})[key] = scope
+        for role, layout in design.roles.items():
+            nav = f"{role}/navigation"
+            if nav not in sources:
+                continue
+            targets = [key for key in grouped if key.startswith(f"{role}/")]
+            if not targets and task.previous.get(nav) != sources[nav]:
+                first = layout.primary if layout.home_layout == "direct" else "home"
+                targets = [f"{role}/{first}"]
+            for target in targets:
+                grouped.setdefault(target, {})[nav] = sources[nav]
         totals.append(len(grouped))
         order = [task.preferred, "customer/home", "customer/catalog", *grouped]
         roles = design.model_dump(mode="json", exclude_defaults=True)["roles"]
         keys = [key for key in dict.fromkeys(order) if key in grouped]
         for key in keys[:_LIMIT]:
-            role, section = key.split("/")
+            actor, section = key.split("/")
             screens.append(Screen(
-                index, role, section, grouped[key], {"roles": {role: roles[role]}},
+                index, actor, section, grouped[key], {"roles": {actor: roles[actor]}},
             ))
     return screens, totals
 
@@ -146,6 +160,8 @@ def _targets(
 def _source(parent: dict[str, Any], key: str) -> tuple[dict[str, Any], str]:
     role, section, *item = key.split("/")
     layout = parent["roles"][role]
+    if section == "navigation":
+        return layout, "navigation_frontend"
     area = layout if section == "home" else layout["screens"][section]
     return area, "item_frontend" if item else "frontend"
 
@@ -169,8 +185,10 @@ def _batch(screens: list[Screen], shots: list[Shot]) -> bool:
     return bool(expected) and expected.keys() == seen
 
 
-def _message(brief: str, shots: list[Shot], screens: list[Screen], count: int) -> str:
-    sources: list[dict[str, Any]] = [{} for _ in range(count)]
+def _message(
+    brief: str, shots: list[Shot], screens: list[Screen], concepts: list[str | None],
+) -> str:
+    sources: list[dict[str, Any]] = [{} for _ in concepts]
     for screen in screens:
         for key in screen.sources:
             parent, field = _source(screen.design, key)
@@ -184,7 +202,10 @@ def _message(brief: str, shots: list[Shot], screens: list[Screen], count: int) -
         for shot in shots
     ]
     return json.dumps(
-        {"brief": brief, "ideas": [{"sources": s} for s in sources], "frames": frames},
+        {"brief": brief, "ideas": [
+            {"sources": source, **({"concept": concept} if concept else {})}
+            for source, concept in zip(sources, concepts, strict=True)
+        ], "frames": frames},
         ensure_ascii=False,
     )
 
@@ -251,7 +272,8 @@ async def assess(
     try:
         await progress("reviewing")
         answer = await review(
-            FRONTEND_SDK + _REVIEW, _message(brief, shots, screens, len(choices)),
+            FRONTEND_SDK + _REVIEW,
+            _message(brief, shots, screens, [choice.explanation for choice, _ in choices]),
             tuple(s.png for s in shots),
         )
         reviews = _Answer.model_validate_json(design_json_text(answer)).reviews

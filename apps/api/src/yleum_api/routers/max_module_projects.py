@@ -13,6 +13,7 @@ import structlog
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import FileResponse
 from minio.error import S3Error
+from pydantic import ValidationError
 from sqlalchemy import select, text
 from urllib3.exceptions import HTTPError
 
@@ -107,7 +108,7 @@ from yleum_api.services.max_module_art_direction import (
 )
 from yleum_api.services.max_module_browser import Fixture
 from yleum_api.services.max_module_composition import THEMES, compile_module_project
-from yleum_api.services.max_module_frontend_batch import FrontendBatch, frontend_reason
+from yleum_api.services.max_module_frontend_batch import FreshLayout, FrontendBatch, frontend_reason
 from yleum_api.services.max_module_images import (
     IMAGE_INSTRUCTIONS,
     ImagePlan,
@@ -274,6 +275,21 @@ def get_appearance_font(filename: str) -> Response:
     )
 
 
+def _design_validation_fields(exc: Exception) -> list[str]:
+    # Paths can contain raw user data. Retain only fixed schema keys, never values.
+    if not isinstance(exc, ValidationError):
+        return []
+    fields = {
+        "choices", "design", "roles", "title", "explanation", "frontend", "navigation_frontend",
+        "item_frontend", "css", "jsx", "direction", "screens", "home_layout", "navigation",
+        "primary", "artwork", "home_artwork", "components", "visual_style",
+    }
+    return [
+        ".".join([*(str(key) for key in err["loc"] if key in fields), err["type"]])
+        for err in exc.errors(include_input=False, include_context=False)[:6]
+    ]
+
+
 async def _suggest_appearance[
     Suggestion: ModuleTheme | ModuleInterfaceDesign | ModuleInterfaceIdeas,
 ](
@@ -349,11 +365,18 @@ async def _suggest_appearance[
                 project_id=str(project_id),
                 request_kind=type(request).__name__,
                 reason=exc.code if isinstance(exc, ApiError) else type(exc).__name__,
+                validation=_design_validation_fields(exc),
             )
             # A correction is part of the original proposal and shares its unit.
             recovery = recovery_instructions
             if diagnostic := frontend_reason(exc):
                 recovery += f" Проверка JSX и CSS. {diagnostic}."
+            elif fields := _design_validation_fields(exc):
+                recovery += " Исправь ошибки схемы " + ", ".join(fields) + ". "
+                if isinstance(request, SuggestModuleInterface) and request.chat and (
+                    request.chat.fresh_start and request.chat.generate_frontend
+                ):
+                    recovery += "Передай исправленные roles целиком. Валидные files сохранены. "
             result = await propose(f"{prompt}\n\n{recovery}", "retrying")
         if images and images.jobs and isinstance(
             result, ModuleInterfaceDesign | ModuleInterfaceIdeas,
@@ -681,6 +704,7 @@ async def suggest_module_interface(
         raise ApiError("conflict", "Сначала обновите оформление через раздел «Модули»", 409)
 
     generate = bool(payload.chat and payload.chat.generate_frontend)
+    fresh = bool(generate and payload.chat and payload.chat.fresh_start)
     if generate and not state.supports_frontend:
         raise ApiError("conflict", "Сначала обновите модули для свободной вёрстки", 409)
 
@@ -718,7 +742,7 @@ async def suggest_module_interface(
         "preset": composition.preset,
         "sections": {role: sorted(values) for role, values in allowed.items()},
         "modules": modules,
-        "current": images.context(base),
+        **({} if fresh else {"current": images.context(base)}),
         "preview": {"role": role, "section": section},
     }
 
@@ -726,10 +750,16 @@ async def suggest_module_interface(
         context["catalog_hint"] = payload.chat.catalog_hint.model_dump(mode="json")
 
     current_sources = frontend_sources(base)
-    batch = FrontendBatch(composition, base) if generate and not payload.ideas else None
+    batch: FrontendBatch | FreshLayout | None = None
+    if fresh:
+        batch = FreshLayout(composition, payload.ideas)
+    elif generate and not payload.ideas:
+        batch = FrontendBatch(composition, base)
 
     def resolve(patch: ModuleInterfaceDesign) -> ModuleInterfaceDesign:
-        design = validate_capability(apply_design_patch(base, patch, composition))
+        design = validate_capability(apply_design_patch(
+            base, patch, composition, fresh_start=fresh,
+        ))
         if generate and not any(
             current_sources.get(key) != value for key, value in frontend_sources(design).items()
         ):
@@ -771,7 +801,7 @@ async def suggest_module_interface(
                 "revision_conflict", "Черновик изменился. Откройте актуальную версию", 409,
             )
 
-    instructions = "Ты редактируешь дизайн существующего мобильного приложения. "
+    instructions = "" if fresh else "Ты редактируешь дизайн существующего мобильного приложения. "
     if batch:
         instructions += batch.instructions()
     elif payload.ideas:
@@ -781,13 +811,14 @@ async def suggest_module_interface(
             'Верни только JSON вида {"roles":{"customer":{...},"staff":{...},"admin":{...}}}. '
         )
     if payload.chat:
-        location = "в каждой идее рядом с title, вне design" if payload.ideas else "рядом с roles"
+        location = "в каждой идее рядом с title" if payload.ideas else "на верхнем уровне"
         instructions += (
             f"Добавь поле explanation {location}. Это короткая подпись для владельца на русском. "
             "В одном-двух предложениях опиши конкретное визуальное решение и чем оно "
             "помогает клиенту или команде. Без внутренних рассуждений, кода и обещаний публикации. "
-            "current — открытый в телефоне вариант. При уточнении сохрани остальное. "
         )
+        if not fresh:
+            instructions += "current — открытый вариант. При уточнении сохрани остальное. "
     layout_fields = (
         "и screens (по ID раздела, поля title и description). Композицию задавай своей вёрсткой. "
         if generate or current_sources else
@@ -809,14 +840,15 @@ async def suggest_module_interface(
         "При просьбе о конкретном элементе без указания экрана учитывай открытый "
         "раздел preview.section. Общий стиль применяй ко всей выбранной роли. "
         "Ориентируйся на назначение установленных модулей из modules и доступы из sections. "
-        "Сохрани основной переход, если не просят его изменить. "
     )
+    if not fresh:
+        instructions += "Сохрани основной переход, если не просят его изменить. "
     if state.supports_visual_design:
         if generate or current_sources:
-            instructions += FRONTEND_BRIEF + DIRECT_ENTRY_INSTRUCTIONS
+            instructions += FRONTEND_BRIEF + ("" if fresh else DIRECT_ENTRY_INSTRUCTIONS)
             instructions += FRONTEND_SDK
             instructions += _FREE_LAYOUT_THEME if generate else _VISUAL_DESIGN_INSTRUCTIONS
-            if batch:
+            if batch and not fresh:
                 instructions += _FREE_LAYOUT_STYLE
         else:
             instructions += ART_DIRECTION_INSTRUCTIONS + DIRECT_ENTRY_INSTRUCTIONS
@@ -827,7 +859,9 @@ async def suggest_module_interface(
         instructions += _FORM_LAYOUT_INSTRUCTIONS
     visual_task = None
     if generate:
-        instructions += FRONTEND_REQUIRED + unslop_review(base, role, section)
+        instructions += FRONTEND_REQUIRED + unslop_review(
+            ModuleInterfaceDesign() if fresh else base, role, section,
+        )
         theme = (await _preview_theme(session, project, record)).theme
         catalog = None
         if "catalog" in composition.modules:
@@ -849,6 +883,10 @@ async def suggest_module_interface(
         images=images,
         visual_task=visual_task,
         recovery_instructions=(
+            "Для исправления верни JSON только с нужными файлами в files. "
+            "Концепции и принятые файлы сохранены. Для двух вариантов верни массив choices "
+            "в том же порядке, на месте готовой идеи оставь {}. Если ошибка в concepts или "
+            "selected, верни полный исправленный ответ. " if fresh else
             "Верни один исправленный JSON с files. Соблюдай справочник SDK. "
             "Сохрани все запрошенные экраны, исправь указанные ошибки. "
             if batch else _INTERFACE_RECOVERY_INSTRUCTIONS
@@ -859,7 +897,8 @@ async def suggest_module_interface(
             if state.supports_visual_design else ""
         ) + (
             " Верни ровно две разные идеи в choices, с разными названиями и композицией. "
-            "Проверь целостность графики и доступность разделов." if payload.ideas else ""
+            "Проверь целостность графики и доступность разделов."
+            if payload.ideas and not fresh else ""
         ),
     )
 
