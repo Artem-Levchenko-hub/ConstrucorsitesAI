@@ -73,6 +73,18 @@ function contrast(first: string, second: string) {
 }
 
 describe("MAX style boundaries", () => {
+  it("reserves header space for support instead of covering the Studio preview controls", () => {
+    const header = '.max-topbar[data-constructor="studio"]';
+    const support = `body:has(${header})`;
+    const size = declarations(maxStudioCss, support)["--studio-support-size"];
+    expect(parseInt(size, 10)).toBeGreaterThanOrEqual(44);
+    const launcher = declarations(maxStudioCss, `${support} .support-launcher`);
+    expect(launcher.inset).toBe("var(--studio-support-top) var(--studio-support-right) auto auto");
+    expect(launcher.width).toBe("var(--studio-support-size)");
+    expect(declarations(maxStudioCss, `${header} .max-topbar-actions`)["padding-inline-end"])
+      .toContain(launcher.width);
+  });
+
   beforeEach(() => {
     auth.getSession.mockResolvedValue(null);
     document.head.replaceChildren();

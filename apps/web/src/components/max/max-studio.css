@@ -87,6 +87,44 @@
   .max-constructor-nav a { font-size: .84rem; padding-inline: 2px; }
 }
 .max-topbar-actions { display: flex; align-items: center; gap: 8px; }
+/* Keep support in the host header, clear of the embedded app's bottom navigation. */
+body:has(.max-topbar[data-constructor="studio"]) {
+  --studio-support-size: 48px;
+  --studio-support-top: 12px;
+  --studio-support-right: 32px;
+}
+.max-topbar[data-constructor="studio"] .max-topbar-actions {
+  padding-inline-end: calc(var(--studio-support-size) + 8px);
+}
+body:has(.max-topbar[data-constructor="studio"]) .support-launcher {
+  inset: var(--studio-support-top) var(--studio-support-right) auto auto;
+  width: var(--studio-support-size);
+  height: var(--studio-support-size);
+  border: 1px solid var(--color-border-default);
+  border-radius: 14px;
+  background: var(--color-surface);
+  color: var(--color-accent);
+  box-shadow: none;
+}
+@media (max-width: 1120px) {
+  .max-topbar[data-constructor="studio"] .max-install-button { width: 48px; padding: 0; }
+  .max-topbar[data-constructor="studio"] .max-install-button > span { display: none; }
+}
+@media (max-width: 1040px) {
+  body:has(.max-topbar[data-constructor="studio"]) { --studio-support-top: 10px; }
+}
+@media (max-width: 639px) {
+  body:has(.max-topbar[data-constructor="studio"]) { --studio-support-right: 16px; }
+}
+@media (max-width: 600px) {
+  body:has(.max-topbar[data-constructor="studio"]) {
+    --studio-support-top: max(8px, env(safe-area-inset-top));
+    --studio-support-right: max(16px, env(safe-area-inset-right));
+  }
+}
+@media (max-width: 370px) {
+  .max-topbar[data-constructor="studio"] a[href="/max"] > span:last-child { display: none; }
+}
 .max-projects-main { flex: 1; min-height: 0; overflow-y: auto; }
 .max-projects-content { max-width: 1280px; margin: auto; padding: 44px 32px 72px; }
 .max-projects-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 32px; }
