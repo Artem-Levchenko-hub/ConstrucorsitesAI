@@ -25,6 +25,10 @@ MAP_BODY = b"""map "$request_method:$uri" $yleum_generation_drain {
     default 0;
     ~^POST:/api/projects/[^/]+/generation/cancel$ 0;
     ~^POST:/api/projects/[^/]+/restorations/[^/]+/cancel$ 0;
+    ~^PUT:/api/projects/[0-9a-f-]+/max/config$ 2;
+    ~^PATCH:/api/projects/[0-9a-f-]+/max/content$ 2;
+    ~^PATCH:/api/projects/[0-9a-f-]+/max/config/url-attached$ 0;
+    ~^POST:/api/projects/[0-9a-f-]+/max/content-image$ 0;
     ~^(POST|PUT|PATCH|DELETE):/api/projects(/|$) 1;
 }
 """
@@ -35,6 +39,12 @@ RULE = (
     # upstream responses still supply their own Content-Type normally.
     b"        types { }\n"
     b"        default_type application/json;\n"
+    # Keep the original URL and method in the browser. During maintenance
+    # these two writes may only reach handlers that commit metadata, never
+    # the normal paths that can write application sources or call a runtime.
+    b"        if ($yleum_generation_drain = 2) {\n"
+    b"            rewrite ^(/api/projects/[0-9a-f-]+/max)/(config|content)$ $1/release-$2 break;\n"
+    b"        }\n"
     b"        if ($yleum_generation_drain) {\n"
     b'            return 503 \'{"error":{"code":"generation_draining",'
     b'"message":"Generation admission is temporarily paused"}}\';\n'

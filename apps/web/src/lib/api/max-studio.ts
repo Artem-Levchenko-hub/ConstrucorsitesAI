@@ -1,4 +1,4 @@
-import { apiFetch, postBlob } from "./client";
+import { ApiError, apiFetch, postBlob } from "./client";
 import type {
   MaxProjectConfig,
   MaxProjectConfigPayload,
@@ -13,8 +13,28 @@ import type {
 
 const path = (projectId: Uuid) => `/api/projects/${projectId}/max`;
 
+// Only safe reads and version-checked settings/catalog writes use this retry.
+// Keep the original payload and version, even if a different tab edits the project.
+async function duringRelease<T>(request: () => Promise<T>): Promise<T> {
+  const started = Date.now();
+  let delay = 1_000;
+  for (;;) {
+    try {
+      return await request();
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      const draining = error.status === 503 && error.code === "generation_draining";
+      const switching = error.code === "internal_error" && [502, 503, 504].includes(error.status);
+      if (!draining && !switching) throw error;
+      if (Date.now() - started + delay > (draining ? 900_000 : 90_000)) throw error;
+      await new Promise(resolve => setTimeout(resolve, delay));
+      delay = Math.min(delay * 2, 8_000);
+    }
+  }
+}
+
 export function getMaxProjectConfig(projectId: Uuid): Promise<MaxProjectConfig> {
-  return apiFetch<MaxProjectConfig>(`${path(projectId)}/config`, { timeoutMs: 15_000 });
+  return duringRelease(() => apiFetch<MaxProjectConfig>(`${path(projectId)}/config`, { timeoutMs: 15_000 }));
 }
 
 type MaxPrivacyDraft = { text: string; review_note?: string | null };
@@ -34,12 +54,14 @@ export function saveMaxProjectConfig(
   config: MaxProjectConfigPayload,
   expectedConfigVersion?: number,
 ): Promise<MaxProjectConfig> {
-  return apiFetch<MaxProjectConfig>(`${path(projectId)}/config`, {
+  const json = structuredClone(config);
+  const save = () => apiFetch<MaxProjectConfig>(`${path(projectId)}/config`, {
     method: "PUT",
-    json: config,
+    json,
     headers: expectedConfigVersion === undefined ? undefined : { "X-Max-Config-Version": String(expectedConfigVersion) },
     timeoutMs: 180_000,
   });
+  return expectedConfigVersion === undefined ? save() : duringRelease(save);
 }
 
 function requireCatalogResponse(data: MaxProjectContent | null): MaxProjectContent {
@@ -52,13 +74,14 @@ function requireCatalogResponse(data: MaxProjectContent | null): MaxProjectConte
 }
 
 export function getMaxProjectContent(projectId: Uuid): Promise<MaxProjectContent> {
-  return apiFetch<MaxProjectContent>(`${path(projectId)}/content`, { timeoutMs: 15_000 }).then(requireCatalogResponse);
+  return duringRelease(() => apiFetch<MaxProjectContent>(`${path(projectId)}/content`, { timeoutMs: 15_000 })).then(requireCatalogResponse);
 }
 
 export function saveMaxProjectContent(projectId: Uuid, expectedConfigVersion: number, content: MaxContentItem[]): Promise<MaxProjectContent> {
-  return apiFetch<MaxProjectContent>(`${path(projectId)}/content`, {
-    method: "PATCH", json: { expected_config_version: expectedConfigVersion, content }, timeoutMs: 180_000,
-  }).then(requireCatalogResponse);
+  const json = { expected_config_version: expectedConfigVersion, content: structuredClone(content) };
+  return duringRelease(() => apiFetch<MaxProjectContent>(`${path(projectId)}/content`, {
+    method: "PATCH", json, timeoutMs: 180_000,
+  })).then(requireCatalogResponse);
 }
 
 /** Загрузить фото позиции каталога и получить его публичный адрес. */

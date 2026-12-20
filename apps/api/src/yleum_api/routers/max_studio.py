@@ -17,6 +17,7 @@ from sqlalchemy import case, func, literal, select, text
 from yleum_api.core.deps import CurrentUserDep, OptionalUserDep, SessionDep
 from yleum_api.core.errors import ApiError
 from yleum_api.core.ratelimit import rate_limit_max_content_image
+from yleum_api.models.deployment_drain import DeploymentDrain
 from yleum_api.models.generation_run import GenerationRun
 from yleum_api.models.max_integration import MaxIntegration
 from yleum_api.models.max_project_config import MaxProjectConfig
@@ -48,6 +49,7 @@ from yleum_api.services import repo as repo_svc
 from yleum_api.services.deploy_attestation import ensure_current_release_proof
 from yleum_api.services.generation.draft_preview_image import KEY as DRAFT_PREVIEW_IMAGE_KEY
 from yleum_api.services.generation.draft_preview_image import preview_digest, read_draft_png
+from yleum_api.services.generation_deployment_drain import lock_generation_admission_gate
 from yleum_api.services.generation_runs import ACTIVE_GENERATION_STATUSES
 from yleum_api.services.max_catalog_delivery import deliver_catalog_now, schedule_catalog_delivery
 from yleum_api.services.max_content_delivery import (
@@ -394,6 +396,99 @@ async def patch_max_url_attached(
     return _public(project, record)
 
 
+async def _validated_config(
+    project: Project, session: SessionDep, payload: MaxProjectConfigPayload,
+    x_max_config_version: int | None, legacy_orders_adoption: str | None = None,
+) -> MaxProjectConfigPayload:
+    record = await session.get(MaxProjectConfig, project.id)
+    current_payload = _config_payload(project, record)
+    payload = _prepare_config_change(
+        current_payload, payload, current_version=record.config_version if record else 0,
+        expected_version=x_max_config_version if isinstance(x_max_config_version, int) else None,
+        legacy_orders_adoption=legacy_orders_adoption,
+    )
+    _check_content_version(
+        current_payload.content, payload.content,
+        current_version=record.config_version if record else 0,
+        expected_version=x_max_config_version if isinstance(x_max_config_version, int) else None,
+    )
+    validate_delivery_size(payload, (record.config_version if record else 0) + 1, project.id)
+    return payload
+
+
+async def _release_edit_project(
+    session: SessionDep, project_id: UUID, owner: CurrentUserDep,
+) -> Project:
+    """Only cell-backed metadata can be committed while runtime writes are fenced."""
+    if owner.is_anon:
+        raise ApiError("forbidden", "Войдите в аккаунт владельца проекта", 403)
+    await lock_generation_admission_gate(session)
+    if await session.get(DeploymentDrain, "generation", populate_existing=True) is None:
+        # nginx and the durable barrier switch separately. Retry the original
+        # versioned URL instead of running this handler outside maintenance.
+        raise ApiError("generation_draining", "Обновление сервиса", 503)
+    try:
+        project = await _lock_owned_max_project(session, project_id, owner.id)
+    except ApiError as exc:
+        # A concurrent preview/save temporarily holds the same project lock.
+        # No write has started, so the browser can safely resubmit its version.
+        if exc.code == "orchestrator_unavailable":
+            raise ApiError("generation_draining", "Обновление сервиса", 503) from exc
+        raise
+    selection = await _content_selection(project, session, owner)
+    if not selection.selected:
+        raise ApiError("generation_draining", "Обновление сервиса", 503)
+    await _require_idle_project(session, project_id)
+    return project
+
+
+async def _require_idle_project(session: SessionDep, project_id: UUID) -> None:
+    if await project_cell_runtime._active_generation(session, project_id) is not None:
+        raise ApiError(
+            "generation_active", "Дождитесь завершения сборки и сохраните данные ещё раз", 409,
+        )
+
+
+@router.put("/{project_id}/max/release-config", include_in_schema=False)
+async def release_config(
+    project_id: UUID, payload: MaxProjectConfigPayload, session: SessionDep,
+    current_user: CurrentUserDep,
+    version: int = Header(alias="X-Max-Config-Version", ge=0),
+) -> MaxProjectConfigPublic:
+    project = await _release_edit_project(session, project_id, current_user)
+    payload = await _validated_config(project, session, payload, version)
+    record = await _persist_business_config(project, payload, session)
+    schedule_catalog_delivery(record)
+    await session.flush()
+    await session.refresh(record)
+    result = _public(project, record)
+    result.application_mode = "runtime"
+    await session.commit()
+    return result
+
+
+@router.patch("/{project_id}/max/release-content", include_in_schema=False)
+async def release_content(
+    project_id: UUID, payload: MaxContentPatch, response: Response,
+    session: SessionDep, current_user: CurrentUserDep,
+) -> MaxContentPublic:
+    project = await _release_edit_project(session, project_id, current_user)
+    record = await session.get(MaxProjectConfig, project_id)
+    desired = _catalog_change(project, record, payload)
+    record = await _persist_business_config(project, desired, session, content_only=True)
+    schedule_catalog_delivery(record)
+    version = record.config_version
+    result = MaxContentPublic(
+        project_id=project_id, config_version=version, content=desired.content,
+        saved=MaxContentSaved(config_version=version),
+        public=MaxContentPublicDelivery(state="pending", desired_config_version=version),
+        preview=MaxContentPreviewDelivery(state="deferred", desired_config_version=version),
+    )
+    await session.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
 @router.put("/{project_id}/max/config", response_model=MaxProjectConfigPublic)
 async def put_max_config(
     project_id: UUID,
@@ -420,41 +515,12 @@ async def _put_max_config(
     # Same project serialization as generation, without waiting behind a cold
     # preview start until the request/DB timeout turns a busy state into a 500.
     project = await _lock_owned_max_project(session, project_id, current_user.id)
-    record = await session.get(MaxProjectConfig, project_id)
-    current_payload = _config_payload(project, record)
-    payload = _prepare_config_change(
-        current_payload, payload, current_version=record.config_version if record else 0,
-        expected_version=x_max_config_version if isinstance(x_max_config_version, int) else None,
-        legacy_orders_adoption=legacy_orders_adoption,
+    payload = await _validated_config(
+        project, session, payload, x_max_config_version, legacy_orders_adoption,
     )
-    _check_content_version(
-        current_payload.content, payload.content,
-        current_version=record.config_version if record else 0,
-        expected_version=x_max_config_version if isinstance(x_max_config_version, int) else None,
-    )
-    validate_delivery_size(payload, (record.config_version if record else 0) + 1, project.id)
-    cell_selection = await project_cell_runtime.resolve_project_cell_public_selection(
-        session,
-        project,
-        owner=current_user,
-        populate_existing=True,
-    )
-    if cell_selection.selected:
-        if cell_selection.workspace is not None:
-            workspace = cell_selection.workspace
-            if (
-                workspace.project_id != project.id
-                or workspace.owner_id != project.owner_id
-                or workspace.owner_id != current_user.id
-            ):
-                raise ApiError("conflict", "Project Cell workspace identity mismatch", 409)
-        return await _save_cell_business_config(
-            project,
-            payload,
-            session,
-            current_user,
-            cell_selection,
-        )
+    selection = await _content_selection(project, session, current_user)
+    if selection.selected:
+        return await _save_cell_business_config(project, payload, session, current_user, selection)
     active_generation = (
         await session.execute(
             select(GenerationRun.id).where(
@@ -557,10 +623,7 @@ async def _save_cell_business_config(
     selection: project_cell_runtime.ProjectCellPublicSelection,
 ) -> MaxProjectConfigPublic:
     """Metadata has its own version, not a generation or source/build snapshot."""
-    if await project_cell_runtime._active_generation(session, project.id) is not None:
-        raise ApiError(
-            "generation_active", "Дождитесь завершения сборки и сохраните данные ещё раз", 409,
-        )
+    await _require_idle_project(session, project.id)
     config_data = payload.model_dump(mode="json")
     record = await _persist_business_config(project, payload, session)
     version = record.config_version
@@ -804,6 +867,18 @@ async def get_max_content(
     return await _content_response(project, record, selection, session)
 
 
+def _catalog_change(
+    project: Project, record: MaxProjectConfig | None, payload: MaxContentPatch,
+) -> MaxProjectConfigPayload:
+    current_payload = _config_payload(project, record)
+    current_version = record.config_version if record else 0
+    _check_content_version(
+        current_payload.content, payload.content, current_version=current_version,
+        expected_version=payload.expected_config_version,
+    )
+    return current_payload.model_copy(update={"content": payload.content})
+
+
 @router.patch("/{project_id}/max/content", response_model=MaxContentPublic)
 async def patch_max_content(
     project_id: UUID, payload: MaxContentPatch, response: Response,
@@ -827,14 +902,8 @@ async def patch_max_content(
             details={"reason": "publication_active"},
         )
     record = await session.get(MaxProjectConfig, project.id)
-    current_payload = _config_payload(project, record)
-    current_version = record.config_version if record else 0
-    _check_content_version(
-        current_payload.content, payload.content, current_version=current_version,
-        expected_version=payload.expected_config_version,
-    )
-    desired = current_payload.model_copy(update={"content": payload.content})
-    if record is None and current_payload.content == payload.content:
+    desired = _catalog_change(project, record, payload)
+    if record is None and _default_config(project).content == payload.content:
         await session.commit()
         response.headers["Cache-Control"] = "no-store"
         return await _content_response(project, None, selection, session)

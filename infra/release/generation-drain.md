@@ -320,10 +320,16 @@ The executable `generation-ingress-drain.py` snapshots the exact vhost and SHA,
 validates nginx before reload, probes the live 503 using an unauthenticated
 impossible-project request, and refuses to overwrite another release or a later
 operator edit. It blocks POST/PUT/PATCH/DELETE only under `/api/projects`, except
-the exact generation and restoration cancellation routes. GET/HEAD/OPTIONS,
+the exact generation and restoration cancellation routes, the MAX image
+upload and URL acknowledgement. For MAX config PUT and catalog PATCH, nginx
+rewrites the exact URI to internal release handlers. These require the durable
+barrier, owner, project lock and version, and only persist cell metadata and
+a pending delivery in the same transaction. The worker applies the latest
+version to publication and preview once admission reopens. Source-backed
+edits wait in the browser until regular routes resume. GET/HEAD/OPTIONS,
 auth, OAuth callbacks, `/api/runtime/projects/*`, and published app callbacks
 remain available. This covers runtime start, deploy, preview-session, sync-kit,
-config, delete and restoration apply while the database fence serializes new
+source config writes, delete and restoration apply while the database fence serializes new
 run/reservation creation. Already admitted work must still drain; an ingress
 rule alone is not proof that earlier external operations have finished.
 

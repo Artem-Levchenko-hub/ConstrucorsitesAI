@@ -89,6 +89,50 @@ async def deliver_catalog_now(
                         error_type=type(result).__name__)
 
 
+async def _deliver_due_preview(
+    session: AsyncSession, project: Project, record: MaxProjectConfig,
+) -> None:
+    """Catch up a preview skipped during a deploy without waking a sleeping workspace."""
+    if project.current_snapshot_id is None:
+        return
+    selection = await project_cell_runtime.resolve_project_cell_public_selection(
+        session, project, populate_existing=True,
+    )
+    workspace = selection.workspace
+    if not selection.selected or workspace is None:
+        return
+    if workspace.owner_id != record.owner_id or workspace.project_id != project.id:
+        raise ValueError("MAX preview delivery owner mismatch")
+    version = record.config_version
+    config = _public_record(record)
+    observed = await orchestrator_client.project_cell_business_config_status(
+        workspace.id, {
+            "project_id": str(project.id), "owner_id": str(record.owner_id),
+            "desired_config_version": version, "desired_config_digest": config_digest(config),
+        },
+    )
+    if observed.get("state") == "not_created":
+        return
+    if observed.get("desired_config_version") == version:
+        if (
+            observed.get("state") == "applied"
+            and observed.get("confirmed_config_version") == version
+        ):
+            record.synced_snapshot_id = project.current_snapshot_id
+            return
+        if (
+            observed.get("state") == "deferred"
+            and observed.get("controller_config_version") == version
+        ):
+            return
+    applied = await orchestrator_client.project_cell_apply_business_config(
+        workspace.id, project_id=project.id, owner_id=record.owner_id,
+        version=version, config=config,
+    )
+    if applied:
+        record.synced_snapshot_id = project.current_snapshot_id
+
+
 async def _deliver_due_catalog(
     factory: async_sessionmaker[AsyncSession],
     project_id: UUID,
@@ -113,6 +157,7 @@ async def _deliver_due_catalog(
                 record.catalog_delivery_after = datetime.now(UTC) + _RETRY_DELAY
                 return
             await asyncio.wait_for(_deliver_public(record, scheduled=True), timeout=30)
+            await asyncio.wait_for(_deliver_due_preview(session, project, record), timeout=15)
             record.catalog_delivery_after = None
     except Exception as exc:
         log.warning("max_catalog_delivery_attempt_deferred", project_id=str(project_id),
