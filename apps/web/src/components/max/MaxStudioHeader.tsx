@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ChevronDown, CircleHelp, Cookie, CreditCard, LogOut, Receipt, Shield, User, UsersRound, WalletCards } from "lucide-react";
 
+import { ConstructorNavigation, type ConstructorPage } from "./ConstructorNavigation";
 import { MaxInstallButton } from "./MaxInstallApp";
 import { logoutAction } from "@/app/(auth)/actions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -34,15 +35,17 @@ export function MaxStudioHeader({
   email,
   compact = false,
   showLearning = true,
+  constructorPage,
 }: {
   email: string;
   compact?: boolean;
   showLearning?: boolean;
+  constructorPage?: ConstructorPage;
 }) {
   const initial = email.slice(0, 1).toUpperCase();
 
   return (
-    <header data-max-studio className="max-topbar">
+    <header data-max-studio className="max-topbar" data-constructor={constructorPage}>
       <div className="flex min-w-0 items-center gap-3">
         <BrandMark href="/max" />
         {compact && (
@@ -53,6 +56,7 @@ export function MaxStudioHeader({
         )}
       </div>
 
+      {constructorPage && <ConstructorNavigation current={constructorPage} />}
       <div className="max-topbar-actions">
         <MaxInstallButton />
         {showLearning && <LearningButton className="max-[360px]:w-11 max-[360px]:px-0 max-[360px]:[&>span]:sr-only" />}

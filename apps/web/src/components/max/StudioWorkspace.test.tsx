@@ -1,0 +1,61 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { ConstructorNavigation } from "./ConstructorNavigation";
+import { StudioWorkspace } from "./StudioWorkspace";
+
+const origin = "https://studio.dev.yleum.ru";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+
+it("keeps projects and the new constructor in the main cabinet", () => {
+  for (const current of ["projects", "modules", "studio"] as const) {
+    document.body.innerHTML = renderToStaticMarkup(<ConstructorNavigation current={current} />);
+    const links = Array.from(document.querySelectorAll("nav a"));
+    expect(links.map(a => a.getAttribute("href"))).toEqual(["/max", "/max/studio"]);
+    expect(links.every(a => !a.hasAttribute("target"))).toBe(true);
+    expect(document.querySelector("[aria-current]")?.textContent).toBe(
+      current === "modules" ? undefined : current === "studio" ? "Новый конструктор" : "Мои приложения",
+    );
+  }
+});
+
+it("uses a fixed URL, rejects stale or unrelated signals and allows retry", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const signal = (source: Window | null, from = origin, data = "yleum:studio:ready") =>
+    act(() => { window.dispatchEvent(new MessageEvent("message", { origin: from, source, data })); });
+  try {
+    await act(async () => root.render(<StudioWorkspace />));
+    const first = host.querySelector("iframe")!;
+    expect(first.src).toBe(origin + "/?entry=yleum");
+    expect(first.getAttribute("referrerpolicy")).toBe("no-referrer");
+    const old = first.contentWindow;
+    await signal(old, "https://example.org");
+    await signal(window);
+    await signal(old, origin, "other");
+    expect(first.style.visibility).toBe("hidden");
+    await act(async () => { vi.advanceTimersByTime(15000); });
+    expect(host.querySelector("button")?.textContent).toContain("ещё раз");
+    await act(async () => { host.querySelector("button")!.click(); });
+    const fresh = host.querySelector("iframe")!;
+    expect(fresh).not.toBe(first);
+    await signal(old);
+    expect(fresh.style.visibility).toBe("hidden");
+    await signal(fresh.contentWindow);
+    await act(async () => { vi.advanceTimersByTime(16000); });
+    expect(fresh.style.visibility).toBe("visible");
+    expect(host.querySelector("[role=status]")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

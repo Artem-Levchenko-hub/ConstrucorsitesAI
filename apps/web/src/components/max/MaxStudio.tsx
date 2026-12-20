@@ -290,7 +290,7 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
   return (
     <div data-max-studio className="max-studio-workspace">
       <ProductMetricsScreen route="projects" />
-      <MaxStudioHeader email={email} showLearning={false} />
+      <MaxStudioHeader email={email} showLearning={false} constructorPage="projects" />
       <main className="max-projects-main">
         <div className="max-projects-content">
           <div className="max-projects-heading">

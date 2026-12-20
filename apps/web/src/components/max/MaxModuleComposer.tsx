@@ -263,7 +263,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
 
   return <div data-max-studio className="max-studio-workspace">
     <ProductMetricsScreen key={stage} route="builder" showNotice={false} />
-    <MaxStudioHeader email={email} showLearning={false} />
+    <MaxStudioHeader email={email} showLearning={false} constructorPage="modules" />
     <main ref={workspaceScroll} className={`max-projects-main ${styles.studioGround} ${styles.composerGround}`}>
       <div className={`max-projects-content ${styles.workspace} ${styles.composerWorkspace}`}>
         <nav className={styles.builderNav} aria-label="Этапы создания приложения">
