@@ -11,10 +11,11 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from fastapi import APIRouter, Cookie, Request, Response
+from fastapi import APIRouter, Cookie, Request, Response, WebSocketException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import HTTPConnection
 
 from yleum_api.core.deps import CurrentUserDep, SessionDep, extract_access_claims
 from yleum_api.core.errors import ApiError
@@ -140,7 +141,7 @@ def project_id(key: str) -> UUID:
     )
 
 
-async def guard_native_routes(request: Request) -> None:
+async def guard_native_routes(request: HTTPConnection) -> None:
     """An index entry must never open the native editor or its deletion pipeline."""
     for value in request.path_params.values():
         if isinstance(value, (str, UUID)):
@@ -149,6 +150,8 @@ async def guard_native_routes(request: Request) -> None:
             except ValueError:
                 continue
             if identifier.version == 5 and identifier.hex.startswith("73747564"):
+                if request.scope["type"] == "websocket":
+                    raise WebSocketException(code=1008)
                 raise ApiError("not_found", "Проект доступен в новом конструкторе", 404)
 
 

@@ -159,11 +159,19 @@ async def test_publication_and_native_projects(
     assert await entitlements.count_published_projects(db_session, ctx.account) == 1
     assert (await service("sync", grant=grant, apps=[])).status_code == 200
     db_session.add(
-        Project(
-            owner_id=owner, slug="shop", name="Shop", template="max_miniapp", source="modules"
-        )
+        Project(owner_id=owner, slug="shop", name="Shop", template="max_miniapp", source="modules")
     )
     await db_session.commit()
     native = (await service("session", grant=grant)).json()["native"]
     assert len(native) == 1 and native[0]["modules"]
     assert (await service("sync", grant=grant, apps=[APP])).status_code == 402
+
+
+async def test_studio_mirror_rejects_native_editor_socket() -> None:
+    from tests.test_auth_transport_security import Socket
+    from yleum_api.main import create_app
+
+    project = Project(id=studio.project_id(KEY))
+    make_socket: Callable[..., Socket] = Socket
+    async with make_socket(create_app(), project, "invalid") as socket:
+        assert socket.messages == [{"type": "websocket.close", "code": 1008, "reason": ""}]
