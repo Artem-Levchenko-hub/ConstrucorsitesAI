@@ -166,7 +166,12 @@ async def _count(session: AsyncSession, statement: Any) -> int:
 
 
 async def count_projects(session: AsyncSession, user_id: UUID) -> int:
-    return await _count(session, select(func.count(Project.id)).where(Project.owner_id == user_id))
+    return await _count(
+        session,
+        select(func.count(Project.id)).where(
+            Project.owner_id == user_id, Project.source != "studio_archived"
+        )
+    )
 
 
 async def count_published_projects(
@@ -276,8 +281,8 @@ def _refuse(ctx: PlanContext, key: str, *, limit: int | None, used: int, message
 
 async def assert_can_create_project(session: AsyncSession, user_id: UUID) -> None:
     ctx = await load_plan_context(session, user_id)
-    if is_free_plan(ctx.plan):
-        await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+    # Both editors allocate against one account. Serialize the last slot for paid plans too.
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update())
     limit = entitlement_limit(ctx.plan, "max_projects")
     if limit is None:
         return
@@ -308,6 +313,12 @@ async def assert_can_publish(session: AsyncSession, project: Project) -> None:
     if is_free_plan(ctx.plan):
         await _reserve_free_publication(session, project)
         return
+    if ctx.account:
+        await session.execute(
+            select(BillingAccount.id)
+            .where(BillingAccount.id == ctx.account.id)
+            .with_for_update(key_share=True)
+        )
     limit = entitlement_limit(ctx.plan, "static_publish_slots")
     if limit is None:
         return

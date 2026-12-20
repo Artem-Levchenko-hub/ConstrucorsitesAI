@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { apiFetch } from "@/lib/api/client";
 import { ConstructorNavigation } from "./ConstructorNavigation";
 import { StudioWorkspace } from "./StudioWorkspace";
 
@@ -55,6 +56,33 @@ it("uses a fixed URL, rejects stale or unrelated signals and allows retry", asyn
     await act(async () => { vi.advanceTimersByTime(16000); });
     expect(fresh.style.visibility).toBe("visible");
     expect(host.querySelector("[role=status]")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+vi.mock("@/lib/api/client", () => ({ apiFetch: vi.fn() }));
+
+it("delivers the one-time ticket only to the requesting Yleum frame", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  vi.mocked(apiFetch).mockResolvedValue({ ticket: "single-use" });
+  try {
+    await act(async () => root.render(<StudioWorkspace editor="1234567890abcdef" />));
+    const frame = host.querySelector("iframe")!;
+    const child = frame.contentWindow!;
+    const send = vi.spyOn(child, "postMessage").mockImplementation(() => {});
+    const ask = (source: Window, from: string) =>
+      window.dispatchEvent(new MessageEvent("message", { origin: from, source, data: "yleum:studio:auth" }));
+    await act(async () => { ask(window, origin); ask(child, "https://example.org"); });
+    expect(apiFetch).not.toHaveBeenCalled();
+    await act(async () => { ask(child, origin); ask(child, origin); });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({
+      type: "yleum:studio:ticket", ticket: "single-use", editor: "1234567890abcdef",
+    }, origin);
+    expect(frame.src).not.toContain("single-use");
   } finally {
     await act(async () => root.unmount());
   }

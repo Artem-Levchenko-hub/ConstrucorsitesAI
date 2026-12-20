@@ -5,7 +5,7 @@ import signal
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -64,6 +64,7 @@ from yleum_api.routers import restorations as restorations_router
 from yleum_api.routers import rollback as rollback_router
 from yleum_api.routers import runtime as runtime_router
 from yleum_api.routers import snapshots as snapshots_router
+from yleum_api.routers import studio as studio_router
 from yleum_api.routers import studio_activity as studio_activity_router
 from yleum_api.routers import support as support_router
 from yleum_api.routers import task_board as task_board_router
@@ -264,7 +265,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Yleum Backend", version="0.0.1", lifespan=lifespan)
+    app = FastAPI(
+        title="Yleum Backend",
+        version="0.0.1",
+        lifespan=lifespan,
+        dependencies=[Depends(studio_router.guard_native_routes)],
+    )
 
     app.add_middleware(CookieOriginMiddleware)
     app.add_middleware(
@@ -302,6 +308,7 @@ def create_app() -> FastAPI:
     app.include_router(max_module_projects_router.router)
     app.include_router(account_router.legal_router)
     app.include_router(projects_router.router)
+    app.include_router(studio_router.router)
     app.include_router(product_advice_router.router)
     app.include_router(product_metrics_router.router)
     app.include_router(product_metrics_access_router.router)

@@ -9,14 +9,17 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function StudioPage() {
+export default async function StudioPage({ searchParams }: {
+  searchParams: Promise<{ editor?: string }>;
+}) {
+  const { editor } = await searchParams;
   const session = await getStudioSession();
   if (!session) return null;
 
   return (
     <div data-max-studio className="max-studio-workspace">
       <MaxStudioHeader email={session.email} showLearning={false} constructorPage="studio" />
-      <StudioWorkspace />
+      <StudioWorkspace editor={typeof editor === "string" && /^[0-9a-f]{16}$/.test(editor) ? editor : undefined} />
     </div>
   );
 }

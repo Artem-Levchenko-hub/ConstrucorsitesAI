@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, status
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from slugify import slugify
-from sqlalchemy import exists, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from yleum_api.core.deps import (
@@ -19,7 +19,6 @@ from yleum_api.core.minio import preview_public_url
 from yleum_api.core.redis import publish_event
 from yleum_api.models.max_project_config import MaxProjectConfig
 from yleum_api.models.project import Project
-from yleum_api.models.project_cell import ProjectCellWorkspace
 from yleum_api.models.snapshot import Snapshot
 from yleum_api.schemas.max_management import ManagementModule
 from yleum_api.schemas.max_studio import MaxProjectConfigPayload
@@ -37,6 +36,7 @@ from yleum_api.services.max_staff_team import initial_team_settings
 from yleum_api.services.preset_classifier import classify_preset_sync
 from yleum_api.services.project_cell_access import admit_new_project_cell
 from yleum_api.services.project_deletion import request_project_deletion
+from yleum_api.services.project_inventory import visible_projects
 
 _UNTITLED_NAMES = frozenset({"untitled", "новый проект", "проект", "new project"})
 
@@ -191,17 +191,8 @@ async def prepare_new_project(
 async def list_projects(
     session: SessionDep, current_user: CurrentUserDep
 ) -> list[ProjectPublic]:
-    # A committed deletion is removed from the owner list while the worker
-    # retains the project and its workspace for verified physical cleanup.
-    deleting = exists().where(
-        ProjectCellWorkspace.project_id == Project.id,
-        ProjectCellWorkspace.owner_id == Project.owner_id,
-        ProjectCellWorkspace.deleted_at.is_not(None),
-    )
     res = await session.execute(
-        select(Project)
-        .where(Project.owner_id == current_user.id, ~deleting)
-        .order_by(Project.created_at.desc())
+        visible_projects(current_user.id).order_by(Project.created_at.desc())
     )
     projects = list(res.scalars().all())
 

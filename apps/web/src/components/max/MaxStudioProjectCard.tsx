@@ -154,10 +154,34 @@ function MaxProjectArtwork({ project }: { project: Project }) {
   );
 }
 
-export function MaxStudioProjectCard({ project, fallbackFocus }: {
-  project: Project;
-  fallbackFocus?: RefObject<HTMLInputElement | null>;
-}) {
+type CardProps = { project: Project; fallbackFocus?: RefObject<HTMLInputElement | null> };
+
+export function MaxStudioProjectCard(props: CardProps) {
+  const { project } = props;
+  if (project.source !== "studio") return <NativeProjectCard {...props} />;
+
+  const href = "/max/studio?editor=" + encodeURIComponent(project.slug.replace(/^studio-/, ""));
+  const changed = relativeDateLabel(project.updated_at);
+  return (
+    <article className="max-project-row" oai-annotatable={project.name}>
+      <div className="max-project-identity">
+        <MaxProjectArtwork project={project} />
+        <div className="min-w-0">
+          <h2><Link data-product-action="open_project" href={href} className="max-project-editor-link">{project.name}</Link></h2>
+          {changed && <p>Изменён {changed}</p>}
+        </div>
+      </div>
+      <div className="max-project-state">Новый конструктор</div>
+      <div className="max-project-actions">
+        <Link data-product-action="open_project" href={href} className="max-project-next">
+          Открыть <ArrowRight className="size-4 shrink-0" />
+        </Link>
+      </div>
+    </article>
+  );
+}
+
+function NativeProjectCard({ project, fallbackFocus }: CardProps) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const row = useRef<HTMLElement>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);

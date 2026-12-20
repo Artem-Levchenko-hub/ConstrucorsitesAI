@@ -87,6 +87,14 @@ describe("Yleum project card", () => {
     });
   }
 
+  it("opens a Studio entry in its editor without native readiness or deletion controls", async () => {
+    await renderProject({ ...baseProject, source: "studio", slug: "studio-1234567890abcdef" });
+    expect(container.querySelector("h2 a")?.getAttribute("href")).toBe("/max/studio?editor=1234567890abcdef");
+    expect(container.querySelector("button")).toBeNull();
+    expect(mocks.readiness).not.toHaveBeenCalled();
+    expect(mocks.integration).not.toHaveBeenCalled();
+  });
+
   async function waitForStatus(kind: string) {
     await act(async () => {
       await vi.waitFor(() => {

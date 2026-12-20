@@ -82,7 +82,7 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
   );
   const catalogError = reviewCatalog ? initialCatalogError(publicInitialCatalog(initialContent), tooManyItems) : null;
 
-  const projects = useQuery({ queryKey: learning ? ["projects", learning.userKey] : ["projects"], queryFn: listProjects });
+  const projects = useQuery({ queryKey: learning ? ["projects", learning.userKey] : ["projects"], queryFn: listProjects, refetchOnMount: "always" });
   const allMaxProjects = useMemo(() => (projects.data ?? []).filter(project => project.template === "max_miniapp"), [projects.data]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   function updateDraft(patch: Partial<MaxProjectDraft>) {

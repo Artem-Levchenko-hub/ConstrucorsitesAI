@@ -47,7 +47,7 @@ async def admit_trial_unit(
 ) -> bool:
     """True consumes a trial unit. False permits a paid or grandfathered transaction."""
     project = await session.get(Project, project_id)
-    if project is None or project.source != "modules":
+    if project is None or project.source not in {"modules", "studio"}:
         raise ApiError("not_found", "Модульное приложение не найдено", 404)
     prior = await session.get(PriorModulePublication, project_id)
     if prior and prior.draft_revision is None:
