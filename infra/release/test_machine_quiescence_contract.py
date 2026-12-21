@@ -546,6 +546,9 @@ class PortableQuiescenceSourcesTests(unittest.TestCase):
         waiting = self.checker._PORTABLE_QUIESCENCE_MODULE_STARTUP_WAIT_SOURCES
         self.assertIn(waiting, self.checker._SHELL_TIMEOUT_PRODUCERS)
         self.assert_command_cohorts(after, waiting, ("services.checkpoint_preview_runtime",))
+        build = self.checker._PORTABLE_QUIESCENCE_MODULE_BUILD_SOURCES
+        self.assertIn(build, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        self.assert_command_cohorts(waiting, build, ("services.code_restoration_engine",))
 
     def test_disk_temp_successor_changes_only_the_reviewed_backend_and_keeps_predecessor(self):
         previous = self.checker._PORTABLE_QUIESCENCE_REDACTED_COMMAND_OUTPUT_SOURCES
