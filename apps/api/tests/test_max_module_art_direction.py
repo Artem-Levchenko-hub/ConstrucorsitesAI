@@ -938,3 +938,44 @@ async def test_item_only_change_in_empty_catalog_never_claims_visual_review(edit
     assert result.visual_check.status == "unavailable" and result.visual_check.screens == 0
     editor.capture.assert_not_awaited()
     editor.gateway.assert_awaited_once()
+
+
+async def test_long_review_caption_cannot_invalidate_valid_changes(editor):
+    editor.state.supports_frontend = True
+    editor.capture.side_effect = _images
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps(_draft())),
+        SimpleNamespace(answer=json.dumps({"reviews": [{
+            "comment": "Улучшил интервалы. " * 23,
+            "edits": [{"key": "customer/home", "jsx": "", "append_css": ".s{gap:8px}"}],
+        }]})),
+    ]
+    result = await editor.suggest(editor.request("Сибуя", chat={"generate_frontend": True}))
+    assert result.visual_check.status == "improved"
+    assert len(result.visual_check.comment) <= 300
+    assert result.roles["customer"].frontend.css.endswith(".s{gap:8px}")
+    assert editor.gateway.await_count == editor.capture.await_count == 2
+
+
+@pytest.mark.parametrize("fails_again", [True, False])
+async def test_malformed_visual_report_reuses_verified_frames_once(editor, fails_again):
+    editor.state.supports_frontend = True
+    editor.capture.side_effect = _images
+    malformed = SimpleNamespace(answer='{"reviews":[{"private":"not for the prompt"}]}')
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps(_draft())), malformed,
+        malformed if fails_again else _review({
+            "key": "customer/home", "append_css": ".s{gap:8px}",
+        }),
+    ]
+    result = await editor.suggest(editor.request("Сибуя", chat={"generate_frontend": True}))
+    assert editor.gateway.await_count == 3
+    _, review, retry = [call.kwargs for call in editor.gateway.await_args_list]
+    assert review["preview_pngs"] == retry["preview_pngs"]
+    assert review["user_message"] == retry["user_message"]
+    assert review["system_prompt"] != retry["system_prompt"]
+    assert "private" not in retry["system_prompt"]
+    assert "not for the prompt" not in retry["system_prompt"]
+    assert result.visual_check.status == ("unavailable" if fails_again else "improved")
+    assert editor.capture.await_count == (1 if fails_again else 2)
+    editor.finish.assert_awaited_once()

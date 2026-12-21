@@ -74,8 +74,8 @@ export function ModuleUpdateProgress({ update, busy, error, allowApply = true, s
       <p>Изменения готовы в черновике. Чтобы их увидели клиенты, опубликуйте новую версию.</p>
       <Button asChild variant="outline"><Link href={moduleLink(projectId, "publish")}>К публикации</Link></Button>
     </>}
-    {state === "cancelled" && <p role="status">Обновление отменено.</p>}
-    {state === "failed" && <p role="status">Подготовку можно запустить снова.</p>}
+    {state === "cancelled" && showCompletion && <p role="status">Обновление отменено.</p>}
+    {state === "failed" && showCompletion && <p role="status">Подготовку можно запустить снова.</p>}
     {needsChanges && <ul className={styles.updateBlockers}>
       {(report?.blockers.length ? report.blockers : ["Не удалось подтвердить совместимость сборки."])
         .map((reason, index) => <li key={index}>{reason}</li>)}
