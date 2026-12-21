@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/client";
-import { designAllowanceQuery } from "@/lib/api/design-allowance";
+import { designAllowanceQuery, notifyDesignAllowance, watchDesignAllowance } from "@/lib/api/design-allowance";
 import { describeApiError } from "@/lib/api/errors";
 import { getModuleDesignProgress, type InterfaceChat, type ModuleDesignStage } from "@/lib/api/max-module-projects";
 import styles from "./max-module-composer.module.css";
@@ -73,6 +73,11 @@ export function useDesignSuggestion<T>(
   const allowance = useQuery({ ...designAllowanceQuery, refetchOnWindowFocus: "always",
     refetchInterval: q => q.state.data?.reserved ? 15_000 : false });
   const { refetch } = allowance;
+  useEffect(() => watchDesignAllowance(() => {
+    // An initial read started before the other tab's edit can still be in flight.
+    void queryClient.cancelQueries({ queryKey: designAllowanceQuery.queryKey })
+      .then(() => refetch());
+  }), [queryClient, refetch]);
   const resetsAt = allowance.data?.resets_at;
   useEffect(() => {
     if (!resetsAt) return;
@@ -126,6 +131,7 @@ export function useDesignSuggestion<T>(
       }
     },
     onSettled: async () => {
+      notifyDesignAllowance();
       try { await allowance.refetch(); } finally { running.current = false; }
     },
     retry: false,

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/lib/api/client";
+import { DESIGN_ALLOWANCE_CHANGED } from "@/lib/api/design-allowance";
 import { ConstructorNavigation } from "./ConstructorNavigation";
 import { StudioWorkspace } from "./StudioWorkspace";
 
@@ -98,4 +99,42 @@ it("delivers the one-time ticket only to the requesting Yleum frame", async () =
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+it("bridges only invalidations from the ready, trusted frame and tears down its listener", async () => {
+  const post = vi.fn();
+  const close = vi.fn();
+  const bus = new EventTarget();
+  vi.stubGlobal("BroadcastChannel", class {
+    postMessage = post;
+    close = close;
+    addEventListener = bus.addEventListener.bind(bus);
+    removeEventListener = bus.removeEventListener.bind(bus);
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const changed = DESIGN_ALLOWANCE_CHANGED;
+  try {
+    await act(async () => root.render(<StudioWorkspace />));
+    const child = host.querySelector("iframe")!.contentWindow!;
+    const send = vi.spyOn(child, "postMessage").mockImplementation(() => {});
+    const receive = (source: Window, from: string, data: unknown = changed) =>
+      window.dispatchEvent(new MessageEvent("message", { origin: from, source, data }));
+    receive(child, origin);
+    await act(async () => { receive(child, origin, "yleum:studio:ready"); });
+    receive(window, origin);
+    receive(child, "https://example.org");
+    receive(child, origin, { remaining: 100 });
+    expect(post).not.toHaveBeenCalled();
+    receive(child, origin);
+    expect(post).toHaveBeenCalledExactlyOnceWith(changed);
+    bus.dispatchEvent(new MessageEvent("message", { data: { remaining: 0 } }));
+    expect(send).not.toHaveBeenCalled();
+    bus.dispatchEvent(new MessageEvent("message", { data: changed }));
+    expect(send).toHaveBeenCalledExactlyOnceWith(changed, origin);
+  } finally {
+    await act(async () => root.unmount());
+  }
+  expect(close).toHaveBeenCalledTimes(1);
 });

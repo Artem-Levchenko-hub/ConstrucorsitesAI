@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
-import { designAllowanceQuery, type DesignAllowance } from "@/lib/api/design-allowance";
+import { DESIGN_ALLOWANCE_CHANGED, designAllowanceQuery, type DesignAllowance } from "@/lib/api/design-allowance";
 import { getModuleDesignProgress, moduleThemeQuery, suggestModuleTheme, type ModuleTheme } from "@/lib/api/max-module-projects";
 import { MaxModuleAppearance } from "./MaxModuleSettings";
 import { MaxDesignSuggestion, useDesignSuggestion } from "./MaxDesignSuggestion";
@@ -238,4 +238,23 @@ it("the theme editor blocks a new AI style at zero and keeps manual styling avai
   await act(async () => radius.click());
   expect(ui.button("Сохранить оформление")?.disabled).toBe(false);
   expect(suggestModuleTheme).not.toHaveBeenCalled();
+});
+
+it("refreshes the shared meter without submitting or trusting another tab's numbers", async () => {
+  const quota = vi.spyOn(designAllowanceQuery, "queryFn").mockResolvedValueOnce(paid)
+    .mockResolvedValue({ ...paid, remaining: 7, used: 3 });
+  const ui = await render(<Editor />);
+  await ui.see("ИИ-правок доступно 8 из 10");
+  const signal = (key: string, value: string | null) =>
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: value }));
+  await act(async () => { signal("unrelated", "42"); signal(DESIGN_ALLOWANCE_CHANGED, null); });
+  expect(quota).toHaveBeenCalledTimes(1);
+  await act(async () => { signal(DESIGN_ALLOWANCE_CHANGED, "999"); });
+  await ui.see("ИИ-правок доступно 7 из 10");
+  expect(send).not.toHaveBeenCalled();
+  expect(quota).toHaveBeenCalledTimes(2);
+  await close!();
+  close = undefined;
+  signal(DESIGN_ALLOWANCE_CHANGED, "123");
+  expect(quota).toHaveBeenCalledTimes(2);
 });

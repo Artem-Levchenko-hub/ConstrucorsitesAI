@@ -5,6 +5,7 @@ import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 import { apiFetch } from "@/lib/api/client";
+import { DESIGN_ALLOWANCE_CHANGED, notifyDesignAllowance, watchDesignAllowance } from "@/lib/api/design-allowance";
 
 const STUDIO_ORIGIN = "https://studio.dev.yleum.ru";
 
@@ -15,6 +16,10 @@ function StudioFrame({ retry, editor, first }: { first: boolean; retry: () => vo
   useEffect(() => {
     const element = frame.current;
     if (!element) return;
+    let ready = false;
+    const unwatch = watchDesignAllowance(() => {
+      if (ready) element.contentWindow?.postMessage(DESIGN_ALLOWANCE_CHANGED, STUDIO_ORIGIN);
+    });
     let requested = false;
     const timeout = window.setTimeout(() => {
       // Only restart a silent frame. Never replay a sign-in or an editor action.
@@ -39,10 +44,14 @@ function StudioFrame({ retry, editor, first }: { first: boolean; retry: () => vo
         } finally {
           pending = false;
         }
+      } else if (event.data === DESIGN_ALLOWANCE_CHANGED && ready) {
+        notifyDesignAllowance();
       } else if (event.data === "yleum:studio:ready") {
+        ready = true;
         window.clearTimeout(timeout);
         setPhase("ready");
       } else if (event.data === "yleum:studio:failed") {
+        ready = false;
         window.clearTimeout(timeout);
         setPhase("delayed");
       }
@@ -52,6 +61,7 @@ function StudioFrame({ retry, editor, first }: { first: boolean; retry: () => vo
     element.src = STUDIO_ORIGIN + "/?entry=yleum";
     return () => {
       disposed = true;
+      unwatch();
       window.clearTimeout(timeout);
       window.removeEventListener("message", onReady);
     };
