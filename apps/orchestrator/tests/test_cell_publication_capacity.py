@@ -29,6 +29,28 @@ def test_public_budget_is_separate_and_does_not_resize_editor(tmp_path):
     assert public.machine_runtime.manager is public
 
 
+@pytest.mark.parametrize(("budget", "cap", "expected"), [
+    (2.0, 2.0, 0.7), (1.8, 2.0, 0.5), (2.0, 0.4, 0.4), (1.7, 2.0, 0.5),
+])
+def test_module_build_uses_only_unreserved_cpu(tmp_path, budget, cap, expected):
+    from yleum_orchestrator.services.cell_publication_capacity import production_manager
+
+    manager, _, _, _ = _make_manager(tmp_path)
+    manager.profile = replace(
+        manager.profile, profile_version="docker-owner-cell-resources-v2",
+        active_machine_cpu_cores=cap,
+    )
+    candidate = production_manager(manager, SimpleNamespace(), module_verification_cpu=budget)
+    public = production_manager(manager, SimpleNamespace())
+    assert candidate.profile.active_machine_cpu_cores == pytest.approx(expected)
+    public_cpu = public.profile.full_quota.cpu_cores
+    assert candidate.profile.full_quota.cpu_cores <= max(budget, public_cpu)
+    assert candidate.profile.full_quota.memory_bytes == public.profile.full_quota.memory_bytes
+    assert candidate.machine_runtime.manager.profile is candidate.profile
+    assert public.profile.active_machine_cpu_cores == min(cap, 0.5)
+    assert manager.profile.active_machine_cpu_cores == cap
+
+
 async def test_ordinary_provider_cannot_turn_public_workspace_into_an_editor(tmp_path):
     manager, _, _, _ = _make_manager(tmp_path)
     workspace_id, project_id, owner_id = uuid4(), uuid4(), uuid4()

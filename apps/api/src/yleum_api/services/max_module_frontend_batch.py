@@ -53,17 +53,10 @@ class FrontendBatch:
 
     def file_instructions(self) -> str:
         return (
-            "Выбери ключи из списка " + ", ".join(sorted(self.keys)) + ". "
-            "Перечисли все нужные экраны в одном объекте files, каждый ключ только раз. "
-            "У каждого экрана своя пара jsx и css. customer/home — главная гостя. "
-            "У атрибутов JSX используй одинарные кавычки, чтобы сохранить корректный JSON. "
-            "Для меню с карточками нужны ДВА отдельных файла customer/catalog с <Module/> "
-            "и customer/catalog/item с Name, Price, Buy. Если также нужна главная, "
-            "включи все три ключа в files одного ответа. Сохраняй указанные владельцем роли. "
-            "Никогда не вставляй компоненты карточки в файл экрана или в Go. "
-            "Для панели навигации используй файл роль/navigation. "
-            "Допускается дополнительное поле roles для изменений параметров роли или разделов. "
-            "Саму вёрстку указывай только в files. "
+            "В files по файлу на экран. Ключи " + ", ".join(sorted(self.keys)) + ". "
+            "Для клиентского каталога нужны customer/catalog с Module и отдельная карточка "
+            "customer/catalog/item с Name, Price, Buy. JSX с одинарными кавычками внутри JSON. "
+            "Указывай только запрошенные роли и экраны. "
         )
 
     def _check(self, key: str, raw: object) -> dict[str, str]:
@@ -111,7 +104,7 @@ class FrontendBatch:
     def assemble(self, raw: str) -> str:
         return json.dumps(self.collect(_object(raw)), ensure_ascii=False)
 
-    def collect(self, body: dict[str, Any]) -> dict[str, Any]:
+    def collect(self, body: dict[str, Any], *, fresh: bool = False) -> dict[str, Any]:
         # A files-only correction may omit its previously planned artwork and
         # typography. Carry only the non-source role patch through the regular
         # image planner and full design validation. Explicit roles replace it.
@@ -120,8 +113,20 @@ class FrontendBatch:
         roles = body["roles"]
         self._presentation = deepcopy(roles)
         self._required.update(files)
+        if fresh:
+            # Report missing companion files on the very first attempt, even
+            # when the catalog or home itself also needs a syntax correction.
+            if "customer/catalog" in files:
+                self._required.add("customer/catalog/item")
+            for role in self.links:
+                if f"{role}/home" in files or roles.get(role, {}).get("home_layout") == "direct":
+                    self._required.add(f"{role}/navigation")
         problems = []
         for key, source in files.items():
+            # A correction may repeat an already valid file. Never let its new
+            # contents undo an accepted screen or replace the owner's first design.
+            if fresh and key in self._accepted:
+                continue
             try:
                 self._accepted[key] = self._check(key, source)
             except (FrontendError, ValidationError) as exc:
@@ -172,26 +177,21 @@ class FreshLayout:
             '{"title":"…","explanation":"…","files":{},"roles":{}}]'
             if count == 2 else '"explanation":"…","files":{},"roles":{}'
         )
+        concept = '{"name":"название","first_action":"первый шаг","signature":"деталь"}'
+        selection = "два разных номера" if count == 2 else "один номер"
         return (
-            "Создай дизайн с чистого листа. Сначала спроектируй три короткие концепции. "
-            "В каждой опиши другой первый шаг человека, структуру экрана и характерную "
-            "для бизнеса деталь, которая помогает действовать. Простая смена палитры или "
-            "названий не считается. Не привязывайся к текущему разделу, если просят весь путь. "
-            "Выбери по пользе, узнаваемости и удобству на узком телефоне. "
-            f"Реализуй только выбранные решения ({count}) в порядке selected. "
-            'Верни один JSON в таком порядке {"concepts":[{"name":"название","first_action":'
-            '"первый шаг","signature":"композиция и взаимодействие"},…ещё две],'
-            f'"selected":[номера от 1 до 3 без повторов, ровно {count}],{shape}}}. '
-            "Для каждого решения отдельно. "
+            "Создай дизайн с чистого листа. Придумай три короткие концепции с разными "
+            "первыми шагами и композицией. Реализуй лучшие в порядке selected. "
+            'Верни только JSON {"concepts":[' + ",".join([concept] * 3) + '],'
+            f'"selected":[{("1,2" if count == 2 else "1")}],{shape}}}. '
+            f"В selected укажи {selection} от 1 до 3. В explanation кратко опиши "
+            "владельцу свой выбор по-русски. "
             + self.batches[0].file_instructions()
-            + "При новой главной или прямом входе обязательно сверстай файл роль/navigation. "
-            "Сделай собственную панель и состояния нажатия. Задай для каждой новой главной "
-            "свою палитру через roles.<роль>.direction (paper, ink, surface, accent, outline), "
-            "чтобы оформление охватывало весь телефон. При создании меню с нуля "
-            "включай также карточку товара. На главной создай сами действия через Go. "
-            "Можешь открыть сразу раздел через roles.customer.home_layout=direct и primary "
-            "с ID раздела, тогда не присылай customer/home. Для отдельной главной используй "
-            "customer/home. На других ролях direct недоступен. Сохраняй границы задания. "
+            + "Для каждой главной нужен также файл роль/navigation. Для входа сразу в раздел "
+            "вместо customer/home задай roles.customer.home_layout=direct, primary с ID раздела "
+            "и файл customer/navigation. Иначе пропусти home_layout. "
+            "Необязательные поля роли в roles: navigation_position (bottom, floating, top), "
+            "direction (цвета paper, ink, surface, accent, outline в #RRGGBB). "
         )
 
     def _select(self, body: dict[str, Any]) -> None:
@@ -236,19 +236,14 @@ class FreshLayout:
                 source = variant.get("design", variant)
                 if not isinstance(source, dict):
                     raise FrontendError("Нужен объект с файлами")
-                roles = batch.collect(source)["roles"]
+                roles = batch.collect(source, fresh=True)["roles"]
                 if not roles:
                     raise FrontendError("Добавь запрошенные экраны в files")
-                for role, layout in roles.items():
-                    catalog = layout.get("screens", {}).get("catalog", {})
-                    if role == "customer" and catalog.get("frontend") and not (
-                        catalog.get("item_frontend")
-                    ):
-                        raise FrontendError("Добавь customer/catalog/item, остальное сохранено")
-                    if (layout.get("frontend") or layout.get("home_layout") == "direct") and not (
-                        layout.get("navigation_frontend")
-                    ):
-                        raise FrontendError(f"Добавь файл {role}/navigation, остальное сохранено")
+                for layout in roles.values():
+                    # A custom JSX home replaces preset layout hints. Direct entry,
+                    # which changes routing, still needs normal validation.
+                    if layout.get("frontend") and layout.get("home_layout") == "custom":
+                        layout.pop("home_layout")
                 summary = labels.get("explanation") or concept.signature
                 action = concept.first_action.rstrip(".")
                 explanation = f"«{concept.name}». {action}. {summary}"

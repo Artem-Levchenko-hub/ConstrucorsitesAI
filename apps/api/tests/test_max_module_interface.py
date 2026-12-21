@@ -964,18 +964,18 @@ async def test_module_interface_repeat_uses_cached_full_design_after_reset(
     expected_calls = 2 if interrupted else 1
     assert len(requests) == expected_calls
     payload = json.loads(requests[0].content)
-    assert payload["model"] == "openai/gpt-6.3-astra"
+    assert payload["model"] == "gpt-6.2-sol"
     assert payload["metadata"] == {
         "project_id": str(project_id), "free": True, "require_billing": False,
         "stage": "module_design",
     }
-    assert payload["max_tokens"] == 128_000
+    assert "max_tokens" not in payload
     assert requests[0].extensions["timeout"]["read"] == 250.0
     if interrupted:
         retry = json.loads(requests[1].content)
         assert retry["messages"][0]["content"] != payload["messages"][0]["content"]
         assert retry["messages"][-1] == payload["messages"][-1]
-        assert retry["model"] == payload["model"] and retry["max_tokens"] == payload["max_tokens"]
+        assert retry["model"] == payload["model"] and "max_tokens" not in retry
     assert finish.await_count == 1
     finish.assert_awaited_once_with(session, lease, '{"roles":{}}')
     reserve.return_value = finish.await_args.args[2]

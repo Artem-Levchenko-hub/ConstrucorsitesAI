@@ -2228,7 +2228,10 @@ class CodeRestorationEngine:
     ) -> Any:
         from yleum_orchestrator.services.cell_publication_capacity import production_manager
 
-        candidate_manager = production_manager(manager, self.settings)
+        budget = float(getattr(self.settings, "cell_verification_cpu_cores", 2.0))
+        candidate_manager = production_manager(
+            manager, self.settings, module_verification_cpu=budget,
+        ) if request.module_update else production_manager(manager, self.settings)
         # A restoration candidate is a verification workload, not a running app:
         # it must not compete with the draft/publication runtime reservations.
         candidate_manager = replace(
@@ -2236,9 +2239,7 @@ class CodeRestorationEngine:
             admission_gate=CellAdmissionGate(
                 candidate_manager.profile,
                 workload="verification",
-                verification_cpu_cores=float(
-                    getattr(self.settings, "cell_verification_cpu_cores", 2.0)
-                ),
+                verification_cpu_cores=budget,
                 verification_disk_bytes=int(
                     getattr(self.settings, "cell_verification_disk_bytes", 8 * 1024**3)
                 ),
@@ -2432,8 +2433,14 @@ class CodeRestorationEngine:
         timeout: int,
         cwd: str = ".",
         stage: str = "",
+        module_build: bool = False,
     ) -> None:
-        result = container.exec_run(["timeout", str(timeout), *argv], workdir="/workspace/" + cwd)
+        # Next and SWC otherwise size their worker pools from the host, even
+        # when this isolated verification container has less than a CPU.
+        options: dict[str, Any] = {"workdir": "/workspace/" + cwd}
+        if module_build:
+            options["environment"] = {"CIRCLE_NODE_TOTAL": "1", "RAYON_NUM_THREADS": "1"}
+        result = container.exec_run(["timeout", str(timeout), *argv], **options)
         if result.exit_code != 0:
             log = Path(backend.root) / str(backend.workspace_id) / "restoration-check.log"
             # Код выхода — в файл вместе с выводом: иначе оператор видит «ELIFECYCLE
@@ -2503,6 +2510,7 @@ class CodeRestorationEngine:
                 command_timeout_seconds,
                 cwd,
                 stage,
+                bool(request.module_update and argv == ["pnpm", "build"]),
             )
         except PreparationNeedsChanges as error:
             # The refusal's outcome lives with the attempt: stage, exit code,

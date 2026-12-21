@@ -33,7 +33,9 @@ def editor(monkeypatch):
         SimpleNamespace(composition=composition, customer_answer="private answer fixture"),
         SimpleNamespace(id=uuid4(), state="ready", orchestrator="test"),
     )))
-    catalog = AsyncMock(return_value=ModuleCatalogPage(items=[]))
+    catalog = AsyncMock(return_value=ModuleCatalogPage.model_validate({"items": [{
+        "id": uuid4(), "name": "Раф", "description": "", "price_minor": 32500, "in_stock": 6,
+    }]}))
     monkeypatch.setattr(max_module_projects.orch, "project_cell_module_catalog", catalog)
     monkeypatch.setattr(max_module_projects, "_interface_state", AsyncMock(return_value=state))
     monkeypatch.setattr(max_module_images, "get_settings", lambda: SimpleNamespace(
@@ -329,7 +331,7 @@ async def test_frontend_generation_does_not_accept_a_palette_change(editor):
     editor.reserve.assert_not_awaited()
     editor.state.supports_frontend = True
     editor.answer({"roles": {"customer": {"home_title": "Новое меню"}}})
-    with pytest.raises(ApiError, match="не вернула корректную схему"):
+    with pytest.raises(ApiError, match="нужна новая вёрстка экрана"):
         await editor.suggest(payload)
     assert editor.gateway.await_count == 2
     editor.reserve.assert_awaited_once()
@@ -436,7 +438,7 @@ async def test_vision_gets_both_widths_and_rechecks_before_spending_once(editor)
     assert review["preview_pngs"] == (b"test-320", b"test-390")
     assert "append_css" in review["system_prompt"]
     assert "overflow-wrap" in review["system_prompt"]
-    assert review["model"] == initial["model"] == "openai/gpt-6.3-astra"
+    assert review["model"] == initial["model"] == "gpt-6.2-sol"
     assert review["included_module_edit"]
     context = json.loads(review["user_message"])
     assert context["brief"] == request.brief
@@ -857,3 +859,82 @@ async def test_invalid_role_settings_can_be_repaired_without_repeating_frontend(
     assert "roles.direction.extra_forbidden" in prompt
     assert "untrusted_key" not in prompt and "secret" not in prompt
     editor.finish.assert_awaited_once()
+
+
+async def test_fresh_empty_catalog_checks_real_screen_without_waiting_for_item(editor):
+    editor.state.supports_frontend = True
+    editor.catalog.return_value = ModuleCatalogPage(items=[])
+    editor.capture.side_effect = _images
+    files = _multi_files() | {"customer/navigation": _RAIL}
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps(_PLAN | {"files": files})),
+        _review({"key": "customer/catalog", "append_css": ".s{gap:8px}"}),
+    ]
+    result = await editor.suggest(editor.request(
+        "Street Beat, японский дизайн", chat={"generate_frontend": True, "fresh_start": True},
+    ))
+    assert result.visual_check.status == "improved"
+    assert result.visual_check.screens == 2
+    assert result.roles["customer"].screens["catalog"].item_frontend
+    for call in editor.capture.await_args_list:
+        _, menu = call.args[1]
+        assert set(menu.sources) == {"customer/catalog", "customer/navigation"}
+    review = json.loads(editor.gateway.await_args.kwargs["user_message"])
+    assert "customer/catalog/item" not in review["ideas"][0]["sources"]
+    assert "пуст" in result.visual_check.comment.lower()
+    editor.finish.assert_awaited_once()
+
+
+async def test_fresh_correction_keeps_validated_files_and_ignores_unused_layout_hint(editor):
+    editor.state.supports_frontend = True
+    files = _multi_files() | {"customer/navigation": _RAIL}
+    item = "customer/catalog/item"
+    first = _PLAN | {
+        "files": files | {item: {"jsx": "<div/>", "css": ".s{gap:4px}"}},
+        "roles": {"customer": {"home_layout": "custom", "direction": {"ink": "#101010"}}},
+    }
+    repair = {"files": {item: files[item], "customer/home": {"jsx": "broken"}}}
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps(data)) for data in (first, repair)
+    ]
+    result = await editor.suggest(editor.request(
+        "Новый стиль", chat={"generate_frontend": True, "fresh_start": True},
+    ))
+    role = result.roles["customer"]
+    assert role.home_layout == "standard" and role.direction.ink == "#101010"
+    assert role.frontend.jsx == files["customer/home"]["jsx"]
+    assert role.screens["catalog"].item_frontend
+    editor.finish.assert_awaited_once()
+
+
+async def test_first_retry_lists_broken_screen_and_both_missing_companions(editor):
+    editor.state.supports_frontend = True
+    files = _multi_files()
+    first = {"customer/home": files["customer/home"], "customer/catalog": {
+        "jsx": "<div/>", "css": ".s{display:flex}",
+    }}
+    fixed = {k: v for k, v in files.items() if k != "customer/home"}
+    editor.gateway.side_effect = [
+        SimpleNamespace(answer=json.dumps(_PLAN | {"files": first})),
+        SimpleNamespace(answer=json.dumps({"files": fixed | {"customer/navigation": _RAIL}})),
+    ]
+    result = await editor.suggest(editor.request(
+        "Новая главная и каталог", chat={"generate_frontend": True, "fresh_start": True},
+    ))
+    diagnostic = editor.gateway.await_args.kwargs["system_prompt"].split("Исправь файлы ")[-1]
+    assert diagnostic.startswith("customer/catalog, customer/catalog/item, customer/navigation.")
+    assert result.roles["customer"].navigation_frontend
+    assert result.roles["customer"].screens["catalog"].item_frontend
+
+
+async def test_item_only_change_in_empty_catalog_never_claims_visual_review(editor):
+    editor.state.supports_frontend = True
+    editor.catalog.return_value = ModuleCatalogPage(items=[])
+    item = "customer/catalog/item"
+    editor.answer({"files": {item: _multi_files()[item]}})
+    result = await editor.suggest(editor.request(
+        "Оформи карточку", chat={"generate_frontend": True},
+    ))
+    assert result.visual_check.status == "unavailable" and result.visual_check.screens == 0
+    editor.capture.assert_not_awaited()
+    editor.gateway.assert_awaited_once()

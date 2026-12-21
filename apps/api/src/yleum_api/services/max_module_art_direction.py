@@ -108,81 +108,37 @@ ART_DIRECTION_IMAGES = (
 # The creative brief and the SDK have different jobs. Keep product decisions
 # out of the API reference so the model can design a new flow for each brief.
 FRONTEND_BRIEF = (
-    "Ты продуктовый дизайнер и React-разработчик мини-приложения. Придумай интерфейс под "
-    "конкретную задачу человека. Сам выбери композицию, типографику, графику и форму действий. "
-    "Спроектируй путь от первого касания до результата. На телефоне 320–390 px сделай следующий "
-    "шаг заметным и удобным одной рукой. Учитывай длинные названия, выбор, ошибки и пустые данные. "
-    "Проверяй связь цены, названия и кнопки. Не рисуй копий работающих элементов и вымышленных "
-    "товаров. При новом дизайне считай нынешние кнопки, карточки и параметры direction "
-    "необязательными. Сам придумай, как выглядит действие, что внутри него и как устроен "
-    "список. Оформи действия, их состояния и товары собственными JSX и CSS. Карточке "
-    "не обязательны отдельный фон, рамка или заданная форма. При локальной правке "
-    "сохрани остальное. Для двух идей придумай разные способы решить задачу. "
+    "Ты продуктовый дизайнер. Придумай современный интерфейс для этого бизнеса. "
+    "Сам выбери композицию, типографику, графику, вид кнопок и карточек. "
+    "Сохрани функции, доступы и реальные данные. Не выдумывай товары. "
 )
 
 FRONTEND_SDK = """
-Справочник Yleum React SDK. Внутри JSON пиши исходники компонентов на JSX и CSS.
-У роли frontend оформляет отдельную главную, у screens.<раздел>.frontend — рабочий экран.
-Каждый исходник — объект {"jsx":"<section className='wrap'><Module/></section>",
-"css":".wrap {display:grid;gap:16px}"}. Это пример синтаксиса. Предложи своё решение.
-Пиши одно JSX-выражение или export default function Screen(){return (<div>...</div>)}.
-Допустимы div section article header footer span h1 h2 h3 h4 p strong em b small br,
-строковый className, текст, <Icon d="путь SVG 24x24"/>. Корень div, section или article.
-Без JS-выражений, атрибутов style, кода событий, ссылок URL, импортов и скриптов.
-Если есть catalog_hint, учти размеры выборки из превью. longest_name и longest_price —
-длина самых длинных названия и цены в символах. photos и services — сколько позиций с фото
-и сколько услуг из sample_size. Оставь место для переноса, учти карточки без фото.
-Эти числа служат только для выбора вёрстки. Не выводи их в приложении.
-<Go to="catalog">В меню</Go> — переход в доступный раздел. Дизайн перехода и содержимое
-выбираешь сам. Внутри текст или Icon с aria-label на Go. Один переход на раздел, без вложенных Go.
-Для главной нужен Go или <Action/>. На ней доступны <Intro/>, <Artwork/>, <Cards/>, <Sections/>.
-Каждый рабочий экран обязан включать ровно один <Module/> для логики, формы, кнопок и данных.
-Дополнительно есть <Intro/> (заголовок), <Artwork/> (иллюстрация), Go. Каждый блок SDK один раз.
-Если первый экран — модуль, оформи его в screens, не добавляй отдельную обложку.
-Для клиентского каталога спроектируй также screens.catalog.item_frontend как JSX и CSS
-одной карточки. Движок повторяет её для каждого товара. Обязательны <Name/> (открывает товар),
-<Price/> и <Buy/> (рабочая покупка, счётчик, запись или статус). Также доступны <Photo/>,
-<Description/>. Только эти привязки внутри карточки. Не подставляй примеры данных вручную.
-Можно задать собственное содержимое <Buy className="order">…</Buy> для добавления в корзину.
-Внутри любой текст, Icon, span, b, strong, em, small, br. Дай понять, что произойдёт по нажатию.
-Для вариантов, записи, отсутствия товара и счётчика приложение само меняет содержимое.
-В CSS карточки .order [data-add] оформляет само добавление, .order [data-stepper] — счётчик.
-Таким же способом доступны [data-minus], [data-count], [data-plus]. Стилизуй состояния.
-На экране каталога у <Module className="menu"/> доступны .menu [data-items] для своей сетки,
-.menu [data-item] для позиции, .menu [data-categories] для группы фильтров, .menu [data-category]
-для каждой категории и .menu [data-selected] для выбранной. Имена классов выбирай сам.
-Локальные стили важнее цветов и геометрии темы. Правила карточки важнее общих правил экрана.
-CSS локальный. Селекторы .класс (латиница), .класс button, a, img, input, textarea, select,
-strong, small, svg, ul, ol, li и указанные выше селекторы данных после класса. В рабочих модулях
-можно оформить отмеченные части через [data-visual-card], [data-visual-list], [data-visual-primary]
-после своего класса на Module. Для отрисовки любого перехода с нуля используй Go.
-Можно добавить одно из
-:hover, :focus-visible, :focus-within, :active, :disabled, :first-child, :last-child, :only-child,
-:nth-child(odd), :nth-child(even), :nth-child(1–9). У элементов SDK className стилизует обёртку,
-у Go — сам переход. Для кнопок и ссылок внутри блока оформляй вместе .класс button и .класс a.
-Для display доступны flex, inline-flex, grid, inline-grid, block, inline и inline-block.
-Соблюдай список поддерживаемых свойств и функций в конце справочника. Без position, z-index,
-@-правил, CSS-переменных, !important и внешних ресурсов. Оставляй место для переноса текста.
-Не применяй overflow, opacity и white-space.
-Своя панель навигации: файл роль/navigation (в roles это navigation_frontend), свой корневой
-div, внутри от 2 до 5 разных Go. Обязательны Go to='home' (старт) и Go to='more' (все разделы),
-остальные ведут в нужные разделы роли по их ID. Внутри Go свои Icon, подписи и композиция.
-Панель общая для роли. Через .класс [data-go] оформи ссылки и .класс [data-selected] для
-активной. Задай размер касания от 44px. В roles задай navigation_position: bottom, floating
-или top. Не дублируй панель внутри экрана. Для микровзаимодействий доступен transition со
-списком до 4 свойств (transform, color, background-color, border-color, box-shadow, fill, stroke),
-каждое со временем 40–360ms и ease, ease-out, ease-in, ease-in-out или linear. Пример синтаксиса:
-transition:transform 160ms ease-out, background-color 180ms ease. Только на :active, :hover,
-:focus-visible или [data-selected] можно задать transform: одна функция scale(0.90–1.09),
-translateY или translateX от -6px до 6px, rotate от -8deg до 8deg. Никаких animation и keyframes.
-Начни с локального класса. Можно сочетать классы одного исходника, теги, состояния и метки SDK
-до шести звеньев через пробел, >, +, ~. Например .card > .order [data-add] svg или
-.menu [data-category][data-selected]. Доступно :not с одной меткой или состоянием.
-CSS пиши одной строкой без комментариев. До 128 узлов, 12 уровней,
-96 правил и 12000 символов отдельно на JSX и CSS. Исходники заменяются целиком, null сбрасывает.
-Не возвращай compiled и spec. На экранах сохрани существующие операции и доступы.
-Шрифты бери из темы или задай font-family с полным именем встроенного шрифта.
-Системные шрифты различаются на устройствах.
+Yleum React SDK. Формат файла {"jsx":"<div className='s'><Module/></div>","css":".s{gap:8px}"}.
+Корень div, section или article. Другие теги header footer span h1 h2 h3 h4 p strong em b small br
+и <Icon d='SVG-путь 24x24'/>. Атрибуты строковые, стили в className. Без JS, импорта, style и URL.
+Компоненты данных используй по одному разу и без дочерних элементов, кроме Buy.
+• Главная. Нужен <Go to='ID раздела'>подпись</Go> или <Action/>. Можно Intro, Artwork, Cards,
+  Sections. Переходы Go ведут в разные доступные разделы роли. Внутри текст, разметка или Icon
+  с aria-label на Go. Внутри Go не размещай другие действия или компоненты данных.
+• Рабочий экран. Обязателен один <Module/> с данными и действиями. Можно Intro, Artwork, Go.
+  Для вёрстки внутри Module есть [data-visual-card], [data-visual-list], [data-visual-primary].
+  В каталоге также [data-items], [data-item], [data-categories], [data-category], [data-selected].
+  catalog_hint описывает длины текстов и наличие фото, эти числа не выводи.
+• Карточка товара. Нужны <Name/>, <Price/>, <Buy/>. По желанию <Photo/>, <Description/>.
+  Можно <Buy className='order'>В корзину</Buy> с текстом, Icon и строчной разметкой.
+  Для состояний есть [data-add], [data-stepper], [data-minus], [data-count], [data-plus].
+• Навигация. 2–5 разных Go, нужны to='home' и to='more'. Стили через [data-go], [data-selected].
+CSS одной строкой. Начни селектор с локального .class, дальше классы, метки SDK или button a img
+input textarea select strong small svg ul ol li. До 6 звеньев. Примеры синтаксиса .order [data-add],
+.menu [data-category][data-selected], .link:active. Состояния hover, active, focus-visible,
+focus-within, disabled, first-child, last-child, only-child, nth-child(odd/even/число).
+display только flex, grid, block, inline, inline-flex, inline-grid, inline-block. Без position,
+z-index, overflow, opacity, white-space, !important, переменных, @-правил и внешних ресурсов.
+transition для transform, color, background-color, border-color, box-shadow, fill, stroke
+с 40–360ms. transform только на :active, :hover, :focus-visible или [data-selected], одна функция
+scale(.90–1.09), translateY/X до 6px или rotate до 8deg.
+До 128 узлов, 12 уровней, 96 правил, по 12000 символов JSX и CSS.
 """ + (
     "Встроенные семейства шрифтов • " + ", ".join(f"'{name}'" for name in MODULE_FONT_FAMILIES)
     + "\nСвойства CSS • " + ", ".join(sorted(CSS_PROPERTIES))

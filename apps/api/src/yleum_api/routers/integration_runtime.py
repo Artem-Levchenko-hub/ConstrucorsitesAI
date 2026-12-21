@@ -492,7 +492,10 @@ async def _request_gateway_ai(
                         "stage": "runtime_ai" if not included_module_edit else "module_design",
                     },
                     "stream": False,
-                    "max_tokens": 1_600 if max_tokens is None else max_tokens,
+                    # Pinned Sol uses the gateway's long-response path without a token cap.
+                    **({} if included_module_edit and max_tokens is None else {
+                        "max_tokens": 1_600 if max_tokens is None else max_tokens,
+                    }),
                     "temperature": 0.35,
                 },
             )

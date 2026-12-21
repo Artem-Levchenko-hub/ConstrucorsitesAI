@@ -290,10 +290,13 @@ async def test_cancel_racing_ensure_waits_for_provisioning_producer(tmp_path, mo
         pass
 
 
-async def test_exec_uses_the_exact_container_bound_in_attempt_receipt(tmp_path):
+@pytest.mark.parametrize("module_build", [False, True])
+async def test_exec_uses_the_exact_container_bound_in_attempt_receipt(tmp_path, module_build):
     from yleum_orchestrator.services.code_restoration_engine import CodeRestorationEngine
 
     value = request()
+    if module_build:
+        value = value.model_copy(update={"module_update": True})
 
     class Container:
         def __init__(self, container_id):
@@ -318,12 +321,18 @@ async def test_exec_uses_the_exact_container_bound_in_attempt_receipt(tmp_path):
     await engine._run_stage(
         value,
         backend,
-        ["pnpm", "install"],
+        ["pnpm", "build"],
         10,
-        stage="install",
+        stage="build:0",
     )
 
     assert len(first.calls) == 1
+    _, options = first.calls[0]
+    if module_build:
+        assert options["environment"]["CIRCLE_NODE_TOTAL"] == "1"
+        assert options["environment"]["RAYON_NUM_THREADS"] == "1"
+    else:
+        assert "environment" not in options
     assert replacement.calls == []
     assert next(lookups) is replacement
     with pytest.raises(StopIteration):

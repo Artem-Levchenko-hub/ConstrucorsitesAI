@@ -12,6 +12,8 @@ from yleum_orchestrator.services.machine_adapter import MachineAdapter
 def production_manager(
     source: DockerCellResourceManager,
     settings: Any,
+    *,
+    module_verification_cpu: float | None = None,
 ) -> DockerCellResourceManager:
     if not source.profile.is_v2:
         raise CellResourceError("publication requires the portable v2 resource profile")
@@ -37,6 +39,20 @@ def production_manager(
     # Proxy + namespace guard + public gateway have fixed Docker caps
     # (0.10 + 0.05 + 0.05 CPU), even for a smaller source QA profile.
     profile = replace(profile, helper_cpu_cores=max(0.2, profile.helper_cpu_cores))
+    if module_verification_cpu is not None:
+        # Allocate only spare verification CPU to the build. The full quota
+        # includes the DB, helpers and runtime. Preserve smaller source profiles.
+        current = profile.active_machine_cpu_cores
+        spare = module_verification_cpu - profile.full_quota.cpu_cores
+        if spare > 0:
+            candidate = replace(
+                profile,
+                active_machine_cpu_cores=min(
+                    source.profile.active_machine_cpu_cores, current + spare,
+                ),
+            )
+            if candidate.full_quota.cpu_cores <= module_verification_cpu:
+                profile = candidate
     manager = replace(source, profile=profile, admission_gate=CellAdmissionGate(profile))
     manager.machine_runtime = MachineAdapter(manager, settings)
     return manager

@@ -124,15 +124,25 @@ def _choices(proposal: Proposal) -> list[tuple[DesignComment, ModuleInterfaceDes
     return [(proposal, proposal)]
 
 
+def _empty_catalog(task: Task) -> bool:
+    pages = task.fixture.catalog
+    return bool(pages) and not any(page.items or page.next_cursor for page in pages)
+
+
 def _targets(
     task: Task, designs: list[ModuleInterfaceDesign],
 ) -> tuple[list[Screen], list[int]]:
     screens = []
     totals = []
+    empty = _empty_catalog(task)
     for index, design in enumerate(designs):
         grouped: dict[str, dict[str, str]] = {}
         sources = frontend_sources(design)
         for key, scope in sources.items():
+            # A real empty screen never mounts the item component. Keep its validated
+            # source in the design, but never ask the browser or reviewer to attest it.
+            if empty and key == "customer/catalog/item":
+                continue
             if not key.endswith("/navigation") and task.previous.get(key) != scope:
                 grouped.setdefault(key.removesuffix("/item"), {})[key] = scope
         for role, layout in design.roles.items():
@@ -253,17 +263,20 @@ async def assess(
 ) -> None:
     choices = _choices(proposal)
     originals = [design for _, design in choices]
-    screens, totals = _targets(task, originals)
-    artwork = {url for d in originals for url in project_artwork_urls(d, task.project_id)}
-    for index, (choice, _) in enumerate(choices):
-        choice.visual_check = VisualCheck(status="unavailable", screens=0, total=totals[index])
     await progress("rendering")
+    unavailable = False
     if task.catalog:
         try:
             task = replace(task, fixture=replace(task.fixture, catalog=await task.catalog()))
         except (ApiError, TimeoutError):
             log.info("max.visual_catalog_unavailable")
-            return
+            unavailable = True
+    screens, totals = _targets(task, originals)
+    for index, (choice, _) in enumerate(choices):
+        choice.visual_check = VisualCheck(status="unavailable", screens=0, total=totals[index])
+    if unavailable or not all(totals):
+        return
+    artwork = {url for d in originals for url in project_artwork_urls(d, task.project_id)}
     shots = await capture(task.fixture, screens, artwork)
     if not _batch(screens, shots):
         return
@@ -314,8 +327,13 @@ async def assess(
 
     for index, (choice, design) in enumerate(choices):
         design.roles = candidates[index].roles
+        comment = reviews[index].comment.strip()
+        if _empty_catalog(task) and any(
+            s.idea == index and s.key == "customer/catalog" for s in screens
+        ):
+            comment = ("Каталог пуст. Карточка товара не проверена. " + comment)[:300]
         choice.visual_check = VisualCheck(
             status="improved" if changes[index] else "kept",
             screens=min(totals[index], _LIMIT), total=totals[index],
-            comment=reviews[index].comment.strip(),
+            comment=comment,
         )
