@@ -295,8 +295,8 @@ async def assert_can_create_project(session: AsyncSession, user_id: UUID) -> Non
         limit=limit,
         used=used,
         message=(
-            f"Места для приложений на тарифе {ctx.plan_name} заняты ({used} из {limit}). "
-            "Освободите место или смените тариф в Yleum."
+            f"На тарифе {ctx.plan_name} приложений может быть не больше {limit}. "
+            f"Занято мест — {used} из {limit}. Освободите место или смените тариф в Yleum."
         ),
     )
 
