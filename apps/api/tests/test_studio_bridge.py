@@ -105,12 +105,15 @@ async def test_one_inventory(
     rows = (await client.get("/api/projects")).json()
     assert len(rows) == 1 and rows[0]["source"] == "studio"
     assert (await client.delete("/api/projects/" + rows[0]["id"])).status_code == 404
-    assert (await service("session", grant=grant)).json()["native"] == []
+    overview = (await service("session", grant=grant)).json()
+    assert overview["native"] == []
+    assert overview["projectsUsed"] == overview["projects"] == 1
     with pytest.raises(ApiError) as err:
         await entitlements.assert_can_create_project(db_session, owner)
     assert err.value.status_code == 402
     assert (await service("sync", grant=grant, apps=[{**APP, "archived": True}])).status_code == 200
     assert (await client.get("/api/projects")).json() == []
+    assert (await service("session", grant=grant)).json()["projectsUsed"] == 0
     await entitlements.assert_can_create_project(db_session, owner)
     assert (await service("sync", grant=grant, apps=[APP])).status_code == 200
     assert (await client.get("/api/projects")).json()[0]["id"] == rows[0]["id"]
@@ -162,7 +165,9 @@ async def test_publication_and_native_projects(
         Project(owner_id=owner, slug="shop", name="Shop", template="max_miniapp", source="modules")
     )
     await db_session.commit()
-    native = (await service("session", grant=grant)).json()["native"]
+    overview = (await service("session", grant=grant)).json()
+    assert overview["projectsUsed"] == 1
+    native = overview["native"]
     assert len(native) == 1 and native[0]["modules"]
     assert (await service("sync", grant=grant, apps=[APP])).status_code == 402
 

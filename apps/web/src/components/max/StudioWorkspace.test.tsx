@@ -46,6 +46,13 @@ it("uses a fixed URL, rejects stale or unrelated signals and allows retry", asyn
     await signal(old, origin, "other");
     expect(first.style.visibility).toBe("hidden");
     await act(async () => { vi.advanceTimersByTime(15000); });
+    const second = host.querySelector("iframe")!;
+    expect(second).not.toBe(first);
+    expect(host.querySelector("button")).toBeNull();
+    await signal(old);
+    expect(second.style.visibility).toBe("hidden");
+    await act(async () => { vi.advanceTimersByTime(15000); });
+    expect(host.querySelector("iframe")).toBe(second);
     expect(host.querySelector("button")?.textContent).toContain("ещё раз");
     await act(async () => { host.querySelector("button")!.click(); });
     const fresh = host.querySelector("iframe")!;
@@ -67,6 +74,7 @@ it("delivers the one-time ticket only to the requesting Yleum frame", async () =
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
+  vi.useFakeTimers();
   vi.mocked(apiFetch).mockResolvedValue({ ticket: "single-use" });
   try {
     await act(async () => root.render(<StudioWorkspace editor="1234567890abcdef" />));
@@ -83,6 +91,10 @@ it("delivers the one-time ticket only to the requesting Yleum frame", async () =
       type: "yleum:studio:ticket", ticket: "single-use", editor: "1234567890abcdef",
     }, origin);
     expect(frame.src).not.toContain("single-use");
+    await act(async () => { vi.advanceTimersByTime(16000); });
+    expect(host.querySelector("iframe")).toBe(frame);
+    expect(host.querySelector("button")).not.toBeNull();
+    expect(apiFetch).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());
   }

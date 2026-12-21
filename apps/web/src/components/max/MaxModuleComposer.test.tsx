@@ -11,6 +11,9 @@ import { MaxModuleComposer } from "./MaxModuleComposer";
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: push }) }));
+vi.mock("@/lib/api/account", () => ({
+  getBillingUsage: async () => ({ entitlements: [{ key: "max_projects", limit: 1, used: 1, exceeded: false }] }),
+}));
 vi.mock("./MaxStudioHeader", () => ({ MaxStudioHeader: () => null }));
 vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
@@ -49,12 +52,14 @@ it.each([
   const brief = withBrief ? "Покажи блюда плиткой и вынеси корзину вниз." : "";
   const draftId = "a1234567-0000-4000-8000-123456789012";
   const key = moduleDraftKey("composer-flow-fixture", draftId);
+  client.setQueryData(["composer-project-slots", "composer-flow-fixture"], { used: 1, limit: 1, exceeded: false });
   saveModuleDraft(key, emptyModuleDraft);
   const originalRequestId = await moduleDraftRequestId(draftId, JSON.stringify([project.name, project.composition]));
   try {
     await act(async () => root.render(<QueryClientProvider client={client}>
       <MaxModuleComposer email="owner@example.test" ownerKey="composer-flow-fixture" initialDraftId={draftId} />
     </QueryClientProvider>));
+    expect(host.querySelector('a[href="/billing/plan"]')?.parentElement?.textContent).toContain("1 из 1");
     const name = host.querySelector<HTMLInputElement>("#module-project-name")!;
     await act(async () => {
       changeText(name, project.name);

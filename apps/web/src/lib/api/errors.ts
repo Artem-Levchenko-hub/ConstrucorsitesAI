@@ -57,6 +57,9 @@ export function describeEntitlementError(
   const used = typeof details?.used === "number" ? details.used : null;
   if (!names || limit === null) return fallback ? `${fallback} ${PLAN_HINT}` : `Лимит тарифа ${plan} исчерпан. ${PLAN_HINT}`;
   if (limit === 0) return `Тариф ${plan} не включает: ${names.many}. ${PLAN_HINT}`;
+  if (key === "max_projects" && used !== null) {
+    return `Места для приложений на тарифе ${plan} заняты (${used} из ${limit}). ${PLAN_HINT}`;
+  }
   const usage = used === null ? "" : `, сейчас занято ${used}`;
   return `На тарифе ${plan} доступно не больше ${limit} ${limit === 1 ? names.one : names.many}${usage}. ${PLAN_HINT}`;
 }

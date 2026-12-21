@@ -28,7 +28,7 @@ describe("describeApiError", () => {
     const text = describeApiError(
       error("entitlement_exceeded", { entitlement: "max_projects", limit: 3, used: 3, plan_code: "pro" }),
     );
-    expect(text).toBe("На тарифе Pro доступно не больше 3 приложений, сейчас занято 3. Сменить тариф можно в разделе «Аккаунт → Тариф».");
+    expect(text).toBe("Места для приложений на тарифе Pro заняты (3 из 3). Сменить тариф можно в разделе «Аккаунт → Тариф».");
   });
 
   it("uses the singular for a limit of one and names zero as not included", () => {

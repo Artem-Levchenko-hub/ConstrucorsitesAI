@@ -236,6 +236,7 @@ async def _view(db: AsyncSession, user: User, login: AuthSession) -> dict[str, A
         planName=ctx.plan.name if paid else "Free",
         until=int(end.timestamp()) if end else None,
         projects=entitlements.entitlement_limit(ctx.plan, "max_projects"),
+        projectsUsed=await entitlements.count_projects(db, user.id),
         slots=entitlements.entitlement_limit(ctx.plan, "static_publish_slots"),
         designs=allowance.model_dump(mode="json"),
         native=[dict(id=str(p.id), name=p.name, modules=p.source == "modules") for p in projects],

@@ -3,7 +3,9 @@
 import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { getBillingUsage } from "@/lib/api/account";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, CreditCard, ImagePlus, Link2, MessageSquare, Plus, X } from "lucide-react";
 import { ModuleChoice } from "./ModuleChoice";
 import { Button } from "@/components/ui/button";
@@ -119,6 +121,14 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
   const savedConnections = composition.selectedIntegrations.filter(item => !availableIntegrations.includes(item));
   const stageIndex = stages.findIndex(item => item.id === stage);
   const currentStage = stages[stageIndex] ?? stages[0];
+  const { data: slots } = useQuery({
+    queryKey: ["composer-project-slots", ownerKey],
+    queryFn: async () => (await getBillingUsage()).entitlements.find(item => item.key === "max_projects") ?? null,
+    enabled: stage === "basics" || stage === "preview",
+    refetchOnWindowFocus: "always",
+    retry: false,
+  });
+  const full = slots?.limit != null && slots.used >= slots.limit;
   const previousStage = stages[stageIndex - 1];
   const nextStage = stages[stageIndex + 1];
   const moduleGroup = stage === "modules" || stage === "addons" ? moduleGroups[stage] : null;
@@ -279,7 +289,12 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
           <form className={styles.builderContent} aria-labelledby="composer-stage-title" data-product-action={stage === "preview" && readyToCreate && !creating ? "create_project" : "ignore"} onSubmit={create}>
             <header className={styles.builderHeading}>
               <h1 ref={stageHeading} id="composer-stage-title" tabIndex={-1}>{currentStage.heading}</h1>
-              <p>{currentStage.lead}</p>
+              {full && (stage === "basics" || stage === "preview") ? (
+                <p role="status">
+                  Занято мест в двух конструкторах — {slots.used} из {slots.limit}. Для сборки освободите место или{" "}
+                  <Link className="text-accent underline underline-offset-2" href="/billing/plan">смените тариф</Link>.
+                </p>
+              ) : <p>{currentStage.lead}</p>}
             </header>
             <div className={styles.stageBody} data-stage={stage} ref={stageScroll} tabIndex={0} role="region" aria-label="Содержимое шага">
               {stage === "basics" && <div className={`${styles.builderFields} ${styles.basicsFields}`}>
