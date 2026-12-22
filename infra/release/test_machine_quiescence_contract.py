@@ -549,6 +549,11 @@ class PortableQuiescenceSourcesTests(unittest.TestCase):
         build = self.checker._PORTABLE_QUIESCENCE_MODULE_BUILD_SOURCES
         self.assertIn(build, self.checker._SHELL_TIMEOUT_PRODUCERS)
         self.assert_command_cohorts(waiting, build, ("services.code_restoration_engine",))
+        desktop = self.checker._PORTABLE_QUIESCENCE_DESKTOP_SOURCES
+        self.assertIn(desktop, self.checker._SHELL_TIMEOUT_PRODUCERS)
+        self.assert_command_cohorts(
+            build, desktop, ("services.machine_adapter", "services.k8s_publication"),
+        )
 
     def test_disk_temp_successor_changes_only_the_reviewed_backend_and_keeps_predecessor(self):
         previous = self.checker._PORTABLE_QUIESCENCE_REDACTED_COMMAND_OUTPUT_SOURCES
