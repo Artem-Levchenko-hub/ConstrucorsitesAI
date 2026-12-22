@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api/client";
 import { confirmLiveAdmin, getLiveManagement, type LiveManagement } from "@/lib/api/max-module-projects";
 import { moduleLink } from "@/lib/max-module-navigation";
+import { MaxAdminDesktop } from "./MaxAdminDesktop";
 import { MaxOwnerOverview } from "./MaxOwnerOverview";
 import { MaxCustomerLink } from "./MaxCustomerLink";
 import { MaxModuleAdminAccess } from "./MaxModuleAdminAccess";
@@ -112,8 +113,9 @@ export function MaxModuleManagement({ id, refunds, children, catalog = false }: 
     </div> : <>
       <header>
         <h2>Управление</h2>
-        <p>Откройте рабочее приложение и подключите администратора через MAX.</p>
+        <p>Работайте с приложением с компьютера или откройте его в MAX.</p>
       </header>
+      {ready && <MaxAdminDesktop key={id + data.publication_id} id={id} data={data} />}
       <div className={styles.managementGrid}>
         <section className={styles.managementCard}>
           <h3><Smartphone aria-hidden="true" />Рабочее приложение</h3>
@@ -124,7 +126,7 @@ export function MaxModuleManagement({ id, refunds, children, catalog = false }: 
           </div>
           {catalog && <details className="mt-3 text-sm">
             <summary className="cursor-pointer py-3 font-semibold">Как наполнить каталог</summary>
-            <p>Откройте приложение в MAX на компьютере под аккаунтом администратора. В разделе «Товары и услуги» добавьте позицию или выберите «Из таблицы» для загрузки нескольких товаров.</p>
+            <p>Войдите в кабинет администратора или откройте приложение в MAX. В разделе «Товары и услуги» добавьте позицию или выберите «Из таблицы» для загрузки нескольких товаров.</p>
             <p className="mt-2">Загрузите CSV или TSV в UTF-8, до 100 строк за раз. Перед импортом проверьте остатки и настройку «Сразу показать клиентам».</p>
           </details>}
           {data.max_url && <MaxCustomerLink key={data.max_url} url={data.max_url} />}

@@ -109,7 +109,15 @@ export function LocalTime({ iso }: { iso: string }) {
   return <time dateTime={iso}>{stamp}</time>;
 }
 
-export function MemberProfile({ id, role, children }: { id: string; role: string; children?: ReactNode }) {
+export function MemberProfile({ id, role, desktop, canPair, children }: {
+  id: string; role: string; desktop?: boolean; canPair?: boolean; children?: ReactNode;
+}) {
+  useEffect(() => {
+    if (desktop && window.parent !== window) {
+      // Only readiness, no identity, URL or application data.
+      window.parent.postMessage({ type: "yleum:admin-ready" }, "*");
+    }
+  }, [desktop]);
   const [notice, setNotice] = useState("");
   const [showId, setShowId] = useState(false);
   async function copy() {
@@ -122,6 +130,11 @@ export function MemberProfile({ id, role, children }: { id: string; role: string
   }
   return <Editor label="Мой профиль"><div className={ui.profile}>
     <p>Ваша роль · {role}</p>
+    {canPair && !desktop && <form method="post" action="/api/omnia/desktop/code">
+      <strong>Вход с компьютера</strong>
+      <p>Временный доступ в Yleum с вашими правами. Никому не сообщайте код.</p>
+      <button type="submit">Получить код для компьютера</button>
+    </form>}
     {children}
     <button type="button" className={ui.identityToggle} aria-expanded={showId} onClick={() => setShowId(!showId)}>
       {showId ? "Скрыть MAX ID" : "Показать MAX ID для сверки с администратором"}

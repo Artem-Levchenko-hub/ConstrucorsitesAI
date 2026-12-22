@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import hmac
 import http.client
 import http.cookies
@@ -12,6 +13,7 @@ import os
 import re
 import secrets
 import socket
+import threading
 import time
 from collections.abc import Iterable
 from html import escape
@@ -409,7 +411,45 @@ def response_headers(
     return clean
 
 
+_DESKTOP = "/api/omnia/desktop/"
+_DESKTOP_COOKIE = "__Host-yleum_desktop"
+_DESKTOP_OP = "module-desktop-login"
+
+
+def _fingerprint(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+class DesktopSessions:
+    """One gateway per publication. No MAX cookie, code or ticket is persisted."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.records: dict[tuple[str, str], tuple[str, int, str]] = {}
+
+    def put(self, kind: str, key: str, member: tuple[str, int, str]) -> None:
+        with self.lock:
+            now = time.time()
+            expired = [k for k, (_, until, _) in self.records.items() if until <= now]
+            for k in expired:
+                del self.records[k]
+            if kind == "code":
+                for k in [k for k, v in self.records.items() if k[0] == kind and v[0] == member[0]]:
+                    del self.records[k]
+            if len(self.records) < 4096:
+                self.records[kind, key] = member
+
+    def read(self, kind: str, key: str, *, consume: bool = False) -> tuple[str, int, str] | None:
+        with self.lock:
+            record = (self.records.pop if consume else self.records.get)((kind, key), None)
+            return record if record and record[1] > time.time() else None
+
+
 class BoundaryServer(http.server.ThreadingHTTPServer):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.desktop = DesktopSessions()
+
     daemon_threads = True
     config: dict[str, Any]
 
@@ -422,11 +462,12 @@ class BoundaryHandler(http.server.BaseHTTPRequestHandler):
     def end_headers(self) -> None:
         config = cast(BoundaryServer, self.server).config
         public = config.get("public_mode") is True
-        # Origin checks stop CSRF, but not clicks inside a hostile iframe. Owner
-        # drafts embed only in Studio; public releases embed only in MAX clients.
+        # Ordinary public pages remain restricted to MAX. Desktop frames
+        # require their own publication-local, verified session.
         # A separate CSP intersects, never weakens any upstream policy.
         self.send_header(
             "Content-Security-Policy",
+            owner_framing(config["desktop_origins"]) if self.desktop_frame else
             _PUBLIC_FRAMING if public else owner_framing(config.get("owner_origins")),
         )
         super().end_headers()
@@ -550,7 +591,94 @@ class BoundaryHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _desktop_request(
+        self, path: str, length: int, user: dict[str, Any] | None, session: str,
+    ) -> None:
+        server = cast(BoundaryServer, self.server)
+        origins = server.config.get("desktop_origins")
+        if not origins or self.command != "POST" or path != self.path or length > 256:
+            return self._reply(403)
+        if path == _DESKTOP + "code":
+            if (
+                not user or not re.fullmatch(r"[1-9][0-9]{0,18}", user["id"])
+                or self.headers.get_all("Origin") != [server.config.get("public_origin")]
+                or self.headers.get_all("Sec-Fetch-Dest") not in (["document"], ["iframe"])
+                or self.headers.get_all("Sec-Fetch-User") != ["?1"]
+            ):
+                return self._reply(403)
+            # Only a verified MAX session can issue a code. The signed owner
+            # exchange below independently requires a current admin membership.
+            encoded = session.split(".")[0]
+            payload = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+            expiry = json.loads(payload)["expiresAt"]
+            code = secrets.token_hex(10)
+            member = (user["id"], min(expiry, int(time.time()) + 300), str(expiry))
+            server.desktop.put("code", _fingerprint(code), member)
+            page = (
+                '<!doctype html><html lang="ru"><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                '<title>Вход в Yleum</title><main style="max-width:32rem;'
+                'margin:12vh auto;padding:1rem;'
+                'font:17px/1.5 system-ui;color:#172341"><h1>Вход с компьютера</h1>'
+                '<p>Введите код только в разделе «Управление» на сайте Yleum. '
+                'Не передавайте его другим людям. Он действует 5 минут.</p>'
+                f'<p style="font:600 1.2rem monospace;user-select:all">{code}</p>'
+                '<a href="/">Вернуться в приложение</a></main></html>'
+            )
+            return self._reply(200, page.encode(), content_type="text/html; charset=utf-8")
+
+        origin = self.headers.get_all("Origin") or []
+        if len(origin) != 1 or origin[0] not in owner_origins(origins):
+            return self._reply(403)
+        self.desktop_frame = True
+        key = self._desktop_key()
+        value = ""
+        age = 0
+        if path == _DESKTOP + "open":
+            raw = self.rfile.read(length)
+            if not re.fullmatch(rb"ticket=[0-9a-f]{64}", raw):
+                return self._reply(400)
+            grant = server.desktop.read("ticket", _fingerprint(raw[7:].decode()), consume=True)
+            active = server.desktop.read("session", key) if key else None
+            if (
+                not grant or (user and user["id"] != grant[0])
+                or (active and active[0] != grant[0])
+            ):
+                return self._reply(403, "Войдите заново. Проверьте аккаунт MAX.".encode(),
+                                   content_type="text/plain; charset=utf-8")
+            actor, _, membership = grant
+            epoch, expires = membership.split(":")
+            age = min(1800, int(expires) - int(time.time()))
+            if age <= 0:
+                return self._reply(403)
+            value = secrets.token_hex(32)
+            session_record = (actor, int(time.time()) + age, epoch)
+            server.desktop.put("session", _fingerprint(value), session_record)
+        elif path != _DESKTOP + "close":
+            return self._reply(404)
+        if key:
+            server.desktop.read("session", key, consume=True)
+        self.send_response(303 if value else 200)
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Set-Cookie", f"{_DESKTOP_COOKIE}={value}; Path=/; Secure; HttpOnly; "
+                         f"SameSite=None; Partitioned; Max-Age={age}")
+        if value:
+            self.send_header("Location", "/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _desktop_key(self) -> str:
+        cookies = http.cookies.SimpleCookie()
+        try:
+            cookies.load(self.headers.get("Cookie", ""))
+        except http.cookies.CookieError:
+            return ""
+        token = cookies.get(_DESKTOP_COOKIE)
+        return _fingerprint(token.value) if token else ""
+
     def _forward(self) -> None:
+        self.desktop_frame = False
         config = cast(BoundaryServer, self.server).config
         path = canonical_request_path(self.path)
         # BaseHTTPRequestHandler collapses leading // before assigning self.path.
@@ -592,6 +720,28 @@ class BoundaryHandler(http.server.BaseHTTPRequestHandler):
         user, session_value = authenticated_session(
             self.headers.get("Cookie", ""), config["secret"], public=public,
         )
+        server = cast(BoundaryServer, self.server)
+        if public and path.startswith(_DESKTOP):
+            return self._desktop_request(path, length, user, session_value)
+        desktop = None
+        if public and config.get("desktop_origins") and not owner_rpc:
+            key = self._desktop_key()
+            desktop = server.desktop.read("session", key) if key else None
+            if desktop:
+                if self.headers.get("Sec-Fetch-Dest") == "document":
+                    return self._reply(403, "Откройте кабинет в Yleum.".encode(),
+                                       content_type="text/plain; charset=utf-8")
+                if user and user["id"] != desktop[0]:
+                    return self._reply(403)
+                self.desktop_frame = True
+                if path == _MAX_SESSION_PATH and self.command == "GET":
+                    return self._reply(200, json.dumps({"user": {"id": desktop[0]}}).encode(),
+                                       content_type="application/json")
+                # The desktop grant only authorizes product routes. It cannot
+                # become a MAX session, invoke managed APIs or mint more codes.
+                if path.startswith(_RESERVED) or business_rpc:
+                    return self._reply(403)
+                user = {"id": desktop[0]}
         if (
             not public and user is not None and self.command == "GET" and length == 0
             and self.path == raw_target == _MAX_SESSION_PATH
@@ -725,6 +875,26 @@ class BoundaryHandler(http.server.BaseHTTPRequestHandler):
         connection = http.client.HTTPConnection(target, port, timeout=8 if health else 120)
         try:
             body = self.rfile.read(length) if length else None
+            pairing = None
+            if desktop:
+                headers["X-Omnia-Desktop-Grant"] = desktop[2]
+            if owner_rpc and body and config.get("desktop_origins"):
+                try:
+                    payload = json.loads(body)
+                except (ValueError, RecursionError):
+                    return self._reply(400)
+                if isinstance(payload, dict) and payload.get("op") == _DESKTOP_OP:
+                    code = payload.get("code_hash")
+                    ticket = payload.get("ticket_hash")
+                    if (
+                        not isinstance(code, str) or not re.fullmatch("[a-f0-9]{64}", code)
+                        or not isinstance(ticket, str) or not re.fullmatch("[a-f0-9]{64}", ticket)
+                    ):
+                        return self._reply(400)
+                    record = server.desktop.read("code", code)
+                    if record:
+                        pairing = (code, ticket, record)
+                        headers["X-Omnia-Desktop-Member"] = record[0]
             connection.request(self.command, upstream_path, body=body, headers=headers)
             response = connection.getresponse()
             data = response.read(16 * 1024**2 + 1)
@@ -732,6 +902,25 @@ class BoundaryHandler(http.server.BaseHTTPRequestHandler):
                 if health:
                     return self._health_failure("core_oversize")
                 return self._reply(502)
+            if pairing and response.status == 200:
+                # Only after the application verifies the owner's signed RPC
+                # and confirms membership, atomically exchange the code once.
+                try:
+                    grant = json.loads(data)
+                except (ValueError, RecursionError):
+                    return self._reply(502)
+                if (not isinstance(grant, dict) or not isinstance(grant.get("membership"), str)
+                        or not re.fullmatch(r"[0-9]{1,20}", grant["membership"])):
+                    return self._reply(403)
+                code_key, ticket_key, member = pairing
+                if server.desktop.read("code", code_key, consume=True) != member:
+                    conflict = b'{"error":{"code":"revision_conflict","message":"Expired"}}'
+                    return self._reply(409, conflict, content_type="application/json")
+                server.desktop.put("ticket", ticket_key, (
+                    member[0], min(member[1], int(time.time()) + 45),
+                    grant["membership"] + ":" + member[2],
+                ))
+                return self._reply(200, b'{"desktop":true}', content_type="application/json")
             if legal_page and "text/html" in (response.getheader("Content-Type") or ""):
                 # The core and project have independent Next builds. Keep legal
                 # assets in the managed namespace rather than loading project JS.

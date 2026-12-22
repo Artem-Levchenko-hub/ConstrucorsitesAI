@@ -1,7 +1,9 @@
 """Owner access to a modular application's active publication, never its editor database."""
 
 import asyncio
+import hashlib
 import re
+import secrets
 from functools import lru_cache
 from uuid import UUID
 
@@ -21,6 +23,7 @@ from yleum_api.schemas.module_live_management import (
     AdminAccessRevocation,
     AdminLinkConfirmation,
     AdminLinkResult,
+    DesktopLogin,
     LiveManagement,
     LiveOverview,
 )
@@ -29,6 +32,7 @@ from yleum_api.services import repo
 from yleum_api.services.max_management_assertion import OWNER_PATH
 
 _RPC_PATH = "src/lib/modular/live-management/rpc.ts"
+_DESKTOP = "src/lib/modular/live-management/desktop.ts"
 _OVERVIEW = "src/lib/modular/live-management/overview.ts"
 _ADMIN_ACCESS = "src/lib/modular/live-management/admin-access.ts"
 _COMPOSITION = "src/lib/modular/composition.json"
@@ -62,11 +66,12 @@ def _capabilities(project_id: UUID, commit: str) -> frozenset[str]:
     sources = repo.read_files(
         project_id,
         commit,
-        include={_COMPOSITION, _RPC_PATH, _ADMIN_ACCESS, _OVERVIEW}.__contains__,
+        include={_COMPOSITION, _RPC_PATH, _ADMIN_ACCESS, _OVERVIEW, _DESKTOP}.__contains__,
     )
     if not sources.get(_COMPOSITION):
         raise ValueError("published modular source unavailable")
-    return frozenset(path for path in (_RPC_PATH, _ADMIN_ACCESS, _OVERVIEW) if sources.get(path))
+    features = (_RPC_PATH, _ADMIN_ACCESS, _OVERVIEW, _DESKTOP)
+    return frozenset(path for path in features if sources.get(path))
 
 
 async def _supports(project_id: UUID, commit: str, capability: str = _RPC_PATH) -> bool:
@@ -150,7 +155,10 @@ async def status(session: AsyncSession, project_id: UUID, owner_id: UUID) -> Liv
         outcome = await _operation(
             session, project, target, owner_id, {"op": "module-admin-link-status"}
         )
-        return links.model_copy(update={"state": "ready", "admin_count": _count(outcome)})
+        return links.model_copy(update={
+            "state": "ready", "admin_count": _count(outcome),
+            "desktop_available": await _supports(project_id, target.commit_sha, _DESKTOP),
+        })
     except broker._State as exc:
         await _owned(session, project_id, owner_id)
         return LiveManagement(
@@ -179,6 +187,29 @@ async def _pinned_operation(
     if not await _supports(project_id, target.commit_sha, capability):
         raise ApiError("unsupported", "Обновите опубликованное приложение", 409)
     return await _operation(session, project, target, owner_id, payload)
+
+
+async def desktop_login(
+    session: AsyncSession, project_id: UUID, owner_id: UUID, request: DesktopLogin,
+) -> dict[str, str]:
+    ticket = secrets.token_hex(32)
+    try:
+        result = await _pinned_operation(
+            session, project_id, owner_id, request.publication_id, _DESKTOP,
+            {
+                "op": "module-desktop-login",
+                "code_hash": hashlib.sha256(request.code.get_secret_value().encode()).hexdigest(),
+                "ticket_hash": hashlib.sha256(ticket.encode()).hexdigest(),
+            },
+        )
+    except ApiError as exc:
+        if exc.code == "invalid_request":
+            message = "Проверьте права администратора и получите новый код."
+            raise ApiError("conflict", message, 409) from None
+        raise
+    if not isinstance(result, dict) or set(result) != {"desktop"} or result["desktop"] is not True:
+        raise _unavailable()
+    return {"ticket": ticket}
 
 
 async def confirm(

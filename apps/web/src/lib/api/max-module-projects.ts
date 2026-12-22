@@ -24,6 +24,7 @@ export type LiveManagement = {
   public_url: string | null;
   max_url: string | null;
   admin_count: number | null;
+  desktop_available?: boolean;
 };
 
 export function getLiveManagement(id: string, signal?: AbortSignal) {
@@ -40,6 +41,12 @@ export type LiveOverview = {
 export function getLiveOverview(id: string, publication: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ publication_id: publication });
   return apiFetch<LiveOverview>(path(id) + "/live-management/overview?" + query, { signal, cache: "no-store" });
+}
+
+export function loginLiveDesktop(id: string, publication_id: string, code: string) {
+  return apiFetch<{ ticket: string }>(path(id) + "/live-management/desktop", {
+    method: "POST", json: { publication_id, code }, cache: "no-store", timeoutMs: 30_000,
+  });
 }
 
 export function confirmLiveAdmin(id: string, input: { publication_id: string; code: string; operation_id: string }) {

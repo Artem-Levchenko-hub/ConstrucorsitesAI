@@ -70,6 +70,7 @@ from yleum_api.schemas.module_live_management import (
     AdminLinkConfirmation,
     AdminLinkResult,
     AdminReference,
+    DesktopLogin,
     LiveManagement,
     LiveOverview,
 )
@@ -1358,6 +1359,14 @@ async def confirm_live_administrator(
     owner: UUID = Depends(_live_owner),
 ) -> AdminLinkResult:
     return await module_live_management.confirm(session, project_id, owner, payload)
+
+
+@router.post("/{project_id}/live-management/desktop")
+async def start_live_desktop(
+    project_id: UUID, payload: DesktopLogin, session: SessionDep,
+    owner: UUID = Depends(_live_owner),
+) -> dict[str, str]:
+    return await module_live_management.desktop_login(session, project_id, owner, payload)
 
 
 @router.get("/{project_id}/live-management/overview", response_model=LiveOverview)

@@ -370,8 +370,10 @@ export default async function ModuleAppPage({ searchParams }: Props) {
       <header className={styles.brand} data-visual-chrome="">
         <a href="/">{cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{config.app_name}</a>
         {actor.id === "preview" ? <span>{roleLabel[actor.role]}</span> :
-          <MemberProfile id={actor.id} role={actor.role === "customer" ? "Клиент" : roleLabel[actor.role]}>
-            {linkableMaxId(actor.id) && publishedIdentity() !== null && <AdminLinkForm/>}
+          <MemberProfile id={actor.id} role={actor.role === "customer" ? "Клиент" : roleLabel[actor.role]}
+            {...{ desktop: "desktop" in actor && actor.desktop === true,
+              canPair: actor.role === "admin" && linkableMaxId(actor.id) && publishedIdentity() !== null }}>
+            {linkableMaxId(actor.id) && publishedIdentity() !== null && !("desktop" in actor && actor.desktop) && <AdminLinkForm/>}
             {actor.role === "customer" && <JoinForm/>}
           </MemberProfile>}
       </header>

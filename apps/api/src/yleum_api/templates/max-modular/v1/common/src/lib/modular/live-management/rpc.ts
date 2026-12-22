@@ -22,6 +22,10 @@ function error(code: "invalid_request" | "revision_conflict" | "operation_confli
 // Only called from the existing owner route after its signed request has been verified.
 export async function handleModuleAdminLink(raw: unknown, identity: OwnerIdentity): Promise<Response | null> {
   if (!raw || typeof raw !== "object" || !("op" in raw)) return null;
+  if (raw.op === "module-desktop-login") {
+    const { desktopLogin } = await import("./desktop");
+    return desktopLogin(raw);
+  }
   if (raw.op === "module-owner-overview") {
     if (Object.keys(raw).length !== 1) return error("invalid_request");
     const { ownerOverview } = await import("./overview");

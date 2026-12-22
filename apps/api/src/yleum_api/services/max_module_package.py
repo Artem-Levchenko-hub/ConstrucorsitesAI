@@ -56,6 +56,7 @@ _BASE_FILES = (
     "drizzle/0203_module_admin_revocations.sql",
     "src/lib/modular/live-management/admin-access.ts",
     "src/lib/modular/live-management/overview.ts",
+    "src/lib/modular/live-management/desktop.ts",
     "src/lib/modular/live-management/store.ts",
     "src/lib/modular/live-management/action.ts",
     "src/lib/modular/live-management/rpc.ts",

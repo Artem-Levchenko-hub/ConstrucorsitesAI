@@ -11,6 +11,20 @@ class LiveManagement(BaseModel):
     public_url: str | None = None
     max_url: str | None = None
     admin_count: int | None = None
+    desktop_available: bool = False
+
+
+class DesktopLogin(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    publication_id: UUID
+    code: SecretStr
+
+    @field_validator("code")
+    @classmethod
+    def validate_code(cls, code: SecretStr) -> SecretStr:
+        if not re.fullmatch(r"[a-f0-9]{20}", code.get_secret_value()):
+            raise ValueError("Нужен код входа с компьютера")
+        return code
 
 
 class AdminLinkConfirmation(BaseModel):

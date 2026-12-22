@@ -87,6 +87,7 @@ _COMPATIBLE_SOURCES = {
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
     ),
     "src/app/page.tsx": (
+        "2f3e9521514abb1a673a9dc923b7612b503468069a3be759815055fd7a995c84",
         "687ca27bb3ead462a5d7fe1964b1acfbf06e13ef0336fa861bf8885d3fc87bf8",
         "775b34975f7340d0d1bfb1f14ec6f9e4a2437b3a86e36308afa2a017294fbfd0",
         "386f7d147f9299cdd56b2857d9bbbe48808c38f91957ecdeec9e8ee7f71498f1",

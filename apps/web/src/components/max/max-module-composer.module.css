@@ -1633,3 +1633,22 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
 .overviewRows h4 { font-weight: 650; }
 .overviewRows p { padding-block: 8px; overflow-wrap: anywhere; border-bottom: 1px solid var(--composer-line); }
 .liveCabinet summary:focus-visible { outline: 2px solid var(--composer-accent); outline-offset: 2px; }
+
+.desktopPanel, .desktopNotice {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: clamp(16px, 2.5cqi, 25px);
+  background: var(--composer-paper);
+  border: 1px solid var(--composer-line);
+  border-radius: 21px;
+}
+.desktopPanel { grid-template-columns: minmax(0, 1fr); }
+.desktopNotice { grid-template-columns: auto 1fr auto; align-items: center; }
+.desktopPanel iframe { width: 100%; height: 76dvh; border: 1px solid var(--composer-line); border-radius: 14px; }
+.desktopPanel iframe[hidden] { display: none; }
+.desktopNotice > svg, .desktopPanel h3 svg { color: var(--color-accent-hover); }
+@container (max-width: 520px) {
+  .desktopNotice { grid-template-columns: auto 1fr; }
+  .desktopNotice a { grid-column: 2; justify-self: start; }
+}

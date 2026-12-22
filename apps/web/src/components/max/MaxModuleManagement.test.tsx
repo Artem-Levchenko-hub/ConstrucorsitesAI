@@ -2,12 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { confirmLiveAdmin, getLiveAdmins, getLiveManagement, revokeLiveAdmin, type LiveManagement } from "@/lib/api/max-module-projects";
+import { loginLiveDesktop, confirmLiveAdmin, getLiveAdmins, getLiveManagement, revokeLiveAdmin, type LiveManagement } from "@/lib/api/max-module-projects";
 import { ApiError } from "@/lib/api/client";
 import { MaxModuleManagement } from "./MaxModuleManagement";
 
 vi.mock("@/lib/api/max-module-projects", () => ({
-  getLiveManagement: vi.fn(), confirmLiveAdmin: vi.fn(), getLiveAdmins: vi.fn(), revokeLiveAdmin: vi.fn(),
+  loginLiveDesktop: vi.fn(), getLiveManagement: vi.fn(), confirmLiveAdmin: vi.fn(), getLiveAdmins: vi.fn(), revokeLiveAdmin: vi.fn(),
 }));
 const live: LiveManagement = { state: "ready", publication_id: "release-a", admin_count: 0,
   max_url: "https://max.ru/example?startapp", public_url: "https://example.test" };
@@ -54,7 +54,7 @@ it("offers the real app and requires explicit confirmation, reusing the operatio
   const host = await setup();
   await until(() => expect(host.querySelector("input")).not.toBeNull());
   expect(host.textContent).not.toContain("draft-only");
-  expect(host.querySelector("a")?.href).toBe(live.max_url);
+  expect(host.querySelector<HTMLAnchorElement>('a[href^="https://max.ru/"]')?.href).toBe(live.max_url);
   const field = host.querySelector("input")!;
   const button = host.querySelector<HTMLButtonElement>('[type="submit"]')!;
   expect(button.disabled).toBe(true);
@@ -140,4 +140,34 @@ it("links instructions and errors, blocks malformed codes and locks the form dur
   await type("");
   expect(descriptions()).not.toContain("истёк");
   expect(submit.disabled).toBe(true);
+});
+
+
+it("only exchanges a desktop code for the active release and keeps tickets out of URLs", async () => {
+  vi.mocked(getLiveManagement).mockResolvedValue({ ...live, admin_count: 1, desktop_available: true });
+  vi.mocked(loginLiveDesktop).mockResolvedValue({ ticket: "b".repeat(64) });
+  const forms: string[] = [];
+  const spy = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(function(this: HTMLFormElement) {
+    forms.push(this.action);
+    if (this.action.endsWith("/open")) expect(new FormData(this).get("ticket")).toBe("b".repeat(64));
+  });
+  try {
+    const host = await setup();
+    await until(() => expect(host.querySelector("iframe")).not.toBeNull());
+    const field = host.querySelector<HTMLInputElement>('input[type=password]')!;
+    const login = field.form!;
+    expect(host.querySelector("iframe")!.hidden).toBe(true);
+    for (const code of ["a".repeat(16), "b".repeat(20)]) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, code);
+        field.dispatchEvent(new Event("input", { bubbles:true }));
+      });
+      await act(async () => { login.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true })); });
+    }
+    expect(loginLiveDesktop).toHaveBeenCalledExactlyOnceWith("project", "release-a", "b".repeat(20));
+    expect(confirmLiveAdmin).not.toHaveBeenCalled();
+    expect(host.innerHTML).not.toContain("b".repeat(64));
+    await act(async () => { Array.from(host.querySelectorAll("button")).find(b=>b.textContent==="Выйти из кабинета")!.click(); });
+    expect(forms).toEqual(["https://example.test/api/omnia/desktop/open","https://example.test/api/omnia/desktop/close"]);
+  } finally { spy.mockRestore(); }
 });

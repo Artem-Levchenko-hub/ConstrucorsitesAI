@@ -48,8 +48,12 @@ test("owner links a verified MAX account on an existing publication without touc
     YLEUM_OWNER_ASSERTION_KEY: require("node:crypto").randomBytes(32).toString("hex"),
   });
   let user = null;
+  const incoming = new Headers();
   const load = packagedRuntime({
     "@/lib/db": { pool },
+    "next/cache": { revalidatePath: () => {} },
+    "next/navigation": { redirect: () => { throw Error("unexpected redirect"); } },
+    "next/headers": { headers: async () => incoming },
     "@/lib/max/session": { getMaxUser: async () => user },
   });
   const { resolveModuleActor } = load("@/lib/modular/actor");
@@ -120,6 +124,11 @@ test("owner links a verified MAX account on an existing publication without touc
       assert.match(code, /^[0-9a-f]{16}$/);
       return code;
     };
+    const login = () => handleModuleAdminLink({
+      op: "module-desktop-login", code_hash: "a".repeat(64), ticket_hash: "b".repeat(64),
+    }, identity);
+    incoming.set("x-omnia-desktop-member", user.id);
+    assert.equal((await login()).status, 400);
     const obsolete = await issue(), expired = await issue();
     assert.equal((await confirm(obsolete)).status, 400);
     await sql("update module_admin_links set expires_at=now()-interval '1 second'");
@@ -137,8 +146,18 @@ test("owner links a verified MAX account on an existing publication without touc
       assert.deepEqual(response, { status: 200, body: { available: true, admin_count: 1 } });
     }
     assert.equal(await currentRole(), "admin");
+    const { membership } = await (await login()).json();
+    assert.match(membership, /^\d+$/);
+    incoming.set("x-omnia-desktop-grant", membership);
+    assert.deepEqual(await resolveModuleActor(), { id:user.id, role:"admin", desktop:true });
+    const { invite } = load("@/lib/modular/team-actions");
+    const form = new FormData();
+    form.set("label", "Desktop test");
+    assert.ok((await invite({ message: "" }, form)).token);
+    assert.equal((await sql("select issuer from module_team_invites where label='Desktop test'"))[0].issuer, user.id);
+    incoming.delete("x-omnia-desktop-grant");
     assert.equal(activeSection({ section: "team" }, await destinations()), "team");
-    assert.equal((await sql("select 1 from module_team_log")).length, 1);
+    assert.equal((await sql("select 1 from module_team_log")).length, 2);
     assert.equal((await confirm(code)).status, 400);
     assert.equal((await confirm(await issue(), operation)).status, 409);
 
@@ -155,7 +174,7 @@ test("owner links a verified MAX account on an existing publication without touc
     assert.equal(duplicate.status, 200);
     assert.deepEqual(await admins(), []);
     assert.equal(await currentRole(), "customer");
-    assert.equal((await sql("select 1 from module_team_log")).length, 2);
+    assert.equal((await sql("select 1 from module_team_log")).length, 3);
     assert.equal((await confirm(code, operation)).status, 409);
 
     // A verified, freshly approved membership has a new reference. Neither an
@@ -164,6 +183,10 @@ test("owner links a verified MAX account on an existing publication without touc
     assert.equal((await confirm(newCode, newOperation)).status, 200);
     const [newMember] = await admins();
     assert.notEqual(newMember.reference, listed.reference);
+    incoming.set("x-omnia-desktop-grant", membership);
+    assert.equal(await resolveModuleActor(), null);
+    await assert.rejects(invite({ message: "" }, form));
+    incoming.delete("x-omnia-desktop-grant");
     assert.equal((await revoke(listed.reference, revokeOperation)).status, 200);
     assert.equal((await revoke(listed.reference, randomUUID())).status, 409);
     assert.equal((await revoke(newMember.reference, revokeOperation)).status, 409);
@@ -179,7 +202,7 @@ test("owner links a verified MAX account on an existing publication without touc
       await sql("select area from module_staff_limits where max_user_id=$1", [user.id]),
       [{ area: "orders" }]
     );
-    assert.equal((await sql("select 1 from module_team_log")).length, 3);
+    assert.equal((await sql("select 1 from module_team_log")).length, 4);
     assert.deepEqual(await business(), before);
   } finally {
     try { if (created) await sql("drop schema " + schema + " cascade"); }
