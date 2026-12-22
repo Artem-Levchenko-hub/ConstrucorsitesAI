@@ -238,10 +238,7 @@ def test_boundary_gets_docker_config_and_publication_marker() -> None:
     objects = kp.build_objects(_spec())
     config = json.loads(_by(objects, "Secret", "boundary-config")["stringData"]["config.json"])
 
-    from yleum_orchestrator.services.studio_origins import studio_origins
-
     assert config == {
-        "desktop_origins": studio_origins(),
         "publication_marker": hashlib.sha256(_spec().release_id.encode()).hexdigest(),
         "secret": "s3cret",
         "project_id": str(PROJECT),

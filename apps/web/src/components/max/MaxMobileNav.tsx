@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "./StudioProjectLink";
+import Link from "next/link";
 import { useEffect, useRef, type RefObject } from "react";
 import { MessageCircle, PanelsTopLeft, SlidersHorizontal } from "lucide-react";
 import { bindMaxMobileSwipes } from "./max-mobile-swipe";

@@ -12,7 +12,7 @@ import {
   SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
-import Link from "./StudioProjectLink";
+import Link from "next/link";
 
 import { getMaxReadiness } from "@/lib/api/max-studio";
 import { getMaxJourney, type MaxJourneyStageId } from "@/lib/max-journey";

@@ -769,9 +769,6 @@ class ModuleScreenDesign(InterfacePresentation):
             self.item_frontend.check("item")
         return self
 
-    nav_label: str | None = Field(
-        default=None, min_length=1, max_length=24, pattern=r"^\S(?:.*\S)?$"
-    )
     title: InterfaceTitle | None = None
     description: InterfaceText | None = None
     layout: Literal["list", "cards"] | None = None

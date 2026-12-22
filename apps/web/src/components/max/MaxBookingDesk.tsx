@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "./StudioProjectLink";
+import Link from "next/link";
 import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Check, Clock3, Plus, UsersRound } from "lucide-react";

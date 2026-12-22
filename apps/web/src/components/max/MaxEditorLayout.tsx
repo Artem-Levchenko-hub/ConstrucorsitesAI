@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import Link from "./StudioProjectLink";
+import Link from "next/link";
 import { ArrowUpRight, PanelRightOpen, Plug, SlidersHorizontal, X } from "lucide-react";
 import { MaxMobileNav } from "./MaxMobileNav";
 import { MaxProjectHeader } from "./MaxProjectHeader";

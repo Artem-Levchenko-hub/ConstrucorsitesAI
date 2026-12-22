@@ -842,104 +842,19 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 .workPanel > * { min-width: 0; }
 .workPanel p { color: var(--composer-muted); }
 .draftScope { padding: 2px 6px; font-size: .9rem; color: var(--composer-muted); }
-/* Studio's preset cards and dialog live in a separate document. Scope their
-   palette to these surfaces, leaving the editor shell and footer untouched. */
-.liveCabinet {
-  --composer-ink: #191b22;
-  --composer-muted: #5f6572;
-  --composer-line: #dfe1e8;
-  --color-accent: #465cf6;
-  --color-accent-hover: #344ae7;
-  --color-border-default: var(--composer-line);
-  max-width: 1000px;
-  margin: 0 auto;
-  padding-block: 8px 16px;
-  color: var(--composer-ink);
-  font-size: .875rem;
-  line-height: 1.5;
-  letter-spacing: -.016em;
-  overflow-wrap: anywhere;
-  container-type: inline-size;
-}
-.liveCabinet h2 { font-size: clamp(1.375rem, 3vw, 1.75rem); letter-spacing: -.036em; }
-.liveCabinet p, .liveForm small { color: var(--composer-muted); }
-.liveCabinet header p { margin-top: 4px; }
-.managementGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  align-items: start;
-  gap: clamp(12px, 2cqi, 20px);
-  margin-top: 16px;
-}
-.managementCard, .liveForm, .codeField, .linkSteps, .liveAccess {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  min-width: 0;
-}
-.managementCard {
-  padding: clamp(16px, 2.5cqi, 25px);
-  background: var(--composer-paper);
-  border: 1px solid var(--composer-line);
-  border-radius: 21px;
-}
-.managementCard > h3 {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 1.25rem;
-  font-weight: 665;
-  letter-spacing: -.036em;
-  line-height: 1.3;
-}
-.managementCard > h3 svg {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  padding: 9px;
-  border-radius: var(--radius-md, 12px);
-  background: #e9efff;
-  color: #406ae1;
-  stroke-width: 1.85;
-}
-.managementCard + .managementCard > h3 svg { background: #f1eaff; color: #7c4cce; }
-.linkSteps { gap: 8px; counter-reset: instruction; list-style: none; margin: 0; padding: 0; }
-.linkSteps li { display: flex; gap: 10px; align-items: baseline; }
-.linkSteps li::before {
-  counter-increment: instruction;
-  content: counter(instruction);
-  flex: 0 0 22px;
-  text-align: center;
-  line-height: 22px;
-  border-radius: 50%;
-  background: #f1eaff;
-  color: #6540ac;
-  font-weight: 650;
-}
-.liveActions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
-.managementCard > .liveActions { display: grid; gap: 6px; }
-.liveCabinet :is(a, button, input) { min-height: 44px; height: auto; border-radius: var(--radius-md, 12px); white-space: normal; }
-.liveCabinet :is(a, button) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-align: center; padding-block: 8px; }
-.liveCabinet a:not([class]) { color: var(--color-accent-hover); font-weight: 550; }
-.liveCabinet a:not([class]):hover { background: #f5f6f9; text-decoration: underline; }
-.liveCabinet :is(a, button, input):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.liveCabinet :is(a, button:enabled):active { opacity: .79; }
-.liveForm button:disabled { background: #ececff; color: #505987; border-color: transparent; opacity: 1; box-shadow: none; }
-.codeField { gap: 6px; }
-.codeField label { font-weight: 550; }
-.codeField input { font-size: 1rem; font-variant-numeric: tabular-nums; }
-.codeField small { font-size: .8125rem; }
-.codeField input[aria-invalid="true"] { border-color: var(--color-danger); }
-.liveCabinet [role="alert"], .codeField p { color: var(--color-danger-fg, #ae2432); }
-.liveAccess { border-top: 1px solid var(--composer-line); padding-top: 14px; justify-items: start; }
-@container (max-width: 680px) {
-  .managementGrid { grid-template-columns: minmax(0, 1fr); }
-  .managementCard > .liveActions { display: flex; gap: 8px 16px; }
-}
-@container (max-width: 420px) {
-  .managementCard > .liveActions { display: grid; }
-  .managementCard > h3 { font-size: 1.125rem; }
-}
+.flowBody > .liveCabinet { max-width: 46rem; margin-inline: auto; gap: .8rem; }
+.liveCabinet h2 { font-size: clamp(1.35rem, 3vw, 1.8rem); line-height: 1.2; }
+.liveCabinet h3 { font-size: 1.1rem; line-height: 1.35; }
+.liveCabinet p, .liveForm small { line-height: 1.5; max-width: 62ch; }
+.liveActions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1rem; }
+.liveActions > a, .liveAccess > a { display: inline-flex; min-height: 44px; align-items: center; }
+.liveCabinet a:not([class]), .liveAccess > a { color: var(--composer-accent); text-decoration: underline; text-underline-offset: .2em; }
+.liveAccess, .liveForm { display: grid; justify-items: start; gap: .65rem; width: 100%; }
+.liveAccess { border-top: 1px solid var(--composer-line); margin-top: .5rem; padding-top: 1.1rem; }
+.liveForm label { margin-top: .25rem; font-size: .9rem; font-weight: 600; }
+.liveForm input { max-width: 22rem; min-height: 44px; font-variant-numeric: tabular-nums; }
+.liveForm small { color: var(--composer-muted); }
+.liveForm button { min-height: 44px; }
 .adminRows { width: 100%; margin: 0; padding: 0; list-style: none; }
 .adminRows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; border-bottom: 1px solid var(--composer-line); padding-block: .6rem; }
 .adminRows span { min-width: 0; overflow-wrap: anywhere; }
@@ -1291,7 +1206,7 @@ p.demoNotice { background: #eaf0e6; color: #42563d; }
 
 /* The project keeps the builder's navigation and actions in view. Only the
    working area scrolls. Phone screens and the live cabinet own their scroll. */
-main.flowGround { overflow: hidden; background: #fff; }
+main.flowGround { overflow: hidden; background: #faf9f7; }
 .workspace.flow {
   --composer-ink: var(--color-fg-primary, #14141a);
   --composer-muted: var(--color-fg-secondary, #55555f);
@@ -1619,112 +1534,3 @@ main.flowGround { overflow: hidden; background: #fff; }
   border-block-start: var(--direction-stroke, 1px) solid currentColor;
   font: 700 1.25rem/1.2 var(--preview-heading-font, system-ui);
 }
-
-.backgroundWork { display: flex; flex-wrap: wrap; flex: none; justify-content: center; gap: 4px 16px; }
-.backgroundWork a { padding: 10px 14px; font-size: .875rem; font-weight: 600; border-radius: 12px; color: #293bb2; background: var(--composer-selected); }
-.backgroundWork a:hover { text-decoration: underline; }
-.backgroundWork a:focus-visible { outline: 2px solid var(--composer-accent); }
-
-.ownerOverview { border: 1px solid var(--composer-line); border-radius: 18px; background: white; padding-inline: 20px; }
-.ownerOverview summary { cursor: pointer; font-weight: 650; padding-block: 16px; }
-.ownerOverview summary svg { display: inline; margin-right: 8px; vertical-align: middle; color: var(--composer-accent); }
-.ownerOverview > :not(summary) { margin-bottom: 14px; }
-.overviewRows { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
-.overviewRows h4 { font-weight: 650; }
-.overviewRows p { padding-block: 8px; overflow-wrap: anywhere; border-bottom: 1px solid var(--composer-line); }
-.liveCabinet summary:focus-visible { outline: 2px solid var(--composer-accent); outline-offset: 2px; }
-
-.desktopPanel, .desktopNotice {
-  display: grid;
-  gap: 12px;
-  margin-top: 16px;
-  padding: clamp(16px, 2.5cqi, 25px);
-  background: var(--composer-paper);
-  border: 1px solid var(--composer-line);
-  border-radius: 21px;
-}
-.desktopPanel { grid-template-columns: minmax(0, 1fr); }
-.desktopNotice { grid-template-columns: auto 1fr auto; align-items: center; }
-.desktopPanel iframe { width: 100%; height: 76dvh; border: 1px solid var(--composer-line); border-radius: 14px; }
-.desktopPanel iframe[hidden] { display: none; }
-.desktopNotice > svg, .desktopPanel h3 svg { color: var(--color-accent-hover); }
-@container (max-width: 520px) {
-  .desktopNotice { grid-template-columns: auto 1fr; }
-  .desktopNotice a { grid-column: 2; justify-self: start; }
-}
-
-/* Studio editor uses the creation wizard's palette and type scale. */
-.workspace.flow {
-  --composer-ink: #191b22;
-  --composer-muted: #5f6572;
-  --composer-paper: #fff;
-  --composer-line: #dfe1e8;
-  --composer-accent: #465cf6;
-  --composer-selected: #eef1ff;
-  --color-accent: var(--composer-accent);
-  --color-accent-hover: #344ae7;
-  --color-border-default: var(--composer-line);
-  color: var(--composer-ink);
-  letter-spacing: -.016em;
-}
-.flowHead h1 { font-size: 18px; letter-spacing: -.036em; }
-.flowHead nav span { background: #f5f6f9; }
-.flowHead nav a, .sections a { border-radius: 12px; font-size: 14px; font-weight: 540; min-height: 42px; }
-.flowHead a:hover, .sections a:hover { background: #f5f6f9; }
-.flowHead nav a[aria-current], .sections a[aria-current] { color: var(--color-accent-hover); background: var(--composer-selected); }
-.flowHead a:focus-visible, .sections a:focus-visible, .installedList summary:focus-visible {
-  outline: 2px solid var(--composer-accent); outline-offset: 1px;
-}
-.flowFooter a { min-height: 44px; border-radius: 14px; box-shadow: none; }
-.flowFooter a:last-child:not(:only-child) { min-width: min(40%, 210px); }
-.flow .workPanel { border-radius: 21px; gap: 16px; padding: clamp(16px, 3vw, 26px); }
-.flow .workPanel > h2 { font-size: 22px; font-weight: 665; letter-spacing: -.036em; }
-.flow .workPanel > .projectForm { max-width: none; }
-.installedList, .accessDetails { width: 100%; min-width: 0; }
-.installedList summary, .accessDetails summary, .liveCabinet details > summary {
-  display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer;
-  font-size: 14px; font-weight: 560; list-style: none;
-}
-.installedList summary::-webkit-details-marker, .liveCabinet details > summary::-webkit-details-marker { display:none; }
-.installedList summary::after, .liveCabinet details > summary::after {
-  content: ""; margin: 0 5px 4px auto; width: 8px; height: 8px; flex: none;
-  border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg);
-}
-.installedList[open] summary::after, .liveCabinet details[open] > summary::after { transform: rotate(225deg); margin-bottom: -4px; }
-.installedList summary:hover, .liveCabinet details > summary:hover { color: var(--color-accent-hover); }
-.installedList summary svg { color: var(--composer-accent); }
-.installedList summary span, .installedList li { border-radius: 10px; background: #f5f6f9; padding: 5px 10px; font-size: 13px; }
-.installedList ul { display:flex; flex-wrap:wrap; gap:6px; padding: 10px 0; }
-.updateAction { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; border-top:1px solid var(--composer-line); padding-top:20px; }
-.updateAction div { flex:1 1 260px; }
-.updateAction h3 { font-size:16px; font-weight:620; }
-.updateAction p { font-size:14px; margin-top:5px; }
-.updateAction button { min-height:44px; height:auto; white-space:normal; border-radius:14px; box-shadow:none; }
-.liveCabinet { max-width: 880px; }
-.liveCabinet .managementGrid { grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); }
-.liveCabinet .managementCard { gap: 8px; }
-.liveCabinet .managementCard > h3 { font-size:18px; }
-.liveCabinet .managementCard details { margin:0; border-top:1px solid var(--composer-line); padding:0; }
-.liveCabinet .managementCard details > summary { padding:8px 0; }
-.liveCabinet .desktopPanel:not(:has(iframe:not([hidden]))) { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; }
-.desktopPanel .accessDetails:not([open]) { width:auto; }
-.desktopPanel .accessDetails > summary { background:var(--color-accent); color:white; border-radius:14px; padding:8px 18px; justify-content:center; }
-.desktopPanel .accessDetails > summary:hover { background:var(--color-accent-hover); color:white; }
-.accessDetails form { margin-block:12px; }
-.liveCabinet .ownerOverview { margin-top:16px; }
-@media (max-width:700px) {
-  .flowHead nav, .flowStage > .sections { flex-wrap:nowrap; overflow-x:auto; justify-content:flex-start; scrollbar-width:thin; }
-  .flowHead nav a, .sections a { padding-inline:10px; font-size:13px; }
-  .flowHead h1 { font-size:16px; }
-  .flowFooter a { font-size:13px; }
-  .updateAction button { width:100%; }
-}
-@container (max-width:480px) {
-  .desktopPanel .accessDetails:not([open]) { width:100%; }
-}
-
-.catalogShortcut { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 14px; color: var(--color-accent-hover); }
-.catalogShortcut:hover { text-decoration: underline; }
-.catalogShortcut:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.flow .roleTabs { background: #f5f6f9; border-radius: 14px; }
-.flow .roleTabs button { border-radius: 11px; }

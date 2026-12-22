@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, Bot, Check, FileCheck2, Hammer, Rocket } from "lucide-react";
-import Link from "./StudioProjectLink";
+import Link from "next/link";
 import type { MaxReadiness } from "@/lib/api/types";
 import { moduleLink } from "@/lib/max-module-navigation";
 import { getMaxJourneyItemHref } from "@/lib/max-journey";

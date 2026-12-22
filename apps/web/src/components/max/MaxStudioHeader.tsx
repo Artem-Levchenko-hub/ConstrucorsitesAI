@@ -1,6 +1,5 @@
 "use client";
 
-import { useStudioScope } from "./StudioProjectLink";
 import Link from "next/link";
 import { ChevronDown, CircleHelp, Cookie, CreditCard, LogOut, Receipt, Shield, User, UsersRound, WalletCards } from "lucide-react";
 
@@ -43,14 +42,12 @@ export function MaxStudioHeader({
   showLearning?: boolean;
   constructorPage?: ConstructorPage;
 }) {
-  const studio = useStudioScope() || constructorPage === "studio";
-  const home = studio ? "/max/studio" : "/max";
   const initial = email.slice(0, 1).toUpperCase();
 
   return (
     <header data-max-studio className="max-topbar" data-constructor={constructorPage}>
       <div className="flex min-w-0 items-center gap-3">
-        <BrandMark href={home} />
+        <BrandMark href="/max" />
         {compact && (
           <span className="hidden items-center gap-2 text-xs text-fg-secondary sm:flex">
             <span className="h-4 w-px bg-border-default" />
@@ -59,9 +56,7 @@ export function MaxStudioHeader({
         )}
       </div>
 
-      {studio
-        ? <Link className="text-sm font-medium" href="/max/studio">Мои приложения</Link>
-        : constructorPage && <ConstructorNavigation current={constructorPage} />}
+      {constructorPage && <ConstructorNavigation current={constructorPage} />}
       <div className="max-topbar-actions">
         <MaxInstallButton />
         {showLearning && <LearningButton className="max-[360px]:w-11 max-[360px]:px-0 max-[360px]:[&>span]:sr-only" />}
@@ -101,7 +96,7 @@ export function MaxStudioHeader({
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <Link href={home}>
+              <Link href="/max">
                 <User className="h-4 w-4" />
                 Мои MAX-приложения
               </Link>

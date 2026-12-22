@@ -1,7 +1,6 @@
 "use client";
 
-import { Layers3, RefreshCw } from "lucide-react";
-import Link from "./StudioProjectLink";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -16,23 +15,20 @@ import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { moduleLink } from "@/lib/max-module-navigation";
 import styles from "./max-module-composer.module.css";
 
-export const waiting = {
+const waiting = {
   preparing: "Готовим отдельную сборку",
   checking: "Проверяем сборку и копию данных",
   applying: "Обновляем приложение",
   reconciling: "Подтверждаем состояние обновления",
 } as const;
 
-export function isWorking(state: string | undefined): state is keyof typeof waiting {
+function isWorking(state: string | undefined): state is keyof typeof waiting {
   return typeof state === "string" && Object.hasOwn(waiting, state);
 }
 
-export const moduleUpdateKey = (id: string, target: "interface" | "composition") =>
-  [target === "interface" ? "max-module-interface-update" : "max-module-update", id] as const;
-
 export function useModuleUpdate(projectId: string, target: "composition" | "interface" = "composition") {
   const queryClient = useQueryClient();
-  const latestKey = moduleUpdateKey(projectId, target);
+  const latestKey = [target === "interface" ? "max-module-interface-update" : "max-module-update", projectId];
   const current = useQuery({
     queryKey: latestKey,
     queryFn: ({ signal }) => getModuleUpdate(projectId, signal, target),
@@ -49,7 +45,6 @@ export function useModuleUpdate(projectId: string, target: "composition" | "inte
     queryClient.setQueryData(latestKey, value);
   }
   const finish = useMutation({
-    mutationKey: ["module-finish", projectId, target],
     mutationFn: ({ operation, action }: { operation: RestoreOperation; action: "apply" | "cancel" }) =>
       actOnModuleUpdate(projectId, operation, action),
     onSuccess: remember,
@@ -87,7 +82,7 @@ export function ModuleUpdateProgress({ update, busy, error, allowApply = true, s
     </ul>}
     {Boolean(failure) && <p role="alert">{describeApiError(failure)}</p>}
     {current.isError && <Button variant="outline" type="button" onClick={() => void current.refetch()}>Проверить состояние</Button>}
-    {blocked && operation && <div className={styles.projectActions} data-apply-ready={canApply && report ? true : undefined}>
+    {blocked && operation && <div className={styles.projectActions}>
       {canApply && report && <Button type="button" disabled={busy} data-product-action={applyAction}
         onClick={() => finish.mutate({ operation, action: "apply" })}>{applyLabel}</Button>}
       {operation.can_cancel && <Button type="button" variant="outline" disabled={busy} data-product-action="cancel_update"
@@ -104,7 +99,6 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
   const [selection, setSelection] = useState(project.composition);
   const lastRequest = useRef<{ binding: string; id: string }>(null);
   const prepare = useMutation({
-    mutationKey: ["module-prepare", project.id, "composition"],
     mutationFn: (snapshot: string) => {
       const binding = JSON.stringify([snapshot, selection]);
       if (lastRequest.current?.binding !== binding) lastRequest.current = { binding, id: crypto.randomUUID() };
@@ -137,10 +131,7 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
   useMaxWorkspaceDraftGuard(selection !== project.composition && changed && !blocked, busy);
   return <section className={styles.workPanel} aria-labelledby="module-update-title">
     <h2 id="module-update-title">Состав приложения</h2>
-    <details className={styles.installedList}>
-      <summary><Layers3 aria-hidden="true" />Установлено <span>{installed.length}</span></summary>
-      <ul>{installed.map(item => <li key={item.id}>{item.name}</li>)}</ul>
-    </details>
+    <p>Установлено · {installed.map(item => item.name).join(", ")}</p>
     <ModuleUpdateProgress update={update} busy={busy} error={prepare.error} />
     {!blocked && !current.isPending && !current.isError && <form className={styles.projectForm}
       onSubmit={event => {
@@ -168,15 +159,10 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
         </label>)}
       </fieldset>)}
       {compiled.warnings.map(warning => <p role="status" key={warning}>{warning}</p>)}
-      <div className={styles.updateAction}>
-      <div>
-        <h3>{changed ? "Новые модули" : "Обновление модулей"}</h3>
-        <p>Проверим на копии данных. Вы решите, применять ли изменения.</p>
-      </div>
+      <p>Сначала проверим новую сборку на копии данных. Вы решите, применять ли изменения.</p>
       <Button type="submit" disabled={!project.snapshot_id || busy || compiled.warnings.length > 0}>
-        <RefreshCw size={16} aria-hidden="true" />{prepare.isPending ? "Начинаем проверку…" : changed ? "Подготовить новый состав" : "Проверить обновление модулей"}
+        {prepare.isPending ? "Начинаем проверку…" : changed ? "Подготовить новый состав" : "Проверить обновление модулей"}
       </Button>
-      </div>
     </form>}
   </section>;
 }

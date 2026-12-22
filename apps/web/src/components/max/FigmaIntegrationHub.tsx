@@ -1,6 +1,5 @@
 "use client";
 
-import { useProjectHref, useStudioScope } from "./StudioProjectLink";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
@@ -123,7 +122,7 @@ const oauthMessages = new Map<string, string>([
 // Plan refusals (`entitlement_exceeded`, `subscription_entitlement_required`)
 // are spelled out from their details; other API answers pass through.
 const message = (error: unknown) => describeApiError(error, "Не удалось выполнить действие");
-
+const navigateToOAuth = ({ authorization_url }: { authorization_url: string }) => window.location.assign(authorization_url);
 
 type ImplementationAttempt = { provider: string; prompt: string; key: string; terminal: boolean };
 
@@ -136,8 +135,6 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
   onBusyChange?: (busy: boolean) => void;
 }) {
   const qc = useQueryClient();
-  const route = useProjectHref();
-  const studio = useStudioScope();
   const router = useRouter();
   const oauthOutcomes = useSearchParams()?.getAll("oauth") ?? [];
   const oauthReturnMessage = oauthOutcomes.length === 1 ? oauthMessages.get(oauthOutcomes[0]) : undefined;
@@ -180,14 +177,14 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
     () => {
       const connected = new Set(catalog.data?.connections.filter(item => item.bound_to_project).map(item => item.provider));
       return (catalog.data?.providers ?? []).filter(provider => offeredProviderKeys.has(provider.key)
-        || (!studio && existingProviderKeys.has(provider.key) && connected.has(provider.key)));
+        || (existingProviderKeys.has(provider.key) && connected.has(provider.key)));
     },
-    [catalog.data?.connections, catalog.data?.providers, studio],
+    [catalog.data?.connections, catalog.data?.providers],
   );
   const recommendedPack = catalog.data?.recommended_pack;
-  const canOfferPack = !studio && !modular && Boolean(recommendedPack?.provider_keys.length
+  const canOfferPack = !modular && Boolean(recommendedPack?.provider_keys.length
     && recommendedPack.provider_keys.every(key => offeredProviderKeys.has(key)));
-  const selected = selectedChoice ?? (!studio && moyskladReturnProject === projectId
+  const selected = selectedChoice ?? (moyskladReturnProject === projectId
     ? catalog.data?.providers.find((provider) => provider.key === "moysklad") ?? null : null);
   const closeProvider = () => { setSelected(null); setMoyskladReturnProject(null); setValues({}); };
 
@@ -335,14 +332,6 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
     },
     onError: (error) => toast.error("Не удалось изменить доступ к ИИ", { description: message(error) }),
   });
-  const navigateToOAuth = ({ authorization_url }: { authorization_url: string }) => {
-    if (studio) {
-      // The provider returns via the shared callback. This hint only controls navigation.
-      document.cookie = "studio_return=1; Path=/max/" + encodeURIComponent(projectId)
-        + "/integrations; Max-Age=900; SameSite=Lax; Secure";
-    }
-    window.location.assign(authorization_url);
-  };
   const oauth = useMutation({
     mutationFn: (provider: string) => startIntegrationOAuth(projectId, provider),
     onSuccess: navigateToOAuth,
@@ -509,7 +498,7 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
       return;
     }
     onExit?.();
-    router.push(route(`/max/${projectId}?starter=1`));
+    router.push(`/max/${projectId}?starter=1`);
   };
   const connectedCount = offeredProviders.filter((provider) => canUseProvider(provider.key)).length;
   const canSubmit = selected?.fields.every((field) => !field.required || Boolean(values[field.key]?.trim())) ?? false;
@@ -683,7 +672,7 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
   const catalogContent = (
     <>
       {oauthReturnMessage && <p role="alert" className="max-integration-return">{oauthReturnMessage}</p>}
-      {!studio && <div className="max-integration-overview">
+      <div className="max-integration-overview">
         <div className="max-integration-overview-status">
           <ShieldCheck className="size-5 shrink-0" aria-hidden="true" />
           <div>
@@ -695,7 +684,7 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
           <summary>Что даёт подключение</summary>
           <p>Подключение даёт приложению доступ к сервису. Если нужны новые экраны или действия, выберите «Сценарий оплаты» или «Добавить в приложение». После доработки опубликуйте изменения.</p>
         </details>}
-      </div>}
+      </div>
       {canOfferPack && <section className="max-integration-pack rounded-[12px] border border-border-default bg-surface p-5">
           <div className="flex items-start gap-4">
             <span className="grid size-11 shrink-0 place-items-center rounded-[8px] bg-accent text-fg-on-accent"><Sparkles className="size-5" /></span>
@@ -713,7 +702,6 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
 
       <section className="max-integration-catalog" aria-labelledby="max-service-list-title">
         <div className="max-integration-service-list">
-          {studio ? <h2 id="max-service-list-title" className="sr-only">Онлайн-оплата</h2> : <>
           <header className="max-integration-list-heading">
             <h2 id="max-service-list-title">Сервисы для приложения</h2>
             <p>Подключите нужный сервис или используйте доступ, который уже есть у бизнеса.</p>
@@ -734,7 +722,6 @@ export function FigmaIntegrationHub({ projectId, projectName, embedded = false, 
             <Input aria-label="Найти сервис" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Найти сервис" className="h-11 rounded-[10px] border-border-default bg-surface pl-9" />
           </label>
           </div>
-          </>}
           {catalog.isLoading ? (
             <div role="status" className="max-integration-loading"><Loader2 className="size-5 motion-safe:animate-spin text-accent" aria-hidden="true" />Загружаем сервисы…</div>
           ) : catalog.isError ? (

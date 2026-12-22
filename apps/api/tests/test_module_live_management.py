@@ -118,7 +118,6 @@ async def test_live_cabinet_reads_confirmed_target_and_forwards_only_owner_opera
     assert r.status_code == 200 and r.headers["cache-control"] == "private, no-store"
     assert r.json() == {
         "state": "ready",
-        "desktop_available": False,
         "publication_id": str(live.release),
         "admin_count": 1,
         "public_url": "https://qa.apps.test",
@@ -419,62 +418,3 @@ async def test_access_does_not_fall_back_to_link_or_draft(live, kind):
     r = await live.client.post(live.url + "/admins/revoke", json=data)
     assert r.status_code == (422 if kind in {"extra_role_field", "bad_reference"} else 409)
     assert len(live.requests) == int(kind == "grant_changed") and "190009999200001" not in r.text
-
-
-async def test_overview_is_pinned_and_rejects_unexpected_customer_data(live):
-    url = live.url + "/overview"
-    live.sources[service._OVERVIEW] = "overview"
-    assert (await live.client.get(url, params={"publication_id": uuid4()})).status_code == 409
-    assert not live.requests
-    data = {
-        "orders": {"submitted": 3, "ready": 1},
-        "catalog": None,
-        "resources": None,
-        "bookings": [],
-    }
-    live.replies.append(httpx.Response(200, json=data))
-    response = await live.client.get(url, params={"publication_id": live.release})
-    assert response.status_code == 200
-    assert response.json() == data
-    assert json.loads(live.requests[-1].content) == {"op": "module-owner-overview"}
-    live.replies.append(httpx.Response(200, json={**data, "customer_id": "private"}))
-    response = await live.client.get(url, params={"publication_id": live.release})
-    assert response.status_code == 503
-    assert "private" not in response.text
-
-
-async def test_overview_never_falls_back_to_draft_on_old_release(live):
-    response = await live.client.get(
-        live.url + "/overview", params={"publication_id": live.release}
-    )
-    assert response.status_code == 409
-    assert not live.requests
-
-
-async def test_desktop_login_is_owner_and_publication_bound(live):
-    import hashlib
-
-    path = live.url + "/desktop"
-    data = {"publication_id": str(live.release), "code": "a9" * 10}
-    assert (await live.client.post(path, json=data)).status_code == 409
-    live.sources[service._DESKTOP] = "supported"
-    service._capabilities.cache_clear()
-    assert (await live.client.get(live.url)).json()["desktop_available"]
-    live.requests.clear()
-    for extra in ({"publication_id": str(uuid4())}, {"code": "ab"*8}, {"actor": "123"}):
-        response = await live.client.post(path, json={**data, **extra})
-        assert response.status_code in (409, 422)
-        assert data["code"] not in response.text
-    assert not live.requests
-    live.replies.append(httpx.Response(200, json={"desktop": True}))
-    response = await live.client.post(path, json=data)
-    assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
-    assert json.loads(live.requests[-1].content) == {
-        "op": "module-desktop-login",
-        "code_hash": hashlib.sha256(data["code"].encode()).hexdigest(),
-        "ticket_hash": hashlib.sha256(response.json()["ticket"].encode()).hexdigest(),
-    }
-    live.replies.append(httpx.Response(200, json={"desktop": 1}))
-    assert (await live.client.post(path, json=data)).status_code == 503
-    live.project.owner_id = uuid4()
-    assert (await live.client.post(path, json=data)).status_code == 404

@@ -210,12 +210,8 @@ export function MaxModulePreview(props: Props) {
     <header className={styles.previewHeader}>
       <div>
         <h2 id={headingId}>{props.review?.title ?? (props.phoneDevice ? "Живое превью" : draft ? "Живой предпросмотр" : "Предпросмотр")}</h2>
-        {!props.review && !projectData && <p>{draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>}
-        {project && !props.review && scene === "app" && props.catalogHref &&
-          props.composition.selectedModules.some(item => item.id === "catalog") &&
-          <a className={styles.catalogShortcut} href={props.catalogHref} aria-label="Открыть каталог в управлении">
-            <Package aria-hidden="true" size={16} /> Каталог
-          </a>}
+        {!props.review && <p>{projectData ? (props.catalog ? "Каталог из проекта. Записи, заказы и оплаты здесь тестовые." : "Действия в предпросмотре тестовые.")
+          : draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>}
         {project && requestDemo && scene === "app" && <button type="button" className={styles.previewSecondary}
           onClick={() => openRequestPage("staff", "forms")}>
           Создать заявку как сотрудник <ArrowRight aria-hidden="true" />
@@ -429,10 +425,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
       : !has("cart") && !has("booking") && has("analytics") ? "analytics" : undefined
     : undefined);
   const [sectionQuery, setSectionQuery] = useState("");
-  const customLabel = (module: typeof visible[number]) => roleDesign?.screens?.[module.id]?.nav_label;
   function viewLabel(module: typeof visible[number]) {
-    const label = customLabel(module);
-    if (label) return label;
     if (module.id === "catalog") {
       if (preset === "cafe" && role !== "staff") return "Меню";
       if (salon && !isAdmin) return "Услуги";
@@ -446,7 +439,7 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
     return module.views[role];
   }
   function directLabel(module: typeof visible[number]) {
-    return customLabel(module) ?? (module.id === "team" ? undefined : customerSectionLabels[module.id]) ?? viewLabel(module);
+    return (module.id === "team" ? undefined : customerSectionLabels[module.id]) ?? viewLabel(module);
   }
   const preferred: ModuleId[] = salonOverview ? ["booking", "catalog", "analytics"] : isCustomer ? ["catalog", "booking", "assistant"] : isAdmin
     ? ["analytics", "orders", "booking"] : ["orders", "cart", "booking"];
@@ -738,11 +731,11 @@ function DemoScreen({ preset, composition, projectName, design, logo, intro, lay
           role === "staff" ? "Смена" : guided && isAdmin ? "Обзор" : roleTitle[role]}
         active={!showMore && (homeActive || active?.id === landing && !!landing)} open={() => navigate(directLanding?.id ?? "home")} />
       {dock.slice(0, directCount).map(module => {
-        const label = customLabel(module) ?? (directLanding ? directLabel(module) : module.id === "catalog" ? salon && isAdmin ? "Каталог" : viewLabel(module)
+        const label = directLanding ? directLabel(module) : module.id === "catalog" ? salon && isAdmin ? "Каталог" : viewLabel(module)
           : module.id === "booking" && guided ? isCustomer ? "Столики" : isAdmin ? "Расписание" : "Брони"
           : module.id === "booking" && cafe ? isCustomer ? "Бронь" : isAdmin ? "Расписание" : "Записи"
           : module.id === "cart" && guided && !isCustomer ? "Заказы"
-          : module.id === "orders" && role === "staff" ? "Выдача" : dockLabels[module.id] ?? viewLabel(module));
+          : module.id === "orders" && role === "staff" ? "Выдача" : dockLabels[module.id] ?? viewLabel(module);
         return <DockButton key={module.id} icon={sectionIcons[module.id]} label={label}
           active={active?.id === module.id} open={() => navigate(module.id)} />;
       })}

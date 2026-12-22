@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useRef } from "react";
-import Link from "./StudioProjectLink";
+import Link from "next/link";
 import { Check, PackageOpen, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,6 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { MaxContentItem, MaxProjectConfigPayload } from "@/lib/api/types";
 import { MAX_BRIEF_LENGTH, MAX_FEATURES, MAX_FEATURE_INFO } from "@/lib/max-brief";
-import { MaxDocumentReview } from "./MaxDocumentReview";
 import { MaxContentItemFields } from "./MaxContentItemEditor";
 import { newMaxContentItem } from "@/lib/max-catalog";
 
@@ -217,9 +216,9 @@ export function MaxProjectSetupSections({ section, projectId, current, modular =
   }
 
   if (section === "owner") return <section className="max-setup-section">
-    {modular ? <h2>Владелец и политика · необязательно</h2> : <Intro title="Документы приложения">Yleum не запрашивает реквизиты: бизнес за ботом проверяет сам MAX. Здесь только то, что увидят пользователи в документах и поддержке приложения — всё необязательно.</Intro>}
+    <Intro title="Документы приложения">Yleum не запрашивает реквизиты: бизнес за ботом проверяет сам MAX. Здесь только то, что увидят пользователи в документах и поддержке приложения — всё необязательно.</Intro>
     {!modular && <p className="max-setup-notice">Сохранение этих полей не запускает ИИ и не расходует баланс.</p>}
-    <Group title="Владелец в документах" description={modular ? "По умолчанию — название приложения." : "Как назвать владельца в политике и условиях приложения. Если оставить пустым, документы назовут само приложение."}>
+    <Group title="Владелец в документах" description="Как назвать владельца в политике и условиях приложения. Если оставить пустым, документы назовут само приложение.">
       <div className="max-setup-field max-setup-wide">
         <Label htmlFor="max-legal-name">Название владельца для документов</Label>
         <Input id="max-legal-name" value={current.operator.legal_name} placeholder={current.app_name} onChange={event => onChange({ ...current, operator: { legal_name: event.target.value } })} />
@@ -248,7 +247,9 @@ export function MaxProjectSetupSections({ section, projectId, current, modular =
     </Group>
   </section>;
 
-  const options = <>
+  return <section className="max-setup-section">
+    <Intro title="Правила для пользователей" publication>Для публикации обязательно подтвердите документы приложения ниже. Продажи, контент, рассылки и согласие на обработку данных отмечайте только если они нужны вашему приложению — включать всё не нужно.</Intro>
+    <Group title="Только если используется" description="Эти настройки добавляют разделы документов, но сами по себе не подключают оплату, модерацию или рассылки.">
       <div className="max-setup-policy-list max-setup-wide">{CHECKS.map(item => {
         const checked = Boolean(current.legal[item.key]);
         return <button key={item.key} type="button" aria-pressed={checked} className="max-setup-policy-option"
@@ -264,38 +265,16 @@ export function MaxProjectSetupSections({ section, projectId, current, modular =
           {["0+", "6+", "12+", "16+", "18+"].map(rating => <option key={rating} value={rating}>{rating}</option>)}
         </select>
       </div>
-  </>;
-  const confirmation = (
+    </Group>
+    <Group title="Подтверждение и согласия">
       <label className="max-setup-consent max-setup-wide">
         <input type="checkbox" checked={current.legal.terms_accepted} onChange={event => onChange({ ...current, legal: { ...current.legal, terms_accepted: event.target.checked } })} />
-        <span><span>Я проверил политику и условия приложения</span><small className="max-setup-required">Обязательно для публикации</small><small>Документы формируются из настроек. За их актуальность отвечает владелец.</small></span>
+        <span><span>Я проверил политику и условия приложения</span><small className="max-setup-required">Обязательно для публикации</small><small>Документы формируются автоматически из настроек приложения; владелец отвечает за их актуальность.</small></span>
       </label>
-  );
-  const consent = (
       <label className="max-setup-consent max-setup-wide">
         <input type="checkbox" checked={current.legal.personal_data_consent} onChange={event => onChange({ ...current, legal: { ...current.legal, personal_data_consent: event.target.checked } })} />
         <span><span>Требуется согласие на обработку персональных данных</span><small>Если приложение получает имя, телефон, email, адрес или другие данные пользователя. {modular ? "Проверьте текст согласия и его показ в приложении." : "Чтобы добавить запрос согласия на экраны, откройте «Основное» и выберите «Изменить экраны с ИИ»."}</small></span>
       </label>
-  );
-
-  if (modular) return <section className="max-setup-section max-documents">
-    <h2>Проверьте документы</h2>
-    <MaxDocumentReview app={current} />
-    {confirmation}
-    <Group title="Разделы документов" description="Отметьте только то, что используете. Оплата, модерация и рассылки подключаются отдельно.">
-      {options}
-      {consent}
-    </Group>
-  </section>;
-
-  return <section className="max-setup-section">
-    <Intro title="Правила для пользователей" publication>Для публикации обязательно подтвердите документы приложения ниже. Продажи, контент, рассылки и согласие на обработку данных отмечайте только если они нужны вашему приложению — включать всё не нужно.</Intro>
-    <Group title="Только если используется" description="Эти настройки добавляют разделы документов, но сами по себе не подключают оплату, модерацию или рассылки.">
-      {options}
-    </Group>
-    <Group title="Подтверждение и согласия">
-      {confirmation}
-      {consent}
     </Group>
     <p className="max-setup-footnote">Автоматический комплект документов — основа. Проверьте его перед публикацией.</p>
   </section>;

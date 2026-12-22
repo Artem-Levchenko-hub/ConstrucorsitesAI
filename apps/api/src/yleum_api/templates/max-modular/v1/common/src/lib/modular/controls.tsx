@@ -109,17 +109,8 @@ export function LocalTime({ iso }: { iso: string }) {
   return <time dateTime={iso}>{stamp}</time>;
 }
 
-export function MemberProfile({ id, role, desktop, canPair, children }: {
-  id: string; role: string; desktop?: boolean; canPair?: boolean; children?: ReactNode;
-}) {
-  useEffect(() => {
-    if (desktop && window.parent !== window) {
-      // Only readiness, no identity, URL or application data.
-      window.parent.postMessage({ type: "yleum:admin-ready" }, "*");
-    }
-  }, [desktop]);
+export function MemberProfile({ id, role, children }: { id: string; role: string; children?: ReactNode }) {
   const [notice, setNotice] = useState("");
-  const [showId, setShowId] = useState(false);
   async function copy() {
     try {
       await navigator.clipboard.writeText(id);
@@ -130,19 +121,9 @@ export function MemberProfile({ id, role, desktop, canPair, children }: {
   }
   return <Editor label="Мой профиль"><div className={ui.profile}>
     <p>Ваша роль · {role}</p>
-    {canPair && !desktop && <form method="post" action="/api/omnia/desktop/code">
-      <strong>Вход с компьютера</strong>
-      <p>Временный доступ в Yleum с вашими правами. Никому не сообщайте код.</p>
-      <button type="submit">Получить код для компьютера</button>
-    </form>}
+    <label>Ваш MAX ID<input readOnly value={id} onFocus={event => event.currentTarget.select()} /></label>
+    <button type="button" onClick={copy}>Скопировать номер</button>
+    {notice && <p role="status">{notice}</p>}
     {children}
-    <button type="button" className={ui.identityToggle} aria-expanded={showId} onClick={() => setShowId(!showId)}>
-      {showId ? "Скрыть MAX ID" : "Показать MAX ID для сверки с администратором"}
-    </button>
-    {showId && <>
-      <label>Ваш MAX ID<input readOnly value={id} onFocus={event => event.currentTarget.select()} /></label>
-      <button type="button" onClick={copy}>Скопировать номер</button>
-      {notice && <p role="status">{notice}</p>}
-    </>}
   </div></Editor>;
 }

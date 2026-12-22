@@ -3,7 +3,7 @@
 import { useRef, useState, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Copy, FileText, MoreVertical, Trash2 } from "lucide-react";
-import Link from "./StudioProjectLink";
+import Link from "next/link";
 import { DeleteProjectDialog } from "@/components/projects/DeleteProjectDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";

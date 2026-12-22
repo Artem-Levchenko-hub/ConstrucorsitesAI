@@ -2,7 +2,7 @@
 
 import { moduleLink } from "@/lib/max-module-navigation";
 import { Bot, Plug } from "lucide-react";
-import Link, { useProjectHref } from "./StudioProjectLink";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FigmaIntegrationHub } from "./FigmaIntegrationHub";
@@ -16,7 +16,6 @@ export function MaxProjectConnections({ projectId, projectName, tab, modular = f
   projectName: string;
   tab: "bot" | "services";
 }) {
-  const route = useProjectHref();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const projectHref = `/max/${projectId}`;
@@ -32,9 +31,9 @@ export function MaxProjectConnections({ projectId, projectName, tab, modular = f
       </nav>}
       {isBotTab
         ? <MaxConnectionWizard modular={modular} key={projectId} projectId={projectId} onBusyChange={setBusy}
-            onNavigate={() => router.push(route(modular ? moduleLink(projectId, "publish") : `${projectHref}/publish`))} />
+            onNavigate={() => router.push(modular ? moduleLink(projectId, "publish") : `${projectHref}/publish`)} />
         : <FigmaIntegrationHub key={projectId} projectId={projectId} projectName={projectName}
-            modular={modular} embedded onBusyChange={setBusy} onExit={() => router.push(route(modular ? moduleLink(projectId, "app") : projectHref))} />}
+            modular={modular} embedded onBusyChange={setBusy} onExit={() => router.push(projectHref)} />}
     </div>
   );
 }

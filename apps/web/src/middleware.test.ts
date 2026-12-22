@@ -32,17 +32,6 @@ describe("auth middleware", () => {
     }
   });
 
-  it("keeps a scoped shop return inside Studio without forwarding unrelated query data", () => {
-    const id = "12345678-abcd-4abc-bbbb-123456789abc";
-    const path = "/max/" + id + "/integrations?oauth=connected&next=https://example.org";
-    expect(middleware(request(path, true)).headers.get("location")).toBeNull();
-    const req = request(path, true);
-    req.cookies.set("studio_return", "1");
-    const result = middleware(req);
-    expect(result.headers.get("location")).toBe(req.nextUrl.origin + "/max/studio/project/" + id + "/integrations?tab=services&oauth=connected");
-    expect(result.cookies.get("studio_return")?.value).toBe("");
-  });
-
   it("matches the signed-out home destination used by logout redirects", () => {
     expect(config.matcher).toContain("/");
   });

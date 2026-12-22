@@ -87,8 +87,6 @@ _COMPATIBLE_SOURCES = {
         "2bf9eb98983ebfb45363d9cce0a2d6d63e923ca0b504e95051bcf3f9abea3e46",
     ),
     "src/app/page.tsx": (
-        "2f3e9521514abb1a673a9dc923b7612b503468069a3be759815055fd7a995c84",
-        "687ca27bb3ead462a5d7fe1964b1acfbf06e13ef0336fa861bf8885d3fc87bf8",
         "775b34975f7340d0d1bfb1f14ec6f9e4a2437b3a86e36308afa2a017294fbfd0",
         "386f7d147f9299cdd56b2857d9bbbe48808c38f91957ecdeec9e8ee7f71498f1",
         "326cf83cc6b6e4be755adc7f3764be575ec088dab1fd3fb2fad58e5196a009ee",
@@ -106,7 +104,6 @@ _COMPATIBLE_SOURCES = {
         "e3ca8b677330b871430365faa5509d0db0fa3864ec4fc9f20464fd4373240242",
     ),
     _INTERFACE_SCHEMA: (
-        "c5e98c0f8a9f5d7470149bb98d78e7215640acb13248fcd2ccbfbf21c2edf97a",
         "ec0826f114efc8e32f36cb2561f3c1785cf4992fd16b0fcfc29c09eea3e8f892",
         "62343e751b04663b8b7a124e099db6424ee9ca53cdc12ddbb3cbc2ef92addd45",
         "b030fb5b2bc561982133a57b3551143304ff35df0234960254c1253435e39065",
@@ -284,7 +281,7 @@ def uses_visual_design(design: ModuleInterfaceDesign) -> bool:
         or layout.visual_style or layout.home_blocks
         or layout.home_artwork or layout.home_cards or layout.primary_art
         or any(
-            screen.nav_label or screen.frontend or screen.item_frontend or screen.direction
+            screen.frontend or screen.item_frontend or screen.direction
             or screen.components or screen.artwork or screen.spec
             or screen.screen_blocks is not None or _has_form_layout(screen)
             for screen in layout.screens.values()

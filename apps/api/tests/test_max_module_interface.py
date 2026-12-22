@@ -62,18 +62,6 @@ def test_initial_and_saved_home_copy_share_the_same_trimmed_limits(field, limit)
             design({"customer": {field: invalid}})
 
 
-def test_role_specific_navigation_label_roundtrip():
-    package = assemble_module_sources(uuid4(), MaxProjectConfigPayload.default_for("СТО"), CAFE)
-    updated = design({"customer": {"screens": {"booking": {"nav_label": "Запись на СТО"}}}})
-    changes = design_overlay(package.files, updated, CAFE)
-    stored = read_design({**package.files, **changes})
-    assert stored.roles["customer"].screens["booking"].nav_label == "Запись на СТО"
-    assert "staff" not in stored.roles
-    for label in (" ", "а" * 25):
-        with pytest.raises(ValidationError):
-            design({"customer": {"screens": {"booking": {"nav_label": label}}}})
-
-
 def test_long_home_copy_upgrades_the_previous_schema_and_preserves_custom_page(monkeypatch):
     package = assemble_module_sources(uuid4(), MaxProjectConfigPayload.default_for("Кафе"), CAFE)
     schema = "src/lib/modular/interface.ts"

@@ -1,7 +1,7 @@
 "use client";
 
 import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
-import Link, { useProjectHref, useStudioScope } from "./StudioProjectLink";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,7 +20,6 @@ import { compileComposition } from "@/lib/max-composer";
 import { installPreviewSessionRenewal } from "@/lib/max-preview-session-renewal";
 import { MaxLaunchPanel } from "./MaxLaunchPanel";
 import { useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
-import { MaxBackgroundWork } from "./MaxBackgroundWork";
 import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
 import { MaxModuleManagement } from "./MaxModuleManagement";
 import { MaxModulePreview } from "./MaxModulePreview";
@@ -135,21 +134,16 @@ function ModuleSettings({ record, section }: { record: ModuleProject; section: s
   const { id, composition } = record;
   const assistant = composition.modules.includes("assistant");
   const payments = composition.modules.includes("payments");
-  const studio = useStudioScope();
-  const choices: [string, string][] = [["update", "Состав приложения"], ["services", studio ? "ЮKassa" : "Подключения"]];
-  if (assistant || (payments && !studio)) choices.push(["settings", studio ? "ИИ-помощник" : "Настройки модулей"]);
-  const selected = choices.some(([key]) => key === section) ? section
-    : section === "settings" && studio && payments ? "services" : "update";
-  const onlinePayments = composition.integrations.includes("yookassa");
+  const choices: [string, string][] = [["update", "Состав приложения"], ["services", "Подключения"]];
+  if (assistant || payments) choices.push(["settings", "Настройки модулей"]);
+  const selected = choices.some(([key]) => key === section) ? section : "update";
   return <>
     <Sections id={id} step="modules" choices={choices} selected={selected} />
     <div className={styles.flowBody} key={selected}>
       {selected === "update" && <MaxModuleUpdate key={record.snapshot_id} project={record} />}
       {selected === "services" && <MaxProjectConnections projectId={id} projectName={record.name} tab="services" modular />}
-      {selected === "services" && studio && payments && <MaxModuleIntegrationSettings id={id}
-        assistant={false} payments onlinePayments={onlinePayments} />}
       {selected === "settings" && <MaxModuleIntegrationSettings id={id} assistant={assistant}
-        payments={payments && !studio} onlinePayments={onlinePayments} />}
+        payments={payments} onlinePayments={composition.integrations.includes("yookassa")} />}
     </div>
   </>;
 }
@@ -176,7 +170,7 @@ function ModuleAppSections({ record, selected }: { record: ModuleProject; select
   const [visited, setVisited] = useState(() => new Set([selected]));
   if (!visited.has(selected)) setVisited(new Set([...visited, selected]));
   return <>
-    <Sections id={record.id} step="app" choices={[["preview", "Предпросмотр"], ["interface", "Дизайн с ИИ"]]} selected={selected} />
+    <Sections id={record.id} step="app" choices={[["preview", "Три экрана"], ["interface", "ИИ-фронтенд"]]} selected={selected} />
     <div className={styles.flowBody} data-app-pane="preview" hidden={selected !== "preview"}>
       {visited.has("preview") && <SavedModuleProjectPreview key={record.snapshot_id} record={record} />}
     </div>
@@ -192,9 +186,8 @@ function ModuleProjectPreview({ record, theme, appearanceCatalog, appearanceStag
 }) {
   const design = useQuery(moduleInterfaceQuery(record));
   const catalog = useModulePreviewCatalog(record);
-  const route = useProjectHref();
-  const manageHref = route(moduleLink(record.id, "operations", "team"));
-  return <MaxModulePreview manageHref={manageHref} catalogHref={route(moduleLink(record.id, "operations", "catalog"))}
+  const manageHref = moduleLink(record.id, "operations", "team");
+  return <MaxModulePreview manageHref={manageHref} catalogHref={moduleLink(record.id, "operations", "catalog")}
     layout={appearanceStage ? "draft" : "project"}
     projectName={record.name} preset={record.composition.preset} projectData appearanceStage={appearanceStage}
     composition={compileComposition(record.composition)} design={design.data?.design} theme={theme} appearanceCatalog={appearanceCatalog}
@@ -363,8 +356,6 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
         Временно не удаётся проверить статус. Попробуем снова автоматически.
       </p>}
       {record && state === "ready" && <>
-        <MaxBackgroundWork record={record} inEditor={step === "app" && appSection === "interface"}
-          inModules={step === "modules" && (!section || section === "update")} />
         <div key={step} className={styles.flowStage} data-step={step} data-app-view={step === "app" ? appSection : undefined}>
           {step === "app" && <ModuleAppSections key={record.id} record={record} selected={appSection} />}
           {step === "appearance" && <div className={styles.flowBody}>
@@ -376,7 +367,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
           {step === "operations" && (cabinetSection === "refunds" ? <>
             <Sections id={id} step={step} choices={[["today", "Кабинет"], ["refunds", "Возвраты"]]} selected="refunds" />
             <div className={styles.flowBody}><MaxModuleRefunds key={record.id} project={record.id} /></div>
-          </> : <MaxModuleManagement key={record.id} id={record.id} refunds={refunds} catalog={record.composition.modules.includes("catalog")}>
+          </> : <MaxModuleManagement key={record.id} id={record.id} refunds={refunds}>
             <Sections id={id} step={step} choices={cabinetChoices} selected={cabinetSection} />
             <DraftAdminCabinet key={record.snapshot_id} record={record} section={cabinetSection} />
           </MaxModuleManagement>)}

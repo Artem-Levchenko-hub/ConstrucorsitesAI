@@ -25,8 +25,7 @@ def gateway():
             self.send_response(200)
             self.send_header("Cache-Control", "public, max-age=3600")
             self.end_headers()
-            member = self.headers.get("X-Omnia-Desktop-Member")
-            self.wfile.write(b'{"membership":"123456"}' if member else b"{}")
+            self.wfile.write(b"{}")
 
         do_POST = do_GET
 
@@ -127,50 +126,3 @@ def test_business_exception_never_opens_arbitrary_managed_paths(gateway):
     assert request("/api/omnia/business/private_diaries")[0] == 401
     assert request("/api/omnia/actions")[0] == 401
     assert seen == []
-
-
-def test_desktop_session_needs_both_sessions_and_cannot_be_replayed(gateway):
-    import hashlib
-    import json
-    import re
-
-    server, request, seen = gateway
-    origin = "https://yleum.ru"
-    server.config["desktop_origins"] = [origin]
-    path = "/api/omnia/desktop/"
-    token = cookie("synthetic-boundary", {"id": "42", "expiresAt": int(time.time()) + 3600})
-    mobile = {"Origin": "https://app.example", "Sec-Fetch-Dest": "document",
-              "Sec-Fetch-User": "?1", "Cookie": "__Host-max_session=" + token}
-    assert request(path+"code", method="POST", headers={**mobile,"Cookie":""})[0] == 403
-    assert request(path+"code", method="POST", headers={**mobile,"Origin":origin})[0] == 403
-    result, page, _ = request(path+"code", method="POST", headers=mobile)
-    assert result == 200 and not seen
-    code = re.search(rb">([a-f0-9]{20})<", page)[1]
-    ticket = b"a"*64
-    body = json.dumps({"op":"module-desktop-login","code_hash":hashlib.sha256(code).hexdigest(),
-                       "ticket_hash":hashlib.sha256(ticket).hexdigest()}).encode()
-    owner = {"X-Yleum-Owner-Assertion":"signed","X-Omnia-Desktop-Member":"999"}
-    assert request("/api/omnia/owner", method="POST", body=body)[0] == 401
-    status, data, _ = request("/api/omnia/owner", method="POST", headers=owner, body=body)
-    assert status == 200 and json.loads(data) == {"desktop": True}
-    assert seen[-1][1]["X-Omnia-Desktop-Member"] == "42"
-    assert "Cookie" not in seen[-1][1]
-    def login(site):
-        return request(path+"open",method="POST",headers={"Origin":site},body=b"ticket="+ticket)
-    assert login("https://wrong.example")[0] == 403
-    status, _, headers = login(origin)
-    assert status == 303 and headers["Location"] == "/"
-    assert login(origin)[0] == 403
-    assert "Partitioned" in headers["Set-Cookie"] and "HttpOnly" in headers["Set-Cookie"]
-    desktop = {"Cookie":headers["Set-Cookie"].split(";")[0],"X-Omnia-Desktop-Grant":"wrong"}
-    status, _, response = request("/", headers=desktop)
-    assert status == 200 and origin in response["Content-Security-Policy"]
-    assert seen[-1][1]["X-Omnia-Desktop-Grant"] == "123456"
-    assert seen[-1][1]["X-Omnia-User-ID"] == "42"
-    assert "Cookie" not in seen[-1][1]
-    assert request("/",method="POST",headers=desktop)[0] == 403
-    assert request("/",method="POST",headers={**desktop,"Origin":mobile["Origin"]})[0] == 200
-    assert request("/api/max/session", headers=desktop)[0] == 200
-    assert request(path+"code",method="POST",headers={**mobile,**desktop})[0] == 403
-    assert request(path+"close",method="POST",headers={**desktop,"Origin":origin})[0] == 200
-    assert request("/api/modules/catalog",headers=desktop)[0] == 401

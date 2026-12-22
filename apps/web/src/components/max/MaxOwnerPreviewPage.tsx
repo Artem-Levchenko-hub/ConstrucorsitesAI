@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "./StudioProjectLink";
+import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { Project } from "@/lib/api/types";
 import { useMaxPreviewHistory } from "@/lib/use-max-preview-history";

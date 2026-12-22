@@ -60,11 +60,8 @@ class Entry(BaseModel):
 class Command(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal[
-        "exchange", "session", "sync", "publish", "reserve", "finish", "release", "sale",
-        "catalog", "connection", "connect"
+        "exchange", "session", "sync", "publish", "reserve", "finish", "release", "sale"
     ]
-    provider: Literal["moysklad", "iiko", "bitrix24", "yandex_metrica"] | None = None
-    values: dict[str, str] | None = Field(default=None, repr=False, max_length=2)
     ticket: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     grant: Grant | None = None
     apps: list[Entry] = Field(default_factory=list, max_length=200)
@@ -274,53 +271,6 @@ async def _design(db: AsyncSession, app: Project, cmd: Command) -> dict[str, Any
     return {"ok": True}
 
 
-async def _integration(
-    db: AsyncSession, user: User, app: Project, cmd: Command,
-) -> dict[str, Any]:
-    from yleum_api.routers import app_integrations as services
-    from yleum_api.routers.integration_runtime import _catalog_from_connection
-    from yleum_api.schemas.app_integration import IntegrationConnectRequest
-    from yleum_api.services.integration_credentials import lock_account_provider
-    from yleum_api.services.integration_providers import get_provider
-    from yleum_api.services.max_access import require_existing_max_account_access
-
-    key = cmd.provider
-    if not key or (cmd.action == "catalog" and key not in ("moysklad", "iiko")):
-        raise _denied()
-    require_existing_max_account_access(user)
-    await entitlements.assert_integrations_allowed(db, user.id)
-    # Existing account keys are never returned to Studio or replaced implicitly.
-    if cmd.action == "connect":
-        await lock_account_provider(db, user.id, key)
-    connection = await services._account_connection(db, user.id, key)
-    if cmd.action == "connection":
-        return {
-            "status": connection.status if connection else "missing",
-            "fields": [
-                dict(key=f.key, label=f.label, secret=f.secret, help=f.help)
-                for f in get_provider(key).fields
-            ],
-        }
-    if cmd.action == "connect":
-        if connection is not None:
-            raise ApiError("integration_operation_conflict", "Подключение уже существует", 409)
-        try:
-            payload = IntegrationConnectRequest(values=cmd.values or {})
-        except ValidationError:
-            raise ApiError("invalid_request", "Проверьте данные подключения", 400) from None
-        await services.connect_integration(app.id, key, payload, db, user)
-        return {"status": "active"}
-    if connection is None or connection.status != "active":
-        raise ApiError("integration_not_found", "Проверьте подключение в аккаунте Yleum", 409)
-    catalog = await _catalog_from_connection(db, connection)
-    return {
-        "items": [
-            item.model_dump(include={"id", "name", "price", "currency", "available"})
-            for item in catalog.items
-        ]
-    }
-
-
 async def dispatch(db: AsyncSession, cmd: Command) -> dict[str, Any]:
     if cmd.action == "sale":
         # A published app can receive orders while its owner is offline.
@@ -347,8 +297,6 @@ async def dispatch(db: AsyncSession, cmd: Command) -> dict[str, Any]:
         await _sync(db, user.id, cmd.apps)
         return {"ok": True}
     app = await _project(db, user.id, cmd.key)
-    if cmd.action in {"catalog", "connection", "connect"}:
-        return await _integration(db, user, app, cmd)
     if cmd.action == "publish":
         await entitlements.assert_can_publish(db, app)
         await entitlements.record_publication(db, app, idempotency_key="studio", backend="studio")

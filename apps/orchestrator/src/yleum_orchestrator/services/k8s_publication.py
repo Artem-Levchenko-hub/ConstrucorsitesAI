@@ -412,8 +412,6 @@ def build_objects(spec: PublicationSpec) -> list[dict[str, Any]]:
     routes = [route.model_dump() for route in manifest.routes]
     app_port = routes[0]["port"]
 
-    from yleum_orchestrator.services.studio_origins import studio_origins
-
     boundary_config = {
         "publication_marker": publication_marker(spec.release_id),
         "secret": spec.boundary_secret,
@@ -424,7 +422,6 @@ def build_objects(spec: PublicationSpec) -> list[dict[str, Any]]:
         "routes": routes,
         "public_mode": True,
         "public_origin": spec.public_origin,
-        "desktop_origins": studio_origins(),
     }
 
     objects: list[dict[str, Any]] = [

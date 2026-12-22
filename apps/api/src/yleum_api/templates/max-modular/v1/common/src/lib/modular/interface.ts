@@ -98,7 +98,6 @@ const screen = z.object({
   frontend, item_frontend: frontend,
   spec: z.unknown().transform(value => readLayout(value, "screen")).optional(),
   direction, components,
-  nav_label: homeCopy(24),
   title,
   description,
   layout: z.enum(["list", "cards"]).nullable().optional(),

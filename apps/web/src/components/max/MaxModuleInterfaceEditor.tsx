@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "./StudioProjectLink";
+import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronDown, Expand, MessageCircle, ShieldCheck, Smartphone, UserRound, UsersRound, X } from "lucide-react";
@@ -21,7 +21,6 @@ import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { moduleLink } from "@/lib/max-module-navigation";
 import { describeChoice, DesignActivity, DesignAnswer, DesignComposer, DesignerMessage, VisualResult } from "./MaxInterfaceChat";
 import ui from "./max-interface-chat.module.css";
-import { MaxSectionCopy } from "./MaxSectionCopy";
 import { MaxModulePreview, type PreviewCatalog } from "./MaxModulePreview";
 import { useModulePreviewCatalog } from "./use-module-preview-catalog";
 import { useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
@@ -33,7 +32,6 @@ const defaultIdeasBrief = "Предложи две разные идеи офо�
 const firstScreens = [{ id: "menu", label: "Сразу меню" }, { id: "cover", label: "Сначала обложка" }] as const;
 type ReviewSelection = { index: number; firstScreen: (typeof firstScreens)[number]["id"] };
 type InterfaceReview = ReviewSelection & {
-  manual?: boolean;
   requestId: string; brief: string; choices: ModuleInterfaceChoice[]; ideas: boolean; open: boolean; source?: InterfaceChat;
 };
 
@@ -147,7 +145,6 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
   const text = brief.trim();
   const ideasBrief = supportsIdeas ? (text.length >= 3 ? text : text ? `${defaultIdeasBrief} Учти пожелание «${text}».` : defaultIdeasBrief) : undefined;
   const preparation = useMutation({
-    mutationKey: ["module-prepare", project.id, "interface"],
     mutationFn: ({ design }: PreparedCandidate) => {
       preparationId.current ??= crypto.randomUUID();
       return prepareModuleInterface(project.id, {
@@ -219,7 +216,7 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
   const proposal = choice?.design;
   const firstScreen = review?.firstScreen ?? "menu";
   const canEdit = current.editable && !update.blocked && !update.current.isPending && !update.current.isError;
-  const menuFirst = proposal && (review?.manual || proposal.roles.customer?.navigation_frontend
+  const menuFirst = proposal && (proposal.roles.customer?.navigation_frontend
     ? proposal : keepCafeMenuLanding(project.composition.preset, current.design, proposal));
   const selected = firstScreen === "cover" ? proposal : menuFirst;
   const restored = !!selected && JSON.stringify(selected.roles) === JSON.stringify(current.design.roles);
@@ -324,18 +321,6 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
         {canEdit && current.supports_visual_design && current.custom_module_styles && <p role="status">
           В проекте свои стили. Мы сохраним их. Сетка и тени карточек могут отличаться от превью.
         </p>}
-        {draft && !restored && <p className={ui.muted}>Изменения по ролям · {composerRoles
-          .filter(id => JSON.stringify(draft.roles[id]) !== JSON.stringify(current.design.roles[id]))
-          .map(id => roleLabel[id]).join(", ") || "нет"}</p>}
-        {canEdit && current.supports_visual_design && <MaxSectionCopy key={role + (review?.requestId ?? "")}
-          project={project} role={role} roleName={roleLabel[role]} section={section} disabled={locked}
-          design={draft ?? current.design} preview={design => {
-            resetPreparation();
-            setOriginal(false);
-            setReview({ manual: true, requestId: crypto.randomUUID(), brief: "Правка текста · " + roleLabel[role],
-              choices: [{ design, title: "Тексты раздела", explanation: "Проверьте подписи в превью." }],
-              ideas: false, open: true, index: 0, firstScreen: "cover" });
-          }} />}
         {history.map(turn => <div key={turn.id} className={ui.turn}>
           <p className={ui.user}>{turn.brief}</p>
           <DesignerMessage>
@@ -356,7 +341,7 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
                   }}>{title}</button>)}
               </div>}
           </DesignAnswer> : <p>В телефоне версия из проверяемой сборки.</p>}
-          {canEdit && !showOriginal && !review?.manual && role === "customer" && menuFirst !== proposal && <div className={styles.workPanelTitle}>
+          {canEdit && !showOriginal && role === "customer" && menuFirst !== proposal && <div className={styles.workPanelTitle}>
             <span>Первый экран клиента</span>
             <div className={styles.roleTabs} role="group" aria-label="Первый экран клиента">
               {firstScreens.map(({ id, label }) => <button type="button" key={id}
@@ -368,7 +353,6 @@ function InterfaceForm({ project, current, refreshDesign, refreshingDesign, acti
             </div>
           </div>}
           {restored && canEdit && <p role="status">Так уже выглядит текущая версия. Применять изменения не нужно.</p>}
-          {canEdit && !restored && <p>Это предпросмотр. Нажмите «Проверить сборку», затем «Применить интерфейс». Клиенты увидят изменения после публикации.</p>}
           {canEdit && !restored && <div className={ui.actions}>
             {showOriginal ? <Button type="button" variant="outline" onClick={() => setOriginal(false)}>Показать предложение</Button> :
               <Button type="button" disabled={locked} data-product-action="prepare_design" onClick={() => {

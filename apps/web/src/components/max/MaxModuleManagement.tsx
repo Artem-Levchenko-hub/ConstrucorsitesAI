@@ -1,17 +1,14 @@
 "use client";
 
-import Link from "./StudioProjectLink";
+import Link from "next/link";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, RotateCcw, Smartphone, UserRoundPlus } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api/client";
 import { confirmLiveAdmin, getLiveManagement, type LiveManagement } from "@/lib/api/max-module-projects";
 import { moduleLink } from "@/lib/max-module-navigation";
-import { MaxAdminDesktop } from "./MaxAdminDesktop";
-import { MaxOwnerOverview } from "./MaxOwnerOverview";
-import { MaxCustomerLink } from "./MaxCustomerLink";
 import { MaxModuleAdminAccess } from "./MaxModuleAdminAccess";
 import styles from "./max-module-composer.module.css";
 
@@ -28,9 +25,6 @@ function LinkAccount({ projectId, publication, confirmed, refresh }: {
   const inFlight = useRef(false);
   const normalized = code.toLowerCase().trim();
   const valid = /^[0-9a-f]{16}$/.test(normalized);
-  const [touched, setTouched] = useState(false);
-  const formatError = normalized && !valid && (touched || /[^0-9a-f]/.test(normalized) || normalized.length > 16)
-    ? "Введите 16 символов кода: цифры 0–9 и буквы A–F." : "";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -59,22 +53,15 @@ function LinkAccount({ projectId, publication, confirmed, refresh }: {
   }
   if (done) return <><p role="status">Доступ подтверждён. Откройте приложение заново в MAX под этим аккаунтом.</p>
     <Button type="button" variant="outline" onClick={() => setDone(false)}>Подключить ещё один аккаунт</Button></>;
-  return <form className={styles.liveForm} onSubmit={submit} aria-busy={pending}>
-    <ol className={styles.linkSteps} role="list">
-      <li>Откройте приложение в MAX под своим аккаунтом.</li>
-      <li>В разделе «Мой профиль» выберите «Связать с кабинетом Yleum» и получите код.</li>
-    </ol>
-    <div className={styles.codeField}>
-      <label htmlFor={field}>Код из профиля MAX</label>
-      <Input id={field} value={code} onChange={event => { setCode(event.target.value); setTouched(false); setMessage(""); }}
-        onBlur={() => setTouched(true)} autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} disabled={pending}
-        aria-invalid={Boolean(formatError || message)}
-        aria-describedby={field + "-note" + (formatError || message ? " " + field + "-error" : "")}
-        maxLength={32} />
-      <small id={field + "-note"}>Код действует 10 минут. Права администратора получит аккаунт, который выдал код.</small>
-      {(message || formatError) && <p id={field + "-error"} role={message ? "alert" : "status"}>{message || formatError}</p>}
-    </div>
+  return <form className={styles.liveForm} onSubmit={submit}>
+    <p>Откройте приложение в MAX под своим аккаунтом. В разделе «Мой профиль» выберите «Связать с кабинетом Yleum» и получите код.</p>
+    <label htmlFor={field}>Код из профиля MAX</label>
+    <Input id={field} value={code} onChange={event => { setCode(event.target.value); setMessage(""); }}
+      autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} disabled={pending}
+      aria-describedby={field + "-note"} maxLength={32} />
+    <small id={field + "-note"}>Действует 10 минут. Аккаунт, который выдал код, получит права администратора.</small>
     <Button type="submit" disabled={!valid || pending}>{pending ? "Подтверждаем…" : "Назначить администратором"}</Button>
+    {message && <p role="alert">{message}</p>}
   </form>;
 }
 
@@ -85,7 +72,7 @@ function WorkingAppLink({ data }: { data: LiveManagement }) {
   </a></Button>;
 }
 
-export function MaxModuleManagement({ id, refunds, children, catalog = false }: { id: string; refunds: boolean; catalog?: boolean; children: ReactNode }) {
+export function MaxModuleManagement({ id, refunds, children }: { id: string; refunds: boolean; children: ReactNode }) {
   const client = useQueryClient();
   const queryKey = ["max-module-live-management", id] as const;
   const query = useQuery({ queryKey, queryFn: ({ signal }) => getLiveManagement(id, signal),
@@ -98,55 +85,36 @@ export function MaxModuleManagement({ id, refunds, children, catalog = false }: 
     return <p className={styles.workPanel} role="status">Проверяем публикацию…</p>;
   }
   if (!query.isError && data?.state === "not_published") {
-    return <><p className={styles.draftScope}><strong>Черновик.</strong> Изменения пока видны только в редакторе.{catalog && <> Импорт товаров — «Каталог» → «Из таблицы».</>}</p>{children}</>;
+    return <><p className={styles.draftScope}><strong>Черновик.</strong> Здесь вы готовите приложение к первой публикации.</p>{children}</>;
   }
   function confirmed(count: number) {
     client.setQueryData<LiveManagement>(queryKey, old =>
       old?.state === "ready" && old.publication_id === data?.publication_id ? { ...old, admin_count: count } : old);
   }
   const ready = data?.state === "ready" && data.publication_id !== null;
-  return <div className={styles.flowBody}><section className={styles.liveCabinet} aria-label="Управление публикацией">
-    {query.isError || !data || (!ready && data.state !== "requires_update") ? <div className={styles.workPanel}>
+  return <div className={styles.flowBody}><section className={`${styles.workPanel} ${styles.liveCabinet}`} aria-label="Управление публикацией">
+    {query.isError || !data || (!ready && data.state !== "requires_update") ? <>
       <h2>Рабочий кабинет недоступен</h2>
       <p role="alert">Не удалось проверить действующую публикацию. Изменения не вносились.</p>
       <Button variant="outline" type="button" disabled={query.isFetching} onClick={refresh}>Проверить ещё раз</Button>
-    </div> : <>
-      <header>
-        <h2>Управление</h2>
-      </header>
-      {ready && <MaxAdminDesktop key={id + data.publication_id} id={id} data={data} />}
-      <div className={styles.managementGrid}>
-        <section className={styles.managementCard}>
-          <h3><Smartphone aria-hidden="true" />Рабочее приложение</h3>
-          <p>Для сотрудников и клиентов.</p>
-          <div className={styles.liveActions}>
-            <WorkingAppLink data={data} />
-            {refunds && <Link href={moduleLink(id, "operations", "refunds")}><RotateCcw aria-hidden="true" size={16} />Возвраты платежей</Link>}
-          </div>
-          {catalog && <details className="text-sm">
-            <summary className="cursor-pointer py-3 font-semibold">Как наполнить каталог</summary>
-            <p>Войдите в кабинет администратора или откройте приложение в MAX. В разделе «Товары и услуги» добавьте позицию или выберите «Из таблицы» для загрузки нескольких товаров.</p>
-            <p className="mt-2">Загрузите CSV или TSV в UTF-8, до 100 строк за раз. Перед импортом проверьте остатки и настройку «Сразу показать клиентам».</p>
-          </details>}
-          {data.max_url && <MaxCustomerLink key={data.max_url} url={data.max_url} />}
-        </section>
-        {ready && data.publication_id ? <section className={styles.managementCard}>
-          <h3><UserRoundPlus aria-hidden="true" />{data.admin_count === 0 ? "Первый администратор" : "Доступ администратора"}</h3>
-          <details className={styles.accessDetails}>
-            <summary>{data.admin_count === 0 ? "Подключить через MAX" : "Добавить администратора"}</summary>
-            <LinkAccount key={id + data.publication_id} projectId={id} publication={data.publication_id}
-            confirmed={count => { confirmed(count); void client.invalidateQueries({ queryKey: ["max-module-live-admins", id, data.publication_id] }); }}
-              refresh={refresh} />
-          </details>
-          <MaxModuleAdminAccess key={data.publication_id} id={id} publication={data.publication_id}
-            count={data.admin_count ?? 0} update={confirmed} refresh={refresh} />
-        </section> : <section className={styles.managementCard}>
-          <h3><UserRoundPlus aria-hidden="true" />Обновите модули</h3>
-          <p>Для доступа администратора примените обновление и опубликуйте приложение.</p>
-          <Link href={moduleLink(id, "modules", "update")}>К модулям</Link>
-        </section>}
+    </> : <>
+      <h2>Рабочее приложение</h2>
+      <p>В этом приложении работают сотрудники и обслуживаются клиенты. Откройте его в MAX под аккаунтом администратора.</p>
+      <div className={styles.liveActions}><WorkingAppLink data={data} />
+        {refunds && <Link href={moduleLink(id, "operations", "refunds")}>Возвраты платежей</Link>}
       </div>
-      {ready && data.publication_id && <MaxOwnerOverview key={data.publication_id} id={id} publication={data.publication_id} />}
+      {ready && data.publication_id ? <section className={styles.liveAccess}>
+        <h3>{data.admin_count === 0 ? "Подключите первого администратора" : "Доступ администратора"}</h3>
+        <LinkAccount key={id + data.publication_id} projectId={id} publication={data.publication_id}
+          confirmed={count => { confirmed(count); void client.invalidateQueries({ queryKey: ["max-module-live-admins", id, data.publication_id] }); }}
+          refresh={refresh} />
+        <MaxModuleAdminAccess key={data.publication_id} id={id} publication={data.publication_id}
+          count={data.admin_count ?? 0} update={confirmed} refresh={refresh} />
+      </section> : <section className={styles.liveAccess}>
+        <h3>Обновите модули для подключения администратора</h3>
+        <p>Проверьте обновление в разделе модулей, примените его и опубликуйте версию. При обновлении рабочие данные сохраняются.</p>
+        <Link href={moduleLink(id, "modules", "update")}>Перейти к обновлению модулей</Link>
+      </section>}
     </>}
   </section></div>;
 }

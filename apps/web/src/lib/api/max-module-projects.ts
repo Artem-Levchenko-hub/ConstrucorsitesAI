@@ -24,29 +24,10 @@ export type LiveManagement = {
   public_url: string | null;
   max_url: string | null;
   admin_count: number | null;
-  desktop_available?: boolean;
 };
 
 export function getLiveManagement(id: string, signal?: AbortSignal) {
   return apiFetch<LiveManagement>(`${path(id)}/live-management`, { signal, cache: "no-store" });
-}
-
-export type LiveOverview = {
-  orders: { submitted: number; ready: number } | null;
-  catalog: { total: number; empty: number; hidden: number } | null;
-  bookings: { service: string; specialist: string; starts: string; zone: string }[] | null;
-  resources: { name: string; quantity: number; starts: string; ends: string }[] | null;
-};
-
-export function getLiveOverview(id: string, publication: string, signal?: AbortSignal) {
-  const query = new URLSearchParams({ publication_id: publication });
-  return apiFetch<LiveOverview>(path(id) + "/live-management/overview?" + query, { signal, cache: "no-store" });
-}
-
-export function loginLiveDesktop(id: string, publication_id: string, code: string) {
-  return apiFetch<{ ticket: string }>(path(id) + "/live-management/desktop", {
-    method: "POST", json: { publication_id, code }, cache: "no-store", timeoutMs: 30_000,
-  });
 }
 
 export function confirmLiveAdmin(id: string, input: { publication_id: string; code: string; operation_id: string }) {
@@ -219,7 +200,6 @@ type InterfacePresentation = {
   components?: VisualComponent[] | null;
 };
 export type InterfaceScreen = InterfacePresentation & {
-  nav_label?: string | null;
   item_frontend?: Frontend | null;
   title?: string | null; description?: string | null; layout?: "list" | "cards" | null;
   artwork?: VisualArtwork | null; form_steps?: VisualFormStep[] | null;

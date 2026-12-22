@@ -119,62 +119,6 @@ async def test_one_inventory(
     assert (await client.get("/api/projects")).json()[0]["id"] == rows[0]["id"]
 
 
-async def test_shared_catalog(
-    client: httpx.AsyncClient, service: Service, db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from yleum_api.models.app_integration import AccountIntegration
-    from yleum_api.routers import integration_runtime
-    from yleum_api.schemas.integration_runtime import RuntimeCatalogItem, RuntimeCatalogPublic
-
-    grant = await login(client, service)
-    owner = UUID(grant["owner"])
-    query = dict(grant=grant, key=KEY, provider="moysklad")
-    assert (await service("catalog", **query)).status_code == 404
-    assert (await service("sync", grant=grant, apps=[APP])).status_code == 200
-    assert (await service("catalog", **query)).status_code == 409
-    setup = await service("connection", **query)
-    assert setup.json()["status"] == "missing"
-    assert setup.json()["fields"][0]["key"] == "token"
-    connection = AccountIntegration(
-        user_id=owner, created_by_user_id=owner, provider="moysklad",
-        status="error", credentials_enc="private",
-    )
-    db_session.add(connection)
-    await db_session.commit()
-    assert (await service("catalog", **query)).status_code == 409
-    connection.status = "active"
-    await db_session.commit()
-
-    async def catalog(db: AsyncSession, item: AccountIntegration) -> RuntimeCatalogPublic:
-        assert item.user_id == owner and item.scope_project_id is None
-        return RuntimeCatalogPublic(provider=item.provider, items=[
-            RuntimeCatalogItem(id="p", name="Tea", price=30, available=True, description="hidden")
-        ])
-
-    monkeypatch.setattr(integration_runtime, "_catalog_from_connection", catalog)
-    result = await service("catalog", **query)
-    assert result.json() == {"items": [
-        {"id": "p", "name": "Tea", "price": 30, "currency": "RUB", "available": True}
-    ]}
-    assert (await service("catalog", **{**query, "provider": "yookassa"})).status_code == 401
-    assert (await service("connect", **query, values={"token": "other"})).status_code == 409
-    assert "private" not in (await service("connection", **query)).text
-    from yleum_api.routers import app_integrations
-
-    async def verify(key: str, public: dict[str, str], secret: dict[str, str]) -> str:
-        assert key == "iiko" and secret["api_login"] == "fixture-key"
-        return "menu"
-
-    monkeypatch.setattr(app_integrations.integration_providers, "verify_provider", verify)
-    monkeypatch.setattr(app_integrations, "encrypt_strong", lambda _: "encrypted-fixture")
-    menu = dict(grant=grant, key=KEY, provider="iiko")
-    assert (await service("connect", **menu, values={"api_login": "fixture-key"})).json() == {
-        "status": "active"
-    }
-    assert (await service("connection", **menu)).json()["status"] == "active"
-
-
 async def test_shared_metering(
     client: httpx.AsyncClient, service: Service, db_session: AsyncSession
 ) -> None:

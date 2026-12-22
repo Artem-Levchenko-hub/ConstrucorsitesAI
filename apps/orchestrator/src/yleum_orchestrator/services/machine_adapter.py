@@ -1749,7 +1749,6 @@ class MachineAdapter:
             "routes": [route.model_dump() for route in manifest.routes],
             **({
                 "public_mode": True,
-                "desktop_origins": studio_origins(),
                 "public_origin": (runtime_env or {}).get("OMNIA_PUBLIC_APP_ORIGIN", ""),
             } if public_mode else {
                 "owner_origins": studio_origins(),

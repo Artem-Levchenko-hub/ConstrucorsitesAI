@@ -352,12 +352,7 @@ function ProjectSetupEditor({
       </div>
 
       {config.isError && !current ? (
-        <div role="alert" className="p-6 text-sm">
-          <p><strong>{MAX_STATUS_COPY.config.title}.</strong> {modular ? "Не удалось загрузить данные приложения." : MAX_STATUS_COPY.config.hint}</p>
-          <Button variant="outline" className="mt-3" disabled={config.isFetching} onClick={() => void config.refetch()}>
-            {config.isFetching ? "Загружаем…" : MAX_STATUS_COPY.config.retry}
-          </Button>
-        </div>
+        <div role="alert" className="p-6 text-sm"><p><strong>{MAX_STATUS_COPY.config.title}.</strong> {MAX_STATUS_COPY.config.hint}</p><Button variant="outline" className="mt-3" onClick={() => void config.refetch()}>{MAX_STATUS_COPY.config.retry}</Button></div>
       ) : config.isLoading || !current ? (
         <div role="status" className="max-setup-loading">
           <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-accent" />
@@ -451,7 +446,7 @@ function ProjectSetupEditor({
   if (isPage) {
     return (
       <>
-        <section data-module-documents={modular || undefined} className="max-project-setup max-project-setup-page" aria-label="Редактирование данных приложения">
+        <section className="max-project-setup max-project-setup-page" aria-label="Редактирование данных приложения">
           {!modular && <p className="max-setup-page-context">{description}</p>}
           {body}
         </section>

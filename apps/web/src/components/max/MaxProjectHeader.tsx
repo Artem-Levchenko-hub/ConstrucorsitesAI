@@ -4,7 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, LayoutGrid, Smartphone, X } from "lucide-react";
-import Link, { useProjectHref } from "./StudioProjectLink";
+import Link from "next/link";
 
 import { BrandMark } from "@/components/marketing/BrandMark";
 import { LearningButton } from "@/components/learning/ProductLearning";
@@ -46,7 +46,7 @@ function ProjectNavigation({ projectId, active, email, onNavigate }: {
         </div>}
         {projectsConfirmed && (applications.length ? (
           <nav className="max-project-menu-projects" aria-label="Ваши Mini Apps" data-testid="max-projects-scroll">
-            {applications.map(project => <Link key={project.id} href={project.source === "studio" ? "/max/studio?editor=" + encodeURIComponent(project.slug.replace(/^studio-/, "")) : "/max/" + project.id} className="max-project-menu-link"
+            {applications.map(project => <Link key={project.id} href={"/max/" + project.id} className="max-project-menu-link"
               aria-current={project.id === projectId ? "page" : undefined}>
               <Smartphone aria-hidden="true" className="size-4 shrink-0" /><span title={project.name}>{project.name}</span>
             </Link>)}
@@ -67,12 +67,11 @@ function ProjectNavigation({ projectId, active, email, onNavigate }: {
 export function MaxProjectHeader({ projectId, projectName, active, email, navigation }: {
   projectId: string; projectName: string; active: MaxProjectNavKey; email?: string; navigation?: ReactNode;
 }) {
-  const route = useProjectHref();
   const [open, setOpen] = useState(false);
 
   return (
     <div className="max-shared-project-identity" data-testid="max-project-header-identity">
-      <div className="max-shared-project-brand"><BrandMark href={route("/max")} ariaLabel="Yleum — все проекты" /></div>
+      <div className="max-shared-project-brand"><BrandMark href="/max" ariaLabel="Yleum — все проекты" /></div>
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Trigger asChild>
           <button type="button" className="max-shared-project-trigger" data-learning="editor-projects"
