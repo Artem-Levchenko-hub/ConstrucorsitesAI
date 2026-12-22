@@ -74,7 +74,7 @@ export function JoinForm({ token = "" }: { token?: string }) {
   return (
     <form className={styles.form} action={submit} data-inline-result>
       <label>
-        Приглашение в команду
+        Приглашение в команду · только для сотрудников
         <input
           name="token"
           autoCapitalize="none"
@@ -96,7 +96,7 @@ export function AdminLinkForm() {
   );
   return <form className={styles.form} action={submit} data-inline-result>
     <strong>Связать с кабинетом Yleum</strong>
-    <small>Для владельца бизнеса. Код позволит назначить этот аккаунт MAX администратором в рабочем приложении.</small>
+    <small>Для владельца бизнеса. Получите код и введите его в разделе «Управление» в Yleum в течение 10 минут. Права администратора получит этот аккаунт MAX.</small>
     <button type="submit" disabled={pending}>{pending ? "Получаем код…" : state.code ? "Получить новый код" : "Получить код"}</button>
     {state.notice && <p role="status">{state.notice}</p>}
     {state.code && <Copy key={state.code} label="Код для кабинета Yleum" value={state.code} />}

@@ -26,6 +26,7 @@ export function MaxAddressSetup({ url, bot, state }: {
       <p>Настройте кнопку бота{name ? " " + name : ""} один раз. При обновлении приложения адрес сохранится.</p>
       <p>Нажмите «Подключить в MAX». Скопируем адрес и откроем кабинет. В настройках бота откройте «Мини-приложение», вставьте ссылку, выберите кнопку запуска и сохраните.</p>
     </>}
+    <p>Служебный адрес для настройки бота. Клиентам отправляйте ссылку на бота в MAX.</p>
     <div className="flex min-w-0 items-center gap-2 rounded-lg border px-3 py-1">
       <span className="min-w-0 flex-1 select-all break-all" data-testid="max-launch-app-url" title={url}>{url}</span>
       <Button type="button" variant="ghost" size="icon" aria-label="Скопировать адрес приложения" onClick={() => void copy()}><Copy aria-hidden="true" /></Button>

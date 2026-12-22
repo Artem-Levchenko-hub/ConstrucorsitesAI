@@ -55,9 +55,11 @@
   width: 100%; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px;
   background: var(--paper); color: inherit; font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums;
 }
-.profile button {
+.profile .identityToggle { background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
+.profile :is(button, input):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.profile button, .profile form button {
   min-height: 46px; border-radius: 12px; font-weight: 650;
-  background: var(--module-accent); color: var(--module-on-accent, white);
+  background: #3348d8; color: #fff; padding-inline: 16px;
 }
 
 .panel .sectionSearch {

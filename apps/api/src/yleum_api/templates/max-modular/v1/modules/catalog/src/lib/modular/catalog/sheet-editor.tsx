@@ -28,6 +28,9 @@ export function ProductImport({ submit }: { submit: (previous: string, form: For
         Выберите файл UTF-8 или вставьте до 100 строк. Столбцы по порядку — название, цена в рублях, остаток
         и, по желанию, категория.
       </p>
+      <a download="catalog.csv" href={"data:text/csv;charset=utf-8," + encodeURIComponent("Капучино 250 мл;190;30;Кофе\r\nКапучино 350 мл;240;20;Кофе\r\n")}>
+        Скачать пример CSV
+      </a>
       <label>
         Файл CSV или TSV
         <input

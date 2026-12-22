@@ -20,7 +20,7 @@ vi.mock("./MaxProjectConnections", () => ({ MaxProjectConnections: () => null })
 vi.mock("./MaxProjectSetupDialog", () => ({ MaxProjectSetupDialog: () => null }));
 vi.mock("./MaxLaunchPanel", () => ({ MaxLaunchPanel: () => null }));
 vi.mock("./MaxModuleInterfaceEditor", () => ({ MaxModuleInterfaceEditor: () => <section data-design-chat=""><input aria-label="Черновик диалога" /></section> }));
-vi.mock("./MaxModuleUpdate", () => ({ MaxModuleUpdate: () => null }));
+vi.mock("./MaxModuleUpdate", async original => ({ ...await original<typeof import("./MaxModuleUpdate")>(), MaxModuleUpdate: () => null }));
 vi.mock("@/lib/api/max-module-projects", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/api/max-module-projects")>(),
   getModuleProject: vi.fn(),

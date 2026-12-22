@@ -30,6 +30,18 @@ export function getLiveManagement(id: string, signal?: AbortSignal) {
   return apiFetch<LiveManagement>(`${path(id)}/live-management`, { signal, cache: "no-store" });
 }
 
+export type LiveOverview = {
+  orders: { submitted: number; ready: number } | null;
+  catalog: { total: number; empty: number; hidden: number } | null;
+  bookings: { service: string; specialist: string; starts: string; zone: string }[] | null;
+  resources: { name: string; quantity: number; starts: string; ends: string }[] | null;
+};
+
+export function getLiveOverview(id: string, publication: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ publication_id: publication });
+  return apiFetch<LiveOverview>(path(id) + "/live-management/overview?" + query, { signal, cache: "no-store" });
+}
+
 export function confirmLiveAdmin(id: string, input: { publication_id: string; code: string; operation_id: string }) {
   return apiFetch<{ publication_id: string; admin_count: number }>(`${path(id)}/live-management/admin-link`, {
     method: "POST", json: input, timeoutMs: 55_000,
@@ -200,6 +212,7 @@ type InterfacePresentation = {
   components?: VisualComponent[] | null;
 };
 export type InterfaceScreen = InterfacePresentation & {
+  nav_label?: string | null;
   item_frontend?: Frontend | null;
   title?: string | null; description?: string | null; layout?: "list" | "cards" | null;
   artwork?: VisualArtwork | null; form_steps?: VisualFormStep[] | null;

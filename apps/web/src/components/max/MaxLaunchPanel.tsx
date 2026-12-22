@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, ChevronRight, CircleAlert, ExternalLink, Loader2, Plug, X } from "lucide-react";
 import Link from "./StudioProjectLink";
+import { moduleLink } from "@/lib/max-module-navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getMaxIntegration } from "@/lib/api/max-integration";
@@ -13,6 +14,7 @@ import { moduleDestination } from "@/lib/max-module-navigation";
 import { getMaxJourney, getMaxJourneyItemHref } from "@/lib/max-journey";
 import { isMaxDeployActive } from "@/lib/max-launch-state";
 import { getMaxMiniAppUrl, httpsAddress, publishedMaxAddress } from "@/lib/max-integration-flow";
+import { MaxCustomerLink } from "./MaxCustomerLink";
 import { MaxAddressSetup } from "./MaxAddressSetup";
 import { type HeartbeatWatch, heartbeatStale, formatElapsed, observeHeartbeat, publicationBytesLabel, publicationElapsedMs, publicationFailureText, publicationStageLabel } from "@/lib/max-publication-progress";
 import { useMaxPublicationGuard } from "@/hooks/useMaxPublicationGuard";
@@ -105,7 +107,7 @@ export function MaxLaunchPanel({ project, onClose, standalone = false, moduleHre
   const maxLaunchReady = botActive && maxAddressConfirmed && productionUrl && integration.isFetchedAfterMount && readiness.isFetchedAfterMount
     && confirmedBotId && confirmedBotId === maxIntegration?.bot_id;
   const maxMiniAppUrl = maxLaunchReady ? getMaxMiniAppUrl(maxIntegration) : null;
-  const openUrl = maxMiniAppUrl ?? productionUrl;
+  const openUrl = maxMiniAppUrl ?? (moduleHref ? null : productionUrl);
   const title = stateError ? MAX_STATUS_COPY.readiness.title
     : busyDeploy ? "Публикация продолжается"
     : migrationPending ? "Нужна проверка изменения данных"
@@ -122,7 +124,7 @@ export function MaxLaunchPanel({ project, onClose, standalone = false, moduleHre
       <div className="max-launch-panel-scroll max-studio-launch-body">
         <section aria-live="polite" role={stateError ? "alert" : undefined} data-testid="max-launch-current-step" className="max-launch-focus">
           <h2>{stateError && <CircleAlert className="size-5 shrink-0 text-danger-fg" />}{busyDeploy && <Loader2 className="size-5 animate-spin" />}{title}</h2>
-          <p>{stateError ? MAX_STATUS_COPY.readiness.hint : busyDeploy ? "Дождитесь завершения. Повторно запускать публикацию не нужно." : migrationPending ? "Перед публикацией нужны проверка изменения структуры данных и резервная копия." : !available ? "Статусы появятся после ответа сервера." : deploy.isPending ? "Уточняем статус публикации и постоянный адрес приложения." : activationRun ? "Подтвердите связь с MAX. Сборка уже на сервере, повторно публиковать её не нужно." : published ? "Приложение доступно по постоянному адресу." : failed ? "Проверьте причину ниже." : currentStage?.description ?? "Проверьте данные приложения перед запуском."}</p>
+          <p>{stateError ? MAX_STATUS_COPY.readiness.hint : busyDeploy ? "Собираем приложение и размещаем его на сервере. В объём передачи входят код и библиотеки. Повторно запускать публикацию не нужно." : migrationPending ? "Перед публикацией нужны проверка изменения структуры данных и резервная копия." : !available ? "Статусы появятся после ответа сервера." : deploy.isPending ? "Уточняем статус публикации и постоянный адрес приложения." : activationRun ? "Подтвердите связь с MAX. Сборка уже на сервере, повторно публиковать её не нужно." : published ? (maxMiniAppUrl ? "Откройте приложение в MAX и отправьте ссылку клиентам." : moduleHref ? "Приложение на сервере. Для первого запуска настройте кнопку бота в MAX." : "Приложение доступно по постоянному адресу.") : failed ? "Проверьте причину ниже." : currentStage?.description ?? "Проверьте данные приложения перед запуском."}</p>
           {busyDeploy && <div data-testid="max-launch-publication-progress" className="max-launch-publication-progress" aria-live="polite">
             <strong>{stageLabel || "Публикуем"}</strong>
             {elapsedMs !== null && <span>идёт {formatElapsed(elapsedMs)}</span>}
@@ -143,7 +145,7 @@ export function MaxLaunchPanel({ project, onClose, standalone = false, moduleHre
               : activationRun ? <Button disabled={activate.isPending} onClick={() => activate.mutate(activationRun)}>
                 {activate.isPending ? "Подключаем бота…" : "Завершить подключение MAX"}
               </Button>
-              : published ? openUrl && <Button asChild><a href={openUrl} target="_blank" rel="noreferrer">{maxMiniAppUrl ? "Открыть в MAX" : "Открыть сайт"} <ExternalLink className="size-4" /></a></Button>
+              : published ? !openUrl && moduleHref ? <Button asChild><Link href={moduleLink(project.id, "bot")}>Настроить кнопку бота</Link></Button> : openUrl && <Button asChild><a href={openUrl} target="_blank" rel="noreferrer">{maxMiniAppUrl ? "Открыть в MAX" : "Открыть сайт"} <ExternalLink className="size-4" /></a></Button>
               : busyDeploy || currentStage?.id === "publish" || !available ? <MaxLaunchButton projectId={project.id} />
               : currentStage && <Button asChild><Link href={currentStage.href} onClick={onClose}>{currentStage.actionLabel}<ChevronRight className="size-4" /></Link></Button>}
             {!standalone && published && <Button asChild variant="outline"><Link href={`/max/${project.id}/manage`}>Управление</Link></Button>}
@@ -151,6 +153,7 @@ export function MaxLaunchPanel({ project, onClose, standalone = false, moduleHre
           </div>
           {activationRun && activate.isError && <p role="alert">{getMaxLaunchErrorDescription(activate.error)}</p>}
           {published && !moduleHref && !botActive && <Link href={getMaxJourneyItemHref(project.id, "max_url")}>Настроить подключение бота</Link>}
+          {maxMiniAppUrl && <MaxCustomerLink key={maxMiniAppUrl} url={maxMiniAppUrl} />}
           {productionUrl && <MaxAddressSetup key={productionUrl + maxIntegration?.bot_id} url={productionUrl}
             bot={maxIntegration} state={maxLaunchReady ? "verified" : botActive ? "waiting" : "address"} />}
         </section>

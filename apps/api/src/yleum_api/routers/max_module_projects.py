@@ -71,6 +71,7 @@ from yleum_api.schemas.module_live_management import (
     AdminLinkResult,
     AdminReference,
     LiveManagement,
+    LiveOverview,
 )
 from yleum_api.schemas.project import ProjectCreate
 from yleum_api.schemas.restoration import RestoreOperation
@@ -1357,6 +1358,13 @@ async def confirm_live_administrator(
     owner: UUID = Depends(_live_owner),
 ) -> AdminLinkResult:
     return await module_live_management.confirm(session, project_id, owner, payload)
+
+
+@router.get("/{project_id}/live-management/overview", response_model=LiveOverview)
+async def get_live_overview(
+    project_id: UUID, publication_id: UUID, session: SessionDep, owner: UUID = Depends(_live_owner),
+) -> LiveOverview:
+    return await module_live_management.overview(session, project_id, owner, publication_id)
 
 
 @router.get("/{project_id}/live-management/admins", response_model=AdminAccessPage)

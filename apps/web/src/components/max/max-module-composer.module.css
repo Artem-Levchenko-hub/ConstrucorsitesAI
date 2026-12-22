@@ -1619,3 +1619,17 @@ main.flowGround { overflow: hidden; background: #faf9f7; }
   border-block-start: var(--direction-stroke, 1px) solid currentColor;
   font: 700 1.25rem/1.2 var(--preview-heading-font, system-ui);
 }
+
+.backgroundWork { display: flex; flex-wrap: wrap; flex: none; justify-content: center; gap: 4px 16px; }
+.backgroundWork a { padding: 10px 14px; font-size: .875rem; font-weight: 600; border-radius: 12px; color: #293bb2; background: var(--composer-selected); }
+.backgroundWork a:hover { text-decoration: underline; }
+.backgroundWork a:focus-visible { outline: 2px solid var(--composer-accent); }
+
+.ownerOverview { border: 1px solid var(--composer-line); border-radius: 18px; background: white; padding-inline: 20px; }
+.ownerOverview summary { cursor: pointer; font-weight: 650; padding-block: 16px; }
+.ownerOverview summary svg { display: inline; margin-right: 8px; vertical-align: middle; color: var(--composer-accent); }
+.ownerOverview > :not(summary) { margin-bottom: 14px; }
+.overviewRows { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.overviewRows h4 { font-weight: 650; }
+.overviewRows p { padding-block: 8px; overflow-wrap: anywhere; border-bottom: 1px solid var(--composer-line); }
+.liveCabinet summary:focus-visible { outline: 2px solid var(--composer-accent); outline-offset: 2px; }

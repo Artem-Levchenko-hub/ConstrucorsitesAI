@@ -418,3 +418,33 @@ async def test_access_does_not_fall_back_to_link_or_draft(live, kind):
     r = await live.client.post(live.url + "/admins/revoke", json=data)
     assert r.status_code == (422 if kind in {"extra_role_field", "bad_reference"} else 409)
     assert len(live.requests) == int(kind == "grant_changed") and "190009999200001" not in r.text
+
+
+async def test_overview_is_pinned_and_rejects_unexpected_customer_data(live):
+    url = live.url + "/overview"
+    live.sources[service._OVERVIEW] = "overview"
+    assert (await live.client.get(url, params={"publication_id": uuid4()})).status_code == 409
+    assert not live.requests
+    data = {
+        "orders": {"submitted": 3, "ready": 1},
+        "catalog": None,
+        "resources": None,
+        "bookings": [],
+    }
+    live.replies.append(httpx.Response(200, json=data))
+    response = await live.client.get(url, params={"publication_id": live.release})
+    assert response.status_code == 200
+    assert response.json() == data
+    assert json.loads(live.requests[-1].content) == {"op": "module-owner-overview"}
+    live.replies.append(httpx.Response(200, json={**data, "customer_id": "private"}))
+    response = await live.client.get(url, params={"publication_id": live.release})
+    assert response.status_code == 503
+    assert "private" not in response.text
+
+
+async def test_overview_never_falls_back_to_draft_on_old_release(live):
+    response = await live.client.get(
+        live.url + "/overview", params={"publication_id": live.release}
+    )
+    assert response.status_code == 409
+    assert not live.requests

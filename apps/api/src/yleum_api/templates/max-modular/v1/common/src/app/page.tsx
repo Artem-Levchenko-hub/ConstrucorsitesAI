@@ -275,7 +275,10 @@ export default async function ModuleAppPage({ searchParams }: Props) {
 
   const preferred: RoleDesign["navigation"] = actor.role === "customer" ? ["booking", "cart", "orders"] : ["orders", "booking", "catalog"];
   const entries = arrangeNavigation(destinations,
-    taskHome ? [...design.navigation, ...preferred] : design.navigation);
+    taskHome ? [...design.navigation, ...preferred] : design.navigation).map(entry => {
+      const label = entry.id === "home" ? null : design.screens[entry.id]?.nav_label;
+      return label ? { ...entry, label } : entry;
+    });
   const landing = taskHome && actor.role === "customer" ? cafeLanding(entries) : undefined;
   const salonDefault = salon && !design.primary && !design.primary_label && !design.home_title &&
     !design.home_description && !hasVisualHome(design) && design.home_layout !== "sections-first";
@@ -368,8 +371,8 @@ export default async function ModuleAppPage({ searchParams }: Props) {
         <a href="/">{cafe ? <Coffee aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{config.app_name}</a>
         {actor.id === "preview" ? <span>{roleLabel[actor.role]}</span> :
           <MemberProfile id={actor.id} role={actor.role === "customer" ? "Клиент" : roleLabel[actor.role]}>
-            {actor.role === "customer" && <JoinForm/>}
             {linkableMaxId(actor.id) && publishedIdentity() !== null && <AdminLinkForm/>}
+            {actor.role === "customer" && <JoinForm/>}
           </MemberProfile>}
       </header>
       <AppNavigation entries={tabs} active={section === landing ? "home" : section}

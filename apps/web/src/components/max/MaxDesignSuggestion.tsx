@@ -12,9 +12,9 @@ import styles from "./max-module-composer.module.css";
 
 type Request = { id: string; brief: string; delivered: boolean; ideas?: true; chat?: InterfaceChat };
 type Delivery = { intent: Request; replay: boolean; ready?: boolean; resultJson?: string | null };
-const progressKey = (projectId: string, id?: string) => ["max-design-progress", projectId, id] as const;
+export const progressKey = (projectId: string, id?: string) => ["max-design-progress", projectId, id] as const;
 
-const workingStageText: Partial<Record<ModuleDesignStage, string>> = {
+export const workingStageText: Partial<Record<ModuleDesignStage, string>> = {
   accepted: "Сервер принял запрос.",
   generating: "Модель изучает пожелания и готовит дизайн…",
   checking: "Проверяем, можно ли применить предложенный дизайн…",
@@ -37,7 +37,7 @@ export function DesignPrompt({ label, value, onChange, maxLength, disabled, plac
   </label>;
 }
 
-function readRequest(key: string): Request | null {
+export function readRequest(key: string): Request | null {
   try {
     const request = JSON.parse(sessionStorage.getItem(key) ?? "null");
     return request && typeof request.id === "string" && typeof request.brief === "string" &&
@@ -101,6 +101,7 @@ export function useDesignSuggestion<T>(
     writeRequest(key + ":pending", intent);
   }
   const request = useMutation({
+    mutationKey: ["design-suggestion", scope],
     mutationFn: async ({ intent, resultJson, ready }: Delivery): Promise<T> => {
       const reopening = intent.delivered || (intent.ideas && ready);
       const saved = resultJson ?? (reopening

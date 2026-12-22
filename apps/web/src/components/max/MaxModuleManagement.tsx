@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api/client";
 import { confirmLiveAdmin, getLiveManagement, type LiveManagement } from "@/lib/api/max-module-projects";
 import { moduleLink } from "@/lib/max-module-navigation";
+import { MaxOwnerOverview } from "./MaxOwnerOverview";
+import { MaxCustomerLink } from "./MaxCustomerLink";
 import { MaxModuleAdminAccess } from "./MaxModuleAdminAccess";
 import styles from "./max-module-composer.module.css";
 
@@ -82,7 +84,7 @@ function WorkingAppLink({ data }: { data: LiveManagement }) {
   </a></Button>;
 }
 
-export function MaxModuleManagement({ id, refunds, children }: { id: string; refunds: boolean; children: ReactNode }) {
+export function MaxModuleManagement({ id, refunds, children, catalog = false }: { id: string; refunds: boolean; catalog?: boolean; children: ReactNode }) {
   const client = useQueryClient();
   const queryKey = ["max-module-live-management", id] as const;
   const query = useQuery({ queryKey, queryFn: ({ signal }) => getLiveManagement(id, signal),
@@ -95,7 +97,7 @@ export function MaxModuleManagement({ id, refunds, children }: { id: string; ref
     return <p className={styles.workPanel} role="status">Проверяем публикацию…</p>;
   }
   if (!query.isError && data?.state === "not_published") {
-    return <><p className={styles.draftScope}><strong>Черновик.</strong> Здесь вы готовите приложение к первой публикации.</p>{children}</>;
+    return <><p className={styles.draftScope}><strong>Черновик.</strong> Подготовьте приложение и команду. Затем заполните документы, подключите бота и опубликуйте приложение.{catalog && <> Для массовой загрузки откройте «Каталог» → «Из таблицы».</>}</p>{children}</>;
   }
   function confirmed(count: number) {
     client.setQueryData<LiveManagement>(queryKey, old =>
@@ -120,6 +122,12 @@ export function MaxModuleManagement({ id, refunds, children }: { id: string; ref
             <WorkingAppLink data={data} />
             {refunds && <Link href={moduleLink(id, "operations", "refunds")}><RotateCcw aria-hidden="true" size={16} />Возвраты платежей</Link>}
           </div>
+          {catalog && <details className="mt-3 text-sm">
+            <summary className="cursor-pointer py-3 font-semibold">Как наполнить каталог</summary>
+            <p>Откройте приложение в MAX на компьютере под аккаунтом администратора. В разделе «Товары и услуги» добавьте позицию или выберите «Из таблицы» для загрузки нескольких товаров.</p>
+            <p className="mt-2">Загрузите CSV или TSV в UTF-8, до 100 строк за раз. Перед импортом проверьте остатки и настройку «Сразу показать клиентам».</p>
+          </details>}
+          {data.max_url && <MaxCustomerLink key={data.max_url} url={data.max_url} />}
         </section>
         {ready && data.publication_id ? <section className={styles.managementCard}>
           <h3><UserRoundPlus aria-hidden="true" />{data.admin_count === 0 ? "Подключите первого администратора" : "Доступ администратора"}</h3>
@@ -134,6 +142,7 @@ export function MaxModuleManagement({ id, refunds, children }: { id: string; ref
           <Link href={moduleLink(id, "modules", "update")}>Перейти к обновлению модулей</Link>
         </section>}
       </div>
+      {ready && data.publication_id && <MaxOwnerOverview key={data.publication_id} id={id} publication={data.publication_id} />}
     </>}
   </section></div>;
 }

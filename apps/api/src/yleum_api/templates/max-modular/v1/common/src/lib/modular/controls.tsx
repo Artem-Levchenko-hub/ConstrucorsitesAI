@@ -111,6 +111,7 @@ export function LocalTime({ iso }: { iso: string }) {
 
 export function MemberProfile({ id, role, children }: { id: string; role: string; children?: ReactNode }) {
   const [notice, setNotice] = useState("");
+  const [showId, setShowId] = useState(false);
   async function copy() {
     try {
       await navigator.clipboard.writeText(id);
@@ -121,9 +122,14 @@ export function MemberProfile({ id, role, children }: { id: string; role: string
   }
   return <Editor label="Мой профиль"><div className={ui.profile}>
     <p>Ваша роль · {role}</p>
-    <label>Ваш MAX ID<input readOnly value={id} onFocus={event => event.currentTarget.select()} /></label>
-    <button type="button" onClick={copy}>Скопировать номер</button>
-    {notice && <p role="status">{notice}</p>}
     {children}
+    <button type="button" className={ui.identityToggle} aria-expanded={showId} onClick={() => setShowId(!showId)}>
+      {showId ? "Скрыть MAX ID" : "Показать MAX ID для сверки с администратором"}
+    </button>
+    {showId && <>
+      <label>Ваш MAX ID<input readOnly value={id} onFocus={event => event.currentTarget.select()} /></label>
+      <button type="button" onClick={copy}>Скопировать номер</button>
+      {notice && <p role="status">{notice}</p>}
+    </>}
   </div></Editor>;
 }

@@ -22,12 +22,14 @@ from yleum_api.schemas.module_live_management import (
     AdminLinkConfirmation,
     AdminLinkResult,
     LiveManagement,
+    LiveOverview,
 )
 from yleum_api.services import max_management as broker
 from yleum_api.services import repo
 from yleum_api.services.max_management_assertion import OWNER_PATH
 
 _RPC_PATH = "src/lib/modular/live-management/rpc.ts"
+_OVERVIEW = "src/lib/modular/live-management/overview.ts"
 _ADMIN_ACCESS = "src/lib/modular/live-management/admin-access.ts"
 _COMPOSITION = "src/lib/modular/composition.json"
 _SOURCE_FAILURES = (OSError, ValueError, RuntimeError, pygit2.GitError, MinioException, HTTPError)
@@ -60,11 +62,11 @@ def _capabilities(project_id: UUID, commit: str) -> frozenset[str]:
     sources = repo.read_files(
         project_id,
         commit,
-        include={_COMPOSITION, _RPC_PATH, _ADMIN_ACCESS}.__contains__,
+        include={_COMPOSITION, _RPC_PATH, _ADMIN_ACCESS, _OVERVIEW}.__contains__,
     )
     if not sources.get(_COMPOSITION):
         raise ValueError("published modular source unavailable")
-    return frozenset(path for path in (_RPC_PATH, _ADMIN_ACCESS) if sources.get(path))
+    return frozenset(path for path in (_RPC_PATH, _ADMIN_ACCESS, _OVERVIEW) if sources.get(path))
 
 
 async def _supports(project_id: UUID, commit: str, capability: str = _RPC_PATH) -> bool:
@@ -211,6 +213,18 @@ async def confirm(
     return AdminLinkResult(
         publication_id=request.publication_id, admin_count=_count(result, confirmed=True)
     )
+
+
+async def overview(
+    session: AsyncSession, project_id: UUID, owner_id: UUID, publication_id: UUID,
+) -> LiveOverview:
+    result = await _pinned_operation(
+        session, project_id, owner_id, publication_id, _OVERVIEW, {"op": "module-owner-overview"}
+    )
+    try:
+        return LiveOverview.model_validate(result)
+    except ValidationError:
+        raise _unavailable() from None
 
 
 async def administrators(

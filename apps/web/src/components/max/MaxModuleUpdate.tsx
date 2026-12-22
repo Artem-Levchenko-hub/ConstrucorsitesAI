@@ -15,20 +15,23 @@ import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { moduleLink } from "@/lib/max-module-navigation";
 import styles from "./max-module-composer.module.css";
 
-const waiting = {
+export const waiting = {
   preparing: "Готовим отдельную сборку",
   checking: "Проверяем сборку и копию данных",
   applying: "Обновляем приложение",
   reconciling: "Подтверждаем состояние обновления",
 } as const;
 
-function isWorking(state: string | undefined): state is keyof typeof waiting {
+export function isWorking(state: string | undefined): state is keyof typeof waiting {
   return typeof state === "string" && Object.hasOwn(waiting, state);
 }
 
+export const moduleUpdateKey = (id: string, target: "interface" | "composition") =>
+  [target === "interface" ? "max-module-interface-update" : "max-module-update", id] as const;
+
 export function useModuleUpdate(projectId: string, target: "composition" | "interface" = "composition") {
   const queryClient = useQueryClient();
-  const latestKey = [target === "interface" ? "max-module-interface-update" : "max-module-update", projectId];
+  const latestKey = moduleUpdateKey(projectId, target);
   const current = useQuery({
     queryKey: latestKey,
     queryFn: ({ signal }) => getModuleUpdate(projectId, signal, target),
@@ -45,6 +48,7 @@ export function useModuleUpdate(projectId: string, target: "composition" | "inte
     queryClient.setQueryData(latestKey, value);
   }
   const finish = useMutation({
+    mutationKey: ["module-finish", projectId, target],
     mutationFn: ({ operation, action }: { operation: RestoreOperation; action: "apply" | "cancel" }) =>
       actOnModuleUpdate(projectId, operation, action),
     onSuccess: remember,
@@ -82,7 +86,7 @@ export function ModuleUpdateProgress({ update, busy, error, allowApply = true, s
     </ul>}
     {Boolean(failure) && <p role="alert">{describeApiError(failure)}</p>}
     {current.isError && <Button variant="outline" type="button" onClick={() => void current.refetch()}>Проверить состояние</Button>}
-    {blocked && operation && <div className={styles.projectActions}>
+    {blocked && operation && <div className={styles.projectActions} data-apply-ready={canApply && report ? true : undefined}>
       {canApply && report && <Button type="button" disabled={busy} data-product-action={applyAction}
         onClick={() => finish.mutate({ operation, action: "apply" })}>{applyLabel}</Button>}
       {operation.can_cancel && <Button type="button" variant="outline" disabled={busy} data-product-action="cancel_update"
@@ -99,6 +103,7 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
   const [selection, setSelection] = useState(project.composition);
   const lastRequest = useRef<{ binding: string; id: string }>(null);
   const prepare = useMutation({
+    mutationKey: ["module-prepare", project.id, "composition"],
     mutationFn: (snapshot: string) => {
       const binding = JSON.stringify([snapshot, selection]);
       if (lastRequest.current?.binding !== binding) lastRequest.current = { binding, id: crypto.randomUUID() };

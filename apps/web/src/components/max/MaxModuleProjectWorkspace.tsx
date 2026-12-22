@@ -20,6 +20,7 @@ import { compileComposition } from "@/lib/max-composer";
 import { installPreviewSessionRenewal } from "@/lib/max-preview-session-renewal";
 import { MaxLaunchPanel } from "./MaxLaunchPanel";
 import { useModuleAppearanceCatalog } from "./MaxModuleAppearancePicker";
+import { MaxBackgroundWork } from "./MaxBackgroundWork";
 import { MaxModuleInterfaceEditor } from "./MaxModuleInterfaceEditor";
 import { MaxModuleManagement } from "./MaxModuleManagement";
 import { MaxModulePreview } from "./MaxModulePreview";
@@ -362,6 +363,8 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
         Временно не удаётся проверить статус. Попробуем снова автоматически.
       </p>}
       {record && state === "ready" && <>
+        <MaxBackgroundWork record={record} inEditor={step === "app" && appSection === "interface"}
+          inModules={step === "modules" && (!section || section === "update")} />
         <div key={step} className={styles.flowStage} data-step={step} data-app-view={step === "app" ? appSection : undefined}>
           {step === "app" && <ModuleAppSections key={record.id} record={record} selected={appSection} />}
           {step === "appearance" && <div className={styles.flowBody}>
@@ -373,7 +376,7 @@ export function MaxModuleProjectWorkspace({ id, email }: { id: string; email: st
           {step === "operations" && (cabinetSection === "refunds" ? <>
             <Sections id={id} step={step} choices={[["today", "Кабинет"], ["refunds", "Возвраты"]]} selected="refunds" />
             <div className={styles.flowBody}><MaxModuleRefunds key={record.id} project={record.id} /></div>
-          </> : <MaxModuleManagement key={record.id} id={record.id} refunds={refunds}>
+          </> : <MaxModuleManagement key={record.id} id={record.id} refunds={refunds} catalog={record.composition.modules.includes("catalog")}>
             <Sections id={id} step={step} choices={cabinetChoices} selected={cabinetSection} />
             <DraftAdminCabinet key={record.snapshot_id} record={record} section={cabinetSection} />
           </MaxModuleManagement>)}
