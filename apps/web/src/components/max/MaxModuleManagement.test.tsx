@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { confirmLiveAdmin, getLiveAdmins, getLiveManagement, revokeLiveAdmin, type LiveManagement } from "@/lib/api/max-module-projects";
+import { ApiError } from "@/lib/api/client";
 import { MaxModuleManagement } from "./MaxModuleManagement";
 
 vi.mock("@/lib/api/max-module-projects", () => ({
@@ -38,6 +39,7 @@ it.each(["requires_update", "unavailable", "network-error"] as const)("never ope
   }));
   const host = await setup();
   expect(host.textContent).not.toContain("draft-only");
+  expect(host.querySelector("[role=status]")?.textContent).toContain("Проверяем публикацию");
   await act(async () => settle());
   await until(() => expect(host.textContent).toContain(state === "requires_update" ? "Обновите модули" : "Рабочий кабинет недоступен"));
   expect(host.textContent).not.toContain("draft-only");
@@ -100,4 +102,42 @@ it("reads live admin assignments on demand and revokes only the one the owner co
     publication_id: "release-a", reference: second.reference, operation_id: expect.any(String),
   });
   await until(() => expect(host.textContent).toContain("Доступ администратора отозван"));
+});
+
+it("links instructions and errors, blocks malformed codes and locks the form during confirmation", async () => {
+  vi.mocked(getLiveManagement).mockResolvedValue(live);
+  let reject!: (error: Error) => void;
+  vi.mocked(confirmLiveAdmin).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+  const host = await setup();
+  await until(() => expect(host.querySelector("input")).not.toBeNull());
+  const field = host.querySelector("input")!;
+  const submit = host.querySelector<HTMLButtonElement>("button[type=submit]")!;
+  const descriptions = () => field.getAttribute("aria-describedby")!.split(" ")
+    .map(id => host.querySelector('[id="' + id + '"]')?.textContent).join(" ");
+  const type = async (text: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(host.querySelector("label")?.htmlFor).toBe(field.id);
+  expect(descriptions()).toContain("10 минут");
+  expect(host.querySelector('a[href*="section=refunds"]')?.textContent).toContain("Возвраты платежей");
+  expect(submit.disabled).toBe(true);
+  await type("wrong");
+  expect(descriptions()).toContain("16 символов");
+  expect(submit.disabled).toBe(true);
+  expect(confirmLiveAdmin).not.toHaveBeenCalled();
+  await type(" ABCD0123ABCD0123 ");
+  expect(submit.disabled).toBe(false);
+  await act(async () => {
+    host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(submit.disabled && field.disabled).toBe(true);
+  expect(host.querySelector("form")?.getAttribute("aria-busy")).toBe("true");
+  await act(async () => reject(new ApiError(409, { code: "conflict", message: "Срок действия кода истёк" })));
+  await until(() => expect(descriptions()).toContain("Срок действия кода истёк"));
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(submit.disabled).toBe(false);
+  await type("");
+  expect(descriptions()).not.toContain("истёк");
+  expect(submit.disabled).toBe(true);
 });
