@@ -76,7 +76,7 @@ export function MaxAdminDesktop({ id, data }: { id: string; data: LiveManagement
   if (!publication || !origin || !/^https:\/\/[a-z0-9.-]+$/.test(origin)) return null;
   if (!data.desktop_available) return <div className={styles.desktopNotice}>
     <Monitor size={20} aria-hidden="true" />
-    <p>Для управления с компьютера обновите модули и опубликуйте новую версию приложения.</p>
+    <p>Для входа с компьютера обновите модули и опубликуйте приложение.</p>
     <Link href={moduleLink(id, "modules", "update")}>К модулям</Link>
   </div>;
   const normalized = code.trim().toLowerCase();
@@ -102,18 +102,20 @@ export function MaxAdminDesktop({ id, data }: { id: string; data: LiveManagement
       setPending(false);
     }
   }
+  if (!data.admin_count && !open) return null;
   return <section className={styles.desktopPanel} aria-labelledby={uid}>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h3 id={uid} className="flex items-center gap-2 text-lg font-semibold"><Monitor aria-hidden="true"/>Кабинет администратора</h3>
+      <h3 id={uid} className="flex items-center gap-2 text-lg font-semibold"><Monitor aria-hidden="true"/>Вход с компьютера</h3>
       {open && <Button variant="outline" type="button" onClick={() => {
         if (frame.current) submitToFrame(frame.current, origin);
         setOpen(false);
       }}>Выйти из кабинета</Button>}
     </div>
     {open ? <p role="status">{ready ? "Рабочие данные. Изменения сразу видны в приложении. Сеанс действует до 30 минут." : "Открываем рабочее приложение…"}</p>
-      : !data.admin_count ? <p>Сначала подключите первого администратора. Затем войдите с его аккаунтом MAX.</p>
-      : <form className="grid gap-3" onSubmit={login}>
-        <p id={uid+"-help"}>В MAX откройте «Мой профиль» → «Получить код для компьютера». Введите его в течение 5 минут. Вход не меняет права.</p>
+      : <details className={styles.accessDetails}>
+        <summary>Войти по коду</summary>
+        <form className="grid gap-3" onSubmit={login}>
+        <p id={uid+"-help"}>MAX → Мой профиль → Получить код для компьютера. Код действует 5 минут.</p>
         <div className="flex flex-wrap items-end gap-3">
           <label className="grid min-w-0 grow gap-1">Код для компьютера
             <Input value={code} type="password" autoComplete="one-time-code" disabled={pending}
@@ -122,7 +124,8 @@ export function MaxAdminDesktop({ id, data }: { id: string; data: LiveManagement
           <Button type="submit" disabled={!valid || pending}>{pending ? "Проверяем…" : "Войти с компьютера"}</Button>
         </div>
         <div id={uid+"-message"} role="status">{error || (code && !valid ? "В коде 20 символов, цифры и буквы от a до f." : "")}</div>
-      </form>}
+        </form>
+      </details>}
     <iframe ref={frame} hidden={!open || !ready} name={"admin-"+uid} title="Рабочее приложение администратора"
       sandbox="allow-forms allow-same-origin allow-scripts allow-downloads allow-modals allow-popups"
       referrerPolicy="no-referrer" />

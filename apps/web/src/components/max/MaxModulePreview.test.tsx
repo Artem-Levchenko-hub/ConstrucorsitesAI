@@ -1493,3 +1493,18 @@ it("binds generated React screens and product cards to the preview cart and chec
     expect(staff.textContent).toContain("Капучино");
   });
 });
+
+it.each(["project", "draft"] as const)("keeps the %s editor preview interactive without tutorial copy", async layout => {
+  const catalog = {items: [], pending: false, failed: false, retry() {}};
+  await preview(<MaxModulePreview layout={layout} projectData appearanceStage={layout === "draft"}
+    composition={composition} catalogHref="/catalog" catalog={catalog} preset="cafe" />, async ({host}) => {
+    const header = host.querySelector("header")!;
+    expect(header.textContent).toContain(layout === "project" ? "Предпросмотр" : "Живой предпросмотр");
+    expect(header.textContent).not.toMatch(/Каталог из проекта|Как проверить приложение|тестовый заказ|Как наполнить каталог/);
+    if (layout === "project") {
+      expect(header.querySelector("a")?.getAttribute("href")).toBe("/catalog");
+      await press(header, "Ошибка");
+      expect(header.querySelector('[aria-pressed=true]')?.textContent).toBe("Ошибка");
+    }
+  });
+});

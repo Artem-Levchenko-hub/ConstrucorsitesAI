@@ -210,17 +210,12 @@ export function MaxModulePreview(props: Props) {
     <header className={styles.previewHeader}>
       <div>
         <h2 id={headingId}>{props.review?.title ?? (props.phoneDevice ? "Живое превью" : draft ? "Живой предпросмотр" : "Предпросмотр")}</h2>
-        {!props.review && <p>{projectData ? (props.catalog ? "Каталог из проекта. Записи, заказы и оплаты здесь тестовые." : "Действия в предпросмотре тестовые.")
-          : draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>}
-        {project && !props.review && scene === "app" && <p>
-          Нажимайте на экраны. {props.composition.selectedModules.some(item => item.id === "cart")
-            ? "Оформите тестовый заказ у клиента и проверьте его у сотрудника и администратора."
-            : props.composition.selectedModules.some(item => item.id === "booking")
-            ? "Создайте запись у клиента и проверьте расписание у сотрудника."
-            : "Сравните доступные действия у клиента, сотрудника и администратора."}
-          {props.catalogHref && props.composition.selectedModules.some(item => item.id === "catalog") &&
-            <> <a className={styles.inlineLink} href={props.catalogHref}>Как наполнить каталог</a></>}
-        </p>}
+        {!props.review && !projectData && <p>{draft ? "Тестовые данные" : "Прокручивайте каждый экран отдельно. Данные тестовые."}</p>}
+        {project && !props.review && scene === "app" && props.catalogHref &&
+          props.composition.selectedModules.some(item => item.id === "catalog") &&
+          <a className={styles.catalogShortcut} href={props.catalogHref} aria-label="Открыть каталог в управлении">
+            <Package aria-hidden="true" size={16} /> Каталог
+          </a>}
         {project && requestDemo && scene === "app" && <button type="button" className={styles.previewSecondary}
           onClick={() => openRequestPage("staff", "forms")}>
           Создать заявку как сотрудник <ArrowRight aria-hidden="true" />

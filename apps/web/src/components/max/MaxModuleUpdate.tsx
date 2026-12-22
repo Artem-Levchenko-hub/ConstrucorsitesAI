@@ -1,5 +1,6 @@
 "use client";
 
+import { Layers3, RefreshCw } from "lucide-react";
 import Link from "./StudioProjectLink";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -136,7 +137,10 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
   useMaxWorkspaceDraftGuard(selection !== project.composition && changed && !blocked, busy);
   return <section className={styles.workPanel} aria-labelledby="module-update-title">
     <h2 id="module-update-title">Состав приложения</h2>
-    <p>Установлено · {installed.map(item => item.name).join(", ")}</p>
+    <details className={styles.installedList}>
+      <summary><Layers3 aria-hidden="true" />Установлено <span>{installed.length}</span></summary>
+      <ul>{installed.map(item => <li key={item.id}>{item.name}</li>)}</ul>
+    </details>
     <ModuleUpdateProgress update={update} busy={busy} error={prepare.error} />
     {!blocked && !current.isPending && !current.isError && <form className={styles.projectForm}
       onSubmit={event => {
@@ -164,10 +168,15 @@ export function MaxModuleUpdate({ project }: { project: ModuleProject }) {
         </label>)}
       </fieldset>)}
       {compiled.warnings.map(warning => <p role="status" key={warning}>{warning}</p>)}
-      <p>Сначала проверим новую сборку на копии данных. Вы решите, применять ли изменения.</p>
+      <div className={styles.updateAction}>
+      <div>
+        <h3>{changed ? "Новые модули" : "Обновление модулей"}</h3>
+        <p>Проверим на копии данных. Вы решите, применять ли изменения.</p>
+      </div>
       <Button type="submit" disabled={!project.snapshot_id || busy || compiled.warnings.length > 0}>
-        {prepare.isPending ? "Начинаем проверку…" : changed ? "Подготовить новый состав" : "Проверить обновление модулей"}
+        <RefreshCw size={16} aria-hidden="true" />{prepare.isPending ? "Начинаем проверку…" : changed ? "Подготовить новый состав" : "Проверить обновление модулей"}
       </Button>
+      </div>
     </form>}
   </section>;
 }

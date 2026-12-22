@@ -98,7 +98,7 @@ export function MaxModuleManagement({ id, refunds, children, catalog = false }: 
     return <p className={styles.workPanel} role="status">Проверяем публикацию…</p>;
   }
   if (!query.isError && data?.state === "not_published") {
-    return <><p className={styles.draftScope}><strong>Черновик.</strong> Подготовьте приложение и команду. Затем заполните документы, подключите бота и опубликуйте приложение.{catalog && <> Для массовой загрузки откройте «Каталог» → «Из таблицы».</>}</p>{children}</>;
+    return <><p className={styles.draftScope}><strong>Черновик.</strong> Изменения пока видны только в редакторе.{catalog && <> Импорт товаров — «Каталог» → «Из таблицы».</>}</p>{children}</>;
   }
   function confirmed(count: number) {
     client.setQueryData<LiveManagement>(queryKey, old =>
@@ -113,18 +113,17 @@ export function MaxModuleManagement({ id, refunds, children, catalog = false }: 
     </div> : <>
       <header>
         <h2>Управление</h2>
-        <p>Работайте с приложением с компьютера или откройте его в MAX.</p>
       </header>
       {ready && <MaxAdminDesktop key={id + data.publication_id} id={id} data={data} />}
       <div className={styles.managementGrid}>
         <section className={styles.managementCard}>
           <h3><Smartphone aria-hidden="true" />Рабочее приложение</h3>
-          <p>Здесь работают сотрудники и обслуживаются клиенты.</p>
+          <p>Для сотрудников и клиентов.</p>
           <div className={styles.liveActions}>
             <WorkingAppLink data={data} />
             {refunds && <Link href={moduleLink(id, "operations", "refunds")}><RotateCcw aria-hidden="true" size={16} />Возвраты платежей</Link>}
           </div>
-          {catalog && <details className="mt-3 text-sm">
+          {catalog && <details className="text-sm">
             <summary className="cursor-pointer py-3 font-semibold">Как наполнить каталог</summary>
             <p>Войдите в кабинет администратора или откройте приложение в MAX. В разделе «Товары и услуги» добавьте позицию или выберите «Из таблицы» для загрузки нескольких товаров.</p>
             <p className="mt-2">Загрузите CSV или TSV в UTF-8, до 100 строк за раз. Перед импортом проверьте остатки и настройку «Сразу показать клиентам».</p>
@@ -132,16 +131,19 @@ export function MaxModuleManagement({ id, refunds, children, catalog = false }: 
           {data.max_url && <MaxCustomerLink key={data.max_url} url={data.max_url} />}
         </section>
         {ready && data.publication_id ? <section className={styles.managementCard}>
-          <h3><UserRoundPlus aria-hidden="true" />{data.admin_count === 0 ? "Подключите первого администратора" : "Доступ администратора"}</h3>
-          <LinkAccount key={id + data.publication_id} projectId={id} publication={data.publication_id}
+          <h3><UserRoundPlus aria-hidden="true" />{data.admin_count === 0 ? "Первый администратор" : "Доступ администратора"}</h3>
+          <details className={styles.accessDetails}>
+            <summary>{data.admin_count === 0 ? "Подключить через MAX" : "Добавить администратора"}</summary>
+            <LinkAccount key={id + data.publication_id} projectId={id} publication={data.publication_id}
             confirmed={count => { confirmed(count); void client.invalidateQueries({ queryKey: ["max-module-live-admins", id, data.publication_id] }); }}
-            refresh={refresh} />
+              refresh={refresh} />
+          </details>
           <MaxModuleAdminAccess key={data.publication_id} id={id} publication={data.publication_id}
             count={data.admin_count ?? 0} update={confirmed} refresh={refresh} />
         </section> : <section className={styles.managementCard}>
-          <h3><UserRoundPlus aria-hidden="true" />Обновите модули для подключения администратора</h3>
-          <p>Проверьте обновление в разделе модулей, примените его и опубликуйте версию. При обновлении рабочие данные сохраняются.</p>
-          <Link href={moduleLink(id, "modules", "update")}>Перейти к обновлению модулей</Link>
+          <h3><UserRoundPlus aria-hidden="true" />Обновите модули</h3>
+          <p>Для доступа администратора примените обновление и опубликуйте приложение.</p>
+          <Link href={moduleLink(id, "modules", "update")}>К модулям</Link>
         </section>}
       </div>
       {ready && data.publication_id && <MaxOwnerOverview key={data.publication_id} id={id} publication={data.publication_id} />}

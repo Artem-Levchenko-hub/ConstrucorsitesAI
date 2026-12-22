@@ -176,7 +176,7 @@ function ModuleAppSections({ record, selected }: { record: ModuleProject; select
   const [visited, setVisited] = useState(() => new Set([selected]));
   if (!visited.has(selected)) setVisited(new Set([...visited, selected]));
   return <>
-    <Sections id={record.id} step="app" choices={[["preview", "Три экрана"], ["interface", "ИИ-фронтенд"]]} selected={selected} />
+    <Sections id={record.id} step="app" choices={[["preview", "Предпросмотр"], ["interface", "Дизайн с ИИ"]]} selected={selected} />
     <div className={styles.flowBody} data-app-pane="preview" hidden={selected !== "preview"}>
       {visited.has("preview") && <SavedModuleProjectPreview key={record.snapshot_id} record={record} />}
     </div>
