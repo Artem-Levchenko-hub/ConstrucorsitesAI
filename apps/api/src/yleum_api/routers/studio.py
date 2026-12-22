@@ -60,8 +60,9 @@ class Entry(BaseModel):
 class Command(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal[
-        "exchange", "session", "sync", "publish", "reserve", "finish", "release", "sale"
+        "exchange", "session", "sync", "publish", "reserve", "finish", "release", "sale", "catalog"
     ]
+    provider: Literal["moysklad", "iiko"] | None = None
     ticket: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     grant: Grant | None = None
     apps: list[Entry] = Field(default_factory=list, max_length=200)
@@ -297,6 +298,23 @@ async def dispatch(db: AsyncSession, cmd: Command) -> dict[str, Any]:
         await _sync(db, user.id, cmd.apps)
         return {"ok": True}
     app = await _project(db, user.id, cmd.key)
+    if cmd.action == "catalog":
+        from yleum_api.routers.app_integrations import _account_connection
+        from yleum_api.routers.integration_runtime import _catalog_from_connection
+
+        if not cmd.provider:
+            raise _denied()
+        # Only shared owner credentials. Never borrow another project's connection.
+        connection = await _account_connection(db, user.id, cmd.provider)
+        if connection is None or connection.status != "active":
+            raise ApiError("integration_not_found", "Проверьте подключение в аккаунте Yleum", 409)
+        catalog = await _catalog_from_connection(db, connection)
+        return {
+            "items": [
+                item.model_dump(include={"id", "name", "price", "currency", "available"})
+                for item in catalog.items
+            ]
+        }
     if cmd.action == "publish":
         await entitlements.assert_can_publish(db, app)
         await entitlements.record_publication(db, app, idempotency_key="studio", backend="studio")
