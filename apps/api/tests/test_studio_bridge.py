@@ -133,6 +133,9 @@ async def test_shared_catalog(
     assert (await service("catalog", **query)).status_code == 404
     assert (await service("sync", grant=grant, apps=[APP])).status_code == 200
     assert (await service("catalog", **query)).status_code == 409
+    setup = await service("connection", **query)
+    assert setup.json()["status"] == "missing"
+    assert setup.json()["fields"][0]["key"] == "token"
     connection = AccountIntegration(
         user_id=owner, created_by_user_id=owner, provider="moysklad",
         status="error", credentials_enc="private",
@@ -155,6 +158,21 @@ async def test_shared_catalog(
         {"id": "p", "name": "Tea", "price": 30, "currency": "RUB", "available": True}
     ]}
     assert (await service("catalog", **{**query, "provider": "yookassa"})).status_code == 401
+    assert (await service("connect", **query, values={"token": "other"})).status_code == 409
+    assert "private" not in (await service("connection", **query)).text
+    from yleum_api.routers import app_integrations
+
+    async def verify(key: str, public: dict[str, str], secret: dict[str, str]) -> str:
+        assert key == "iiko" and secret["api_login"] == "fixture-key"
+        return "menu"
+
+    monkeypatch.setattr(app_integrations.integration_providers, "verify_provider", verify)
+    monkeypatch.setattr(app_integrations, "encrypt_strong", lambda _: "encrypted-fixture")
+    menu = dict(grant=grant, key=KEY, provider="iiko")
+    assert (await service("connect", **menu, values={"api_login": "fixture-key"})).json() == {
+        "status": "active"
+    }
+    assert (await service("connection", **menu)).json()["status"] == "active"
 
 
 async def test_shared_metering(
