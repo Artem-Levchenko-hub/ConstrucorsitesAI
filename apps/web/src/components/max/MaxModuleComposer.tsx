@@ -1,5 +1,6 @@
 "use client";
 
+import { useProjectHref } from "./StudioProjectLink";
 import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -79,6 +80,7 @@ function IntegrationChoice({ icon, name, summary, checked, onChange, action }: {
 export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }: {
   email: string; ownerKey: string; presetId?: PresetId; initialDraftId?: string;
 }) {
+  const route = useProjectHref();
   const router = useRouter();
   const queryClient = useQueryClient();
   const workspaceScroll = useRef<HTMLElement>(null);
@@ -118,7 +120,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
   const preset = presets.find(item => item.id === (presetId ?? "cafe")) ?? presets[0];
   const selection = fields.selection ?? selectionForPreset(preset);
   const composition = compileComposition(selection);
-  const savedConnections = composition.selectedIntegrations.filter(item => !availableIntegrations.includes(item));
+  const savedConnections = route("/max") === "/max/studio" ? [] : composition.selectedIntegrations.filter(item => !availableIntegrations.includes(item));
   const stageIndex = stages.findIndex(item => item.id === stage);
   const currentStage = stages[stageIndex] ?? stages[0];
   const { data: slots } = useQuery({
@@ -138,8 +140,8 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
   useEffect(() => {
     if (initializedDraft.current) return;
     initializedDraft.current = true;
-    if (initialDraftId && !parseModuleDraft(readModuleStorage(draftKey))) router.replace("/max");
-  }, [draftKey, initialDraftId, router]);
+    if (initialDraftId && !parseModuleDraft(readModuleStorage(draftKey))) router.replace(route("/max"));
+  }, [draftKey, initialDraftId, router, route]);
   useEffect(() => () => { if (logo) URL.revokeObjectURL(logo); }, [logo]);
   useEffect(() => {
     if (!focusHeading.current) return;
@@ -150,14 +152,14 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
   function updateFields(patch: Partial<ModuleDraft> | ((currentDraft: ModuleDraft) => Partial<ModuleDraft>)) {
     const snapshot = readModuleStorage(draftKey);
     if (isCompletedModuleDraft(snapshot)) {
-      router.replace("/max");
+      router.replace(route("/max"));
       return;
     }
     const currentDraft = snapshot === rawDraft ? fields : parseModuleDraft(snapshot) ?? fields;
     const next = { ...currentDraft, selection: currentDraft.selection ?? selection, ...(typeof patch === "function" ? patch(currentDraft) : patch) };
     const saved = saveModuleDraft(draftKey, next);
     setLocalDraft({ snapshot: saved ?? snapshot, fields: next });
-    if (saved && !snapshot && window.location.pathname === "/max/modules") {
+    if (saved && !snapshot && window.location.pathname === route("/max/modules")) {
       const location = new URL(window.location.href);
       location.searchParams.delete("preset");
       location.searchParams.set("draft", draftId);
@@ -226,7 +228,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
     event.preventDefault();
     if (stage !== "preview" || creating || !readyToCreate) return;
     if (isCompletedModuleDraft(readModuleStorage(draftKey))) {
-      router.replace("/max");
+      router.replace(route("/max"));
       return;
     }
     const title = name.trim();
@@ -258,7 +260,7 @@ export function MaxModuleComposer({ email, ownerKey, presetId, initialDraftId }:
       if (installed) queryClient.setQueryData(moduleProjectQueryKey(project.id), installed);
       completeModuleDraft(draftKey, draftReceipt);
       const destination = moduleLink(project.id, "app", brief ? "interface" : undefined);
-      router.replace(brief ? destination + "#module-interface-title" : destination);
+      router.replace(route(brief ? destination + "#module-interface-title" : destination));
     } catch (error) {
       setMessage(describeApiError(error, "Не удалось создать проект. Попробуйте ещё раз."));
       setCreating(false);

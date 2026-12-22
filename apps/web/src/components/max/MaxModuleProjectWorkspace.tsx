@@ -1,7 +1,7 @@
 "use client";
 
 import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
-import Link from "next/link";
+import Link, { useProjectHref, useStudioScope } from "./StudioProjectLink";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -134,16 +134,21 @@ function ModuleSettings({ record, section }: { record: ModuleProject; section: s
   const { id, composition } = record;
   const assistant = composition.modules.includes("assistant");
   const payments = composition.modules.includes("payments");
-  const choices: [string, string][] = [["update", "Состав приложения"], ["services", "Подключения"]];
-  if (assistant || payments) choices.push(["settings", "Настройки модулей"]);
-  const selected = choices.some(([key]) => key === section) ? section : "update";
+  const studio = useStudioScope();
+  const choices: [string, string][] = [["update", "Состав приложения"], ["services", studio ? "ЮKassa" : "Подключения"]];
+  if (assistant || (payments && !studio)) choices.push(["settings", studio ? "ИИ-помощник" : "Настройки модулей"]);
+  const selected = choices.some(([key]) => key === section) ? section
+    : section === "settings" && studio && payments ? "services" : "update";
+  const onlinePayments = composition.integrations.includes("yookassa");
   return <>
     <Sections id={id} step="modules" choices={choices} selected={selected} />
     <div className={styles.flowBody} key={selected}>
       {selected === "update" && <MaxModuleUpdate key={record.snapshot_id} project={record} />}
       {selected === "services" && <MaxProjectConnections projectId={id} projectName={record.name} tab="services" modular />}
+      {selected === "services" && studio && payments && <MaxModuleIntegrationSettings id={id}
+        assistant={false} payments onlinePayments={onlinePayments} />}
       {selected === "settings" && <MaxModuleIntegrationSettings id={id} assistant={assistant}
-        payments={payments} onlinePayments={composition.integrations.includes("yookassa")} />}
+        payments={payments && !studio} onlinePayments={onlinePayments} />}
     </div>
   </>;
 }
@@ -186,8 +191,9 @@ function ModuleProjectPreview({ record, theme, appearanceCatalog, appearanceStag
 }) {
   const design = useQuery(moduleInterfaceQuery(record));
   const catalog = useModulePreviewCatalog(record);
-  const manageHref = moduleLink(record.id, "operations", "team");
-  return <MaxModulePreview manageHref={manageHref} catalogHref={moduleLink(record.id, "operations", "catalog")}
+  const route = useProjectHref();
+  const manageHref = route(moduleLink(record.id, "operations", "team"));
+  return <MaxModulePreview manageHref={manageHref} catalogHref={route(moduleLink(record.id, "operations", "catalog"))}
     layout={appearanceStage ? "draft" : "project"}
     projectName={record.name} preset={record.composition.preset} projectData appearanceStage={appearanceStage}
     composition={compileComposition(record.composition)} design={design.data?.design} theme={theme} appearanceCatalog={appearanceCatalog}

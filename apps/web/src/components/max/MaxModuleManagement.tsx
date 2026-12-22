@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "./StudioProjectLink";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";

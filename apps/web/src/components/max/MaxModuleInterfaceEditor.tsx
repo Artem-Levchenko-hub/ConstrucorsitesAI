@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "./StudioProjectLink";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronDown, Expand, MessageCircle, ShieldCheck, Smartphone, UserRound, UsersRound, X } from "lucide-react";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import Link from "next/link";
+import Link from "./StudioProjectLink";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, CircleAlert, History, Inbox, Loader2, Settings, ShoppingBag, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";

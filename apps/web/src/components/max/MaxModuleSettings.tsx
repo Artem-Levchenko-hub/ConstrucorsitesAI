@@ -2,7 +2,7 @@
 
 import { useId, useState, type FormEvent, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
+import Link, { useStudioScope } from "./StudioProjectLink";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { useMaxWorkspaceDraftGuard } from "./use-max-workspace-draft-guard";
 import { Button } from "@/components/ui/button";
@@ -195,6 +195,7 @@ const vatRates = [
 ];
 
 function ReceiptSettings({ id }: { id: string }) {
+  const studio = useStudioScope();
   const [vat, setVat] = useState<number>();
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState("");
@@ -231,7 +232,7 @@ function ReceiptSettings({ id }: { id: string }) {
       <div><dt>Магазин</dt><dd>{store}</dd></div>
       <div><dt>НДС для чека предоплаты</dt><dd>{receipt || "Ставка не выбрана"}</dd></div>
     </dl>
-    {!ready ? <Button variant="outline" asChild>
+    {!ready ? studio ? null : <Button variant="outline" asChild>
       <Link href={moduleLink(id, "modules", "services")}>
         {connection ? "Проверить подключение" : "Подключить магазин"}
       </Link>

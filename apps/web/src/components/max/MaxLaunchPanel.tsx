@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, ChevronRight, CircleAlert, ExternalLink, Loader2, Plug, X } from "lucide-react";
-import Link from "next/link";
+import Link from "./StudioProjectLink";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getMaxIntegration } from "@/lib/api/max-integration";

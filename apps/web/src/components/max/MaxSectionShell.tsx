@@ -1,6 +1,6 @@
 import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import { BookOpen, MessageCircle, UserRound } from "lucide-react";
-import Link from "next/link";
+import Link from "./StudioProjectLink";
 import { MaxMobileNav } from "./MaxMobileNav";
 import { MaxProjectHeader } from "./MaxProjectHeader";
 import { MaxProjectNav, type MaxProjectNavKey } from "@/components/max/MaxProjectNav";

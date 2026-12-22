@@ -7,7 +7,7 @@ import { serverApiFetchResult, type ServerFetchResult } from "@/lib/api/server";
 import { moduleDestination } from "./max-module-navigation";
 import type { Project } from "@/lib/api/types";
 
-async function fetchProject(id: string): Promise<ServerFetchResult<Project>> {
+export async function fetchProject(id: string): Promise<ServerFetchResult<Project>> {
   if (USE_MOCKS) {
     try {
       return { ok: true, data: await mockApi.getProject(id) };

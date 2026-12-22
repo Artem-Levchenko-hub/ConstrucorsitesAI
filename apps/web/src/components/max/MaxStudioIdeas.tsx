@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "./StudioProjectLink";
 import { ArrowRight, Coffee, Scissors, Store } from "lucide-react";
 import { modules, presets, type PresetId } from "@/lib/max-composer";
 

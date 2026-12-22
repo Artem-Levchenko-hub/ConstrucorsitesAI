@@ -1,5 +1,6 @@
 "use client";
 
+import { useProjectHref, useStudioScope } from "./StudioProjectLink";
 import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -59,6 +60,8 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
   const [draftReady, setDraftReady] = useState(false);
   const [legacyExists, setLegacyExists] = useState(false);
   const [draftStorageFailed, setDraftStorageFailed] = useState(false);
+  const studio = useStudioScope();
+  const route = useProjectHref();
   const rawModuleDrafts = useSyncExternalStore(subscribeToModuleStorage, () => readModuleDraftRows(ownerKey), emptyStorageSnapshot);
   const needle = search.trim().toLocaleLowerCase("ru-RU");
   const { name, idea, appTypes, audience, primaryAction, features, brandColors, managementModules,
@@ -82,7 +85,7 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
   );
   const catalogError = reviewCatalog ? initialCatalogError(publicInitialCatalog(initialContent), tooManyItems) : null;
 
-  const projects = useQuery({ queryKey: learning ? ["projects", learning.userKey] : ["projects"], queryFn: listProjects, refetchOnMount: "always" });
+  const projects = useQuery({ queryKey: learning ? ["projects", learning.userKey] : ["projects"], queryFn: listProjects, enabled: !studio, refetchOnMount: "always" });
   const allMaxProjects = useMemo(() => (projects.data ?? []).filter(project => project.template === "max_miniapp"), [projects.data]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   function updateDraft(patch: Partial<MaxProjectDraft>) {
@@ -214,15 +217,15 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
           description:
             "Откройте проект и вставьте в чат точное название провайдера вместе с ключом ещё раз.",
         });
-        router.push(`/max/${project.id}`);
+        router.push(route(`/max/${project.id}`));
         return;
       }
       toast.success("MAX Mini App создан", { description: "Открываем студию для первой сборки." });
       try {
         window.sessionStorage.setItem(`omnia:max:starter:${project.id}`, prompt);
-        router.push(`/max/${project.id}?starter=1`);
+        router.push(route(`/max/${project.id}?starter=1`));
       } catch {
-        router.push(`/max/${project.id}?p=${encodeURIComponent(prompt)}`);
+        router.push(route(`/max/${project.id}?p=${encodeURIComponent(prompt)}`));
       }
     },
     onError: (error: unknown) => {
@@ -278,6 +281,11 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
   ];
   const visibleDrafts = drafts.map(item => ({ ...item, label: moduleDraftLabel(item.name, "snapshot" in item ? item.id : undefined) }))
     .filter(item => item.label.toLocaleLowerCase("ru-RU").includes(needle));
+  const draftCards = visibleDrafts.map(item => <MaxStudioDraftCard key={item.id} label={item.label} done={item.done} total={item.total} next={item.next}
+                fallbackFocus={searchField} action={"snapshot" in item ? {
+                  href: route(`/max/modules?draft=${item.id}`),
+                  remove: () => deleteModuleDraft(ownerKey, item.id, item.snapshot),
+                } : { open: resumeDraft }} />);
   const visibleCount = maxProjects.length + visibleDrafts.length;
   const totalCount = allMaxProjects.length + drafts.length;
   const projectLoadError = <section role="alert" className="max-projects-empty">
@@ -291,7 +299,21 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
     <div data-max-studio className="max-studio-workspace">
       <ProductMetricsScreen route="projects" />
       <MaxStudioHeader email={email} showLearning={false} constructorPage="projects" />
-      <main className="max-projects-main">
+      {studio ? <main className="max-projects-main">
+        <div className="max-projects-content">
+          <div className="max-projects-heading">
+            <h1>Черновики на устройстве</h1>
+            <Button asChild><Link href="/max/studio/create">Собрать из модулей</Link></Button>
+          </div>
+          <section className="max-projects-list" aria-label="Черновики">
+            {draftCards}
+            {draftReady && !legacyExists && <Button variant="outline" onClick={() => setDialogOpen(true)}>
+              Создать по описанию
+            </Button>}
+          </section>
+          <MaxStudioIdeas />
+        </div>
+      </main> : <main className="max-projects-main">
         <div className="max-projects-content">
           <div className="max-projects-heading">
             <div>
@@ -338,11 +360,7 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
               <div className="max-projects-list-heading" aria-hidden="true">
                 <span>Приложение</span><span>Состояние</span><span>Следующее действие</span>
               </div>
-              {visibleDrafts.map(item => <MaxStudioDraftCard key={item.id} label={item.label} done={item.done} total={item.total} next={item.next}
-                fallbackFocus={searchField} action={"snapshot" in item ? {
-                  href: `/max/modules?draft=${item.id}`,
-                  remove: () => deleteModuleDraft(ownerKey, item.id, item.snapshot),
-                } : { open: resumeDraft }} />)}
+              {draftCards}
               {maxProjects.map((project) => <MaxStudioProjectCard key={project.id} project={project} fallbackFocus={searchField} />)}
             </section>
           )}
@@ -350,7 +368,7 @@ function OwnedMaxStudio({ email, ownerKey = email, release }: StudioProps) {
 
           {!projects.isPending && !projects.isError && !needle && <MaxStudioIdeas />}
         </div>
-      </main>
+      </main>}
       <MaxProjectWizard
         open={dialogOpen}
         onOpenChange={changeWizardOpen}

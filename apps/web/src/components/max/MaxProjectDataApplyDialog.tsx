@@ -1,5 +1,6 @@
 "use client";
 
+import { useProjectHref } from "./StudioProjectLink";
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -23,6 +24,7 @@ export function MaxProjectDataApplyDialog({ config, onClose, onReturnFocus, cata
   onReturnFocus?: () => void;
   catalogIntegration?: boolean;
 }) {
+  const route = useProjectHref();
   const router = useRouter();
   const quota = useOwnerChatQuota();
   const qc = useQueryClient();
@@ -86,7 +88,7 @@ export function MaxProjectDataApplyDialog({ config, onClose, onReturnFocus, cata
       }
       toast.success(result.replayed ? "Открываем результат применения данных" : "Задание передано в чат приложения");
       onClose();
-      router.push(`/max/${config.project_id}`);
+      router.push(route(`/max/${config.project_id}`));
     },
     onError: error => {
       if (isFreeChatRefusal(error)) {

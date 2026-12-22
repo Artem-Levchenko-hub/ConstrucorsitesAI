@@ -1,5 +1,7 @@
 "use client";
 
+import { useProjectHref } from "./StudioProjectLink";
+
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -33,6 +35,7 @@ export function MaxWorkspaceShell({
   release?: string;
 }) {
   useStudioActivity(release, project.id);
+  const route = useProjectHref();
   const adaptationRef = useRef<ChatPanelAdaptationHandle>(null);
   const adaptationPending = useRef(false);
   const adaptationWait = useRef<AbortController | null>(null);
@@ -228,7 +231,7 @@ export function MaxWorkspaceShell({
         projectSlug={project.slug}
         ownerId={project.owner_id}
         currentSnapshotId={currentSnapshotId}
-        basePath={`/max/${project.id}`}
+        basePath={route(`/max/${project.id}`)}
       />
       </div>
       {MAX_CUSTOMER_VERSIONING && <div className="max-h-[45%] shrink-0 overflow-y-auto">

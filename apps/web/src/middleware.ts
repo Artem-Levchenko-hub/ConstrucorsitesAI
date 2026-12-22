@@ -120,6 +120,19 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  const callback = /^\/max\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/integrations$/i.exec(path);
+  if (callback && req.method === "GET" && req.cookies.get("studio_return")?.value === "1") {
+    const outcomes = req.nextUrl.searchParams.getAll("oauth");
+    if (outcomes.length === 1 && /^(connected|cancelled|error|conflict|live_required|payment_history)$/.test(outcomes[0])) {
+      const url = req.nextUrl.clone();
+      url.pathname = "/max/studio/project/" + callback[1] + "/integrations";
+      url.search = "?tab=services&oauth=" + outcomes[0];
+      const response = NextResponse.redirect(url);
+      response.cookies.set("studio_return", "", { path, maxAge: 0, secure: true, sameSite: "lax" });
+      return response;
+    }
+  }
+
   // JWT validation happens in the layout; overwrite client input with the
   // actual destination so an expired cookie also preserves payment returns.
   const headers = new Headers(req.headers);

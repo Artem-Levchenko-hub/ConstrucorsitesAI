@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "./StudioProjectLink";
 import { moduleLink } from "@/lib/max-module-navigation";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
