@@ -68,6 +68,11 @@ export function MaxAdminDesktop({ id, data }: { id: string; data: LiveManagement
       clearTimeout(timer);
     };
   }, [open, origin]);
+  // Transfer focus once the verified workspace is visible, before the first
+  // pointer interaction triggers the embedded app's session revalidation.
+  useEffect(() => {
+    if (open && ready) frame.current?.focus({ preventScroll: true });
+  }, [open, ready]);
   if (!publication || !origin || !/^https:\/\/[a-z0-9.-]+$/.test(origin)) return null;
   if (!data.desktop_available) return <div className={styles.desktopNotice}>
     <Monitor size={20} aria-hidden="true" />

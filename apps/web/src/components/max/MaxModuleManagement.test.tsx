@@ -167,6 +167,19 @@ it("only exchanges a desktop code for the active release and keeps tickets out o
     expect(loginLiveDesktop).toHaveBeenCalledExactlyOnceWith("project", "release-a", "b".repeat(20));
     expect(confirmLiveAdmin).not.toHaveBeenCalled();
     expect(host.innerHTML).not.toContain("b".repeat(64));
+    const frame = host.querySelector("iframe")!;
+    document.body.append(host);
+    const notifyReady = async (origin: string) => act(async () => {
+      window.dispatchEvent(new MessageEvent("message", {
+        origin, source: frame.contentWindow, data: { type: "yleum:admin-ready" },
+      }));
+    });
+    await notifyReady("https://other.test");
+    expect(frame.hidden).toBe(true);
+    await notifyReady("https://example.test");
+    expect(frame.hidden).toBe(false);
+    expect(document.activeElement).toBe(frame);
+    host.remove();
     await act(async () => { Array.from(host.querySelectorAll("button")).find(b=>b.textContent==="Выйти из кабинета")!.click(); });
     expect(forms).toEqual(["https://example.test/api/omnia/desktop/open","https://example.test/api/omnia/desktop/close"]);
   } finally { spy.mockRestore(); }
