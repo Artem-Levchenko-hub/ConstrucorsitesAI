@@ -167,11 +167,29 @@ api_maintenance() {
   # into its reader cgroup. Target bootstrap/resume bytes still arrive on stdin.
   ssh max-core "sudo -n python3 -c 'import base64; exec(compile(base64.b64decode(\"$launcher\"), \"release-api-maintenance\", \"exec\"))' '$arguments'"
 }
-# Hold only the affected upstream. A transient service survives operator disconnects
-# and opens the queue after an independent loopback health check of the target SHA.
+# Use a single pair for the entire full cutover, including SSR calls from web to API.
+# Partial releases, initial bootstrap and changed migration trees keep the queue.
+WARM_HTTP=0
+warm_program=/opt/omnia/infra/release/warm-release.py
+finish_request_window() {
+  if [ "$WARM_HTTP" = 1 ]; then
+    ssh max-core "sudo -n /usr/bin/python3 -I $warm_program finish $SHA $READER_NONCE && sudo -n systemctl stop yleum-warm.service"
+    WARM_HTTP=0
+  fi
+}
 open_request_window() {
   local component="$1"
   case "$component" in api|web) ;; *) return 64 ;; esac
+  if [ "$WARM_HTTP" = 1 ]; then
+    ssh max-core "sudo -n /usr/bin/python3 -I $warm_program check $SHA $READER_NONCE"
+    return
+  fi
+  if [ "$component" = api ] && [ "$WEB" = 1 ] && [ "$BOOTSTRAP" = 0 ] \
+    && git -C "$REPO" diff --quiet "$API_RUNTIME_SHA" "$SHA" -- apps/api/migrations apps/api/alembic.ini; then
+    ssh max-core "sudo -n systemd-run --collect --service-type=notify --unit=yleum-warm --property=RuntimeDirectory=yleum-warm --property=RuntimeDirectoryMode=0755 --property=RemainAfterExit=yes --property=TimeoutStartSec=180 --property=UMask=0077 /usr/bin/python3 -I $warm_program serve $SHA $READER_NONCE"
+    WARM_HTTP=1
+    return
+  fi
   ssh max-core "sudo -n systemd-run --collect --service-type=notify --unit=yleum-cutover-$component --property=RuntimeDirectory=yleum-cutover-$component --property=RuntimeDirectoryMode=0755 --property=RuntimeMaxSec=100 --property=TimeoutStartSec=12 --property=UMask=0022 /usr/bin/python3 -I /opt/omnia/infra/release/request-window.py $component $SHA"
 }
 ingress_drain() {
@@ -1421,6 +1439,7 @@ if [ $WEB = 1 ]; then
   say "core: web"
   open_request_window web
   ssh max-core "cd /opt/omnia/apps/llm-gateway/deploy/full && docker compose -f docker-compose.yml -f docker-compose.hostdb.yml up -d --no-build --no-deps web 2>&1 | grep -E 'Started|Recreated|Error|error' | tail -2; if [ -f /run/yleum-cutover-web/hold ]; then sudo -n touch /run/yleum-cutover-web/compose-done || true; fi; docker tag omnia-web:$SHA omnia-web:prod; for i in \$(seq 1 30); do s=\$(curl -s -o /dev/null -w '%{http_code}' https://yleum.ru/web-health 2>/dev/null || true); [ \"\$s\" = 200 ] && { echo \"web-health 200 с попытки \$i\"; break; }; sleep 3; done"
+  finish_request_window
 fi
 
 if [ $GW = 1 ]; then

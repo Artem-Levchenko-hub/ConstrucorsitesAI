@@ -837,3 +837,32 @@ systemd removes its runtime directory even on failure. Check both unit journals
 (yleum-cutover-api and yleum-cutover-web), HTTP status and the saved record after
 a rollout. A timeout is a failed check. Long-running streams can still reconnect.
 Generation and other operations protected by the drain retain their existing rules.
+
+## Full releases without schema changes
+
+Install the upstream selector returned by `warm-release.py`'s `render` on the
+existing platform vhost after the request admission locations. Review the
+three replacements, run nginx -t and reload before a full rollout. Keep
+the Studio vhost, all ingress rules and the database gate in place.
+
+Only a full, fenced API + web rollout with unchanged Alembic files can
+prewarm both target images. The release service verifies the owner on
+disk and the ingress digest before switching. It starts two production
+Compose one-offs on Core loopback ports 8211 and 3111. The temporary web
+server uses the temporary API for SSR. The HTTP-only API runs no migration,
+recovery, worker or scheduler lifespan. Do not exempt it from inventory.
+Until retirement, the normal reader set must not pass final acceptance.
+New generation requests remain fenced. Temporary orchestrator and worker
+readiness failures are rechecked for at most seven seconds during a fence.
+Only a fresh successful sample can report ready.
+
+The root-owned /run/yleum-warm/active marker routes new requests together.
+Both permanent services have to pass direct checks with their own target
+SHA before the marker is withdrawn. No write retries are performed.
+If a handover stalls, inspect `systemctl status yleum-warm`, its journal,
+the owner receipt, and both pairs' direct readiness. Restore the permanent
+services through the owned release. Do not remove the marker to force a
+switch or start a second release. Failure leaves no success receipt. Before
+ending the window verify the helpers are retired and both hosts have the
+correct reader inventory. Partial and schema-changing rollouts still use
+the per-service queue.

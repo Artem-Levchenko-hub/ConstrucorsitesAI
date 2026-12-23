@@ -138,3 +138,59 @@ async def test_enabled_generation_worker_is_required_for_readiness(monkeypatch, 
     assert report.dependencies["generation_worker_release_sha"] == (
         "a7c4fc22" if heartbeat else "unknown"
     )
+
+
+@pytest.mark.parametrize("dependency", ["deploy_control_plane", "generation_worker", "worker"])
+async def test_rollout_requires_fresh_recovery(tmp_path, monkeypatch, dependency):
+    marker = tmp_path / "rollout-inhibit.json"
+    marker.touch()
+    samples = [readiness.ReadinessReport({dependency: v}, {}) for v in ("failed", "ok")]
+
+    async def probe():
+        return samples.pop(0)
+
+    settings = SimpleNamespace(generation_recovery_inventory_dir=str(tmp_path))
+    monkeypatch.setattr(readiness, "get_settings", lambda: settings)
+    monkeypatch.setattr(readiness, "_sample_readiness", probe)
+    result = await readiness.probe_readiness()
+    assert not samples and result.checks == {dependency: "ok"}
+
+
+@pytest.mark.parametrize(
+    ("fenced", "failures"),
+    [
+        (False, ["worker"]),
+        (True, ["database", "worker"]),
+        (True, ["preview_storage"]),
+        (True, ["redis"]),
+    ],
+)
+async def test_real_faults_do_not_wait_for_rollout(tmp_path, monkeypatch, fenced, failures):
+    if fenced:
+        (tmp_path / "rollout-inhibit.json").touch()
+    report = readiness.ReadinessReport(dict.fromkeys(failures, "failed"), {})
+    calls = []
+
+    async def probe():
+        calls.append(1)
+        return report
+
+    settings = SimpleNamespace(generation_recovery_inventory_dir=str(tmp_path))
+    monkeypatch.setattr(readiness, "get_settings", lambda: settings)
+    monkeypatch.setattr(readiness, "_sample_readiness", probe)
+    assert await readiness.probe_readiness() is report
+    assert len(calls) == 1
+
+
+async def test_rollout_never_converts_persistent_failure_to_success(tmp_path, monkeypatch):
+    (tmp_path / "rollout-inhibit.json").touch()
+    failed = readiness.ReadinessReport({"deploy_control_plane": "failed"}, {})
+
+    async def probe():
+        return failed
+
+    settings = SimpleNamespace(generation_recovery_inventory_dir=str(tmp_path))
+    monkeypatch.setattr(readiness, "get_settings", lambda: settings)
+    monkeypatch.setattr(readiness, "_ROLLOUT_PROBE_SECONDS", 0.02)
+    monkeypatch.setattr(readiness, "_sample_readiness", probe)
+    assert await readiness.probe_readiness() is failed

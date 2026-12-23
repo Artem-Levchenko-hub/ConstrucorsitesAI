@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import NamedTuple
 
 import httpx
@@ -200,7 +201,35 @@ async def _preview_storage_ok() -> bool:
         return False
 
 
+_RESTARTING_SERVICES = frozenset({"worker", "generation_worker", "deploy_control_plane"})
+_ROLLOUT_PROBE_SECONDS = 7.0
+
+
+def _restarting(report: ReadinessReport) -> bool:
+    failed = {name for name, state in report.checks.items() if state != "ok"}
+    if not failed or not failed <= _RESTARTING_SERVICES:
+        return False
+    directory = getattr(get_settings(), "generation_recovery_inventory_dir", "")
+    return bool(directory) and (Path(directory) / "rollout-inhibit.json").is_file()
+
+
 async def probe_readiness() -> ReadinessReport:
+    """Give fenced restarts a bounded grace period. Only fresh probes can turn green."""
+    report = await _sample_readiness()
+    if not _restarting(report):
+        return report
+    try:
+        async with asyncio.timeout(_ROLLOUT_PROBE_SECONDS):
+            while True:
+                await asyncio.sleep(0.35)
+                report = await _sample_readiness()
+                if not _restarting(report):
+                    return report
+    except TimeoutError:
+        return report
+
+
+async def _sample_readiness() -> ReadinessReport:
     (
         database_ok,
         (redis_ok, worker_ok, worker_release_sha),
