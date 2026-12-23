@@ -167,6 +167,13 @@ api_maintenance() {
   # into its reader cgroup. Target bootstrap/resume bytes still arrive on stdin.
   ssh max-core "sudo -n python3 -c 'import base64; exec(compile(base64.b64decode(\"$launcher\"), \"release-api-maintenance\", \"exec\"))' '$arguments'"
 }
+# Hold only the affected upstream. A transient service survives operator disconnects
+# and opens the queue after an independent loopback health check of the target SHA.
+open_request_window() {
+  local component="$1"
+  case "$component" in api|web) ;; *) return 64 ;; esac
+  ssh max-core "sudo -n systemd-run --collect --service-type=notify --unit=yleum-cutover-$component --property=RuntimeDirectory=yleum-cutover-$component --property=RuntimeDirectoryMode=0755 --property=RuntimeMaxSec=100 --property=TimeoutStartSec=12 --property=UMask=0022 /usr/bin/python3 -I /opt/omnia/infra/release/request-window.py $component $SHA"
+}
 ingress_drain() {
   local scope=""
   if { [ "$1" = begin ] || [ "$1" = clear-parked-source ] || [ "$1" = mark-expired-ending ]; } \
@@ -1392,6 +1399,7 @@ ssh max-core "docker run --rm --user 10001:10001 --entrypoint sh omnia-api:$SHA 
 
 say "core: api worker generation-worker (api раньше оркестраторов)"
 reader_control core install --release "$SHA" --ssh-user root
+open_request_window api
 ssh max-core "cd /opt/omnia/apps/llm-gateway/deploy/full && docker compose -f docker-compose.yml -f docker-compose.hostdb.yml up -d --no-build --force-recreate api worker generation-worker 2>&1 | grep -E 'Started|Recreated|Error|error' | tail -5; for i in \$(seq 1 40); do s=\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8200/api/health 2>/dev/null || true); [ \"\$s\" = 200 ] && { echo \"api health 200 с попытки \$i\"; break; }; sleep 3; done; docker compose -f docker-compose.yml -f docker-compose.hostdb.yml logs --since 3m api 2>&1 | grep -i -E 'running upgrade|RuntimeError|Traceback' | tail -3; docker tag omnia-api:$SHA omnia-api:prod"
 
 say "оркестраторы: core, затем commerce (одна ревизия)"
@@ -1411,7 +1419,8 @@ fi
 
 if [ $WEB = 1 ]; then
   say "core: web"
-  ssh max-core "cd /opt/omnia/apps/llm-gateway/deploy/full && docker compose -f docker-compose.yml -f docker-compose.hostdb.yml up -d --no-build --no-deps web 2>&1 | grep -E 'Started|Recreated|Error|error' | tail -2; docker tag omnia-web:$SHA omnia-web:prod; for i in \$(seq 1 30); do s=\$(curl -s -o /dev/null -w '%{http_code}' https://yleum.ru/web-health 2>/dev/null || true); [ \"\$s\" = 200 ] && { echo \"web-health 200 с попытки \$i\"; break; }; sleep 3; done"
+  open_request_window web
+  ssh max-core "cd /opt/omnia/apps/llm-gateway/deploy/full && docker compose -f docker-compose.yml -f docker-compose.hostdb.yml up -d --no-build --no-deps web 2>&1 | grep -E 'Started|Recreated|Error|error' | tail -2; if [ -f /run/yleum-cutover-web/hold ]; then sudo -n touch /run/yleum-cutover-web/compose-done || true; fi; docker tag omnia-web:$SHA omnia-web:prod; for i in \$(seq 1 30); do s=\$(curl -s -o /dev/null -w '%{http_code}' https://yleum.ru/web-health 2>/dev/null || true); [ \"\$s\" = 200 ] && { echo \"web-health 200 с попытки \$i\"; break; }; sleep 3; done"
 fi
 
 if [ $GW = 1 ]; then

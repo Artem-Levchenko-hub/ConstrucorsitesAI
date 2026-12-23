@@ -819,3 +819,21 @@ serialized as compact JSON with sorted keys. A successful end reports the
 settled state immediately before deletion. Exit 75 preserves the drain.
 Only the selected settled run can be removed from the blocker count.
 This procedure grants no source edit, provider dispatch or publication authority.
+
+## HTTP traffic during a platform replacement
+
+Before the first rollout install the internal locations and auth_request
+directives rendered by request-window.py. Render the current vhost outside an
+active deployment, review the diff, keep a private copy and validate with
+nginx -t before reloading. Run request-window.py check on Core. Keep generation
+rules ahead of admission. Only the API, preview proxy and web participate.
+No client headers or body go to the local admission socket.
+
+deploy-prod.sh starts a separate transient systemd service just before each
+Compose replacement. The unit signals readiness after it can queue new requests.
+It removes the hold after direct loopback health reports the requested revision.
+nginx proxies the original request once. The service has a bounded lifetime and
+systemd removes its runtime directory even on failure. Check both unit journals
+(yleum-cutover-api and yleum-cutover-web), HTTP status and the saved record after
+a rollout. A timeout is a failed check. Long-running streams can still reconnect.
+Generation and other operations protected by the drain retain their existing rules.
