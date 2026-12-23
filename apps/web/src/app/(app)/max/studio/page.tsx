@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 
-import { MaxStudioHeader } from "@/components/max/MaxStudioHeader";
 import { StudioWorkspace } from "@/components/max/StudioWorkspace";
 import { getStudioSession } from "../getStudioSession";
 
@@ -18,8 +17,7 @@ export default async function StudioPage({ searchParams }: {
 
   return (
     <div data-max-studio className="max-studio-workspace">
-      <MaxStudioHeader email={session.email} showLearning={false} constructorPage="studio" />
-      <StudioWorkspace editor={typeof editor === "string" && /^[0-9a-f]{16}$/.test(editor) ? editor : undefined} />
+      <StudioWorkspace email={session.email} editor={typeof editor === "string" && /^[0-9a-f]{16}$/.test(editor) ? editor : undefined} />
     </div>
   );
 }

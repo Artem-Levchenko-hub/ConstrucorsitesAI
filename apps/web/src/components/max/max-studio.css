@@ -94,6 +94,7 @@ body:has(.max-topbar[data-constructor="studio"]) {
   --studio-support-right: 32px;
 }
 .max-topbar[data-constructor="studio"] .max-topbar-actions {
+  min-width: 0;
   padding-inline-end: calc(var(--studio-support-size) + 8px);
 }
 body:has(.max-topbar[data-constructor="studio"]) .support-launcher {
@@ -106,15 +107,59 @@ body:has(.max-topbar[data-constructor="studio"]) .support-launcher {
   color: var(--color-accent);
   box-shadow: none;
 }
-@media (max-width: 1120px) {
+/* One row above the Studio frame. The brand also links back to the project list. */
+.max-topbar[data-constructor="studio"] { flex-wrap: nowrap; }
+.max-topbar[data-constructor="studio"] .max-constructor-nav {
+  flex: 0 0 auto;
+  order: 0;
+  white-space: nowrap;
+}
+.max-topbar[data-constructor="studio"] .max-topbar-actions > :is(a, button) { height: 48px; }
+.max-studio-plan {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding-inline: 14px;
+  gap: 5px;
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  border-radius: 14px;
+}
+.max-studio-plan svg { width: 18px; height: 18px; margin-right: 3px; flex: none; }
+.max-studio-plan:hover { color: var(--color-accent-hover); background: #dce8ff; }
+.max-studio-plan:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.max-studio-plan-name { overflow: hidden; text-overflow: ellipsis; }
+.max-topbar[data-constructor="studio"] .max-studio-events { width: 48px; padding: 0; }
+.max-topbar[data-constructor="studio"] .max-studio-events svg { width: 20px; height: 20px; }
+@media (max-width: 1320px) {
   .max-topbar[data-constructor="studio"] .max-install-button { width: 48px; padding: 0; }
   .max-topbar[data-constructor="studio"] .max-install-button > span { display: none; }
 }
-@media (max-width: 1040px) {
-  body:has(.max-topbar[data-constructor="studio"]) { --studio-support-top: 10px; }
+@media (max-width: 1170px) {
+  .max-topbar[data-constructor="studio"] .max-topbar-actions > :is([data-learning="account-menu"], [data-learning="projects-help"]) {
+    width: 48px;
+    padding: 0;
+  }
+  .max-topbar[data-constructor="studio"] [data-learning="projects-help"] > span,
+  .max-topbar[data-constructor="studio"] [data-learning="account-menu"] > :is(svg,span:not(:first-child)) { display: none; }
+}
+@media (max-width: 990px) {
+  .max-topbar[data-constructor="studio"] .max-constructor-nav { display: none; }
+}
+@media (max-width: 740px) {
+  .max-studio-plan { padding-inline: 10px; }
+  .max-studio-plan-prefix, .max-studio-plan svg { display: none; }
 }
 @media (max-width: 639px) {
-  body:has(.max-topbar[data-constructor="studio"]) { --studio-support-right: 16px; }
+  body:has(.max-topbar[data-constructor="studio"]) {
+    --studio-support-top: 10px;
+    --studio-support-right: 16px;
+  }
 }
 @media (max-width: 600px) {
   body:has(.max-topbar[data-constructor="studio"]) {
@@ -122,8 +167,25 @@ body:has(.max-topbar[data-constructor="studio"]) .support-launcher {
     --studio-support-right: max(16px, env(safe-area-inset-right));
   }
 }
-@media (max-width: 370px) {
+@media (max-width: 520px) {
+  .max-topbar[data-constructor="studio"] [data-learning="projects-help"] { display: none; }
+  .max-topbar[data-constructor="studio"] .max-topbar-actions { gap: 4px; padding-inline-end: calc(var(--studio-support-size) + 4px); }
+  .max-topbar[data-constructor="studio"] a[href="/max"] { min-height: 44px; }
+  .max-studio-plan { font-size: 13px; padding-inline: 8px; }
+}
+@media (max-width: 420px) {
   .max-topbar[data-constructor="studio"] a[href="/max"] > span:last-child { display: none; }
+  .max-topbar[data-constructor="studio"] a[href="/max"] { justify-content: center; min-width: 44px; }
+}
+@media (max-width: 370px) {
+  body:has(.max-topbar[data-constructor="studio"]) { --studio-support-size: 44px; }
+  .max-studio-workspace > .max-topbar[data-constructor="studio"] { gap: 4px; }
+  .max-topbar[data-constructor="studio"] .max-topbar-actions > :is(button,a) {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+  }
+  .max-topbar[data-constructor="studio"] .max-topbar-actions > button { width: 44px; }
 }
 .max-projects-main { flex: 1; min-height: 0; overflow-y: auto; }
 .max-projects-content { max-width: 1280px; margin: auto; padding: 44px 32px 72px; }

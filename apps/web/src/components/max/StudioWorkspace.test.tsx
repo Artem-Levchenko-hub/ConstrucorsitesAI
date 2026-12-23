@@ -8,6 +8,8 @@ import { DESIGN_ALLOWANCE_CHANGED } from "@/lib/api/design-allowance";
 import { ConstructorNavigation } from "./ConstructorNavigation";
 import { StudioWorkspace } from "./StudioWorkspace";
 
+vi.mock("@/app/(auth)/actions", () => ({ logoutAction: vi.fn() }));
+
 const origin = "https://studio.dev.yleum.ru";
 
 afterEach(() => {
@@ -37,7 +39,7 @@ it("uses a fixed URL, rejects stale or unrelated signals and allows retry", asyn
   const signal = (source: Window | null, from = origin, data = "yleum:studio:ready") =>
     act(() => { window.dispatchEvent(new MessageEvent("message", { origin: from, source, data })); });
   try {
-    await act(async () => root.render(<StudioWorkspace />));
+    await act(async () => root.render(<StudioWorkspace email="tester@example.org" />));
     const first = host.querySelector("iframe")!;
     expect(first.src).toBe(origin + "/?entry=yleum");
     expect(first.getAttribute("referrerpolicy")).toBe("no-referrer");
@@ -49,13 +51,13 @@ it("uses a fixed URL, rejects stale or unrelated signals and allows retry", asyn
     await act(async () => { vi.advanceTimersByTime(15000); });
     const second = host.querySelector("iframe")!;
     expect(second).not.toBe(first);
-    expect(host.querySelector("button")).toBeNull();
+    expect(host.querySelector("main button")).toBeNull();
     await signal(old);
     expect(second.style.visibility).toBe("hidden");
     await act(async () => { vi.advanceTimersByTime(15000); });
     expect(host.querySelector("iframe")).toBe(second);
-    expect(host.querySelector("button")?.textContent).toContain("ещё раз");
-    await act(async () => { host.querySelector("button")!.click(); });
+    expect(host.querySelector("main button")?.textContent).toContain("ещё раз");
+    await act(async () => { host.querySelector<HTMLButtonElement>("main button")!.click(); });
     const fresh = host.querySelector("iframe")!;
     expect(fresh).not.toBe(first);
     await signal(old);
@@ -78,7 +80,7 @@ it("delivers the one-time ticket only to the requesting Yleum frame", async () =
   vi.useFakeTimers();
   vi.mocked(apiFetch).mockResolvedValue({ ticket: "single-use" });
   try {
-    await act(async () => root.render(<StudioWorkspace editor="1234567890abcdef" />));
+    await act(async () => root.render(<StudioWorkspace email="tester@example.org" editor="1234567890abcdef" />));
     const frame = host.querySelector("iframe")!;
     const child = frame.contentWindow!;
     const send = vi.spyOn(child, "postMessage").mockImplementation(() => {});
@@ -89,12 +91,12 @@ it("delivers the one-time ticket only to the requesting Yleum frame", async () =
     await act(async () => { ask(child, origin); ask(child, origin); });
     expect(apiFetch).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith({
-      type: "yleum:studio:ticket", ticket: "single-use", editor: "1234567890abcdef",
+      type: "yleum:studio:ticket", ticket: "single-use", editor: "1234567890abcdef", sharedHeader: true,
     }, origin);
     expect(frame.src).not.toContain("single-use");
     await act(async () => { vi.advanceTimersByTime(16000); });
     expect(host.querySelector("iframe")).toBe(frame);
-    expect(host.querySelector("button")).not.toBeNull();
+    expect(host.querySelector("main button")).not.toBeNull();
     expect(apiFetch).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());
@@ -116,7 +118,7 @@ it("bridges only invalidations from the ready, trusted frame and tears down its 
   const root = createRoot(host);
   const changed = DESIGN_ALLOWANCE_CHANGED;
   try {
-    await act(async () => root.render(<StudioWorkspace />));
+    await act(async () => root.render(<StudioWorkspace email="tester@example.org" />));
     const child = host.querySelector("iframe")!.contentWindow!;
     const send = vi.spyOn(child, "postMessage").mockImplementation(() => {});
     const receive = (source: Window, from: string, data: unknown = changed) =>
@@ -137,4 +139,39 @@ it("bridges only invalidations from the ready, trusted frame and tears down its 
     await act(async () => root.unmount());
   }
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("keeps plan navigation on Yleum and sends notifications only to the signed-in Studio frame", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  vi.mocked(apiFetch).mockResolvedValue({ ticket: "single-use" });
+  try {
+    await act(async () => root.render(<StudioWorkspace email="tester@example.org" />));
+    const child = host.querySelector("iframe")!.contentWindow!;
+    const send = vi.spyOn(child, "postMessage").mockImplementation(() => {});
+    const receive = (data: unknown, from = origin, source: Window = child) =>
+      act(async () => { window.dispatchEvent(new MessageEvent("message", { origin: from, source, data })); });
+    const header = { type: "yleum:studio:header", plan: "Pro" };
+    const plan = () => host.querySelector("header .max-studio-plan");
+    await receive(header);
+    await receive("yleum:studio:auth");
+    await receive(header, "https://example.org");
+    await receive(header, origin, window);
+    await receive({ ...header, plan: {} });
+    await receive("yleum:studio:ready");
+    expect(plan()).toBeNull();
+    await receive(header);
+    expect(host.querySelectorAll("header")).toHaveLength(1);
+    expect(plan()?.getAttribute("href")).toBe("/billing/plan");
+    expect(plan()?.getAttribute("aria-label")).toBe("Тариф Pro");
+    host.querySelector<HTMLButtonElement>('header [aria-label="Уведомления"]')!.click();
+    expect(send).toHaveBeenLastCalledWith("yleum:studio:notifications", origin);
+    await receive({ ...header, plan: "Business" });
+    expect(plan()?.getAttribute("aria-label")).toBe("Тариф Business");
+    await receive("yleum:studio:failed");
+    expect(plan()).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { ChevronDown, CircleHelp, Cookie, CreditCard, LogOut, Receipt, Shield, User, UsersRound, WalletCards } from "lucide-react";
 
 import { ConstructorNavigation, type ConstructorPage } from "./ConstructorNavigation";
@@ -36,18 +37,20 @@ export function MaxStudioHeader({
   compact = false,
   showLearning = true,
   constructorPage,
+  studioTools,
 }: {
   email: string;
   compact?: boolean;
   showLearning?: boolean;
   constructorPage?: ConstructorPage;
+  studioTools?: ReactNode;
 }) {
   const initial = email.slice(0, 1).toUpperCase();
 
   return (
     <header data-max-studio className="max-topbar" data-constructor={constructorPage}>
       <div className="flex min-w-0 items-center gap-3">
-        <BrandMark href="/max" />
+        <BrandMark href="/max" ariaLabel={constructorPage === "studio" ? "Yleum — Мои приложения" : undefined} />
         {compact && (
           <span className="hidden items-center gap-2 text-xs text-fg-secondary sm:flex">
             <span className="h-4 w-px bg-border-default" />
@@ -67,6 +70,7 @@ export function MaxStudioHeader({
           </Link>
         </Button>
 
+        {studioTools}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -101,6 +105,13 @@ export function MaxStudioHeader({
                 Мои MAX-приложения
               </Link>
             </DropdownMenuItem>
+            {constructorPage === "studio" && (
+              <DropdownMenuItem asChild>
+                <Link href="/max/start" className="min-[521px]:hidden">
+                  <CircleHelp className="h-4 w-4" />Помощь и быстрый старт
+                </Link>
+              </DropdownMenuItem>
+            )}
             {accountLinks.filter(([href]) => maxStaffEnabled || href !== MAX_STAFF_PATH).map(([href, Icon, label]) => (
               <DropdownMenuItem asChild key={href}><Link href={href}><Icon className="h-4 w-4" />{label}</Link></DropdownMenuItem>
             ))}
