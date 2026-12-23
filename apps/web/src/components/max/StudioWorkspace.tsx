@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 
 import { apiFetch } from "@/lib/api/client";
 import { DESIGN_ALLOWANCE_CHANGED, notifyDesignAllowance, watchDesignAllowance } from "@/lib/api/design-allowance";
+import { registerStudioAnnotations } from "@/lib/studio-annotations";
 
 const STUDIO_ORIGIN = "https://studio.dev.yleum.ru";
 
@@ -39,6 +40,7 @@ function StudioFrame({ retry, email, editor, first, yookassa }: StudioProps & { 
     const element = frame.current;
     if (!element) return;
     let ready = false;
+    const disposeAnnotations = registerStudioAnnotations(element, STUDIO_ORIGIN);
     const unwatch = watchDesignAllowance(() => {
       if (ready) element.contentWindow?.postMessage(DESIGN_ALLOWANCE_CHANGED, STUDIO_ORIGIN);
     });
@@ -97,6 +99,7 @@ function StudioFrame({ retry, email, editor, first, yookassa }: StudioProps & { 
     element.src = STUDIO_ORIGIN + "/?entry=yleum";
     return () => {
       disposed = true;
+      disposeAnnotations?.();
       unwatch();
       window.clearTimeout(timeout);
       window.removeEventListener("message", onReady);
@@ -124,9 +127,11 @@ function StudioFrame({ retry, email, editor, first, yookassa }: StudioProps & { 
             )}
           </div>
         )}
-        <iframe ref={frame} title="Мои приложения в Studio" referrerPolicy="no-referrer"
-          className="size-full border-0" style={{ visibility: phase === "ready" ? "visible" : "hidden" }}
-          allow="clipboard-write" />
+        <div className="size-full">
+          <iframe ref={frame} title="Мои приложения в Studio" referrerPolicy="no-referrer"
+            className="size-full border-0" style={{ visibility: phase === "ready" ? "visible" : "hidden" }}
+            allow="clipboard-write" />
+        </div>
       </main>
     </>
   );
