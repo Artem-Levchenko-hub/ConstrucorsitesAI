@@ -379,3 +379,21 @@ that a SQL failure with the same table count is rejected. The cold cases cover
 both PGDATA layouts, recovered rows and grants, and retained code bytes/owners/
 modes, with exact scratch container/volume absence after cleanup. They are not
 production restores or independent decrypt acceptance tests.
+
+## Studio coverage
+
+New platform bundles also contain checksummed `studio.tgz`. The online Studio
+snapshot runs under the Studio rollout lock and uses the reviewed collector
+from its active release. Review its diff and update the collector digest in
+`project-coverage.py` before deploying a different collector. A missing Studio
+install or unrecognised collector stops promotion.
+
+After decrypting into an isolated directory verify SHA256SUMS, then run
+`python3 -I project-coverage.py verify DIR DIR/platform-omnia.sql.gz`.
+The verifier reads the projects in the actual dump, requires the corresponding
+MinIO metadata for each native repository, and checks Studio UUIDs and owners
+against the recovered SQLite copy. Recover Studio source, configuration, data
+and images from the inner archive following Studio's isolated restore procedure.
+Earlier platform archives have no Studio payload. Keep their separate Studio
+snapshots available. Never expose the extracted configuration or start live
+integrations during a rehearsal.

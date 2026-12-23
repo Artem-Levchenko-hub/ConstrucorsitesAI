@@ -90,10 +90,6 @@ USERS_DB="${USERS_DB:-omnia_users}"
 # future restore host in another timezone.
 cells_archive=""
 ts="$(date -u +%Y%m%d-%H%M%S)"
-# Момент старта в ISO — для сверки «проекты ↔ репозитории MinIO»: проект, созданный
-# уже во время снятия копии, в архив попасть не обязан (25.09.2026 из-за этого
-# ночной сценарий отбраковал исправную копию).
-started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 dir="${BACKUP_ROOT}/${ts}"
 bundle_tmp="${BACKUP_ROOT}/.omnia-backup-${ts}.tgz"
 mkdir -p "$dir"
@@ -277,9 +273,10 @@ log "verifying that the bundle actually holds the platform..."
 # (apps/api/tests/test_backup_bundle_verification.py). Она различает «данных
 # нет» (код 3) и «архив нечитаем» (код 4): оператору это говорит
 # противоположное — снять копию заново или не восстанавливаться из этой.
-# Считаем только проекты, существовавшие на момент старта копии: репозиторий проекта,
-# созданного минутой позже, ещё не лежал в MinIO, когда снимался том, и это не потеря данных.
-live_projects="$(platform_psql -Atc "SELECT count(*) FROM projects WHERE created_at <= '${started_at}'" 2>/dev/null || echo unknown)"
+# Bind each project to the same SQL dump used for recovery. Studio index
+# entries require a matching owner and project in the portable Studio snapshot.
+live_projects="$(python3 -I "$(dirname "$0")/project-coverage.py" collect "$dir" "${dir}/platform-${PLATFORM_DB}.sql.gz")" \
+  || fail "project storage coverage failed"
 verify_out=""
 if ! verify_out="$(PLATFORM_DUMP="${dir}/platform-${PLATFORM_DB}.sql.gz" \
     MINIO_ARCHIVE="${dir}/minio-data.tgz" \
@@ -296,7 +293,7 @@ log "$verify_out"
     projects-globals.sql.gz \
     projects-src.tgz \
     minio-data.tgz > SHA256SUMS
-  sha256sum runtime-config.tgz >> SHA256SUMS
+  sha256sum runtime-config.tgz studio.tgz >> SHA256SUMS
   [ -f cells.tgz ] && sha256sum cells.tgz >> SHA256SUMS
   sha256sum peers.tgz >> SHA256SUMS
 )
@@ -307,7 +304,7 @@ du -sh \
   "${dir}/projects-globals.sql.gz" \
   "${dir}/projects-src.tgz" \
   "${dir}/minio-data.tgz" \
-  "${dir}/runtime-config.tgz" \
+  "${dir}/runtime-config.tgz" "${dir}/studio.tgz" \
   "${dir}/peers.tgz" \
   ${cells_archive:+"${dir}/cells.tgz"} | tee "${dir}/MANIFEST.txt"
 
@@ -321,7 +318,7 @@ tar -czf "$bundle_tmp" -C "$dir" \
   projects-globals.sql.gz \
   projects-src.tgz \
   minio-data.tgz \
-  runtime-config.tgz \
+  runtime-config.tgz studio.tgz \
   ${cells_archive:+cells.tgz} \
   peers.tgz \
   SHA256SUMS \

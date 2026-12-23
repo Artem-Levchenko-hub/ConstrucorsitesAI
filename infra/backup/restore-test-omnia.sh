@@ -154,6 +154,9 @@ echo "[restore-test] verifying checksums and encrypted envelope..."
 ( cd "$latest" && sha256sum -c SHA256SUMS && sha256sum -c OFFHOST_SHA256 )
 python3 "$(dirname "$0")/cms-envelope.py" "$encrypted" --sha256-file "${latest}/OFFHOST_SHA256"
 
+echo "[restore-test] verifying Studio owners and native repositories..."
+python3 -I "$(dirname "$0")/project-coverage.py" verify "$latest" "$platform_dump"
+
 echo "[restore-test] extracting file/object archives to scratch..."
 extract_dir="$(mktemp -d "${TMPDIR:-/tmp}/omnia-restore-test.XXXXXX")"
 tar -xzf "${latest}/projects-src.tgz" -C "$extract_dir"
