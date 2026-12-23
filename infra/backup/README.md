@@ -57,9 +57,16 @@ on each host. Offline verification evaluates the captured census relative to
 `retired_no_local_storage` records verified storage absence rather than claiming
 that a historical database was successfully dumped.
 
-A completed code restoration can also leave a journal for a temporary workspace
-whose databases were removed after the restored code was applied. The collector
-records it separately only when the restoration and cleanup journals agree,
+Restoration preparation removes its temporary databases in a finally block.
+The source editor may still be active while the preparation is ready, needs
+changes, was cancelled or was already applied. For unapplied preparations,
+collection and offline verification require a matching finished producer, no
+admitted application, and consistent preparation evidence. A cancellation
+also requires its completed cancellation receipt. Ready preparations must
+match the saved artifact. Only an unstarted archive inspection helper bound
+solely to the source editor's checkpoint directory may lack owner labels.
+Running or ambiguously mounted helpers still prevent this classification.
+The collector records a disposable candidate separately only when the restoration and cleanup journals agree,
 no resource or publication still uses it, and both databases of the retained
 source workspace are included. Offline verification accounts for every archived
 workspace journal and checks these receipts again.

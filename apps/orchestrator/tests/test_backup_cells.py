@@ -576,13 +576,17 @@ def test_retired_storage_absence_requires_census_and_has_verifiable_separate_rec
         "owner_mismatch",
         "foreign_bind",
         "unassigned_project_container",
+        "running_inspector",
+        "unrelated_mount",
     ],
 )
-def test_completed_restore_scratch_does_not_hide_live_project_data(
+@pytest.mark.parametrize("stage", ["completed", "cancelled", "ready", "needs_changes"])
+def test_removed_restore_scratch_does_not_hide_live_project_data(
     state_root: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     fault: str | None,
+    stage: str,
 ) -> None:
     op = UUID("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
     _write_json(state_root / "project-cells" / f"{GENERATING}.json", _workspace_payload(GENERATING))
@@ -609,6 +613,36 @@ def test_completed_restore_scratch_does_not_hide_live_project_data(
         "phase": "completed",
         "observed": {"candidate_id": wid, "applied": fault != "not_applied"},
     }
+    if stage != "completed":
+        candidate = wid if stage == "ready" else None
+        prepared = {"candidate_id": candidate, "state": stage, "binding": {"version": 3}}
+        restoration.update(
+            state=stage,
+            phase=stage,
+            observed=None,
+            apply={"active": True} if fault == "not_applied" else None,
+            cancel_requested=stage == "cancelled",
+            candidate_id=candidate,
+            prepared=None if stage == "cancelled" else prepared,
+        )
+        artifacts = state_root / "code-restoration-artifacts" / str(op)
+        identity = {"operation_id": str(op), "owner_id": OWNER, "project_id": PROJECT}
+        _write_json(
+            artifacts / "producer.json",
+            {
+                **identity,
+                "source_workspace_id": EDITOR,
+                "candidate_workspace_id": wid,
+                "state": "finished",
+            },
+        )
+        if stage == "cancelled":
+            _write_json(
+                artifacts / "cancel.json",
+                {**identity, "workspace_id": EDITOR, "state": "completed"},
+            )
+        elif stage == "ready":
+            _write_json(artifacts / "prepared.json", prepared)
     _write_json(state_root / "code-restorations" / EDITOR / f"{op}.json", restoration)
     census = json.loads(_census())
     census["workspaces"] = [{"id": EDITOR, "project_id": PROJECT}]
@@ -633,6 +667,28 @@ def test_completed_restore_scratch_does_not_hide_live_project_data(
         target = tmp_path / wid
         target.mkdir()
         row = _docker_container(mounts=[{"Type": "bind", "Source": str(target)}])
+        runner.container_records[row["id"]] = row
+    if not fault or fault in ("running_inspector", "unrelated_mount"):
+        name = f"omnia-cell-{_hex(EDITOR)}-checkpoints"
+        root = tmp_path / "source-checkpoints"
+        root.mkdir()
+        runner.volumes.append(name)
+        runner.volume_records[name] = {
+            "name": name,
+            "mountpoint": str(root),
+            "labels": {
+                "omnia.project_id": PROJECT,
+                "omnia.workspace_id": EDITOR,
+                "omnia.owner_id": OWNER,
+            },
+        }
+        row = _docker_container(
+            state="running" if fault == "running_inspector" else "created",
+            mounts=[
+                {"Type": "bind", "Source": str(tmp_path if fault == "unrelated_mount" else root)}
+            ],
+        )
+        row["name"] = "/omnia-archive-gc-" + "a" * 32
         runner.container_records[row["id"]] = row
     if fault == "unassigned_project_container":
         row = _docker_container(labels={"omnia.project_id": PROJECT})
@@ -659,10 +715,48 @@ def test_completed_restore_scratch_does_not_hide_live_project_data(
     manifest["coverage"]["removed_restore_candidates"] = []
     _write_json(out / "MANIFEST.json", manifest)
     assert _verify(out, FakeRunner()) == 1
+    if stage != "completed":
+        proof = receipts[0].pop("producer_sha256")
+        _write_json(out / "MANIFEST.json", manifest)
+        assert _verify(out, FakeRunner()) == 1
+        receipts[0]["producer_sha256"] = proof
     receipts[0]["restoration_sha256"] = "0" * 64
     manifest["coverage"]["removed_restore_candidates"] = receipts
     _write_json(out / "MANIFEST.json", manifest)
     assert _verify(out, FakeRunner()) == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["producer_running", "wrong_id", "missing", "incomplete", "mismatched", "observed", "phase"],
+)
+def test_cancel_receipt_requires_consistent_finished_producer_and_cleanup(change: str) -> None:
+    identity = {"project_id": PROJECT, "owner_id": OWNER, "operation_id": RESTORED}
+    saved = {
+        **identity,
+        "state": "cancelled",
+        "phase": "ready" if change == "phase" else "cancelled",
+        "candidate_id": None,
+        "observed": {} if change == "observed" else None,
+        "cancel_requested": True,
+        "apply": None,
+    }
+    artifacts = {
+        "producer.json": {
+            **identity,
+            "source_workspace_id": EDITOR,
+            "candidate_workspace_id": EDITOR if change == "wrong_id" else GENERATING,
+            "state": "running" if change == "producer_running" else "finished",
+        },
+        "cancel.json": {
+            **identity,
+            "workspace_id": GENERATING if change == "mismatched" else EDITOR,
+            "state": "requested" if change == "incomplete" else "completed",
+        },
+    }
+    if change == "missing":
+        del artifacts["cancel.json"]
+    assert backup_cells._candidate_authority(saved, EDITOR, GENERATING, artifacts.get) is None
 
 
 @pytest.mark.parametrize("problem", ["missing", "current_project", "stale", "malformed"])

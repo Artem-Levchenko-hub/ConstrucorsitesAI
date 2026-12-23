@@ -32,7 +32,7 @@ import tarfile
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -1011,6 +1011,101 @@ def _restoration_paths(root: Path, census: Mapping[str, Any] | None) -> dict[str
     return index
 
 
+def _candidate_authority(
+    restoration: Mapping[str, Any],
+    source: str,
+    wid: str,
+    load: Callable[[str], Mapping[str, Any] | None],
+) -> dict[str, Any] | None:
+    """Preparation always destroys scratch storage, even before an apply is requested."""
+    state = restoration.get("state")
+    if state != restoration.get("phase"):
+        return None
+    observed = restoration.get("observed")
+    if state == "completed":
+        if (
+            restoration.get("candidate_id") == wid
+            and isinstance(observed, dict)
+            and observed.get("applied") is True
+            and observed.get("candidate_id") == wid
+        ):
+            return {}  # Preserve the original receipt format for applied restores.
+        return None
+    if (
+        state not in ("ready", "cancelled", "needs_changes")
+        or restoration.get("candidate_id") not in (None, wid)
+        or restoration.get("cancel_requested") is not (state == "cancelled")
+        or not {"candidate_id", "apply", "observed"} <= restoration.keys()
+        or restoration["apply"] is not None
+        or observed is not None
+    ):
+        return None
+    identity = {k: restoration[k] for k in ("project_id", "owner_id", "operation_id")}
+    producer = load("producer.json")
+    if not producer or any(
+        producer.get(k) != v
+        for k, v in {
+            **identity,
+            "source_workspace_id": source,
+            "candidate_workspace_id": wid,
+            "state": "finished",
+        }.items()
+    ):
+        return None
+    proof = {"preparation_state": state, "producer_sha256": _json_digest(producer)}
+    if state == "cancelled":
+        cancel = load("cancel.json")
+        if not cancel or any(
+            cancel.get(k) != v
+            for k, v in {**identity, "workspace_id": source, "state": "completed"}.items()
+        ):
+            return None
+        proof["cancel_sha256"] = _json_digest(cancel)
+    else:
+        prepared = restoration.get("prepared")
+        if (
+            not isinstance(prepared, dict)
+            or prepared.get("state") != state
+            or prepared.get("candidate_id") != restoration.get("candidate_id")
+        ):
+            return None
+        if state == "needs_changes" and prepared.get("candidate_id") is not None:
+            return None
+        if state == "ready" and (
+            prepared.get("candidate_id") != wid
+            or not isinstance(prepared.get("binding"), dict)
+            or not prepared["binding"]
+            or load("prepared.json") != prepared
+        ):
+            return None
+    return proof
+
+
+def _candidate_artifact(root: Path, op: str, name: str) -> dict[str, Any] | None:
+    base = root / "code-restoration-artifacts"
+    if base.is_symlink() or (base / op).is_symlink():
+        return None
+    return _read_json(base / op / name)
+
+
+def _idle_checkpoint_inspector(
+    container: Mapping[str, Any], source_stem: str, volumes: Sequence[Mapping[str, Any]]
+) -> bool:
+    """An unstarted archive helper can only bind the retained editor's checkpoint root."""
+    if (
+        container.get("state") != "created"
+        or container.get("labels") != {}
+        or not re.fullmatch(r"omnia-archive-gc-[0-9a-f]{32}", container["name"])
+    ):
+        return False
+    checkpoints = [
+        v["mountpoint"] for v in volumes if v["name"] == f"omnia-cell-{source_stem}-checkpoints"
+    ]
+    return len(checkpoints) == 1 and container["mounts"] == [
+        {"type": "bind", "name": "", "source": checkpoints[0]}
+    ]
+
+
 def _restore_candidate_receipt(
     workspace: Mapping[str, Any],
     source: str,
@@ -1019,6 +1114,7 @@ def _restore_candidate_receipt(
     archive_hash: str,
     census: Mapping[str, Any],
     observation: Mapping[str, Any],
+    load: Callable[[str], Mapping[str, Any] | None],
 ) -> dict[str, Any] | None:
     """A terminal scratch DB is distinct from its live editor. Never relax project retirement."""
     wid, pid, owner = (workspace.get(k) for k in ("workspace_id", "project_id", "owner_id"))
@@ -1027,7 +1123,6 @@ def _restore_candidate_receipt(
         return None
     operation = UUID(op)
     ops = workspace["operations"]
-    observed = restoration.get("observed")
     if (
         source == wid
         or str(uuid5(operation, "candidate")) != wid
@@ -1049,17 +1144,14 @@ def _restore_candidate_receipt(
             for k, v in {
                 "operation_id": op,
                 "workspace_id": source,
-                "candidate_id": wid,
                 "project_id": pid,
                 "owner_id": owner,
-                "state": "completed",
-                "phase": "completed",
             }.items()
         )
-        or not isinstance(observed, dict)
-        or observed.get("applied") is not True
-        or observed.get("candidate_id") != wid
     ):
+        return None
+    authority = _candidate_authority(restoration, source, wid, load)
+    if authority is None:
         return None
     # All project-scoped resources must positively identify the retained source,
     # including their physical names. Unknown labels, other siblings and mounts
@@ -1067,6 +1159,8 @@ def _restore_candidate_receipt(
     scoped = scoped_docker_observation(observation, workspace)
     stem = UUID(source).hex
     for obj in [*scoped["volumes"], *scoped["containers"]]:
+        if "mounts" in obj and _idle_checkpoint_inspector(obj, stem, scoped["volumes"]):
+            continue
         labels = obj["labels"]
         if not obj["name"].startswith((f"omnia-cell-{stem}-", f"omnia-machine-{stem}-")):
             return None
@@ -1086,6 +1180,7 @@ def _restore_candidate_receipt(
         "source_workspace_id": source,
         "restoration_id": op,
         "restoration_sha256": archive_hash,
+        **authority,
         "cleanup_id": terminal["operation_id"],
         "fencing_epoch": terminal["fencing_epoch"],
         "platform_census_sha256": _json_digest(census),
@@ -1368,6 +1463,7 @@ def build_inventory(
                 _file_digest(path)[0] if not path.is_symlink() and path.is_file() else "",
                 platform_census,
                 docker_observation,
+                lambda name, op=path.stem: _candidate_artifact(state_root, op, name),
             )
             if (
                 receipt
@@ -2726,7 +2822,15 @@ def _validate_terminal_receipts(backup_dir: Path, manifest: Mapping[str, Any]) -
                         or any(wid in json.dumps(pub) for pub in archived_publications)
                         or receipt
                         != _restore_candidate_receipt(
-                            workspace, source, op, restoration, digest, census, observation
+                            workspace, source, op, restoration, digest, census, observation,
+                            lambda name, op=op: _archived_json(
+                                archive,
+                                [
+                                    m for m in members
+                                    if m.name == f"state/code-restoration-artifacts/{op}/{name}"
+                                ],
+                                limit=32 * 1024**2,
+                            )[0],
                         )
                     ):
                         raise ValueError
