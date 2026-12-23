@@ -100,6 +100,37 @@ it("delivers the one-time ticket only to the requesting Yleum frame", async () =
   }
 });
 
+it("returns a merchant attempt to its frame and clears it only after that frame finishes", async () => {
+  const attempt = "ea399d82-6afc-41de-ada7-edefe36d3691";
+  const initial = window.location.href;
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  vi.mocked(apiFetch).mockClear();
+  vi.mocked(apiFetch).mockResolvedValue({ ticket: "single-use" });
+  window.history.replaceState(null, "", "/max?editor=1234567890abcdef&yookassa=" + attempt);
+  try {
+    await act(async () => root.render(
+      <StudioWorkspace email="tester@example.org" editor="1234567890abcdef" yookassa={attempt} />,
+    ));
+    const child = host.querySelector("iframe")!.contentWindow!;
+    const send = vi.spyOn(child, "postMessage").mockImplementation(() => {});
+    const message = (source: Window, data: unknown) => window.dispatchEvent(new MessageEvent("message", {
+      origin, source, data,
+    }));
+    await act(async () => { message(child, "yleum:studio:auth"); });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ yookassa: attempt }), origin);
+    const reply = { type: "yleum:studio:yookassa-finished", attempt };
+    message(window, reply);
+    message(child, { ...reply, attempt: "unrelated" });
+    expect(window.location.search).toContain(attempt);
+    message(child, reply);
+    expect(window.location.search).toBe("?editor=1234567890abcdef");
+  } finally {
+    window.history.replaceState(null, "", initial);
+    await act(async () => root.unmount());
+  }
+});
+
 it("bridges only invalidations from the ready, trusted frame and tears down its listener", async () => {
   const post = vi.fn();
   const close = vi.fn();

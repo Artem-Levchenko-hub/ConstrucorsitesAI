@@ -24,7 +24,7 @@ from yleum_api.models.account import AuthSession
 from yleum_api.models.module_design_edit import ModuleDesignEdit
 from yleum_api.models.project import Project
 from yleum_api.models.user import User
-from yleum_api.services import entitlements
+from yleum_api.services import entitlements, studio_yookassa
 from yleum_api.services import module_design_allowance as designs
 from yleum_api.services.max_access import require_max_studio_access
 from yleum_api.services.module_business_trial import admit_trial_unit, has_business_access
@@ -59,7 +59,8 @@ class Entry(BaseModel):
 class Command(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal[
-        "exchange", "session", "sync", "publish", "reserve", "finish", "release", "sale"
+        "exchange", "session", "sync", "publish", "reserve", "finish", "release", "sale",
+        "yookassa_oauth_start", "yookassa_oauth_result",
     ]
     ticket: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     grant: Grant | None = None
@@ -69,6 +70,7 @@ class Command(BaseModel):
     token: UUID | None = None
     receipt: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     owner: UUID | None = None
+    shop_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 def _ticket_key(ticket: str) -> str:
@@ -291,6 +293,14 @@ async def dispatch(db: AsyncSession, cmd: Command) -> dict[str, Any]:
         await entitlements.assert_can_publish(db, app)
         await entitlements.record_publication(db, app, idempotency_key="studio", backend="studio")
         return {"ok": True}
+    if cmd.action == "yookassa_oauth_start":
+        if cmd.shop_revision is None:
+            raise _denied()
+        return await studio_yookassa.start(db, app, cmd.shop_revision)
+    if cmd.action == "yookassa_oauth_result":
+        if cmd.request_id is None:
+            raise _denied()
+        return await studio_yookassa.result(db, app, cmd.request_id)
     return await _design(db, app, cmd)
 
 

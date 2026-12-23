@@ -11,7 +11,7 @@ import { DESIGN_ALLOWANCE_CHANGED, notifyDesignAllowance, watchDesignAllowance }
 
 const STUDIO_ORIGIN = "https://studio.dev.yleum.ru";
 
-type StudioProps = { email: string; editor?: string };
+type StudioProps = { email: string; editor?: string; yookassa?: string };
 
 function StudioTools({ plan, showEvents }: { plan: string; showEvents: () => void }) {
   const title = "Тариф " + plan;
@@ -30,7 +30,7 @@ function StudioTools({ plan, showEvents }: { plan: string; showEvents: () => voi
   );
 }
 
-function StudioFrame({ retry, email, editor, first }: StudioProps & { first: boolean; retry: () => void }) {
+function StudioFrame({ retry, email, editor, first, yookassa }: StudioProps & { first: boolean; retry: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [plan, setPlan] = useState("");
   const [phase, setPhase] = useState<"loading" | "ready" | "delayed">("loading");
@@ -60,7 +60,10 @@ function StudioFrame({ retry, email, editor, first }: StudioProps & { first: boo
           const { ticket } = await apiFetch<{ ticket: string }>("/api/studio/ticket", {
             method: "POST", json: {}, timeoutMs: 10000,
           });
-          if (!disposed) target.postMessage({ type: "yleum:studio:ticket", ticket, editor, sharedHeader: true }, STUDIO_ORIGIN);
+          if (!disposed) target.postMessage({
+            type: "yleum:studio:ticket", ticket, editor, sharedHeader: true,
+            ...(yookassa ? { yookassa } : {}),
+          }, STUDIO_ORIGIN);
         } catch {
           if (!disposed) setPhase("delayed");
         } finally {
@@ -69,6 +72,13 @@ function StudioFrame({ retry, email, editor, first }: StudioProps & { first: boo
       } else if (requested && event.data?.type === "yleum:studio:header") {
         const name = event.data.plan;
         if (typeof name === "string" && name.trim() && name.length <= 64) setPlan(name.trim());
+      } else if (requested && yookassa && event.data?.type === "yleum:studio:yookassa-finished"
+        && event.data.attempt === yookassa) {
+        const current = new URL(window.location.href);
+        if (current.searchParams.get("yookassa") === yookassa) {
+          current.searchParams.delete("yookassa");
+          window.history.replaceState(window.history.state, "", current);
+        }
       } else if (event.data === DESIGN_ALLOWANCE_CHANGED && ready) {
         notifyDesignAllowance();
       } else if (event.data === "yleum:studio:ready") {
@@ -91,7 +101,7 @@ function StudioFrame({ retry, email, editor, first }: StudioProps & { first: boo
       window.clearTimeout(timeout);
       window.removeEventListener("message", onReady);
     };
-  }, [editor, first, retry]);
+  }, [editor, first, retry, yookassa]);
 
   return (
     <>

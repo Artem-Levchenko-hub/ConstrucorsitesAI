@@ -40,7 +40,7 @@ from yleum_api.schemas.app_integration import (
     PlatformAIState,
 )
 from yleum_api.schemas.max_studio import MaxProjectConfigPayload
-from yleum_api.services import integration_oauth, integration_providers
+from yleum_api.services import integration_oauth, integration_providers, studio_yookassa
 from yleum_api.services.entitlements import assert_integrations_allowed
 from yleum_api.services.integration_credentials import load_credentials, lock_account_provider
 from yleum_api.services.max_access import require_existing_max_account_access
@@ -983,6 +983,8 @@ async def integration_oauth_callback(
             status.HTTP_400_BAD_REQUEST,
         )
     record.used_at = now
+    if studio_yookassa.is_studio_oauth(record):
+        return await studio_yookassa.finish(session, record, None if error else code)
     if error or not code:
         await session.commit()
         return _oauth_redirect(record.project_id, "cancelled")
