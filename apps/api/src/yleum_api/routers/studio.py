@@ -28,7 +28,6 @@ from yleum_api.services import entitlements
 from yleum_api.services import module_design_allowance as designs
 from yleum_api.services.max_access import require_max_studio_access
 from yleum_api.services.module_business_trial import admit_trial_unit, has_business_access
-from yleum_api.services.project_inventory import visible_projects
 
 router = APIRouter(prefix="/api/studio", tags=["studio"])
 # This is the PUBLIC verification key of the production Studio service.
@@ -218,16 +217,6 @@ async def _view(db: AsyncSession, user: User, login: AuthSession) -> dict[str, A
     paid = has_business_access(ctx, datetime.now(UTC))
     code = ctx.plan.code if paid else "free"
     allowance = await designs.allowance_view(db, user.id)
-    projects = (
-        await db.scalars(
-            visible_projects(user.id)
-            .where(
-                Project.template == "max_miniapp",
-                Project.source.not_in(_SOURCES),
-            )
-            .order_by(Project.updated_at.desc())
-        )
-    ).all()
     return dict(
         owner=user.id.hex,
         email=user.email,
@@ -239,7 +228,8 @@ async def _view(db: AsyncSession, user: User, login: AuthSession) -> dict[str, A
         projectsUsed=await entitlements.count_projects(db, user.id),
         slots=entitlements.entitlement_limit(ctx.plan, "static_publish_slots"),
         designs=allowance.model_dump(mode="json"),
-        native=[dict(id=str(p.id), name=p.name, modules=p.source == "modules") for p in projects],
+        # Preserve the bridge contract and shared quota without linking retired editors.
+        native=[],
     )
 
 

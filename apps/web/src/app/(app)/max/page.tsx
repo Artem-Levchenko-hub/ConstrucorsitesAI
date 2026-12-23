@@ -1,20 +1,23 @@
 import type { Metadata } from "next";
 
-import { MaxStudio } from "@/components/max/MaxStudio";
-
-import { normalizeReleaseSha } from "@/lib/release";
+import { StudioWorkspace } from "@/components/max/StudioWorkspace";
 import { getStudioSession } from "./getStudioSession";
 
 export const metadata: Metadata = {
-  title: "Yleum — конструктор мини-приложений",
-  description:
-    "Создайте мини-приложение для мессенджера MAX: мобильный интерфейс, живое превью, production URL и запуск в одном сценарии.",
+  title: "Мои приложения — Yleum",
   robots: { index: false, follow: false },
 };
 
-export default async function MaxStudioPage() {
+export default async function StudioPage({ searchParams }: {
+  searchParams: Promise<{ editor?: string }>;
+}) {
+  const { editor } = await searchParams;
   const session = await getStudioSession();
   if (!session) return null;
 
-  return <MaxStudio email={session.email} ownerKey={session.id} release={normalizeReleaseSha(process.env.OMNIA_RELEASE_SHA)} />;
+  return (
+    <div data-max-studio className="max-studio-workspace">
+      <StudioWorkspace email={session.email} editor={typeof editor === "string" && /^[0-9a-f]{16}$/.test(editor) ? editor : undefined} />
+    </div>
+  );
 }

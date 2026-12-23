@@ -167,8 +167,7 @@ async def test_publication_and_native_projects(
     await db_session.commit()
     overview = (await service("session", grant=grant)).json()
     assert overview["projectsUsed"] == 1
-    native = overview["native"]
-    assert len(native) == 1 and native[0]["modules"]
+    assert overview["native"] == []
     assert (await service("sync", grant=grant, apps=[APP])).status_code == 402
 
 

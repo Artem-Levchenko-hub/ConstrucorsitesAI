@@ -13,9 +13,9 @@ describe("landing explanations and examples", () => {
   it("takes visitors into modular setup and explains the publication requirement", () => {
     const guest = landing();
     expect(guest.querySelector(".ym-actions a")?.getAttribute("href")).toBe(
-      "/max/register?next=%2Fmax%2Fmodules",
+      "/max/register?next=%2Fmax",
     );
-    expect(landing(true).querySelector(".ym-actions a")?.getAttribute("href")).toBe("/max/modules");
+    expect(landing(true).querySelector(".ym-actions a")?.getAttribute("href")).toBe("/max");
     expect(guest.textContent).toContain("понадобится бот MAX");
     expect(guest.textContent).toContain("свой магазин ЮKassa");
     expect(guest.textContent).toContain("только владельцу проекта");

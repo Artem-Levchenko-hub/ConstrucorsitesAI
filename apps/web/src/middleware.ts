@@ -36,6 +36,16 @@ function canonicalAuthNavigation(req: NextRequest): NextResponse | null {
   return response;
 }
 
+// The retired builder used both /max/modules/... and /max/[project]/...
+// Keep the read-only preview, account setup, public help and staff workspaces.
+function isLegacyBuilder(path: string) {
+  const section = /^\/max\/([^/]+)/.exec(path)?.[1];
+  if (!section) return false;
+  if (section === "modules") return true;
+  if (isMaxOwnerPreviewPath(path)) return false;
+  return !["studio", "onboarding", "start", "guide", "product", "register", "verify-email", "staff", "booking-team"].includes(section);
+}
+
 export function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
   // The page contains its own password form. Its API authenticates every data read.
@@ -45,9 +55,13 @@ export function middleware(req: NextRequest) {
     response.headers.set("Referrer-Policy", "no-referrer");
     return response;
   }
-  if (!maxStaffEnabled && (path === MAX_STAFF_PATH || path.startsWith(`${MAX_STAFF_PATH}/`))) {
+  const staffDisabled = !maxStaffEnabled && (path === MAX_STAFF_PATH || path.startsWith(`${MAX_STAFF_PATH}/`));
+  const mocks = process.env.NEXT_PUBLIC_USE_MOCKS !== "false";
+  const session = req.cookies.get(AUTH_COOKIE);
+  if (staffDisabled || ((mocks || session) && isLegacyBuilder(path))) {
     const status = req.method === "GET" || req.method === "HEAD" ? 307 : 303;
-    const response = NextResponse.redirect(new URL(MAX_STAFF_DISABLED_REDIRECT, canonicalPublicUrl() ?? req.url), status);
+    const target = staffDisabled ? MAX_STAFF_DISABLED_REDIRECT : "/max";
+    const response = NextResponse.redirect(new URL(target, canonicalPublicUrl() ?? req.url), status);
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
     return response;
@@ -57,11 +71,10 @@ export function middleware(req: NextRequest) {
   // the auth cookie, so let every route through — the layout's getSession()
   // returns a demo user in this mode. Prod builds with NEXT_PUBLIC_USE_MOCKS
   // ="false", so this guard is inert there.
-  if (process.env.NEXT_PUBLIC_USE_MOCKS !== "false") {
+  if (mocks) {
     return NextResponse.next();
   }
 
-  const session = req.cookies.get(AUTH_COOKIE);
   const isGeneralAuthRoute = path === "/login" || path === "/register";
   if (isGeneralAuthRoute || path === MONITORING_LOGIN_PATH || path === "/max/register" || path === "/oauth/complete" || isMaxStaffJoinPath(path)) {
     const canonicalResponse = canonicalAuthNavigation(req);

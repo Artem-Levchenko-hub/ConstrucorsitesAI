@@ -18,16 +18,13 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-it("keeps projects and the new constructor in the main cabinet", () => {
-  for (const current of ["projects", "modules", "studio"] as const) {
-    document.body.innerHTML = renderToStaticMarkup(<ConstructorNavigation current={current} />);
-    const links = Array.from(document.querySelectorAll("nav a"));
-    expect(links.map(a => a.getAttribute("href"))).toEqual(["/max", "/max/studio"]);
-    expect(links.every(a => !a.hasAttribute("target"))).toBe(true);
-    expect(document.querySelector("[aria-current]")?.textContent).toBe(
-      current === "modules" ? undefined : current === "studio" ? "Новый конструктор" : "Мои приложения",
-    );
-  }
+it("exposes one entry to the Studio application list", () => {
+  document.body.innerHTML = renderToStaticMarkup(<ConstructorNavigation current="studio" />);
+  const links = document.querySelectorAll("nav a");
+  expect(links).toHaveLength(1);
+  expect(links[0].getAttribute("href")).toBe("/max");
+  expect(links[0].getAttribute("aria-current")).toBe("page");
+  expect(links[0].textContent).toBe("Мои приложения");
 });
 
 it("uses a fixed URL, rejects stale or unrelated signals and allows retry", async () => {

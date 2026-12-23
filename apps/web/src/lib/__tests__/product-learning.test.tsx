@@ -88,6 +88,7 @@ describe("product learning", () => {
     await act(async () => root.render(<><button data-learning="create-project" onClick={create}>Создать приложение</button><ProductLearning userKey={userKey} /></>));
     await settle();
     expect(learningForRoute("/max", "")).toBeNull();
+    expect(learningForRoute("/max/studio", "")).toBeNull();
     expectNoLearning();
     const trigger = host.querySelector<HTMLButtonElement>("button")!;
     for (const staleUser of [userKey, "another-account"]) {

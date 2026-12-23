@@ -119,7 +119,7 @@ export function YleumLanding({
   plans?: BillingPlan[] | null;
   signedIn?: boolean;
 }) {
-  const destination = signedIn ? "/max/modules" : "/max/register?next=%2Fmax%2Fmodules";
+  const destination = signedIn ? "/max" : "/max/register?next=%2Fmax";
   const start = (placement: "hero" | "final") => (
     <Link
       className="yl-cta ym-primary"

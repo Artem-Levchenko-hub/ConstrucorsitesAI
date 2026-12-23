@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { maxRegisterAction, loginAction } from "@/app/(auth)/actions";
-import MaxStudioPage from "@/app/(app)/max/page";
+import StudioPage from "@/app/(app)/max/page";
+import { StudioWorkspace } from "@/components/max/StudioWorkspace";
 import AppLayout from "@/app/(app)/layout";
 
 const state = vi.hoisted(() => ({ session: { id: "owner", email: "owner@example.com", isAnon: false, emailVerifiedAt: null as string | null, phoneVerifiedAt: "2026-10-27T10:00:00Z" as string | null, phoneVerificationRequired: false, registrationVerificationReason: null as string | null, status: "active" }, target: "/max" }));
@@ -8,7 +9,11 @@ const cookieSet = vi.hoisted(() => vi.fn());
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: cookieSet }), headers: async () => new Headers({ "x-omnia-return-to": state.target }) }));
 vi.mock("next/navigation", () => ({ redirect: (path: string) => { throw new Error(`redirect:${path}`); } }));
 vi.mock("@/lib/auth-mock", () => ({ getSession: async () => state.session, getMaxAccessServer: async () => ({ can_create_project: true }) }));
-vi.mock("@/components/max/MaxStudio", () => ({ MaxStudio: () => null }));
+vi.mock("@/components/max/StudioWorkspace", () => ({ StudioWorkspace: () => null }));
+
+function openStudio(editor?: string) {
+  return StudioPage({ searchParams: Promise.resolve({ editor }) });
+}
 
 function registration(phone = "+79991234567", next = "/max") {
   const data = new FormData();
@@ -37,19 +42,25 @@ it("sanitizes the post-confirmation return destination", async () => {
   expect(await maxRegisterAction({ error: null }, registration("+79991234567", "//evil.example"))).toMatchObject({ registered: { next: "/max" } });
 });
 it("opens studio for a phone-verified account without email confirmation", async () => {
-  expect(await MaxStudioPage()).not.toBeNull();
+  const page = await openStudio();
+  expect(page?.props.children.type).toBe(StudioWorkspace);
+  expect(page?.props.children.props.editor).toBeUndefined();
+});
+it("passes only valid Studio editor IDs from bookmarks", async () => {
+  expect((await openStudio("1234567890abcdef"))?.props.children.props.editor).toBe("1234567890abcdef");
+  expect((await openStudio("../modules"))?.props.children.props.editor).toBeUndefined();
 });
 it("sends a phone-unverified account to its one-time confirmation", async () => {
   state.session.phoneVerificationRequired = true;
   state.session.registrationVerificationReason = "phone_verification_required";
   state.session.phoneVerifiedAt = null;
   state.session.emailVerifiedAt = "2026-10-01T10:00:00Z";
-  await expect(MaxStudioPage()).rejects.toThrow("redirect:/max/onboarding");
+  await expect(openStudio()).rejects.toThrow("redirect:/max/onboarding");
 });
 it("preserves email proof admission while phone rollout is disabled and neither identity is verified", async () => {
   state.session.phoneVerifiedAt = null;
   state.session.registrationVerificationReason = "email_verification_required";
-  await expect(MaxStudioPage()).rejects.toThrow("redirect:/max/onboarding");
+  await expect(openStudio()).rejects.toThrow("redirect:/max/onboarding");
 });
 it("preserves a billing return through required phone confirmation", async () => {
   state.session.phoneVerificationRequired = true; state.session.registrationVerificationReason = "phone_verification_required"; state.target = "/billing/plan?payment=pay-42";

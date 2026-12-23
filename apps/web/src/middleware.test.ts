@@ -32,6 +32,21 @@ describe("auth middleware", () => {
     }
   });
 
+  it.each(["modules", "modules/draft", "modules/preview", "templates", "new", "test-project", "test-project/catalog", "test-project/publish"])(
+    "sends retired builder path %s to the app list without forwarding parameters",
+    section => {
+      const response = middleware(request("/max/" + section + "?draft=old", true));
+      expect(response.status).toBe(307);
+      expect(new URL(response.headers.get("location")!).href).toBe("https://constructor.lead-generator.ru/max");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    },
+  );
+
+  it.each(["/max", "/max/studio?editor=1234567890abcdef", "/max/onboarding", "/max/test-project/preview", "/max/booking-team"])(
+    "keeps active page %s available",
+    path => expect(middleware(request(path, true)).headers.get("location")).toBeNull(),
+  );
+
   it("matches the signed-out home destination used by logout redirects", () => {
     expect(config.matcher).toContain("/");
   });

@@ -80,7 +80,7 @@ export function learningForRoute(pathname: string, query: string): LearningDefin
     step("account-projects", "Вернитесь к приложениям", "Эта ссылка возвращает в вашу студию.", { lesson: "project" }),
   ] };
   const match = /^\/max\/([^/]+)(?:\/(catalog|manage|dashboard|settings|integrations|publish))?$/.exec(pathname);
-  if (!match || ["onboarding", "start", "guide", "new", "preview"].includes(match[1])) return null;
+  if (!match || ["studio", "onboarding", "start", "guide", "new", "preview"].includes(match[1])) return null;
   const params = new URLSearchParams(query);
   if (match[2]) {
     const botTab = match[2] === "integrations" && !maxConnectionSearch(Object.fromEntries(params)).size;

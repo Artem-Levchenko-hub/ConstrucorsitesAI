@@ -23,7 +23,7 @@ describe("Yleum landing conversion", () => {
   it("offers a real registration link without emitting an event before consent", () => {
     const cta = host.querySelector<HTMLAnchorElement>('[data-marketing="signup_click"][data-placement="hero"]');
     expect(cta).not.toBeNull();
-    expect(cta?.getAttribute("href")).toBe("/max/register?next=%2Fmax%2Fmodules");
+    expect(cta?.getAttribute("href")).toBe("/max/register?next=%2Fmax");
     cta?.addEventListener("click", event => event.preventDefault(), { once: true });
     cta?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(cta?.dataset.productAction).toBe("signup_hero");

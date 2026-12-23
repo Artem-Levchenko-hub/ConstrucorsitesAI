@@ -105,7 +105,7 @@ function StudioFrame({ retry, email, editor, first }: StudioProps & { first: boo
         {phase !== "ready" && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center" role="status">
             {phase === "loading" ? (
-              <><LoaderCircle aria-hidden="true" className="size-6 text-accent motion-safe:animate-spin" />Открываем конструктор…</>
+              <><LoaderCircle aria-hidden="true" className="size-6 text-accent motion-safe:animate-spin" />Открываем приложения…</>
             ) : (
               <>
                 <p>Не удалось загрузить конструктор. Попробуйте ещё раз.</p>
@@ -114,7 +114,7 @@ function StudioFrame({ retry, email, editor, first }: StudioProps & { first: boo
             )}
           </div>
         )}
-        <iframe ref={frame} title="Новый конструктор MAX Studio" referrerPolicy="no-referrer"
+        <iframe ref={frame} title="Мои приложения в Studio" referrerPolicy="no-referrer"
           className="size-full border-0" style={{ visibility: phase === "ready" ? "visible" : "hidden" }}
           allow="clipboard-write" />
       </main>
