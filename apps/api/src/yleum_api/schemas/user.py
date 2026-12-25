@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, computed_field
 
 from yleum_api.core.password_policy import NewPassword
 
@@ -27,6 +27,7 @@ class LegalAcceptanceRequest(BaseModel):
 class UserCreate(LegalAcceptanceRequest):
     email: EmailStr
     phone: str | None = Field(default=None, min_length=7, max_length=40)
+    promo_code: SecretStr | None = Field(default=None, max_length=64)
     password: NewPassword
     # Viral-funnel provenance (V4.2b return-edge), both optional → organic signup
     # leaves them NULL. Validated: `source` against the closed SignupSource enum

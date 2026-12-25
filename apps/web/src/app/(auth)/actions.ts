@@ -240,6 +240,7 @@ export async function maxRegisterAction(
     phone,
     password,
     product: "max",
+    promo_code: String(formData.get("promo_code") ?? "").trim() || undefined,
     terms_accepted: true,
     privacy_accepted: true,
     personal_data_accepted: true,

@@ -49,7 +49,7 @@ export function requestPhoneVerification(phone: string): Promise<{ accepted: boo
   return apiFetch("/api/auth/phone/request", { method: "POST", json: { phone } });
 }
 
-export function verifyPhoneCode(code: string): Promise<{ verified: boolean }> {
+export function verifyPhoneCode(code: string): Promise<{ verified: boolean; promo_applied?: boolean }> {
   if (USE_MOCKS) return Promise.resolve({ verified: /^\d{6}$/.test(code) });
   return apiFetch("/api/auth/phone/verify", { method: "POST", json: { code } });
 }

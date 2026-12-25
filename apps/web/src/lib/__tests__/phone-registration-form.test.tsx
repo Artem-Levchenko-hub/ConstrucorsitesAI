@@ -200,9 +200,15 @@ it.each(["terms_accepted", "privacy_accepted", "personal_data_accepted"])("local
     await act(async () => form.requestSubmit());
     expect(box.validationMessage).toContain("галочку"); expect(mocks.action).not.toHaveBeenCalled();
     await act(async () => box.click());
+    const promo = form.querySelector<HTMLInputElement>("#signup-promo")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(promo, "PROMO-1234");
+      promo.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     await act(async () => form.requestSubmit());
     expect(mocks.action).toHaveBeenCalledTimes(1);
     const data = mocks.action.mock.calls[0][1] as FormData;
+    expect(data.get("promo_code")).toBe("PROMO-1234");
     for (const name of ["terms_accepted", "privacy_accepted", "personal_data_accepted"]) expect(data.get(name)).toBe("on");
     expect(data.has("marketing_accepted")).toBe(false);
   });

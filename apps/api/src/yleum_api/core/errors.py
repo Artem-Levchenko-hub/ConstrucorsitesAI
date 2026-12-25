@@ -124,6 +124,7 @@ ErrorCode = Literal[
     "max_registration_required",
     "email_verification_required",
     "phone_verification_required",
+    "promo_unavailable",
     "phone_invalid",
     "phone_delivery_unavailable",
     "phone_rate_limited",

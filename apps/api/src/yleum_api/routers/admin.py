@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import aliased
 
@@ -9,6 +9,7 @@ from yleum_api.core.admin import is_admin_user
 from yleum_api.core.deps import AdminUserDep, SessionDep
 from yleum_api.core.errors import ApiError
 from yleum_api.models.admin_audit import AdminAuditEvent
+from yleum_api.models.signup_offer import SignupOffer
 from yleum_api.models.user import User
 from yleum_api.models.wallet import Wallet
 from yleum_api.schemas.admin import (
@@ -16,6 +17,7 @@ from yleum_api.schemas.admin import (
     AdminUserPublic,
     AdminUserUpdate,
 )
+from yleum_api.services import signup_offers as offers
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -180,3 +182,34 @@ async def list_audit_events(
         )
         for event, actor_email, target_email in rows
     ]
+
+
+@router.post("/signup-offers")
+async def create_offer(
+    config: offers.OfferRequest, admin: AdminUserDep, session: SessionDep, response: Response,
+) -> offers.IssuedOffer:
+    result = await offers.issue(session, admin.id, config)
+    await session.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.get("/signup-offers")
+async def get_offers(admin: AdminUserDep, session: SessionDep) -> list[offers.OfferView]:
+    rows = await session.scalars(select(SignupOffer).order_by(SignupOffer.created_at.desc()))
+    return [offers.OfferView.model_validate(row) for row in rows]
+
+
+@router.post("/signup-offers/{offer_id}/disable")
+async def disable_offer(
+    offer_id: UUID, admin: AdminUserDep, session: SessionDep,
+) -> offers.OfferView:
+    row = await session.get(SignupOffer, offer_id, with_for_update=True)
+    if not row:
+        raise ApiError("not_found", "Промокод не найден", 404)
+    if not row.disabled:
+        row.disabled = True
+        offers.audit(session, admin.id, row, "signup_offer_disabled")
+    result = offers.OfferView.model_validate(row)
+    await session.commit()
+    return result

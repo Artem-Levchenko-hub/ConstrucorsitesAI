@@ -25,7 +25,7 @@ function RequiredMark() {
 
 export function MaxRegisterForm({ next = "/max", children, existingSession = false }: { next?: string; children?: ReactNode; existingSession?: boolean }) {
   const router = useRouter();
-  const [fields, setFields] = useState({ email: "", phone: "", password: "", confirm: "" });
+  const [fields, setFields] = useState({ email: "", phone: "", password: "", confirm: "", promo: "" });
   const [consents, setConsents] = useState<Record<string, boolean>>({});
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const validation = useRequiredCheckboxValidation();
@@ -114,6 +114,13 @@ export function MaxRegisterForm({ next = "/max", children, existingSession = fal
             onChange={event => update("confirm", event.target.value)}
             className="h-12 border-border-default bg-surface"
           />
+        </div>
+        <div className="space-y-2 sm:col-span-2">
+          <Label htmlFor="signup-promo">Промокод <span className="text-fg-tertiary">(если есть)</span></Label>
+          <Input id="signup-promo" name="promo_code" maxLength={64} autoComplete="off"
+            value={fields.promo} onChange={event => update("promo", event.target.value)}
+            className="h-12 border-border-default bg-surface" aria-describedby="promo-help" />
+          <p id="promo-help" className="text-xs leading-5 text-fg-tertiary">Тариф активируется после подтверждения телефона. Карта не нужна, автопродления нет.</p>
         </div>
       </div>
 

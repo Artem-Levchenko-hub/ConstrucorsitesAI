@@ -15,6 +15,7 @@ from yleum_api.core.config import get_settings
 from yleum_api.core.errors import ApiError
 from yleum_api.models.phone import PhoneChallenge
 from yleum_api.models.user import User
+from yleum_api.services import signup_offers
 from yleum_api.services.sms_delivery import (
     SmsDeliveryAmbiguous,
     SmsDeliveryFailed,
@@ -200,7 +201,7 @@ async def request_phone_code(
     return {"accepted": True, "expires_in": CODE_TTL_SECONDS, "resend_after": RESEND_SECONDS}
 
 
-async def verify_phone_code(session: AsyncSession, user: User, code: str) -> None:
+async def verify_phone_code(session: AsyncSession, user: User, code: str) -> bool | None:
     locked = await _locked_user(session, user)
     now = datetime.now(UTC)
     challenge = (
@@ -234,10 +235,13 @@ async def verify_phone_code(session: AsyncSession, user: User, code: str) -> Non
     locked.phone_verified_at = now
     challenge.used_at = now
     try:
-        await session.commit()
+        await session.flush()
     except IntegrityError:
         # Concurrent users can receive codes, but only one verified owner wins.
         await session.rollback()
         raise ApiError(
             "phone_already_registered", "Телефон уже связан с другим аккаунтом", 409
         ) from None
+    benefit = await signup_offers.activate(session, locked.id)
+    await session.commit()
+    return benefit

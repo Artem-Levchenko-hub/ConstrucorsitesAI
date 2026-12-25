@@ -16,6 +16,7 @@ import { EmailVerification } from "./EmailVerification";
 export function PhoneVerification({ email, initialPhone = "", available, onVerified }: {
   email: string; initialPhone?: string; available: boolean; onVerified: () => Promise<unknown> | void;
 }) {
+  const [promo, setPromo] = useState<boolean>();
   const [phone, setPhone] = useState(initialPhone);
   const [sentPhone, setSentPhone] = useState("");
   const [code, setCode] = useState("");
@@ -57,12 +58,19 @@ export function PhoneVerification({ email, initialPhone = "", available, onVerif
     try {
       const result = await verifyPhoneCode(code);
       if (!result.verified) throw new Error("Не удалось подтвердить код");
-      await onVerified();
+      if (result.promo_applied !== undefined) setPromo(result.promo_applied);
+      else await onVerified();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Не удалось подтвердить код");
     } finally { busy.current = false; setPending(null); }
   }
 
+  if (promo !== undefined) return <section className="space-y-4">
+    <h2 className="text-2xl font-semibold">Телефон подтверждён</h2>
+    <p role="status">{promo ? "Промокод применён. Тариф и срок действия указаны в аккаунте." :
+      "Промокод уже недоступен. Аккаунт создан, текущий тариф сохранён."}</p>
+    <Button type="button" onClick={() => void onVerified()}>К приложениям</Button>
+  </section>;
   return <section className="space-y-5" aria-labelledby="phone-verification-title">
     <div>
       <h2 id="phone-verification-title" className="text-2xl font-semibold">Подтвердите телефон</h2>

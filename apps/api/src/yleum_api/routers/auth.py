@@ -38,6 +38,7 @@ from yleum_api.schemas.user import (
     UserLogin,
     UserPublic,
 )
+from yleum_api.services import signup_offers
 from yleum_api.services.account_sessions import (
     attach_session_cookie,
     open_session,
@@ -257,6 +258,10 @@ async def register(
             signup_source=payload.source,
             referrer_project_id=payload.referrer_project_id,
         )
+        if payload.promo_code:
+            if payload.product != "max":
+                raise ApiError("promo_unavailable", "Для промокода нужна регистрация с телефоном")
+            await signup_offers.attach(session, user.id, payload.promo_code.get_secret_value())
         auth_session = await open_session(session, user, request)
         await session.commit()
     except IntegrityError as exc:
@@ -305,8 +310,10 @@ async def request_phone_verification(
 async def verify_phone_verification(
     payload: PhoneCodeConsume, current_user: CurrentUserDep, session: SessionDep,
 ) -> dict[str, bool]:
-    await verify_phone_code(session, current_user, payload.code)
-    return {"verified": True}
+    benefit = await verify_phone_code(session, current_user, payload.code)
+    if benefit is None:
+        return {"verified": True}
+    return {"verified": True, "promo_applied": benefit}
 
 
 @router.post("/login", response_model=UserPublic, dependencies=[Depends(rate_limit_auth)])

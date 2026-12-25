@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Activity, History, UsersRound, MessageCircle, Settings } from "lucide-react";
 import Link from "next/link";
+import { SignupOffers } from "./SignupOffers";
 import { AdminAuditPanel } from "./AdminAuditPanel";
 import { AdminUsersPanel } from "./AdminUsersPanel";
 import { AdminSupportPanel } from "./AdminSupportPanel";
@@ -46,7 +47,7 @@ export function AdminControlCenter({ currentEmail }: { currentEmail: string }) {
       {location.tab === "users" && <AdminUsersPanel currentEmail={currentEmail} />}
       {location.tab === "audit" && <AdminAuditPanel />}
       {location.tab === "support" && <AdminSupportPanel ticketId={location.ticket} onSelect={ticket => navigate({ ...location, ticket })} />}
-      {location.tab === "settings" && (location.archive ? <><button type="button" className="support-back" onClick={() => selectTab("settings")}>← Настройки</button><AdminSupportPanel archived ticketId={location.ticket} onSelect={ticket => navigate({ ...location, ticket })} /></> : <div className="admin-support"><h2>Настройки</h2><button aria-label="Архив поддержки" className="support-ticket" type="button" onClick={() => navigate({ tab: "settings", archive: true, ticket: null })}><strong>Архив поддержки</strong><span className="support-meta">Завершённые более суток назад обращения</span></button></div>)}
+      {location.tab === "settings" && (location.archive ? <><button type="button" className="support-back" onClick={() => selectTab("settings")}>← Настройки</button><AdminSupportPanel archived ticketId={location.ticket} onSelect={ticket => navigate({ ...location, ticket })} /></> : <div className="admin-support"><h2>Настройки</h2><SignupOffers /><button aria-label="Архив поддержки" className="support-ticket" type="button" onClick={() => navigate({ tab: "settings", archive: true, ticket: null })}><strong>Архив поддержки</strong><span className="support-meta">Завершённые более суток назад обращения</span></button></div>)}
       </AccountPageTransition>
     </section>
   </div>;
