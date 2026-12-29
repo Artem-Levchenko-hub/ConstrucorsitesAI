@@ -32,7 +32,7 @@ from yleum_api.core.config import get_settings
 
 _VERSIONS = Path(__file__).resolve().parent.parent / "migrations" / "versions"
 _API_ROOT = Path(__file__).resolve().parents[1]
-_CURRENT_HEAD = "0122_signup_offers"
+_CURRENT_HEAD = "0123_manual_verification"
 _RECOVERY_REVISION = "0088_generation_recovery_effects"
 # Migrations use either bare (`revision = "x"`) or annotated
 # (`revision: str = "x"`, `down_revision: Union[str, None] = "x"`) declarations —
@@ -209,7 +209,8 @@ def test_security_and_analytics_extend_the_only_migration_head() -> None:
     downs = {down for down in chain.values() if down is not None}
     heads = sorted(revision for revision in chain if revision not in downs)
     assert heads == [_CURRENT_HEAD]
-    assert chain[_CURRENT_HEAD] == "0121_project_shop"
+    assert chain[_CURRENT_HEAD] == "0122_signup_offers"
+    assert chain["0122_signup_offers"] == "0121_project_shop"
     assert chain["0121_project_shop"] == "0120_product_metrics_access"
     assert chain["0120_product_metrics_access"] == "0119_product_metrics"
     assert chain["0119_product_metrics"] == "0118_module_trial"
@@ -276,6 +277,17 @@ def test_security_and_analytics_extend_the_only_migration_head() -> None:
     assert chain["0058_integration_operations"] == "0057_generation_execution_owner"
     assert chain["0057_generation_execution_owner"] == "0056_project_cell_finalization"
     assert chain["0056_project_cell_finalization"] == "0055_project_cell_capacity_queue"
+
+
+def test_manual_review_migration_starts_closed(
+    project_cell_migration_database: ProjectCellMigrationDatabase,
+) -> None:
+    db = project_cell_migration_database
+    db.upgrade("0122_signup_offers")
+    db.fetch("INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'member@example.com')")
+    db.upgrade("0123_manual_verification")
+    assert db.fetchval("SELECT count(*) FROM users WHERE manual_verified_at IS NOT NULL") == 0
+    assert db.fetchval("SELECT count(*) FROM users WHERE email='member@example.com'") == 1
 
 
 @pytest.mark.parametrize("with_effect", [False, True])

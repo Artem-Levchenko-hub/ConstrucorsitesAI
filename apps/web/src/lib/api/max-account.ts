@@ -12,6 +12,7 @@ export type MaxAccess = {
   phone_verification_required: boolean;
   phone_verification_available: boolean;
   registration_verification_reason?: RegistrationVerificationReason;
+  manual_studio_access?: boolean;
   can_create_project: boolean;
   reason: string | null;
   legal_document_version: string;

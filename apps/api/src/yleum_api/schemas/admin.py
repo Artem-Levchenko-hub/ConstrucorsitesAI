@@ -12,9 +12,17 @@ class AdminUserPublic(BaseModel):
     is_admin: bool
     status: str
     email_verified_at: datetime | None
+    phone_verified: bool
+    manual_review_eligible: bool
+    manual_verified_at: datetime | None
     created_at: datetime
     last_login_at: datetime | None
     wallet_balance_rub: str
+
+
+class RegistrationDecision(BaseModel, extra="forbid", str_strip_whitespace=True):
+    approved: bool = Field(strict=True)
+    note: str = Field(min_length=4, max_length=300)
 
 
 class AdminUserUpdate(BaseModel):

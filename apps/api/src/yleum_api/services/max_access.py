@@ -9,6 +9,7 @@ from yleum_api.models.user import User
 from yleum_api.services.accounts import (
     REQUIRED_LEGAL_DOCUMENTS,
     accepted_legal_documents,
+    has_verified_email,
 )
 from yleum_api.services.phone_verification import (
     require_verified_phone,
@@ -28,6 +29,25 @@ async def max_studio_access_reason(session: AsyncSession, user: User) -> str | N
     if not set(REQUIRED_LEGAL_DOCUMENTS).issubset(accepted):
         return "legal_acceptance_required"
     return await registration_verification_reason(session, user)
+
+
+async def manual_studio_access(session: AsyncSession, user: User, reason: str | None) -> bool:
+    """Only Studio may accept a staff review in lieu of registration SMS."""
+    return (
+        reason == "phone_verification_required"
+        and user.status == "active"
+        and user.manual_verified_at is not None
+        and await has_verified_email(session, user, trust_admin_role=False)
+    )
+
+
+async def require_studio_session_access(session: AsyncSession, user: User) -> bool:
+    """Return True only when this session relies on manual admission."""
+    reason = await max_studio_access_reason(session, user)
+    if await manual_studio_access(session, user, reason):
+        return True
+    _raise_max_access_denied(reason)
+    return False
 
 
 async def require_max_studio_access(session: AsyncSession, user: User) -> None:

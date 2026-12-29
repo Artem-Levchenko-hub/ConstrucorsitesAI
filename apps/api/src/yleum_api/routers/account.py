@@ -56,6 +56,7 @@ async def request_account_deletion(
 ) -> None:
     now = datetime.now(UTC)
     current_user.status = "deletion_pending"
+    current_user.manual_verified_at = None
     current_user.deletion_requested_at = now
     current_user.delete_after = now + timedelta(days=30)
     current_user.session_version += 1

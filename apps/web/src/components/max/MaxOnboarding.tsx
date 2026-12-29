@@ -37,11 +37,15 @@ export function MaxOnboarding({ email, next = "/max" }: { email: string; next?: 
   });
   const validation = useRequiredCheckboxValidation(access.data?.legal_document_version);
 
+  // An account review admits Studio only. Billing still requires its own proof.
+  const studioReturn = /^\/max(?:\/studio)?\/?(?:[?#]|$)/.test(next);
+  const admitted = access.data?.can_create_project || (studioReturn && access.data?.manual_studio_access);
+
   useEffect(() => {
-    if (access.data?.can_create_project) {
+    if (admitted) {
       router.replace(next);
     }
-  }, [access.data?.can_create_project, next, router]);
+  }, [admitted, next, router]);
 
   const acceptDocuments = useMutation({
     mutationFn: acceptMaxDocuments,
@@ -113,7 +117,7 @@ export function MaxOnboarding({ email, next = "/max" }: { email: string; next?: 
           })}
         </div>
 
-        {phoneRequired && !legalRequired && (
+        {phoneRequired && !legalRequired && !admitted && (
           <div className="mt-8 rounded-[12px] border border-border-default bg-surface p-6 sm:p-8">
             <PhoneVerification email={email} available={Boolean(data?.phone_verification_available)} onVerified={() => access.refetch()} />
             <Button type="button" variant="outline" className="mt-5 min-h-11" onClick={() => access.refetch()}>Обновить статус</Button>
@@ -166,7 +170,7 @@ export function MaxOnboarding({ email, next = "/max" }: { email: string; next?: 
           </section>
         )}
 
-        {data?.can_create_project && (
+        {admitted && (
           <section className="mt-8 rounded-[12px] border border-border-default bg-surface p-6 sm:p-8">
             <div className="flex size-11 items-center justify-center rounded-[10px] bg-success/10 text-success-fg">
               <Check className="size-5" />

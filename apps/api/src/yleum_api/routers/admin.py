@@ -16,13 +16,15 @@ from yleum_api.schemas.admin import (
     AdminAuditEventPublic,
     AdminUserPublic,
     AdminUserUpdate,
+    RegistrationDecision,
 )
 from yleum_api.services import signup_offers as offers
+from yleum_api.services.accounts import email_proof_exists, has_verified_email
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
-def _public_user(user: User, wallet: Wallet | None) -> AdminUserPublic:
+def _public_user(user: User, wallet: Wallet | None, email_proven: bool) -> AdminUserPublic:
     return AdminUserPublic(
         id=user.id,
         email=str(user.email),
@@ -30,6 +32,9 @@ def _public_user(user: User, wallet: Wallet | None) -> AdminUserPublic:
         is_admin=is_admin_user(user),
         status=user.status,
         email_verified_at=user.email_verified_at,
+        manual_verified_at=user.manual_verified_at,
+        manual_review_eligible=email_proven,
+        phone_verified=bool(user.phone_verified_at and user.phone_e164),
         created_at=user.created_at,
         last_login_at=user.last_login_at,
         wallet_balance_rub=str(wallet.balance_rub if wallet else 0),
@@ -45,6 +50,8 @@ async def _user_row(
             select(User, Wallet)
             .outerjoin(Wallet, Wallet.user_id == User.id)
             .where(User.id == user_id)
+            .with_for_update(of=User)
+            .execution_options(populate_existing=True)
         )
     ).one_or_none()
     if row is None or row[0].is_anon or row[0].email is None:
@@ -70,7 +77,7 @@ async def list_users(
 ) -> list[AdminUserPublic]:
     del admin_user
     statement = (
-        select(User, Wallet)
+        select(User, Wallet, email_proof_exists())
         .outerjoin(Wallet, Wallet.user_id == User.id)
         .where(User.is_anon.is_(False), User.email.is_not(None))
         .order_by(User.role.desc(), User.created_at.desc())
@@ -79,7 +86,7 @@ async def list_users(
     if query.strip():
         statement = statement.where(User.email.ilike(f"%{query.strip()}%"))
     rows = (await session.execute(statement)).all()
-    return [_public_user(user, wallet) for user, wallet in rows]
+    return [_public_user(user, wallet, proven) for user, wallet, proven in rows]
 
 
 @router.patch("/users/{user_id}", response_model=AdminUserPublic)
@@ -120,6 +127,8 @@ async def update_user(
 
     if payload.email_verified is not None:
         target.email_verified_at = now if payload.email_verified else None
+        if not payload.email_verified:
+            target.manual_verified_at = None
 
     if payload.status is not None and payload.status != target.status:
         if target.id == admin_user.id and payload.status != "active":
@@ -150,7 +159,61 @@ async def update_user(
     )
     await session.commit()
     await session.refresh(target)
-    return _public_user(target, wallet)
+    proven = await has_verified_email(session, target, trust_admin_role=False)
+    return _public_user(target, wallet, proven)
+
+
+@router.post("/users/{user_id}/registration-verification")
+async def review_registration(
+    user_id: UUID,
+    payload: RegistrationDecision,
+    admin_user: AdminUserDep,
+    session: SessionDep,
+) -> AdminUserPublic:
+    """Review Studio access without assigning a phone, role, plan or signup benefit."""
+    if user_id == admin_user.id:
+        raise ApiError("forbidden", "Нельзя проверять свою регистрацию", 403)
+
+    # Re-check both accounts under locks in a stable order, including concurrent
+    # suspension, role changes, real SMS verification and duplicate submissions.
+    previous_version = admin_user.session_version
+    locked = (await session.scalars(
+        select(User)
+        .where(User.id.in_((admin_user.id, user_id)))
+        .order_by(User.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )).all()
+    accounts = {account.id: account for account in locked}
+    actor, target = accounts.get(admin_user.id), accounts.get(user_id)
+    if (
+        actor is None or actor.is_anon or actor.status != "active" or not is_admin_user(actor)
+        or actor.session_version != previous_version or not actor.phone_e164
+        or not actor.phone_verified_at
+    ):
+        raise ApiError("forbidden", "Нужен администратор с подтверждённым телефоном", 403)
+    if not target or target.is_anon or not target.email:
+        raise ApiError("not_found", "Аккаунт не найден", 404)
+    proven = await has_verified_email(session, target, trust_admin_role=False)
+    if payload.approved:
+        if target.status != "active" or target.phone_verified_at:
+            raise ApiError("conflict", "Ручное подтверждение недоступно", 409)
+        if not proven:
+            raise ApiError("conflict", "Сначала подтвердите почту через письмо или провайдера", 409)
+    if payload.approved == (target.manual_verified_at is not None):
+        raise ApiError("conflict", "Статус уже изменён. Обновите список", 409)
+
+    target.manual_verified_at = datetime.now(UTC) if payload.approved else None
+    session.add(AdminAuditEvent(
+        actor_user_id=actor.id,
+        target_user_id=target.id,
+        action="registration.approve" if payload.approved else "registration.revoke",
+        details={"note": payload.note, "scope": "studio"},
+    ))
+    wallet = await session.scalar(select(Wallet).where(Wallet.user_id == target.id))
+    result = _public_user(target, wallet, proven)
+    await session.commit()
+    return result
 
 
 @router.get("/audit", response_model=list[AdminAuditEventPublic])

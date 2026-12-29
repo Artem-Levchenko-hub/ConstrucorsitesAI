@@ -4,11 +4,11 @@ import StudioPage from "@/app/(app)/max/page";
 import { StudioWorkspace } from "@/components/max/StudioWorkspace";
 import AppLayout from "@/app/(app)/layout";
 
-const state = vi.hoisted(() => ({ session: { id: "owner", email: "owner@example.com", isAnon: false, emailVerifiedAt: null as string | null, phoneVerifiedAt: "2026-10-27T10:00:00Z" as string | null, phoneVerificationRequired: false, registrationVerificationReason: null as string | null, status: "active" }, target: "/max" }));
+const state = vi.hoisted(() => ({ session: { id: "owner", email: "owner@example.com", isAnon: false, emailVerifiedAt: null as string | null, phoneVerifiedAt: "2026-10-27T10:00:00Z" as string | null, phoneVerificationRequired: false, registrationVerificationReason: null as string | null, status: "active" }, manual: false, target: "/max" }));
 const cookieSet = vi.hoisted(() => vi.fn());
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: cookieSet }), headers: async () => new Headers({ "x-omnia-return-to": state.target }) }));
 vi.mock("next/navigation", () => ({ redirect: (path: string) => { throw new Error(`redirect:${path}`); } }));
-vi.mock("@/lib/auth-mock", () => ({ getSession: async () => state.session, getMaxAccessServer: async () => ({ can_create_project: true }) }));
+vi.mock("@/lib/auth-mock", () => ({ getSession: async () => state.session, getMaxAccessServer: async () => ({ can_create_project: !state.manual, manual_studio_access: state.manual }) }));
 vi.mock("@/components/max/StudioWorkspace", () => ({ StudioWorkspace: () => null }));
 
 function openStudio(editor?: string) {
@@ -21,6 +21,7 @@ function registration(phone = "+79991234567", next = "/max") {
   return data;
 }
 beforeEach(() => {
+  state.manual = false;
   vi.stubEnv("NEXT_PUBLIC_LEGAL_DOCUMENT_VERSION", "");
   state.session.phoneVerificationRequired = false; state.session.registrationVerificationReason = null; state.session.phoneVerifiedAt = "2026-10-27T10:00:00Z"; state.session.emailVerifiedAt = null; state.target = "/max";
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { headers: { "set-cookie": "omnia_session=durable-session; Path=/; HttpOnly" } })));
@@ -57,6 +58,18 @@ it("sends a phone-unverified account to its one-time confirmation", async () => 
   state.session.emailVerifiedAt = "2026-10-01T10:00:00Z";
   await expect(openStudio()).rejects.toThrow("redirect:/max/onboarding");
 });
+it("opens manually approved Studio without opening billing or skipping email", async () => {
+  state.manual = true;
+  state.session.registrationVerificationReason = "phone_verification_required";
+  state.session.phoneVerificationRequired = true;
+  state.session.phoneVerifiedAt = null;
+  expect((await openStudio())?.props.children.type).toBe(StudioWorkspace);
+  state.target = "/billing/plan";
+  await expect(AppLayout({ children: null })).rejects.toThrow("redirect:/max/onboarding");
+  state.session.registrationVerificationReason = "email_verification_required";
+  await expect(openStudio()).rejects.toThrow("redirect:/max/onboarding");
+});
+
 it("preserves email proof admission while phone rollout is disabled and neither identity is verified", async () => {
   state.session.phoneVerifiedAt = null;
   state.session.registrationVerificationReason = "email_verification_required";

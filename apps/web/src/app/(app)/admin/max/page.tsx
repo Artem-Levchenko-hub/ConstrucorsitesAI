@@ -16,7 +16,7 @@ export default async function MaxAdminPage() {
   if (!(await getMaxAdminAccessServer())) redirect("/account");
   return (
     <AccountShell email={session.email} active="admin">
-      <AdminControlCenter currentEmail={session.email} />
+      <AdminControlCenter currentUserId={session.id} currentPhoneVerified={Boolean(session.phoneVerifiedAt)} />
     </AccountShell>
   );
 }

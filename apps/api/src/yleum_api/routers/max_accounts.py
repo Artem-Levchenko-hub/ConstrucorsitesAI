@@ -16,7 +16,7 @@ from yleum_api.services.accounts import (
     record_legal_acceptance,
     require_current_legal_acceptance,
 )
-from yleum_api.services.max_access import max_studio_access_reason
+from yleum_api.services.max_access import manual_studio_access, max_studio_access_reason
 from yleum_api.services.phone_verification import phone_verification_required
 from yleum_api.services.registration_verification import registration_verification_reason
 from yleum_api.services.sms_delivery import sms_delivery_configured
@@ -45,6 +45,7 @@ async def get_access(current_user: CurrentUserDep, session: SessionDep) -> MaxAc
         registration_verification_reason=await registration_verification_reason(
             session, current_user,
         ),
+        manual_studio_access=await manual_studio_access(session, current_user, reason),
         can_create_project=reason is None,
         reason=reason,
         legal_document_version=settings.legal_document_version,

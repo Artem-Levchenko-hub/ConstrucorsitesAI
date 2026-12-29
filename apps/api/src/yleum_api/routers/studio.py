@@ -26,7 +26,7 @@ from yleum_api.models.project import Project
 from yleum_api.models.user import User
 from yleum_api.services import entitlements, studio_yookassa
 from yleum_api.services import module_design_allowance as designs
-from yleum_api.services.max_access import require_max_studio_access
+from yleum_api.services.max_access import require_max_studio_access, require_studio_session_access
 from yleum_api.services.module_business_trial import admit_trial_unit, has_business_access
 
 router = APIRouter(prefix="/api/studio", tags=["studio"])
@@ -84,7 +84,7 @@ async def issue(
     response: Response,
     omnia_session: Annotated[str | None, Cookie()] = None,
 ) -> dict[str, str]:
-    await require_max_studio_access(session, current_user)
+    await require_studio_session_access(session, current_user)
     claims = extract_access_claims(omnia_session, None)
     if claims is None or claims.user_id != current_user.id:
         raise _denied()
@@ -117,7 +117,7 @@ async def _authenticated_command(request: Request) -> Command:
     return command
 
 
-async def _principal(db: AsyncSession, grant: Grant) -> tuple[User, AuthSession]:
+async def _principal(db: AsyncSession, grant: Grant) -> tuple[User, AuthSession, bool]:
     login = await db.get(AuthSession, grant.sid)
     user = await db.get(User, grant.owner)
     if (
@@ -131,8 +131,8 @@ async def _principal(db: AsyncSession, grant: Grant) -> tuple[User, AuthSession]
         or user.session_version != grant.version
     ):
         raise _denied()
-    await require_max_studio_access(db, user)
-    return user, login
+    manual = await require_studio_session_access(db, user)
+    return user, login, manual
 
 
 def project_id(key: str) -> UUID:
@@ -279,15 +279,18 @@ async def dispatch(db: AsyncSession, cmd: Command) -> dict[str, Any]:
         grant = Grant.model_validate_json(raw)
     if not grant:
         raise _denied()
-    user, login = await _principal(db, grant)
+    user, login, manual = await _principal(db, grant)
     if cmd.action in {"exchange", "session"}:
         view = await _view(db, user, login)
+        view["manualStudioAccess"] = manual
         if cmd.action == "exchange":
             view["grant"] = grant.model_dump(mode="json")
         return view
     if cmd.action == "sync":
         await _sync(db, user.id, cmd.apps)
         return {"ok": True}
+    if manual and cmd.action in {"yookassa_oauth_start", "yookassa_oauth_result"}:
+        await require_max_studio_access(db, user)
     app = await _project(db, user.id, cmd.key)
     if cmd.action == "publish":
         await entitlements.assert_can_publish(db, app)

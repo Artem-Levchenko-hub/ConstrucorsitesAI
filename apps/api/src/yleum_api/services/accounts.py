@@ -15,7 +15,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yleum_api.core.config import get_settings
@@ -41,7 +41,9 @@ class LegalConsent:
     marketing_accepted: bool = False
 
 
-async def has_verified_email(session: AsyncSession, user: User) -> bool:
+async def has_verified_email(
+    session: AsyncSession, user: User, *, trust_admin_role: bool = True
+) -> bool:
     """Trust explicit verification authority, never the legacy signup timestamp alone.
 
     Token rotation also spends unused tokens. Only the timestamp written by the
@@ -51,21 +53,26 @@ async def has_verified_email(session: AsyncSession, user: User) -> bool:
     """
     if user.is_anon or user.email is None or user.email_verified_at is None:
         return False
-    if user.role == "admin":
+    if trust_admin_role and user.role == "admin":
         return True
-    receipt = await session.scalar(select(AuthToken.id).where(
-        AuthToken.user_id == user.id, AuthToken.purpose == "verify_email",
-        AuthToken.used_at == user.email_verified_at,
+    return await session.scalar(select(User.id).where(
+        User.id == user.id, email_proof_exists(),
+    )) is not None
+
+
+def email_proof_exists() -> ColumnElement[bool]:
+    """Shared by the account list and the locked review, without per-row queries."""
+    receipt = select(AuthToken.id).where(
+        AuthToken.user_id == User.id, AuthToken.purpose == "verify_email",
+        AuthToken.used_at == User.email_verified_at,
         AuthToken.used_at <= AuthToken.expires_at,
-    ).limit(1))
-    if receipt is not None:
-        return True
-    identity = await session.scalar(select(UserIdentity.id).where(
-        UserIdentity.user_id == user.id, UserIdentity.provider.in_(("vk", "yandex")),
+    ).exists()
+    identity = select(UserIdentity.id).where(
+        UserIdentity.user_id == User.id, UserIdentity.provider.in_(("vk", "yandex")),
         func.length(func.trim(UserIdentity.provider_user_id)) > 0,
-        func.lower(UserIdentity.email) == user.email.casefold(),
-    ).limit(1))
-    return identity is not None
+        func.lower(UserIdentity.email) == func.lower(User.email),
+    ).exists()
+    return User.email_verified_at.is_not(None) & (receipt | identity)
 
 
 def require_current_legal_acceptance(payload: LegalAcceptanceRequest) -> None:

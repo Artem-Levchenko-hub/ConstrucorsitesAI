@@ -20,7 +20,10 @@ function readLocation(): Location {
   const ticket = params.get("ticket");
   return { tab, archive: tab === "settings" && params.get("section") === "support-archive", ticket: ticket && uuid.test(ticket) ? ticket : null };
 }
-export function AdminControlCenter({ currentEmail }: { currentEmail: string }) {
+export function AdminControlCenter({ currentUserId, currentPhoneVerified }: {
+  currentUserId: string;
+  currentPhoneVerified: boolean;
+}) {
   const [location, setLocation] = useState<Location>({ tab: "users", archive: false, ticket: null });
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const id = useId();
@@ -44,7 +47,7 @@ export function AdminControlCenter({ currentEmail }: { currentEmail: string }) {
     </div>
     <section role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${location.tab}`} tabIndex={0}>
       <AccountPageTransition transitionKey={`${location.tab}:${location.archive}:${location.ticket ?? ""}`}>
-      {location.tab === "users" && <AdminUsersPanel currentEmail={currentEmail} />}
+      {location.tab === "users" && <AdminUsersPanel currentUserId={currentUserId} currentPhoneVerified={currentPhoneVerified} />}
       {location.tab === "audit" && <AdminAuditPanel />}
       {location.tab === "support" && <AdminSupportPanel ticketId={location.ticket} onSelect={ticket => navigate({ ...location, ticket })} />}
       {location.tab === "settings" && (location.archive ? <><button type="button" className="support-back" onClick={() => selectTab("settings")}>← Настройки</button><AdminSupportPanel archived ticketId={location.ticket} onSelect={ticket => navigate({ ...location, ticket })} /></> : <div className="admin-support"><h2>Настройки</h2><SignupOffers /><button aria-label="Архив поддержки" className="support-ticket" type="button" onClick={() => navigate({ tab: "settings", archive: true, ticket: null })}><strong>Архив поддержки</strong><span className="support-meta">Завершённые более суток назад обращения</span></button></div>)}

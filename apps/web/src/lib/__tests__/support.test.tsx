@@ -181,7 +181,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); client.clear(); host.remove(); vi.unstubAllGlobals(); });
 const wait = async (check: () => void) => { await act(async () => { await vi.waitFor(check); }); };
-async function mount(admin = false) { await act(async () => root.render(<QueryClientProvider client={client}>{admin ? <AdminControlCenter currentEmail="admin@example.test" /> : <SupportWidget />}</QueryClientProvider>)); }
+async function mount(admin = false) { await act(async () => root.render(<QueryClientProvider client={client}>{admin ? <AdminControlCenter currentUserId="admin" currentPhoneVerified={false} /> : <SupportWidget />}</QueryClientProvider>)); }
 async function click(label: string) { if (label.startsWith(ticket.reference) && document.querySelector<HTMLElement>(".support-history")?.hidden) {
   const tab = document.querySelector<HTMLButtonElement>('button[aria-label="Мои обращения"]');
   if (tab) await act(async () => tab.click());

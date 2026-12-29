@@ -9,6 +9,8 @@ const actions: Record<string, string> = {
   "account.update": "Аккаунт обновлён",
   "business.verify": "Организация подтверждена",
   "creator.subscription.lifetime_business.bootstrap": "Активирован бессрочный тариф Business",
+  "registration.approve": "Регистрация подтверждена вручную",
+  "registration.revoke": "Ручное подтверждение регистрации отозвано",
 };
 const values: Record<string, string> = { admin: "Администратор", user: "Пользователь", active: "Активен", suspended: "Приостановлен", deletion_pending: "Удаление запрошено", pending: "Ожидает проверки", verified: "Подтверждена", rejected: "Отклонена" };
 function valueLabel(value: unknown) {

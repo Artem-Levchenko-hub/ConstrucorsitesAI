@@ -11,6 +11,7 @@ class MaxAccessPublic(BaseModel):
     phone_verification_required: bool
     phone_verification_available: bool
     registration_verification_reason: str | None = None
+    manual_studio_access: bool = False
     can_create_project: bool
     reason: str | None = None
     legal_document_version: str

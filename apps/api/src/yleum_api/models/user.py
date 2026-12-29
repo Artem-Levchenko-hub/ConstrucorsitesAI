@@ -40,6 +40,10 @@ class User(Base):
     phone_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Studio admission only. Never used as proof of phone ownership.
+    manual_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     session_version: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="0", default=0
     )

@@ -7,6 +7,9 @@ export type AdminUser = {
   is_admin: boolean;
   status: string;
   email_verified_at: string | null;
+  manual_review_eligible: boolean;
+  manual_verified_at: string | null;
+  phone_verified: boolean;
   created_at: string;
   last_login_at: string | null;
   wallet_balance_rub: string;
@@ -17,6 +20,11 @@ export type AdminUserUpdate = {
   email_verified?: boolean;
   status?: "active" | "suspended";
   note?: string;
+};
+
+export type AdminRegistrationVerification = {
+  approved: boolean;
+  note: string;
 };
 
 export type AdminAuditEvent = {
@@ -45,6 +53,16 @@ export function updateAdminUser(
 ): Promise<AdminUser> {
   return apiFetch<AdminUser>(`/api/admin/users/${userId}`, {
     method: "PATCH",
+    json: update,
+  });
+}
+
+export function updateAdminRegistrationVerification(
+  userId: string,
+  update: AdminRegistrationVerification,
+): Promise<AdminUser> {
+  return apiFetch<AdminUser>(`/api/admin/users/${userId}/registration-verification`, {
+    method: "POST",
     json: update,
   });
 }

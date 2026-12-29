@@ -95,9 +95,9 @@ export async function getSession(): Promise<SessionUser | null> {
   }
 }
 
-export async function getMaxAccessServer(): Promise<{
-  can_create_project: boolean;
-} | null> {
+type ServerMaxAccess = { can_create_project: boolean; manual_studio_access?: boolean };
+
+export async function getMaxAccessServer(): Promise<ServerMaxAccess | null> {
   if (process.env.NEXT_PUBLIC_USE_MOCKS !== "false") {
     return { can_create_project: true };
   }
@@ -110,7 +110,7 @@ export async function getMaxAccessServer(): Promise<{
       cache: "no-store",
     });
     if (!response.ok) return null;
-    return (await response.json()) as { can_create_project: boolean };
+    return (await response.json()) as ServerMaxAccess;
   } catch {
     return null;
   }

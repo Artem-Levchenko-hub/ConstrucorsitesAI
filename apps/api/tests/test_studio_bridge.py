@@ -77,7 +77,96 @@ async def login(client: httpx.AsyncClient, service: Service) -> dict[str, Any]:
     assert view.status_code == 200, view.text
     assert (await service("exchange", ticket=ticket)).status_code == 401
     assert view.json()["plan"] == "free"
+    assert view.json()["manualStudioAccess"] is False
     return dict(view.json()["grant"])
+
+
+async def test_manual_admission_and_revocation(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    service: Service,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from yleum_api.core.config import get_settings
+    from yleum_api.models.admin_audit import AdminAuditEvent
+    from yleum_api.models.user import User
+    from yleum_api.services.registration_verification import require_registration_verification
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "phone_verification_enabled", False)
+    target = await register_verified_account(client, "member@example.com", product="max")
+    member_cookie = client.cookies.get(settings.jwt_cookie_name)
+    path = f"/api/admin/users/{target.json()['id']}/registration-verification"
+    decision = {"approved": True, "note": "Reviewed invitation"}
+    assert (await client.post(path, json=decision)).status_code == 403
+    reviewer = await register_verified_account(client, "reviewer@example.com")
+    admin_cookie = client.cookies.get(settings.jwt_cookie_name)
+    actor = await db_session.get(User, reviewer.json()["id"])
+    member = await db_session.get(User, target.json()["id"])
+    assert actor and member and member_cookie and admin_cookie
+    actor.role = "admin"
+    await db_session.commit()
+    monkeypatch.setattr(settings, "phone_verification_enabled", True)
+    assert (await client.post(path, json=decision)).status_code == 403
+    actor.phone_e164 = "+79990000001"
+    actor.phone_verified_at = datetime.now(UTC)
+    await db_session.commit()
+    own = f"/api/admin/users/{actor.id}/registration-verification"
+    assert (await client.post(own, json=decision)).status_code == 403
+    assert (await client.post(path, json={**decision, "note": "    "})).status_code == 422
+    assert (await client.post(path, json={**decision, "role": "admin"})).status_code == 422
+
+    proof = member.email_verified_at
+    member.email_verified_at = datetime.now(UTC)
+    await db_session.commit()
+    assert (await client.post(path, json=decision)).status_code == 409
+    listing = "/api/admin/users?query=member"
+    assert not (await client.get(listing)).json()[0]["manual_review_eligible"]
+    member.email_verified_at = proof
+    member.status = "suspended"
+    await db_session.commit()
+    assert (await client.post(path, json=decision)).status_code == 409
+    member.status = "active"
+    await db_session.commit()
+    assert (await client.get(listing)).json()[0]["manual_review_eligible"]
+    approved = await client.post(path, json=decision)
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["manual_verified_at"] and not approved.json()["phone_verified"]
+    assert (await client.post(path, json=decision)).status_code == 409
+    assert member.role == "user" and member.phone_e164 is None and not member.phone_verified_at
+    with pytest.raises(ApiError) as denied:
+        await require_registration_verification(db_session, member)
+    assert denied.value.code == "phone_verification_required"
+
+    client.cookies.clear()
+    client.cookies.set(settings.jwt_cookie_name, member_cookie)
+    access = (await client.get("/api/max/account/access")).json()
+    assert access["manual_studio_access"] and not access["phone_verified"]
+    assert not access["can_create_project"] and access["phone_verification_required"]
+    ticket = (await client.post("/api/studio/ticket")).json()["ticket"]
+    exchanged = (await service("exchange", ticket=ticket)).json()
+    assert exchanged["manualStudioAccess"] is True
+    grant = exchanged["grant"]
+    assert (await service("session", grant=grant)).json()["manualStudioAccess"] is True
+
+    client.cookies.clear()
+    client.cookies.set(settings.jwt_cookie_name, admin_cookie)
+    for action in ("yookassa_oauth_start", "yookassa_oauth_result"):
+        blocked = await service(action, grant=grant, key="a" * 16)
+        assert blocked.status_code == 403 and "phone_verification_required" in blocked.text
+    revoked = await client.post(path, json={**decision, "approved": False})
+    assert revoked.status_code == 200 and not revoked.json()["manual_verified_at"]
+    assert (await service("session", grant=grant)).status_code == 403
+    events = (await db_session.scalars(select(AdminAuditEvent))).all()
+    assert {e.action for e in events} == {"registration.approve", "registration.revoke"}
+    assert len(events) == 2
+    for event in events:
+        assert event.actor_user_id == actor.id and event.target_user_id == member.id
+        assert event.details["note"] == decision["note"]
 
 
 async def test_login_revoked_and_no_replay(client: httpx.AsyncClient, service: Service) -> None:
