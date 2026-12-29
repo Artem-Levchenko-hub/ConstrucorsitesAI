@@ -1,8 +1,9 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { AuthCard } from "@/components/auth/AuthCard";
 import { LoginForm } from "@/components/auth/LoginForm";
-import { OAuthButtons } from "@/components/auth/OAuthButtons";
+import { LoginProviders } from "@/components/auth/OAuthButtons";
 import { oauthErrorMessage } from "@/lib/oauth-login";
 import { listOAuthProviders } from "@/lib/oauth-login-server";
 import { enabledMaxStaffReturnPath, maxStaffEnabled, maxStaffReturnPath } from "@/lib/max-staff-path";
@@ -21,7 +22,8 @@ export default async function LoginPage({
   const registerReturn = maxFlow ? staffReturn : next;
   const registerHref = registerReturn ? `${registerPath}?next=${encodeURIComponent(registerReturn)}` : registerPath;
 
-  const [t, providers] = await Promise.all([getTranslations("auth"), listOAuthProviders()]);
+  const providers = listOAuthProviders();
+  const t = await getTranslations("auth");
   const oauthMessage = oauthErrorMessage(oauthError);
 
   return (
@@ -45,7 +47,9 @@ export default async function LoginPage({
         </p>
       )}
       <LoginForm next={next} />
-      <OAuthButtons providers={providers} next={next} />
+      <Suspense fallback={<p role="status" className="text-sm text-fg-secondary">Загружаем другие способы входа…</p>}>
+        <LoginProviders providers={providers} next={next} />
+      </Suspense>
     </AuthCard>
   );
 }

@@ -14,5 +14,5 @@ export function startOAuthLogin(
   next?: string | null,
 ): Promise<OAuthStart> {
   const query = next ? `?next=${encodeURIComponent(next)}` : "";
-  return apiFetch<OAuthStart>(`/api/auth/oauth/${provider}/start${query}`);
+  return apiFetch<OAuthStart>(`/api/auth/oauth/${provider}/start${query}`, { timeoutMs: 12000 });
 }

@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { middleware } from "@/middleware";
 import AppLayout from "@/app/(app)/layout";
 import LoginPage from "@/app/(auth)/login/page";
+import { listOAuthProviders } from "@/lib/oauth-login-server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -17,7 +18,7 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
-vi.mock("@/lib/oauth-login-server", () => ({ listOAuthProviders: async () => [] }));
+vi.mock("@/lib/oauth-login-server", () => ({ listOAuthProviders: vi.fn(async () => []) }));
 vi.mock("@/app/(auth)/actions", () => ({ loginAction: vi.fn() }));
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); state.target = ""; state.token = undefined; state.staffEnabled = false; });
 
@@ -117,4 +118,26 @@ it.each(["https://evil.test/max/p/preview", "//evil.test/max/p/preview", "/max/p
   vi.stubEnv("NEXT_PUBLIC_USE_MOCKS", "false");
   state.target = target;
   await expect(AppLayout({ children: null })).rejects.toMatchObject({ digest: expect.stringContaining(";/login;") });
+});
+
+it("renders password login before the OAuth provider list resolves", async () => {
+  let finish!: () => void;
+  const pending = new Promise<Awaited<ReturnType<typeof listOAuthProviders>>>(resolve => {
+    finish = () => resolve([{ provider: "yandex", label: "Яндекс ID" }]);
+  });
+  vi.mocked(listOAuthProviders).mockReturnValueOnce(pending);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    const page = await LoginPage({ searchParams: Promise.resolve({ next: "/max" }) });
+    await act(async () => root.render(page));
+    expect(container.querySelector('input[type="password"]')).toBeTruthy();
+    expect(container.textContent).toContain("Загружаем другие способы входа");
+    await act(async () => { finish(); await pending; });
+    expect(container.textContent).not.toContain("Загружаем другие способы входа");
+    expect(container.textContent).toContain("Войти через Яндекс ID");
+  } finally {
+    finish();
+    await act(async () => root.unmount());
+  }
 });

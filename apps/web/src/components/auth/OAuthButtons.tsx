@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { use, useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,17 @@ function ProviderMark({ provider }: { provider: OAuthProviderKey }) {
   );
 }
 
+// Keep the password form usable while the server discovers enabled providers.
+export function LoginProviders({
+  providers,
+  next,
+}: {
+  providers: Promise<OAuthProviderOption[]>;
+  next?: string;
+}) {
+  return <OAuthButtons providers={use(providers)} next={next} />;
+}
+
 /**
  * Кнопки «Войти через VK ID / Яндекс ID». Рисует ровно те провайдеры, что
  * настроены на api (список приходит с сервера страницы); без настроенных
@@ -58,7 +69,10 @@ export function OAuthButtons({
       const { authorization_url } = await startOAuthLogin(provider, next);
       (navigate ?? ((url: string) => window.location.assign(url)))(authorization_url);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Не удалось начать вход");
+      const message = cause instanceof Error ? cause.message : "";
+      setError(message && !message.startsWith("Request timed out")
+        ? message
+        : "Не удалось начать вход. Проверьте соединение и попробуйте ещё раз.");
       setPending(null);
     }
   }
