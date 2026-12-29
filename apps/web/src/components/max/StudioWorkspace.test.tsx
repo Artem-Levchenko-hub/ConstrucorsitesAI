@@ -10,7 +10,7 @@ import { StudioWorkspace } from "./StudioWorkspace";
 
 vi.mock("@/app/(auth)/actions", () => ({ logoutAction: vi.fn() }));
 
-const origin = "https://studio.dev.yleum.ru";
+const origin = "https://yleum.ru";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -38,7 +38,7 @@ it("uses a fixed URL, rejects stale or unrelated signals and allows retry", asyn
   try {
     await act(async () => root.render(<StudioWorkspace email="tester@example.org" />));
     const first = host.querySelector("iframe")!;
-    expect(first.src).toBe(origin + "/?entry=yleum");
+    expect(first.src).toBe(origin + "/studio/?entry=yleum");
     expect(first.getAttribute("referrerpolicy")).toBe("no-referrer");
     const old = first.contentWindow;
     await signal(old, "https://example.org");
@@ -83,7 +83,7 @@ it("delivers the one-time ticket only to the requesting Yleum frame", async () =
     const send = vi.spyOn(child, "postMessage").mockImplementation(() => {});
     const ask = (source: Window, from: string) =>
       window.dispatchEvent(new MessageEvent("message", { origin: from, source, data: "yleum:studio:auth" }));
-    await act(async () => { ask(window, origin); ask(child, "https://example.org"); });
+    await act(async () => { ask(window, origin); ask(child, "https://example.org"); ask(child, "https://studio.dev.yleum.ru"); });
     expect(apiFetch).not.toHaveBeenCalled();
     await act(async () => { ask(child, origin); ask(child, origin); });
     expect(apiFetch).toHaveBeenCalledTimes(1);

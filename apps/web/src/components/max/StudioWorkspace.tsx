@@ -10,7 +10,7 @@ import { apiFetch } from "@/lib/api/client";
 import { DESIGN_ALLOWANCE_CHANGED, notifyDesignAllowance, watchDesignAllowance } from "@/lib/api/design-allowance";
 import { registerStudioAnnotations } from "@/lib/studio-annotations";
 
-const STUDIO_ORIGIN = "https://studio.dev.yleum.ru";
+const STUDIO_ORIGIN = "https://yleum.ru";
 
 type StudioProps = { email: string; editor?: string; yookassa?: string };
 
@@ -96,7 +96,7 @@ function StudioFrame({ retry, email, editor, first, yookassa }: StudioProps & { 
     }
     window.addEventListener("message", onReady);
     // Subscribe before loading. No Yleum credentials or user input go in the URL.
-    element.src = STUDIO_ORIGIN + "/?entry=yleum";
+    element.src = STUDIO_ORIGIN + "/studio/?entry=yleum";
     return () => {
       disposed = true;
       disposeAnnotations?.();

@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { registerStudioAnnotations } from "../studio-annotations";
 
-const origin = "https://studio.dev.yleum.ru";
+const origin = "https://yleum.ru";
 const target = {
   id: "studio-1",
   name: "Ссылка опубликованного приложения",
