@@ -12,6 +12,7 @@ type AnnotationSurface = {
 type StudioAnnotationDocument = Document & {
   oai?: {
     annotation?: {
+      isActive?(): boolean;
       registerSurface(options: {
         element: HTMLElement;
         hitTest(point: HitTest): Target | null | Promise<Target | null>;
@@ -69,8 +70,42 @@ export function registerStudioAnnotations(frame: HTMLIFrameElement, origin: stri
     pending?.finish(null);
     frame.contentWindow?.postMessage(STOP, origin);
   }
+  function framePoint(clientX: number, clientY: number) {
+    const box = frame.getBoundingClientRect();
+    if (!box.width || !box.height) return null;
+    const x = (clientX - box.left) * frame.clientWidth / box.width;
+    const y = (clientY - box.top) * frame.clientHeight / box.height;
+    return x >= 0 && x < frame.clientWidth && y >= 0 && y < frame.clientHeight ? { x, y } : null;
+  }
+  function scrollFrame(event: WheelEvent) {
+    if (event.ctrlKey || event.defaultPrevented) return;
+    const point = framePoint(event.clientX, event.clientY);
+    if (!point) return;
+    event.preventDefault();
+    frame.contentWindow?.postMessage({
+      type: "yleum:studio:annotation-scroll", ...point,
+      deltaX: event.deltaX, deltaY: event.deltaY, mode: event.deltaMode,
+    }, origin);
+  }
+
+  // The picker must hit the registered top-level surface, not the child browsing context.
+  let previousPointerEvents: string | undefined;
+  function setPicking(active: boolean) {
+    if (active && previousPointerEvents === undefined) {
+      previousPointerEvents = frame.style.pointerEvents;
+      frame.style.pointerEvents = "none";
+      host?.addEventListener("wheel", scrollFrame, { passive: false });
+    } else if (!active && previousPointerEvents !== undefined) {
+      frame.style.pointerEvents = previousPointerEvents;
+      previousPointerEvents = undefined;
+      host?.removeEventListener("wheel", scrollFrame);
+    }
+  }
   function onModeChange(event: Event) {
-    if ((event as CustomEvent<{ active: boolean }>).detail?.active === false) stopWatching();
+    const active = (event as CustomEvent<{ active: boolean }>).detail?.active;
+    if (typeof active !== "boolean") return;
+    setPicking(active);
+    if (!active) stopWatching();
   }
 
   let registration: AnnotationSurface;
@@ -80,12 +115,8 @@ export function registerStudioAnnotations(frame: HTMLIFrameElement, origin: stri
       element: host,
       hitTest({ clientX, clientY, signal }) {
         const target = frame.contentWindow;
-        const box = frame.getBoundingClientRect();
-        if (!target || signal?.aborted || !box.width || !box.height) return null;
-        const x = (clientX - box.left) * frame.clientWidth / box.width;
-        const y = (clientY - box.top) * frame.clientHeight / box.height;
-        if (!Number.isFinite(x) || !Number.isFinite(y) ||
-            x < 0 || x >= frame.clientWidth || y < 0 || y >= frame.clientHeight) return null;
+        const point = framePoint(clientX, clientY);
+        if (!target || signal?.aborted || !point) return null;
 
         pending?.finish(null);
         return new Promise(resolve => {
@@ -101,7 +132,7 @@ export function registerStudioAnnotations(frame: HTMLIFrameElement, origin: stri
           pending = { id, finish };
           signal?.addEventListener("abort", cancel, { once: true });
           try {
-            target.postMessage({ type: PICK, id, x, y }, origin);
+            target.postMessage({ type: PICK, id, ...point }, origin);
           } catch {
             finish(null);
           }
@@ -114,7 +145,9 @@ export function registerStudioAnnotations(frame: HTMLIFrameElement, origin: stri
   }
   window.addEventListener("message", receive);
   document.addEventListener("oaiannotationmodechange", onModeChange);
+  setPicking(api.isActive?.() === true);
   return () => {
+    setPicking(false);
     stopWatching();
     window.removeEventListener("message", receive);
     document.removeEventListener("oaiannotationmodechange", onModeChange);

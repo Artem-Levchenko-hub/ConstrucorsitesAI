@@ -13,7 +13,7 @@ type TestSurface = {
   hitTest(point: { clientX: number; clientY: number; signal?: AbortSignal }): unknown;
 };
 
-function setup() {
+function setup(active = false) {
   const host = document.body.appendChild(document.createElement("div"));
   const frame = host.appendChild(document.createElement("iframe"));
   Object.defineProperties(frame, { clientWidth: { value: 100 }, clientHeight: { value: 80 } });
@@ -24,19 +24,54 @@ function setup() {
   const invalidate = vi.fn();
   const registration = { dispose, invalidate };
   const registerSurface = vi.fn<(surface: TestSurface) => typeof registration>(() => registration);
-  Object.defineProperty(document, "oai", { configurable: true, value: { annotation: { registerSurface } } });
+  Object.defineProperty(document, "oai", { configurable: true, value: { annotation: { registerSurface, isActive: () => active } } });
   const stop = registerStudioAnnotations(frame, origin)!;
   const [surface] = registerSurface.mock.lastCall!;
   const reply = (source = child, from = origin, id = 1) => window.dispatchEvent(new MessageEvent("message", {
     source, origin: from, data: { type: "yleum:studio:annotation-hit", id, target },
   }));
-  return { host, child, post, surface, reply, stop, dispose, invalidate };
+  return { host, frame, child, post, surface, reply, stop, dispose, invalidate };
 }
 
 afterEach(() => {
   Reflect.deleteProperty(document, "oai");
   vi.restoreAllMocks();
   document.body.replaceChildren();
+});
+
+it("routes only annotation-mode pointing to the host while preserving scrolling and normal clicks", () => {
+  const { host, frame, post, stop } = setup();
+  const mode = (active: boolean) =>
+    document.dispatchEvent(new CustomEvent("oaiannotationmodechange", { detail: { active } }));
+  const wheel = (ctrlKey = false) => host.dispatchEvent(new WheelEvent("wheel", {
+    clientX: 90, clientY: 150, deltaY: 42, ctrlKey, cancelable: true,
+  }));
+  frame.style.pointerEvents = "auto";
+  try {
+    expect(wheel()).toBe(true);
+    mode(true);
+    mode(true);
+    expect(frame.style.pointerEvents).toBe("none");
+    expect(wheel(true)).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+    expect(wheel()).toBe(false);
+    expect(post).toHaveBeenCalledWith({
+      type: "yleum:studio:annotation-scroll", x: 20, y: 25, deltaX: 0, deltaY: 42, mode: 0,
+    }, origin);
+    mode(false);
+    expect(frame.style.pointerEvents).toBe("auto");
+    expect(wheel()).toBe(true);
+    expect(post).toHaveBeenCalledTimes(2);
+  } finally {
+    stop();
+  }
+});
+
+it("handles a frame mounted in annotation mode and restores it on teardown", () => {
+  const { frame, stop } = setup(true);
+  expect(frame.style.pointerEvents).toBe("none");
+  stop();
+  expect(frame.style.pointerEvents).toBe("");
 });
 
 it("selects the Studio link at page coordinates only from the matching iframe reply", async () => {
