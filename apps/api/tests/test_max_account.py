@@ -142,6 +142,7 @@ async def test_account_never_accepts_owner_requisites(
 
     access = await client.get("/api/max/account/access")
     assert access.status_code == 200
+    assert access.json()["manual_studio_access"] is False
     assert set(access.json()) == {
         "authenticated",
         "email_verified",
@@ -150,6 +151,7 @@ async def test_account_never_accepts_owner_requisites(
         "phone_verification_required",
         "phone_verification_available",
         "registration_verification_reason",
+        "manual_studio_access",
         "can_create_project",
         "reason",
         "legal_document_version",
