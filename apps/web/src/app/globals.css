@@ -469,6 +469,11 @@ pre.scrollbar-elegant { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (any-pointer: fine) and (forced-colors: none) {
   :root { --yleum-scroll-thumb: rgb(119 134 164 / 32%); }
 
+  /* The transparent viewport track shows the root canvas, outside the page shell.
+     Match only top-level light pages, never the support launcher on dark pages. */
+  :root:has(> body > :is(main[data-max-studio], .max-public)) { background-color: #f9f8f6; }
+  :root:has(> body > main.yl) { background-color: #fff; }
+
   /* In Chromium, setting scrollbar-width or scrollbar-color disables the custom thumb. */
   @supports selector(::-webkit-scrollbar) {
     ::-webkit-scrollbar {
