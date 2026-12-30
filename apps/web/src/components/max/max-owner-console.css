@@ -11,7 +11,7 @@
 .max-owner-record-card > .max-owner-record-back,
 .max-owner-detail-name,
 .max-owner-record-row .max-owner-row-chevron { display: none; }
-.max-owner-tabs { display: flex; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.max-owner-tabs { display: flex; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .max-owner-tabs > button {
   justify-content: flex-start;
   flex: 0 0 auto;
@@ -90,7 +90,6 @@
   padding: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 .max-owner-record-row {
   min-width: 0;

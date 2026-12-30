@@ -12,6 +12,14 @@ No silent exceptions are allowed. If verification, commit, push, credentials, SS
 
 Use only the documented production deployment path. Do not deploy the development `infra/` stack in place of production. Preserve unrelated working-tree changes and never force-push or rewrite history.
 
+## Полосы прокрутки Yleum
+
+Новые страницы, панели, списки и диалоги используют общие стили из `apps/web/src/app/globals.css`.
+Оставляйте нативную прокрутку. Вертикальный ползунок тонкий, малозаметный и скруглённый. Он находится внутри блока, отступает от углов окна и становится заметнее при наведении. У него нет отдельного фона, белой линии и стрелок.
+Для мыши используйте ползунок шириной 4 px в зоне захвата 12 px. Цвет в покое `rgb(119 134 164 / 32%)`, отступ от торцов диалога 18 px. Для браузеров с системными полосами выбирайте тонкий вариант с прозрачной дорожкой.
+Не задавайте собственные цвета, толщину или оформление ползунка в компонентах. Не допускайте горизонтальных полос и боковой прокрутки страницы. Сохраняйте доступ к содержимому лент и таблиц с помощью свайпа и клавиатуры. Не обрезайте содержимое.
+Проверяйте длинный контент в коротком окне, доступ к последнему элементу с клавиатуры, перетаскивание мышью и свайп на телефоне. На сенсорных устройствах без мыши и в режиме высокой контрастности сохраняйте системное оформление.
+
 ## Observe a production generation
 
 Use the project owner's editor or `GET /api/projects/{project_id}/generation` and match the returned run ID. For server-side Python diagnostics, use the [Core maintenance launcher](infra/release/generation-drain.md#observe-one-generation). Running Python with `docker exec` inside the serving API or workers can interrupt an active generation, even for a read-only query.

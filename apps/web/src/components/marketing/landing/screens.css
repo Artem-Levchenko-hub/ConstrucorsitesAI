@@ -382,7 +382,7 @@ button.ys-action { cursor: pointer; }
 .ys-order-date button:hover { background: #f1f4fa; color: #0752b6; }
 .ys-order-date button:focus-visible { outline: 2px solid var(--color-brand-blue, #0062ee); outline-offset: 2px; }
 .ys-order-repeat-title { margin: 0; font-size: 16px; font-weight: 650; }
-.ys-collage-interactive .ys-phone-viewport .ys-screen-body { overflow-y: auto; scrollbar-width: thin; }
+.ys-collage-interactive .ys-phone-viewport .ys-screen-body { overflow-y: auto; }
 
 /* ── первый экран ────────────────────────────────────────────────────────── */
 .ys-stage { position: relative; display: grid; justify-items: center; gap: 22px; width: 100%; }
@@ -504,7 +504,7 @@ button.ys-action { cursor: pointer; }
 
 @media (max-width: 1160px) {
   /* На узком экране лента не обрезается молча, а листается пальцем. */
-  .ys-collage { overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
+  .ys-collage { overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
   .ys-collage::-webkit-scrollbar { display: none; }
   .ys-collage-track { justify-content: flex-start; gap: 14px; padding-inline: 16px 40px; }
   .ys-collage-item { scroll-snap-align: center; }
@@ -680,7 +680,7 @@ button.ys-action { cursor: pointer; }
 .ys-coverflow-select:focus-visible,
 .ys-coverflow-navigation button:focus-visible,
 .ys-tabs button:focus-visible { outline: 2px solid var(--color-brand-blue, #0062ee); outline-offset: 4px; }
-.ys-coverflow-slide[data-position="active"] .ys-screen-body { overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
+.ys-coverflow-slide[data-position="active"] .ys-screen-body { overflow-x: hidden; overflow-y: auto; }
 .ys-coverflow .ys-stepper { gap: 4px; }
 .ys-coverflow .ys-stepper button { flex: none; width: var(--ys-coverflow-target); height: var(--ys-coverflow-target); }
 .ys-coverflow .ys-catalog-info {

@@ -140,6 +140,7 @@
   .max-editor .max-chat-composer .prompt-input-references {
     flex-wrap: nowrap;
     overflow-x: auto;
+    scrollbar-width: none;
     overscroll-behavior-inline: contain;
   }
   .max-editor .max-chat-composer .prompt-input-references > li { flex: 0 0 112px; }

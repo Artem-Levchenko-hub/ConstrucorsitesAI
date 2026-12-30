@@ -19,7 +19,6 @@
   color-scheme: dark;
   font-size: .875rem;
   line-height: 1.45;
-  scrollbar-color: var(--monitor-line) var(--monitor-bg);
 }
 
 .monitor-frame { width: min(100%, 102rem); margin-inline: auto; padding: 1.5rem 2rem 5rem; }
@@ -185,7 +184,7 @@
 .monitor-catalog-list a > svg { color: var(--monitor-accent); }
 .monitor-catalog-list .monitor-inline-state { margin: .8rem; }
 
-.monitor-table { max-width: 100%; overflow-x: auto; border: 1px solid var(--monitor-line); border-radius: 8px; }
+.monitor-table { max-width: 100%; overflow-x: auto; scrollbar-width: none; border: 1px solid var(--monitor-line); border-radius: 8px; }
 .monitor-table table { width: 100%; border-collapse: collapse; }
 .monitor-table th, .monitor-table td { padding: .5rem .62rem; text-align: start; border-bottom: 1px solid var(--monitor-line); font-size: .8rem; }
 .monitor-table thead { background: var(--monitor-raised); color: var(--monitor-secondary); }
@@ -222,7 +221,7 @@
   .monitor-header h1 { font-size: 1.75rem; }
   .monitor-refresh { gap: .3rem; }
   .monitor-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
-  .monitor-nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .monitor-nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .monitor-nav button { flex-shrink: 0; padding-inline: .53rem; font-size: .8rem; }
   .monitor-nav button:focus-visible { outline-offset: -2px; }
   .monitor-value { padding: .55rem .6rem; }

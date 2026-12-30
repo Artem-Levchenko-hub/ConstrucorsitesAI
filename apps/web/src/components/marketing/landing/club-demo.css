@@ -140,7 +140,6 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   padding: 10px 12px;
 }
 

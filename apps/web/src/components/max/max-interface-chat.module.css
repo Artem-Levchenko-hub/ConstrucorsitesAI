@@ -83,7 +83,7 @@
 .input textarea {
   display: block; width: 100%; min-width: 0; color: var(--composer-ink); font-size: .98rem;
   border: none; outline: none; resize: none; background: none; padding: 1px 3px; line-height: 1.38;
-  field-sizing: content; min-height: 2.85em; max-height: min(13dvh, 118px); overflow: auto; scrollbar-width: thin;
+  field-sizing: content; min-height: 2.85em; max-height: min(13dvh, 118px); overflow: auto;
 }
 .input textarea::placeholder { color: #767982; }
 .tools { margin-top: 4px; justify-content: space-between; flex-wrap: nowrap; }
