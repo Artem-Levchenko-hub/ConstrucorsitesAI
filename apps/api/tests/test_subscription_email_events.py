@@ -1,14 +1,24 @@
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from yleum_api.core.config import get_settings
 from yleum_api.models.account import Payment
-from yleum_api.models.billing import PRO_PLAN_V3_ID, BillingAccount, BillingPlan, Subscription
+from yleum_api.models.billing import (
+    FREE_PLAN_ID,
+    PRO_PLAN_V3_ID,
+    BillingAccount,
+    BillingPlan,
+    Subscription,
+)
 from yleum_api.models.user import User
 from yleum_api.services import transactional_email
 
@@ -68,6 +78,73 @@ async def test_payment_event_unique_and_transactional(db_session):
     assert await db_session.scalar(select(func.count()).select_from(EmailNotification)) == 1
     await db_session.rollback()
     assert await db_session.scalar(select(func.count()).select_from(EmailNotification)) == 0
+
+
+async def test_manually_paid_period_emails_until_expiry(db_session, monkeypatch):
+    from yleum_api.services import subscription_email, subscription_lifecycle
+
+    settings = get_settings().model_copy(
+        update={
+            "web_base_url": "https://cabinet.example.test/",
+            "smtp_host": "smtp.example.test",
+            "smtp_starttls": False,
+            "smtp_user": "fixture",
+            "smtp_password": SecretStr("fixture"),
+            "smtp_from": "Yleum <notice@example.test>",
+        }
+    )
+    for module in (subscription_email, subscription_lifecycle, transactional_email):
+        monkeypatch.setattr(module, "get_settings", lambda: settings)
+    messages = []
+    smtp = SimpleNamespace(login=lambda *_args: None, send_message=messages.append)
+    monkeypatch.setattr(
+        transactional_email.smtplib, "SMTP", lambda *_args, **_kw: nullcontext(smtp)
+    )
+
+    user, sub, payment = await setup_paid(db_session)
+    end = sub.current_period_end
+    assert end is not None
+    await subscription_email.enqueue_paid_email(
+        db_session, payment, sub, await db_session.get(BillingPlan, sub.plan_id)
+    )
+    await db_session.commit()
+    factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    assert await subscription_email.deliver_one(factory, now=NOW)
+
+    for remaining in (timedelta(hours=50), timedelta(hours=1)):
+        now = end - remaining
+        assert await subscription_email.enqueue_reminders(db_session, now=now) == 1
+        await db_session.commit()
+        assert await subscription_email.deliver_one(factory, now=now)
+
+    assert len(messages) == 3
+    assert await subscription_lifecycle.process_subscription_cycle(
+        db_session, now=end - timedelta(seconds=1)
+    ) == 0
+    assert len(messages) == 3
+    assert await subscription_lifecycle.process_subscription_cycle(db_session, now=end) == 1
+    assert await subscription_lifecycle.process_subscription_cycle(db_session, now=end) == 0
+    assert len(messages) == 4
+    assert all(mail["To"].addresses[0].addr_spec == user.email for mail in messages)
+    assert sub.status == "expired"
+    assert await db_session.scalar(
+        select(Subscription.plan_id).where(
+            Subscription.billing_account_id == sub.billing_account_id,
+            Subscription.status == "active",
+        )
+    ) == FREE_PLAN_ID
+
+    paid, *reminders, expired = (
+        mail.get_body(preferencelist=("plain",)).get_content() for mail in messages
+    )
+    assert "следующего платежа" not in paid
+    for message in reminders:
+        assert "После окончания периода вы сможете оплатить ещё месяц вручную" in message
+        assert "29 октября 2026, 12:00 МСК" in message
+    assert "Период доступа закончился 29 октября 2026, 12:00 МСК" in expired
+    assert "Льготный период" not in expired
+    assert all("https://cabinet.example.test/billing/plan" in body
+               for body in (paid, *reminders, expired))
 
 
 @pytest.mark.parametrize(

@@ -36,13 +36,20 @@ def test_subscription_templates_escape_dynamic_values_and_distinguish_autopay():
     assert "&lt;Pro &amp; Team&gt;" in paid.html
     assert "<Pro & Team>" not in paid.html
     assert "2 990" in paid.text and "12:00" in paid.text and "МСК" in paid.text
+    assert "следующего платежа" not in paid.text and "следующего платежа" not in paid.html
     for days in (1, 3):
         manual = reminder_email(**kwargs, days=days, auto_renew=False)
         automatic = reminder_email(**kwargs, days=days, auto_renew=True)
         assert "Автопродление выключено" in manual.text
+        assert ("не больше суток" if days == 1 else "не больше трёх дней") in manual.subject
+        assert "После окончания периода вы сможете оплатить ещё месяц вручную" in manual.text
+        assert "26 ноября 2026, 12:00 МСК" in manual.text
+        assert "26 ноября 2026, 12:00 МСК" in manual.html
+        assert "Открыть раздел «Тариф»" in manual.text
+        assert "Завтра" not in manual.text and "списание" not in manual.text
         assert "списание" in automatic.text and "2 990" in automatic.text
         assert "Автопродление выключено" not in automatic.text
-        assert ("остался один день" if days == 1 else "осталось три дня") in manual.text
+        assert ("остался один день" if days == 1 else "осталось три дня") in automatic.text
     with pytest.raises(ValueError):
         reminder_email(**kwargs, days=2, auto_renew=False)
 

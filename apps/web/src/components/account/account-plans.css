@@ -1,0 +1,184 @@
+/* The account shell and the order portal share the same plan artwork. */
+.plan-catalog, .order-sheet, .account-plan-current, .plan-trial {
+  --plan-ink: #161a27;
+  --plan-muted: #596478;
+  --plan-rule: #e4e8f0;
+  --plan-blue: #065de4;
+  color: var(--plan-ink);
+}
+.account-plan-current, .plan-trial {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  justify-content: space-between;
+  background: white;
+  border-radius: 20px;
+  box-shadow: inset 0 0 0 1px var(--plan-rule);
+  padding: 18px 22px;
+}
+.plan-active-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.plan-active-info p, .account-renewal p, .plan-trial p { color: var(--plan-muted); font-size: 13px; }
+.account-plan-current h2 { display: inline; margin: 0 10px 0 0; font-size: 21px; letter-spacing: -.035em; }
+.plan-active-info strong { font-weight: 500; white-space: nowrap; }
+.account-renewal { display: grid; justify-items: start; gap: 6px; max-width: 320px; }
+.account-renewal .account-status { font-size: 13px; padding: 5px 10px; border-radius: 10px; }
+.account-renewal button { white-space: normal; height: auto; min-height: 44px; }
+.plan-trial { display: block; margin-top: -15px; border-radius: 0 0 20px 20px; padding-block: 4px; }
+.account-plan-current:has(+ .plan-trial) { border-radius: 20px 20px 0 0; }
+.plan-trial strong { margin-left: auto; color: var(--plan-blue); font-weight: 600; }
+.plan-trial p, .plan-help p { max-width: 66ch; padding-bottom: 12px; }
+.plan-catalog { container-type: inline-size; }
+.plan-catalog header { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; margin: 8px 0 14px; }
+.plan-catalog header h2 { font-size: 23px; letter-spacing: -.035em; margin: 0; }
+.plan-catalog header span, .plan-details p, .plan-help { color: var(--plan-muted); font-size: 13px; }
+.account-plans { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; align-items: start; }
+.account-plans article, .order-summary {
+  --plan-main: #50617b;
+  --plan-light: #b5c6df;
+  --plan-wash: #f0f4fa;
+  background: linear-gradient(160deg, var(--plan-wash), white 52%);
+  border: 1px solid #dde3ec;
+  border-radius: 24px;
+  padding: clamp(16px, 2cqi, 24px);
+  box-shadow: 0 4px 10px #15234b05;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-plan="pro"]:is(article, .order-summary) {
+  --plan-main: #045ce5;
+  --plan-light: #51c4ff;
+  --plan-wash: #e3efff;
+  border-color: #a9cbff;
+}
+[data-plan="business"]:is(article, .order-summary) {
+  --plan-main: #20233c;
+  --plan-light: #9995ee;
+  --plan-wash: #ecebfd;
+  border-color: #d2d3ec;
+}
+.account-plans article[data-requested] { outline: 2px solid var(--plan-blue); outline-offset: 2px; }
+.plan-identity, .order-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.plan-mark {
+  width: 44px;
+  height: 44px;
+  color: white;
+  flex: none;
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+}
+.plan-mark::before, .plan-mark::after {
+  content: "";
+  position: absolute;
+  inset: 3px 2px 1px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, var(--plan-light), var(--plan-main) 78%);
+  z-index: -1;
+}
+.plan-mark::before { transform: translate(3px,-3px) rotate(12deg); opacity: .5; }
+.plan-mark::after { box-shadow: inset 0 1px 2px #ffffffc9, inset 0 -1px 2px #09164028, 0 5px 10px -5px var(--plan-main); }
+.plan-identity h3, .order-summary h3 { font-size: 20px; font-weight: 650; letter-spacing: -.035em; margin: 0; }
+.plan-identity .account-plan-price { width: 100%; margin: 8px 0 0; font-size: 34px; line-height: 1.2; font-weight: 650; letter-spacing: -.05em; }
+.account-plan-price small { color: var(--plan-muted); font-size: 14px; font-weight: 450; letter-spacing: 0; }
+.plan-metrics { display: grid; gap: 12px; margin: 20px 0 14px; }
+.plan-metrics > div, .plan-details dl > div { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.plan-metrics dt, .plan-details dt { color: var(--plan-muted); }
+.plan-metrics dd, .plan-details dd { text-align: right; font-weight: 600; }
+.plan-catalog summary, .plan-trial summary, .order-sheet summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 500;
+  min-height: 44px;
+  font-size: 14px;
+}
+:is(.plan-catalog, .plan-trial, .order-sheet) summary::-webkit-details-marker { display: none; }
+:is(.plan-catalog, .plan-trial, .order-sheet) details[open] > summary svg:last-child { transform: rotate(180deg); }
+:is(.plan-catalog, .plan-trial, .order-sheet) summary:focus-visible, .order-sheet button:focus-visible {
+  outline: 2px solid var(--plan-blue);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+.plan-details { border-top: 1px solid var(--plan-rule); margin-bottom: 10px; }
+.plan-details summary, .order-sheet summary { justify-content: space-between; }
+.plan-details dl { display: grid; gap: 10px; font-size: 13px; }
+.plan-details p { margin-top: 12px; }
+.plan-help { margin-top: 6px; }
+.plan-help summary { width: fit-content; }
+.plan-help summary, .plan-details summary { color: var(--plan-blue); }
+.plan-select, .plan-selected, .order-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 46px;
+  height: auto;
+  white-space: normal;
+  padding: 10px;
+  border-radius: 14px;
+  font-size: 15px;
+  gap: 8px;
+}
+.account-plans .plan-select { background: var(--plan-main); border: 0; color: white; }
+.account-plans .plan-select:hover { filter: brightness(1.12); }
+.plan-selected { color: #146144; background: #e8f7ee; font-weight: 550; }
+[data-max-studio].account-dialog.order-sheet {
+  gap: 12px;
+  align-content: start;
+  grid-template-columns: minmax(0,1fr);
+  padding: 24px;
+  border-radius: 26px;
+  max-width: 440px;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  box-shadow: 0 22px 84px #0d224535;
+}
+.order-sheet > h2 { padding-right: 42px; font-size: 21px; font-weight: 650; letter-spacing: -.035em; margin-bottom: 4px; }
+.order-sheet > button { background: #f1f3f7; color: var(--plan-muted); border-radius: 50%; width: 36px; height: 36px; }
+.order-sheet .order-summary { padding: 16px; border-radius: 18px; gap: 12px; box-shadow: none; background: var(--plan-wash); border: none; }
+.order-summary > div { flex: 1 1 68px; }
+.order-summary h3 { font-size: 18px; }
+.order-summary p { color: var(--plan-muted); font-size: 13px; }
+.order-summary strong { margin-left: auto; font-size: 25px; letter-spacing: -.04em; line-height: 1.25; }
+.order-includes { border-bottom: 1px solid var(--plan-rule); margin-top: -6px; }
+.order-includes p, .order-sheet .account-hint, .order-note, .order-offer { color: var(--plan-muted); font-size: 13px; line-height: 1.45; }
+.order-includes p { padding-bottom: 12px; white-space: pre-line; }
+.order-sheet .account-hint { color: var(--plan-ink); font-size: 14px; }
+.order-sheet .order-offer a { color: #0456cc; }
+.order-sheet .account-notice { margin: 0; padding: 12px 14px; border-radius: 14px; }
+.order-sheet .account-link-button { margin-top: 8px; display: block; color: #08479d; }
+.order-actions { display: grid; gap: 4px; margin-top: 4px; }
+.order-actions button:first-child { background: var(--plan-blue); border: 0; color: white; min-height: 48px; }
+.order-actions button:first-child:hover { background: #004cc7; }
+.order-actions button + button { color: var(--plan-blue); }
+.order-note { text-align: center; font-size: 12px; }
+@container (max-width: 740px) {
+  .account-plans { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .plan-identity .account-plan-price { width: auto; margin: 0 0 0 auto; font-size: 25px; }
+  .plan-identity h3 { font-size: 18px; }
+  .plan-metrics { display: flex; margin: 16px 0 10px; gap: 0; }
+  .plan-metrics > div { flex: 1; min-width: 0; align-items: center; flex-direction: column; gap: 2px; padding-inline: 4px; }
+  .plan-metrics > div + div { border-left: 1px solid var(--plan-rule); }
+  .plan-metrics dt { display: grid; place-items: center; flex: 1; font-size: 12px; line-height: 1.25; text-align: center; text-wrap: balance; }
+  .plan-metrics dd { font-size: 17px; text-align: center; }
+  .plan-details:not([open]) { margin: 0; }
+  .account-plans article { border-radius: 20px; padding: 14px 16px; }
+  .plan-select, .plan-selected { margin-top: 4px; }
+}
+@container (max-width: 380px) {
+  .account-plan-price small { display: block; font-size: 12px; text-align: right; }
+  .plan-metrics dt { font-size: 11px; }
+  .plan-identity .account-plan-price { font-size: 22px; }
+}
+@media (max-width: 640px) {
+  .account-plan-current { flex-direction: column; gap: 8px; align-items: stretch; }
+  .account-plan-current, .plan-trial { padding-inline: 16px; }
+  .order-sheet > button { width: 44px; height: 44px; }
+  [data-max-studio].account-dialog.order-sheet { padding: 20px 16px 16px; gap: 10px; border-radius: 22px; }
+  .order-sheet .order-summary { padding: 12px; gap: 8px; }
+  .order-summary strong { font-size: 22px; }
+}

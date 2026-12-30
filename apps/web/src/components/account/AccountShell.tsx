@@ -35,7 +35,7 @@ const copy: Record<AccountView, { eyebrow: string; title: string; lead: string }
   security: { eyebrow: "10 / Account", title: "Безопасность", lead: "Активные сессии, устройства и отзыв доступа." },
   billing: { eyebrow: "10 / Billing", title: "Баланс и пополнение", lead: "Пакеты использования и безопасная оплата на стороне ЮKassa." },
   transactions: { eyebrow: "10 / Billing", title: "Операции", lead: "История платежей, начислений и статусов." },
-  plan: { eyebrow: "10 / Billing", title: "Управление тарифом", lead: "Режим эксплуатации приложения и доступные лимиты." },
+  plan: { eyebrow: "10 / Billing", title: "Управление тарифом", lead: "Доступные возможности и срок действия подписки." },
   admin: { eyebrow: "Admin / Control", title: "Админ-центр", lead: "Аккаунты, обращения в поддержку и журнал административных изменений." },
 };
 

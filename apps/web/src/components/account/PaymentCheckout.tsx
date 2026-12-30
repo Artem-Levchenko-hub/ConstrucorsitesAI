@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { CircleCheck, CircleHelp, Clock3, LoaderCircle, RotateCcw, X } from "lucide-react";
+import { ChevronDown, LockKeyhole, CircleCheck, CircleHelp, Clock3, LoaderCircle, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { createPayment, createSubscriptionCheckout, createTestPayment, getPaymentConfig, listPayments, lookupSubscriptionCheckout } from "@/lib/api/account";
@@ -12,6 +12,7 @@ import { date, money, paymentState } from "./account-presentation";
 import { paymentConfirmationDescription, paymentTitle } from "./payment-presentation";
 import { refreshOwnerAllowances } from "@/lib/owner-chat-quota";
 import "./account-billing.css";
+import { PlanMark } from "./PlanMark";
 
 export type CheckoutSelection = { kind: "topup" | "plan" | "test"; code: string; title: string; price: string; credit: string; allowance?: string; offerId?: string };
 type Attempt = { key: string; selection: CheckoutSelection; autoRenew: boolean; paymentId?: string };
@@ -266,6 +267,26 @@ export function usePaymentJourney(email: string, subscriptionPage = false) {
   };
 }
 export type PaymentJourney = ReturnType<typeof usePaymentJourney>;
+function OrderSummary({ item }: { item: CheckoutSelection }) {
+  const period = item.kind === "plan" ? "1 месяц" : item.kind === "test" ? "Разовая проверочная оплата" : "Разовое пополнение";
+  return <>
+    <div className="order-summary" data-plan={item.kind === "plan" ? item.code : undefined}>
+      <PlanMark code={item.kind === "plan" ? item.code : "package"} />
+      <div>
+        <h3>{item.title}</h3>
+        <DialogDescription>{period}</DialogDescription>
+      </div>
+      <strong><span className="sr-only">К оплате </span>{money(item.price)}</strong>
+    </div>
+    {item.kind === "test"
+      ? <p className="account-hint">Действующая подписка, её срок, автопродление и пакеты не изменятся.</p>
+      : <details className="order-includes" key={item.code}>
+          <summary>Что входит<ChevronDown size={16} aria-hidden="true" /></summary>
+          <p>{item.allowance ?? `По прежним условиям: ${money(item.credit)}`}</p>
+        </details>}
+  </>;
+}
+
 export function PaymentCheckout({ journey: j }: { journey: PaymentJourney }) {
   const state = paymentState(j.payment?.status ?? "");
   const ResultIcon = j.resultRequest.isError ? CircleHelp : j.resultRequest.isPending ? LoaderCircle
@@ -306,26 +327,10 @@ export function PaymentCheckout({ journey: j }: { journey: PaymentJourney }) {
         <Button variant="outline" disabled={j.checkingCheckout} onClick={() => void j.checkCheckout()}>Проверить статус заказа</Button>}
     </div>}
     <Dialog open={Boolean(j.selection)} onOpenChange={open => { if (!open) j.setSelection(null); }}>
-      <DialogContent data-max-studio className="account-dialog">
+      <DialogContent data-max-studio className="account-dialog order-sheet">
         <DialogTitle>Проверка заказа</DialogTitle>
-        <DialogDescription>Проверьте сумму перед переходом на защищённую страницу ЮKassa.</DialogDescription>
         {j.selection && <>
-          <h3>{j.selection.title}</h3>
-          <dl className="account-payment-summary">
-            <div>
-              <dt>К оплате</dt>
-              <dd>{money(j.selection.price)}</dd>
-            </div>
-            <div>
-              <dt>Включено</dt>
-              <dd>{j.selection.kind === "test" ? "Подписка и пакеты без изменений" : j.selection.allowance ?? `По прежним условиям: ${money(j.selection.credit)}`}</dd>
-            </div>
-            <div>
-              <dt>Период</dt>
-              <dd>{j.selection.kind === "test" ? "Разовая проверочная оплата" : j.selection.kind === "topup" ? "Разовое пополнение" : "1 месяц"}</dd>
-            </div>
-          </dl>
-          {j.selection.kind === "test" && <p className="account-notice">Действующая подписка, её срок, автопродление и пакеты не изменятся.</p>}
+          <OrderSummary item={j.selection} />
           {j.selection.kind === "plan" && j.availableRenewal && !j.checkoutBlocked && <label className="account-consent">
             <input type="checkbox" checked={j.autoRenew} disabled={Boolean(j.attempt) || j.pending} onChange={e => j.setAutoRenew(e.target.checked)} />
             <span>Включить автопродление. Разрешаю ежемесячное списание стоимости тарифа с сохранённого способа оплаты. Согласие можно отозвать в разделе «Тариф».</span>
@@ -333,25 +338,25 @@ export function PaymentCheckout({ journey: j }: { journey: PaymentJourney }) {
           {j.selection.kind === "plan" && !j.availableRenewal && !j.checkoutBlocked &&
             <p className="account-hint">{j.attempt?.autoRenew
               ? "Ранее вы выбрали автопродление. Сначала проверьте статус этого заказа."
-              : "Разовая оплата за месяц. Автопродления нет."}</p>}
-          {!j.checkoutBlocked && <p className="account-hint">Нажимая «Перейти к оплате», вы принимаете <Link href="/legal/offer" target="_blank" rel="noopener noreferrer">публичную оферту</Link>. {j.selection.kind === "test" ? "Это разовая проверочная оплата." : j.selection.kind === "topup" ? "Это разовое пополнение, без подписки." : "Тариф активируется после подтверждения оплаты."}</p>}
+              : "Автопродления нет. Продлить можно вручную."}</p>}
+          {!j.checkoutBlocked && <p className="order-offer">Переходя к оплате, вы принимаете <Link href="/legal/offer" target="_blank" rel="noopener noreferrer">публичную оферту</Link>.</p>}
           {j.error && <p role="alert" className="account-notice error">{j.error}</p>}
           {!j.config.data?.enabled && <p className="account-notice pending">{j.config.data?.reason ?? "Платёжный сервис недоступен"}</p>}
           {j.checkoutBlocked && <div className="account-notice pending">
             <p>{j.underReview ? reviewMessage : <>Открыт заказ «{j.activeCheckout ? paymentTitle(j.activeCheckout) : j.attempt?.selection.title}». Новый заказ станет доступен после завершения или отмены этой оплаты.</>}</p>
             {j.checkoutError && <p role="alert">{j.checkoutError}</p>}
             {j.statusNote && !j.underReview && <p role="status">{j.statusNote}</p>}
-            {j.activeCheckout?.confirmation_url && <a className="account-link-button" href={j.activeCheckout.confirmation_url}>Открыть предыдущую оплату</a>}
+            {j.activeCheckout?.confirmation_url && <a className="account-link-button" href={j.activeCheckout.confirmation_url}>Открыть предыдущую оплату · {money(j.activeCheckout.amount_rub)}</a>}
           </div>}
-          <div className="account-actions">
-            {j.selection.kind === "plan" && <Button variant="outline" disabled={j.pending} onClick={() => j.setSelection(null)}>К выбору тарифа</Button>}
+          <div className="order-actions">
             {j.checkoutBlocked && j.attempt && j.attempt.selection.kind !== "plan"
               ? <Button onClick={j.resume}>Продолжить заказ</Button>
               : j.checkoutBlocked
               ? <Button disabled={j.checkingCheckout} onClick={() => void j.checkCheckout()}>{j.checkingCheckout ? "Проверяем…" : "Проверить статус заказа"}</Button>
-              : <Button disabled={j.checkingCheckout || j.pending || !j.config.data?.enabled || Boolean(j.storageError)} data-product-action="checkout_start" onClick={() => void j.pay()}>Перейти к оплате в ЮKassa{j.pending ? "…" : ""}</Button>}
+              : <Button disabled={j.checkingCheckout || j.pending || !j.config.data?.enabled || Boolean(j.storageError)} data-product-action="checkout_start" onClick={() => void j.pay()}>{j.pending ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <LockKeyhole aria-hidden="true" />}Перейти к оплате в ЮKassa{j.pending ? "…" : ""}</Button>}
+            {j.selection.kind === "plan" && <Button variant="ghost" disabled={j.pending} onClick={() => j.setSelection(null)}>К выбору тарифа</Button>}
           </div>
-          {!j.checkoutBlocked && <p className="account-hint">Возврат из ЮKassa сам по себе не подтверждает оплату. Мы проверим результат на сервере.</p>}
+          {!j.checkoutBlocked && <p className="order-note">{j.selection.kind === "plan" ? "Тариф активируется после подтверждения оплаты." : "После оплаты мы проверим результат в ЮKassa."}</p>}
         </>}
       </DialogContent>
     </Dialog>

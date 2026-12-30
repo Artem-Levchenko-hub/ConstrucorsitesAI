@@ -39,7 +39,7 @@ export function planAllowanceDescription(plan: BillingPlan) {
   if (generations !== undefined && edits !== undefined) modules.push(
     `Генератор приложений — ${allowanceCount(generations, "generations")} и ${allowanceCount(edits, "edits")} ${lifetime ? "на аккаунт" : "в месяц"}`,
   );
-  return modules.join(". ");
+  return modules.join("\n");
 }
 export function planPeriodDescription(plan: BillingPlan) {
   return plan.code === "free"

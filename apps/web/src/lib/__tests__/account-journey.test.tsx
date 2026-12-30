@@ -354,6 +354,14 @@ it.each([undefined, false])("offers a manual month and lets the customer replace
   try {
     await click("Выбрать Pro"); await click("К выбору тарифа"); await click("Выбрать Business");
     const dialog = document.querySelector('[role="dialog"]')!;
+    const included = dialog.querySelector("details")!;
+    expect(included.open).toBe(false);
+    expect(dialog.querySelector("h3")?.textContent).toBe("Business");
+    expect(dialog.querySelector("strong")?.textContent).toMatch(/1\s?900\s₽/);
+    expect(dialog.textContent).toContain("1 месяц");
+    expect(dialog.querySelector('a[href="/legal/offer"]')).not.toBeNull();
+    await act(async () => included.querySelector("summary")!.click());
+    expect(included.open).toBe(true);
     expect(dialog.querySelector('input[type="checkbox"]')).toBeNull();
     expect(dialog.textContent).toContain("Автопродления нет");
     expect(requests).toHaveLength(0);

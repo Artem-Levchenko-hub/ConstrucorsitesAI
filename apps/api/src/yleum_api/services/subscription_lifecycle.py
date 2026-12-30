@@ -24,6 +24,7 @@ from yleum_api.models.user import User
 from yleum_api.models.wallet import Wallet
 from yleum_api.models.wallet_charge import WalletCharge
 from yleum_api.services import orchestrator_client, yookassa
+from yleum_api.services.email_templates import period_label
 from yleum_api.services.payment_submission import (
     PaymentSubmissionNeedsReview,
     bind_provider_payment,
@@ -381,6 +382,8 @@ async def downgrade_to_free(
     *,
     now: datetime,
 ) -> None:
+    manual_expiry = subscription.cancel_at_period_end or not subscription.auto_renew
+    period_end = subscription.current_period_end
     subscription.status = "expired"
     subscription.auto_renew = False
     subscription.cancel_at_period_end = False
@@ -402,13 +405,22 @@ async def downgrade_to_free(
         account_id=subscription.billing_account_id,
         allowed_slots=0,
     )
+    if manual_expiry:
+        when = f" {period_label(period_end)}" if period_end is not None else ""
+        plan_url = get_settings().web_base_url.rstrip("/") + "/billing/plan"
+        text = (
+            f"Период доступа закончился{when}. Проекты и данные сохранены в режиме Free.\n\n"
+            f"Выбрать тариф и оплатить месяц вручную можно по ссылке\n{plan_url}"
+        )
+    else:
+        text = (
+            "Льготный период завершился. Платный тариф отключён, списаний больше не будет. "
+            "Проекты и данные сохранены в режиме Free."
+        )
     await _notify(
         subscription.user_id,
         subject="Подписка Yleum переведена на Free",
-        text=(
-            "Льготный период завершился. Платный тариф отключён, списаний больше не будет. "
-            "Проекты и данные сохранены в режиме Free."
-        ),
+        text=text,
         session=session,
     )
 

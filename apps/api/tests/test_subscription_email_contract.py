@@ -86,7 +86,7 @@ async def test_optional_email_confirmation_does_not_block_phone_verified_billing
         subscription_email, "get_settings", lambda: SimpleNamespace(web_base_url="https://yleum.ru")
     )
     recipient, content = await subscription_email._validated_content(session, event, NOW)
-    assert recipient == user.email and "осталось три дня" in content.text
+    assert recipient == user.email and "осталось не больше трёх дней" in content.text
     assert "https://yleum.ru/billing/plan" in content.text
     assert user.email_verified_at == (NOW if authority == "email" else None)
 

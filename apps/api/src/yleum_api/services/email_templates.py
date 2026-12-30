@@ -134,7 +134,7 @@ def paid_email(
         panel_text=text,
         button="Управлять подпиской",
         url=manage_url,
-        note="Тариф, лимиты и дату следующего платежа можно посмотреть в разделе «Биллинг».",
+        note="Сведения о тарифе и лимитах доступны в разделе «Тариф».",
         footer="Это уведомление об оплате. Кассовый чек, когда он предусмотрен, "
         "приходит отдельно от платёжного сервиса.",
     )
@@ -151,25 +151,36 @@ def reminder_email(
 ) -> EmailContent:
     if days not in (1, 3):
         raise ValueError("Supported reminders are one and three days")
-    label = "один день" if days == 1 else "три дня"
     panel, text = _subscription_panel(plan_name, amount_rub, period_end)
-    note = (
-        f"Включено автопродление: предстоит списание {money(amount_rub)}. "
-        "Проверьте способ оплаты; управлять продлением можно в разделе «Биллинг»."
-        if auto_renew
-        else "Автопродление выключено. Чтобы сохранить возможности тарифа, "
-        "оплатите следующий период в разделе «Биллинг»."
-    )
+    if auto_renew:
+        label = "один день" if days == 1 else "три дня"
+        subject = f"До конца периода Yleum {plan_name} — {label}"
+        title = "Завтра — новый период." if days == 1 else "Ещё три дня на продление."
+        lead = (
+            f"До конца текущего периода подписки {plan_name} "
+            f"{'остался' if days == 1 else 'осталось'} {label}. "
+            "Напоминаем заранее, чтобы вы могли спокойно проверить подписку."
+        )
+        button = "Управлять подпиской"
+        note = (
+            f"Включено автопродление: предстоит списание {money(amount_rub)}. "
+            "Проверьте способ оплаты; управлять продлением можно в разделе «Биллинг»."
+        )
+    else:
+        remaining = "не больше суток" if days == 1 else "не больше трёх дней"
+        subject = f"До конца подписки Yleum {plan_name} осталось {remaining}"
+        title = f"До конца периода осталось {remaining}."
+        lead = "Автопродление выключено."
+        button = "Открыть раздел «Тариф»"
+        note = "После окончания периода вы сможете оплатить ещё месяц вручную в разделе «Тариф»."
     return _content(
-        subject=f"До конца периода Yleum {plan_name} — {label}",
+        subject=subject,
         eyebrow="ПОДПИСКА · НАПОМИНАНИЕ",
-        title="Завтра — новый период." if days == 1 else "Ещё три дня на продление.",
-        lead=f"До конца текущего периода подписки {plan_name} "
-        f"{'остался' if days == 1 else 'осталось'} {label}. "
-        "Напоминаем заранее, чтобы вы могли спокойно проверить подписку.",
+        title=title,
+        lead=lead,
         panel=panel,
         panel_text=text,
-        button="Управлять подпиской",
+        button=button,
         url=manage_url,
         note=note,
         footer="Актуальный статус подписки всегда доступен в личном кабинете.",
