@@ -28,6 +28,7 @@ from yleum_api.services.payment_submission import (
     PaymentSubmissionNeedsReview,
     bind_provider_payment,
     has_submission,
+    release_initial_dispatch,
     require_manual_review,
     send_saved_payment,
     verify_provider_payment,
@@ -173,6 +174,10 @@ async def reconcile_pending_payments(
         try:
             if payment.provider_payment_id:
                 provider = await yookassa.get_payment(payment.provider_payment_id)
+            elif release_initial_dispatch(payment):
+                # An original POST may have reached the provider before its caller stopped.
+                await session.commit()
+                continue
             elif has_submission(payment):
                 provider = await send_saved_payment(payment, now=current)
             else:

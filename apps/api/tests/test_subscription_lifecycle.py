@@ -61,6 +61,8 @@ async def test_auto_renew_requires_consent_and_can_be_cancelled_then_restored(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(payments_router, "_configured", lambda: True)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "yookassa_recurring_enabled", True)
     await _registered_billing_context(
         client,
         db_session,
@@ -136,12 +138,20 @@ async def test_auto_renew_requires_consent_and_can_be_cancelled_then_restored(
     assert canceled.json()["cancel_at_period_end"] is True
     assert canceled.json()["can_restore"] is True
 
+    monkeypatch.setattr(settings, "yookassa_recurring_enabled", False)
+    restore = {"action": "restore", "consent_version": settings.legal_document_version}
+    blocked = await client.patch("/api/billing/subscription", json=restore)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "subscription_auto_renew_unavailable"
+    still_canceled = (await client.get("/api/billing/subscription")).json()
+    assert still_canceled["auto_renew"] is False and still_canceled["cancel_at_period_end"] is True
+    assert still_canceled["can_restore"] is False
+    assert still_canceled["current_period_end"] == canceled.json()["current_period_end"]
+    assert still_canceled["next_charge_at"] is None
+    monkeypatch.setattr(settings, "yookassa_recurring_enabled", True)
     restored = await client.patch(
         "/api/billing/subscription",
-        json={
-            "action": "restore",
-            "consent_version": get_settings().legal_document_version,
-        },
+        json=restore,
     )
     assert restored.status_code == 200
     assert restored.json()["auto_renew"] is True

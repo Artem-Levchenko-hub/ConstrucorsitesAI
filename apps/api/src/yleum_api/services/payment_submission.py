@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from yleum_api.core.config import get_settings
 from yleum_api.core.errors import ApiError
 from yleum_api.models.account import Payment
 from yleum_api.services import yookassa
@@ -20,6 +21,10 @@ _REPLAY_WINDOW = timedelta(hours=24, minutes=-1)
 
 class PaymentSubmissionNeedsReview(yookassa.YooKassaUnavailable):
     """No safe POST is possible, but a verified webhook/GET may still settle it."""
+
+
+class SubscriptionPaymentMethodUnavailable(PaymentSubmissionNeedsReview):
+    """The merchant cannot save a method on a new or unresolved initial checkout."""
 
 
 def prepare_submission(
@@ -62,7 +67,7 @@ def prepare_submission(
         kind = "redirect"
     else:
         raise ValueError("payment needs a return URL or a saved method")
-    payment.provider_payload = {
+    payload = {
         **(payment.provider_payload or {}),
         "_submission": {
             "kind": kind,
@@ -70,10 +75,26 @@ def prepare_submission(
             "arguments": arguments,
         },
     }
+    if payment.purpose == "subscription_initial":
+        payload["_initial_dispatch_reserved"] = True
+    payment.provider_payload = payload
 
 
 def has_submission(payment: Payment) -> bool:
     return isinstance((payment.provider_payload or {}).get("_submission"), dict)
+
+
+def release_initial_dispatch(payment: Payment) -> bool:
+    payload = payment.provider_payload or {}
+    if (
+        payment.purpose != "subscription_initial"
+        or payload.get("_initial_dispatch_reserved") is not True
+    ):
+        return False
+    payment.provider_payload = {
+        key: value for key, value in payload.items() if key != "_initial_dispatch_reserved"
+    }
+    return True
 
 
 def require_manual_review(payment: Payment) -> None:
@@ -139,6 +160,12 @@ async def send_saved_payment(
     if saved.get("kind") == "recurring":
         provider = await yookassa.create_recurring_payment(**arguments)
     elif saved.get("kind") == "redirect":
+        if (
+            payment.purpose == "subscription_initial"
+            and arguments.get("save_payment_method") is True
+            and not get_settings().yookassa_recurring_enabled
+        ):
+            raise SubscriptionPaymentMethodUnavailable("saving a payment method is unavailable")
         provider = await yookassa.create_payment(**arguments)
     else:
         raise PaymentSubmissionNeedsReview("unknown payment request kind")

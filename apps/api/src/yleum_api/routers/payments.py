@@ -6,7 +6,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Request, status
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from yleum_api.core.admin import is_admin_user
@@ -24,10 +24,15 @@ from yleum_api.schemas.payments import (
     PaymentPublic,
     PaymentTestCheckoutCreate,
     SubscriptionCheckoutCreate,
+    SubscriptionCheckoutLookup,
+    SubscriptionCheckoutPublic,
 )
 from yleum_api.services import yookassa
 from yleum_api.services.billing_accounts import resolve_billing_account
 from yleum_api.services.billing_offers import prepare_offer_checkout, reserve_offer_payment
+from yleum_api.services.payment_state import (
+    OPEN_PAYMENT_STATUSES,
+)
 from yleum_api.services.payment_state import (
     apply_provider_state as _apply_provider_state,
 )
@@ -35,9 +40,11 @@ from yleum_api.services.payment_state import (
     cancel_pending_subscription as _cancel_pending_subscription,
 )
 from yleum_api.services.payment_submission import (
+    SubscriptionPaymentMethodUnavailable,
     bind_provider_payment,
     has_submission,
     prepare_submission,
+    release_initial_dispatch,
     require_manual_review,
     send_saved_payment,
 )
@@ -102,6 +109,8 @@ async def _send_to_provider(
     assert current_user.email is not None
     settings = get_settings()
     purpose = payment.purpose
+    account_id = payment.billing_account_id
+    key = payment.idempotency_key
     try:
         await session.flush()
         prepare_submission(
@@ -117,16 +126,36 @@ async def _send_to_provider(
     except IntegrityError as exc:
         await session.rollback()
         if purpose == "subscription_initial":
+            competing_keys = (
+                await session.execute(
+                    select(Payment.idempotency_key).where(
+                        or_(
+                            Payment.idempotency_key == key,
+                            and_(
+                                Payment.billing_account_id == account_id,
+                                Payment.purpose == purpose,
+                                Payment.status.in_(OPEN_PAYMENT_STATUSES),
+                            ),
+                        )
+                    )
+                )
+            ).scalars().all()
             raise ApiError(
                 "subscription_checkout_in_progress",
                 "Оплата другого тарифа уже ожидает завершения",
                 status.HTTP_409_CONFLICT,
+                details={"subscription_checkout_not_created": True}
+                if competing_keys and key not in competing_keys else None,
             ) from exc
         raise ApiError("conflict", "idempotency key conflict", status.HTTP_409_CONFLICT) from exc
-    return await _resume_checkout(session=session, payment=payment)
+    return await _resume_checkout(
+        session=session, payment=payment, initial_dispatch=purpose == "subscription_initial"
+    )
 
 
-async def _resume_checkout(*, session: SessionDep, payment: Payment) -> Payment:
+async def _resume_checkout(
+    *, session: SessionDep, payment: Payment, initial_dispatch: bool = False
+) -> Payment:
     payment = (
         await session.execute(
             select(Payment).where(Payment.id == payment.id).with_for_update()
@@ -135,15 +164,34 @@ async def _resume_checkout(*, session: SessionDep, payment: Payment) -> Payment:
     ).scalar_one()
     if payment.provider_payment_id or payment.status != "pending" or not has_submission(payment):
         return payment
+    if (
+        payment.purpose == "subscription_initial"
+        and payment.provider_payload.get("_recovery_review") is True
+    ):
+        return payment
+    reserved = release_initial_dispatch(payment)
+    if reserved and not initial_dispatch:
+        await session.commit()
+        return payment
     try:
         provider = await send_saved_payment(payment)
+    except SubscriptionPaymentMethodUnavailable:
+        require_manual_review(payment)
+        await session.commit()
+        return payment
     except yookassa.YooKassaUnavailable as exc:
+        message = "ЮKassa временно недоступна"
         if exc.definitive:
-            require_manual_review(payment)
+            if reserved:
+                payment.status = "failed"
+                await _cancel_pending_subscription(session, payment)
+                message = "ЮKassa отклонила платёж. Попробуйте оплатить подписку на месяц вручную."
+            else:
+                require_manual_review(payment)
         await session.commit()
         raise ApiError(
             "payment_provider_unavailable",
-            "ЮKassa временно недоступна",
+            message,
             status.HTTP_503_SERVICE_UNAVAILABLE,
         ) from exc
     bind_provider_payment(payment, provider)
@@ -160,11 +208,27 @@ async def _resume_checkout(*, session: SessionDep, payment: Payment) -> Payment:
     return payment
 
 
+async def _refresh_provider_payment(*, session: SessionDep, payment: Payment) -> None:
+    """Verify the current provider state of a locked payment with a known ID."""
+    assert payment.provider_payment_id
+    try:
+        provider = await yookassa.get_payment(payment.provider_payment_id)
+    except yookassa.YooKassaUnavailable as exc:
+        raise ApiError(
+            "payment_provider_unavailable",
+            "ЮKassa временно недоступна",
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        ) from exc
+    await _apply_provider_state(session, payment, provider)
+    await session.commit()
+
+
 @router.get("/config", response_model=PaymentConfigPublic)
 async def get_payment_config() -> PaymentConfigPublic:
     enabled = _configured()
     return PaymentConfigPublic(
         enabled=enabled,
+        auto_renew_available=enabled and get_settings().yookassa_recurring_enabled,
         packages=[
             PaymentPackagePublic(
                 code=code,
@@ -196,6 +260,47 @@ async def list_payments(
                 .limit(100)
             )
         ).scalars()
+    )
+
+
+@router.post("/subscription/lookup", response_model=SubscriptionCheckoutPublic)
+async def lookup_subscription_checkout(
+    payload: SubscriptionCheckoutLookup,
+    current_user: CurrentUserDep,
+    session: SessionDep,
+) -> SubscriptionCheckoutPublic:
+    account = await resolve_billing_account(session, current_user.id)
+    checkout = select(Payment).where(
+        Payment.billing_account_id == account.id,
+        Payment.purpose == "subscription_initial",
+    )
+    open_status = Payment.status.in_(OPEN_PAYMENT_STATUSES)
+    if payload.refresh:
+        payment = (
+            await session.execute(
+                checkout.where(open_status, Payment.provider_payment_id.is_not(None))
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if payment is not None and payment.provider_payment_id:
+            await _refresh_provider_payment(session=session, payment=payment)
+
+    key = str(payload.idempotency_key) if payload.idempotency_key is not None else None
+    matches = open_status if key is None else or_(open_status, Payment.idempotency_key == key)
+    checkouts = (
+        await session.execute(checkout.where(matches).execution_options(populate_existing=True))
+    ).scalars().all()
+    active = next((row for row in checkouts if row.status in OPEN_PAYMENT_STATUSES), None)
+    attempt = next((row for row in checkouts if row.idempotency_key == key), None)
+    return SubscriptionCheckoutPublic(
+        active=PaymentPublic.model_validate(active) if active is not None else None,
+        attempt=PaymentPublic.model_validate(attempt) if attempt is not None else None,
+        under_review=(
+            active is not None
+            and not active.provider_payment_id
+            and active.provider_payload.get("_recovery_review") is True
+        ),
     )
 
 
@@ -268,7 +373,11 @@ async def create_subscription_checkout(
         )
     await require_registration_verification(session, current_user)
     settings = get_settings()
-    if payload.auto_renew and payload.consent_version != settings.legal_document_version:
+    if (
+        payload.auto_renew
+        and settings.yookassa_recurring_enabled
+        and payload.consent_version != settings.legal_document_version
+    ):
         raise ApiError(
             "subscription_consent_required",
             "Подтвердите актуальные условия автопродления",
@@ -288,13 +397,20 @@ async def create_subscription_checkout(
             raise ApiError("conflict", "idempotency key conflict", status.HTTP_409_CONFLICT)
         return await _resume_checkout(session=session, payment=existing)
 
+    if payload.auto_renew and not settings.yookassa_recurring_enabled:
+        raise ApiError(
+            "subscription_auto_renew_unavailable",
+            "Автопродление пока недоступно. Оплатите подписку на месяц вручную.",
+            status.HTTP_409_CONFLICT,
+        )
+
     pending_payment = (
         await session.execute(
             select(Payment)
             .where(
                 Payment.billing_account_id == account.id,
                 Payment.purpose == "subscription_initial",
-                Payment.status.in_(("pending", "waiting_for_capture")),
+                Payment.status.in_(OPEN_PAYMENT_STATUSES),
             )
             .with_for_update()
         )
@@ -304,6 +420,8 @@ async def create_subscription_checkout(
             "subscription_checkout_in_progress",
             "Оплата другого тарифа уже ожидает завершения",
             status.HTTP_409_CONFLICT,
+            details={"subscription_checkout_not_created": True}
+            if pending_payment.idempotency_key != key else None,
         )
 
     plan = (
@@ -477,16 +595,7 @@ async def reconcile_payment(
         raise ApiError("not_found", "payment not found", status.HTTP_404_NOT_FOUND)
     if not payment.provider_payment_id:
         return await _resume_checkout(session=session, payment=payment)
-    try:
-        provider = await yookassa.get_payment(payment.provider_payment_id)
-    except yookassa.YooKassaUnavailable as exc:
-        raise ApiError(
-            "payment_provider_unavailable",
-            "ЮKassa временно недоступна",
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-        ) from exc
-    await _apply_provider_state(session, payment, provider)
-    await session.commit()
+    await _refresh_provider_payment(session=session, payment=payment)
     await session.refresh(payment)
     return payment
 

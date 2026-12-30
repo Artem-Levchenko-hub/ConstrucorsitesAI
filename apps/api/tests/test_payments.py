@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.account_fixture import register_verified_account
+from yleum_api.core.config import get_settings
 from yleum_api.models.account import Payment
 from yleum_api.models.billing import BillingPlan, Subscription
 from yleum_api.models.wallet_charge import WalletCharge
@@ -86,6 +87,96 @@ async def test_payment_endpoint_is_closed_without_provider_configuration(
     )
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "payments_unavailable"
+
+
+async def test_subscription_checkout_offers_one_time_payment_when_recurring_is_unavailable(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = get_settings().model_copy(update={"yookassa_recurring_enabled": False})
+    monkeypatch.setattr(payments_router, "get_settings", lambda: settings)
+    monkeypatch.setattr(payments_router, "_configured", lambda: True)
+    await register_verified_account(client, "monthly-checkout@example.com")
+    sent = []
+
+    async def provider(method, path, *, idempotency_key=None, json=None):
+        assert (method, path) == ("POST", "/payments")
+        assert idempotency_key is not None and json is not None
+        sent.append(json)
+        return {"id": "manual-month", "status": "pending"}
+
+    monkeypatch.setattr(yookassa, "_request", provider)
+    config = await client.get("/api/payments/config")
+    assert config.status_code == 200
+    assert config.json()["enabled"] is True
+    assert config.json()["auto_renew_available"] is False
+    body = {"plan_code": "pro", "idempotency_key": str(uuid4())}
+    blocked = await client.post(
+        "/api/payments/subscription",
+        json=body | {"auto_renew": True, "consent_version": settings.legal_document_version},
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "subscription_auto_renew_unavailable"
+    assert not sent
+    assert await db_session.scalar(select(func.count()).select_from(Payment)) == 0
+    assert await db_session.scalar(
+        select(func.count()).select_from(Subscription)
+        .where(Subscription.status == "pending_payment")
+    ) == 0
+
+    manual = await client.post("/api/payments/subscription", json=body)
+    assert manual.status_code == 201
+    assert len(sent) == 1
+    assert sent[0]["save_payment_method"] is False
+    assert sent[0]["capture"] is True
+    subscription = await db_session.get(Subscription, UUID(manual.json()["subscription_id"]))
+    assert subscription is not None and subscription.auto_renew is False
+
+
+async def test_subscription_checkout_replay_keeps_accepted_consent_when_recurring_is_disabled(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base_settings = get_settings()
+    monkeypatch.setattr(base_settings, "yookassa_recurring_enabled", True)
+    monkeypatch.setattr(payments_router, "_configured", lambda: True)
+    await register_verified_account(client, "accepted-checkout@example.com")
+    sent = []
+
+    async def provider(method, path, *, idempotency_key=None, json=None):
+        assert (method, path) == ("POST", "/payments")
+        assert idempotency_key is not None and json is not None
+        sent.append(json)
+        return {"id": "accepted-renewal-method", "status": "pending"}
+
+    monkeypatch.setattr(yookassa, "_request", provider)
+    assert (await client.get("/api/payments/config")).json()["auto_renew_available"] is True
+    body = {
+        "plan_code": "pro",
+        "idempotency_key": str(uuid4()),
+        "auto_renew": True,
+        "consent_version": base_settings.legal_document_version,
+    }
+    accepted = await client.post("/api/payments/subscription", json=body)
+    assert accepted.status_code == 201
+    assert len(sent) == 1 and sent[0]["save_payment_method"] is True
+    expired = await client.post(
+        "/api/payments/subscription", json=body | {"consent_version": None}
+    )
+    assert expired.status_code == 409
+    assert expired.json()["error"]["code"] == "subscription_consent_required"
+    monkeypatch.setattr(base_settings, "yookassa_recurring_enabled", False)
+    replay = await client.post(
+        "/api/payments/subscription", json=body | {"consent_version": None}
+    )
+    assert replay.status_code == 201
+    assert replay.json() == accepted.json()
+    assert len(sent) == 1
+    subscription = await db_session.get(Subscription, UUID(accepted.json()["subscription_id"]))
+    assert subscription is not None and subscription.auto_renew is True
+    assert subscription.renewal_consent_version == base_settings.legal_document_version
 
 
 async def test_subscription_payment_activates_plan_and_credit_exactly_once(
@@ -256,6 +347,7 @@ async def test_only_one_subscription_checkout_can_wait_for_payment(
     assert first.status_code == 201
     assert second.status_code == 409
     assert second.json()["error"]["code"] == "subscription_checkout_in_progress"
+    assert second.json()["error"]["details"] == {"subscription_checkout_not_created": True}
 
 
 async def test_subscription_checkout_applies_immediate_provider_success(

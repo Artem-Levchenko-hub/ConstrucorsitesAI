@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 
 class PaymentCreate(BaseModel):
@@ -17,6 +17,11 @@ class SubscriptionCheckoutCreate(BaseModel):
     idempotency_key: UUID
     auto_renew: bool = False
     consent_version: str | None = None
+
+
+class SubscriptionCheckoutLookup(BaseModel):
+    idempotency_key: UUID | None = None
+    refresh: StrictBool = False
 
 
 class PaymentTestCheckoutCreate(BaseModel):
@@ -43,6 +48,12 @@ class PaymentPublic(BaseModel):
     created_at: datetime
 
 
+class SubscriptionCheckoutPublic(BaseModel):
+    active: PaymentPublic | None
+    attempt: PaymentPublic | None
+    under_review: bool = False
+
+
 class PaymentPackagePublic(BaseModel):
     code: str
     price_rub: Decimal
@@ -55,5 +66,6 @@ class PaymentPackagePublic(BaseModel):
 
 class PaymentConfigPublic(BaseModel):
     enabled: bool
+    auto_renew_available: bool
     packages: list[PaymentPackagePublic]
     reason: str | None = None

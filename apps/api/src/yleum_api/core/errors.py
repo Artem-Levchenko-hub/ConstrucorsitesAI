@@ -145,6 +145,7 @@ ErrorCode = Literal[
     "subscription_checkout_in_progress",
     "subscription_plan_not_purchasable",
     "subscription_consent_required",
+    "subscription_auto_renew_unavailable",
     "subscription_management_unavailable",
     "subscription_entitlement_required",
     # A numeric plan limit (projects, publish slots, always-on slots) is used up.

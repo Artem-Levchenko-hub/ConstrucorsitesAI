@@ -44,7 +44,7 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
         <span className="account-status pending">{current.cancel_at_period_end ? "Отменится в конце периода" : current.auto_renew ? "Автопродление включено" : "Без автопродления"}</span>
         {current.next_charge_at && <p>Следующее списание: {date(current.next_charge_at)}</p>}
         {current.auto_renew && <Button variant="outline" disabled={manage.isPending} data-product-action="renewal_disable" onClick={() => manage.mutate("cancel")}>Отменить автопродление</Button>}
-        {current.can_restore && <>
+        {current.can_restore && j.config.data?.auto_renew_available && <>
           <p>Восстановление разрешает ежемесячное списание стоимости тарифа.</p>
           <Button variant="outline" disabled={manage.isPending} data-product-action="renewal_enable" onClick={() => manage.mutate("restore")}>Согласен и восстановить автопродление</Button>
         </>}
@@ -102,10 +102,10 @@ export function AccountPlan({ journey: j }: { journey: PaymentJourney }) {
           <p className="account-hint">{planPeriodDescription(plan)}</p>
           {requested && plan.code === "free" && current && current.plan.code !== "free" &&
             <a data-product-action="manage_subscription" href="#current-plan" className="text-accent underline">Управление текущей подпиской</a>}
-          {plan.code !== "free" && <Button variant={active ? "outline" : "primary"} disabled={active || !current || !j.config.data?.enabled || j.locked} data-product-action={planMetricFor(plan.code)} onClick={() => j.choose({ kind: "plan", code: plan.code, title: plan.name, price: plan.price_rub, credit: plan.included_credit_rub, allowance: planAllowanceDescription(plan) })}>{active ? "Текущий тариф" : `Выбрать ${plan.name}`}</Button>}</article>;
+          {plan.code !== "free" && <Button variant={active ? "outline" : "primary"} disabled={active || !current || !j.config.data?.enabled || j.planChoiceLocked} data-product-action={planMetricFor(plan.code)} onClick={() => j.choose({ kind: "plan", code: plan.code, title: plan.name, price: plan.price_rub, credit: plan.included_credit_rub, allowance: planAllowanceDescription(plan) })}>{active ? "Текущий тариф" : `Выбрать ${plan.name}`}</Button>}</article>;
       })}</div>
       {j.config.data && !j.config.data.enabled && <p className="account-notice pending">{j.config.data.reason ?? "Платёжный сервис недоступен"}</p>}
-      <p className="account-hint">Тариф и его лимиты активируются после подтверждения оплаты. Автопродление подключается только с отдельного согласия при проверке заказа.</p>
+      <p className="account-hint">Тариф активируется после подтверждения оплаты. {j.availableRenewal ? "Автопродление можно выбрать при оплате." : "Оплата за один месяц, без автопродления."}</p>
     </section>
   </>;
 }

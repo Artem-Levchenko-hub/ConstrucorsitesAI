@@ -12,6 +12,7 @@ export type AuthSession = {
 
 export type PaymentConfig = {
   enabled: boolean;
+  auto_renew_available?: boolean;
   reason: string | null;
   packages: Array<{
     code: "start" | "business" | "pro";
@@ -158,6 +159,19 @@ export function getPaymentConfig(): Promise<PaymentConfig> {
 
 export function listPayments(): Promise<Payment[]> {
   return apiFetch<Payment[]>("/api/payments");
+}
+
+export type SubscriptionCheckoutLookup = {
+  active: Payment | null;
+  attempt: Payment | null;
+  under_review: boolean;
+};
+
+export function lookupSubscriptionCheckout(idempotencyKey?: string, refresh = false): Promise<SubscriptionCheckoutLookup> {
+  return apiFetch<SubscriptionCheckoutLookup>("/api/payments/subscription/lookup", {
+    method: "POST",
+    json: { idempotency_key: idempotencyKey ?? null, refresh },
+  });
 }
 
 export function createPayment(packageCode: string, idempotencyKey = crypto.randomUUID()): Promise<Payment> {

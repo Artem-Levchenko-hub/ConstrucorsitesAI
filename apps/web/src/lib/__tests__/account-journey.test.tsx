@@ -31,6 +31,7 @@ const usage = {
   total_ai_cost_rub: "51.7000",
 };
 let config: unknown, payments: unknown, post: (body: Record<string, unknown>) => Promise<Response>, requests: Record<string, unknown>[];
+let lookup: (body: { idempotency_key: string | null; refresh: boolean }) => Response;
 let sessionError = false;
 let usageResponse: unknown = usage;
 let publicPlans: unknown = [freePlan, plan];
@@ -38,13 +39,15 @@ let personalOffer: unknown = null;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   localStorage.clear(); mocks.search = ""; mocks.replace.mockReset(); sessionError = false; requests = [];
-  config = { enabled: true, reason: null, packages: [{ code: "start", title: "Серверный пакет", price_rub: "777", credit_rub: "888", edit_units: 5, edits_only: true, package_version: 2 }] };
+  config = { enabled: true, auto_renew_available: true, reason: null, packages: [{ code: "start", title: "Серверный пакет", price_rub: "777", credit_rub: "888", edit_units: 5, edits_only: true, package_version: 2 }] };
+  lookup = () => Response.json({ active: null, attempt: null });
   payments = []; post = async () => Response.json(payment);
   usageResponse = usage; currentPlan = freePlan; publicPlans = [freePlan, plan]; personalOffer = null;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     // Same-origin requests are relative ("/api/..."), so resolve like a browser.
     const path = new URL(url, window.location.origin).pathname;
     if (path === "/api/max/account/access") return Response.json({ authenticated: true, email_verified: true, email_delivery_configured: true, can_create_project: true, reason: null, legal_document_version: "2026-10-27", payments_configured: true });
+    if (path === "/api/payments/subscription/lookup") return lookup(JSON.parse(String(init?.body)));
     if (init?.method === "POST") { const body = JSON.parse(String(init.body)); requests.push(body); return post(body); }
     if (path === "/api/payments/config") return Response.json(config);
     if (path === "/api/payments") return payments instanceof Error ? Promise.reject(payments) : Response.json(payments);
@@ -337,6 +340,130 @@ it.each([[], new Error("Payments offline")])("does not infer success from return
 it("shows disabled provider reason and unit balances without offering checkout", async () => {
   config = { ...(config as object), enabled: false, reason: "Магазин не подключён" }; const app = await mount("billing");
   try { await wait(() => expect(document.body.textContent).toContain("Магазин не подключён")); expect(button("Выбрать").disabled).toBe(true); expect(document.querySelector('[aria-label="Доступно правок"]')?.textContent).toBe("44"); expect(document.querySelector(".balance-card")?.textContent).not.toContain("₽"); } finally { await app.close(); }
+});
+const businessPlan = { ...plan, code: "business", id: "business-1", name: "Business", price_rub: "1900" };
+const initialOrder = { ...payment, purpose: "subscription_initial", package_code: "subscription:pro:v1",
+  amount_rub: plan.price_rub, confirmation_url: "https://example.test/order" };
+const proRetry = { key: "b988ed84-c14f-4e9d-89f0-8a2444bde709", autoRenew: true,
+  selection: { kind: "plan", title: plan.name, code: plan.code, price: plan.price_rub, credit: "456" } };
+
+it.each([undefined, false])("offers a manual month and lets the customer replace a selection when recurring is %s", async available => {
+  publicPlans = [freePlan, plan, businessPlan];
+  config = { ...(config as object), auto_renew_available: available };
+  const app = await mount("plan");
+  try {
+    await click("Выбрать Pro"); await click("К выбору тарифа"); await click("Выбрать Business");
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(dialog.textContent).toContain("Автопродления нет");
+    expect(requests).toHaveLength(0);
+    await click("Перейти к оплате в ЮKassa");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ plan_code: "business", expected_price_rub: "1900", auto_renew: false, consent_version: null });
+  } finally { await app.close(); }
+});
+it("releases a rejected auto-renew attempt without a saved payment ID after a reload", async () => {
+  config = { ...(config as object), auto_renew_available: false };
+  publicPlans = [freePlan, plan, businessPlan];
+  localStorage.setItem("max-checkout:qa@example.test", JSON.stringify(proRetry));
+  lookup = body => Response.json({ active: null, attempt: body.idempotency_key === proRetry.key ?
+    { ...initialOrder, status: "failed", confirmation_url: null } : null });
+  const app = await mount("plan");
+  try {
+    await wait(() => expect(localStorage.length).toBe(0));
+    expect(requests).toHaveLength(0);
+    await click("Выбрать Business"); await click("Перейти к оплате в ЮKassa");
+    expect(requests).toHaveLength(1);
+    expect(requests[0].idempotency_key).not.toBe(proRetry.key);
+    expect(requests[0]).toMatchObject({ plan_code: "business", auto_renew: false, consent_version: null });
+  } finally { await app.close(); }
+});
+it("keeps Business selectable while Pro is awaiting payment, checks without a debit and releases after cancellation", async () => {
+  publicPlans = [freePlan, plan, businessPlan];
+  let refreshes = 0;
+  let active = true;
+  lookup = body => {
+    if (body.refresh) {
+      refreshes++;
+      active = false;
+      payments = [{ ...initialOrder, status: "cancelled", confirmation_url: null }];
+    }
+    return Response.json({ active: active ? initialOrder : null, attempt: null });
+  };
+  const app = await mount("plan");
+  try {
+    await wait(() => expect(document.body.textContent).toContain("Тариф Pro"));
+    await click("Выбрать Business");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Тариф Pro");
+    expect(button("Перейти к оплате в ЮKassa")).toBeUndefined();
+    expect(document.querySelector('[role="dialog"] a[href="https://example.test/order"]')).not.toBeNull();
+    await click("Проверить статус заказа");
+    await wait(() => expect(document.body.textContent).toContain("Оплата отменена"));
+    expect(refreshes).toBe(1);
+    expect(requests).toHaveLength(0);
+    await click("Выбрать Business"); await click("Перейти к оплате в ЮKassa");
+    expect(requests).toHaveLength(1);
+    expect(requests[0].plan_code).toBe("business");
+  } finally { await app.close(); }
+});
+it("does not reuse an uncertain Pro checkout to submit Business or clear it on a failed status check", async () => {
+  publicPlans = [freePlan, plan, businessPlan];
+  localStorage.setItem("max-checkout:qa@example.test", JSON.stringify(proRetry));
+  lookup = body => body.refresh ? Response.json({ error: { code: "payment_provider_unavailable", message: "Проверка недоступна" } }, { status: 503 })
+    : Response.json({ active: null, attempt: null });
+  const app = await mount("plan");
+  try {
+    await click("Выбрать Business");
+    expect(button("Перейти к оплате в ЮKassa")).toBeUndefined();
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent === "Проверить статус заказа")!.click());
+    await wait(() => expect(document.body.textContent).toContain("Проверка недоступна"));
+    expect(requests).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem("max-checkout:qa@example.test")!)).toEqual(proRetry);
+  } finally { await app.close(); }
+});
+it("shows manual review without offering to resubmit an unresolved saved-method order", async () => {
+  const held = { ...initialOrder, confirmation_url: null };
+  localStorage.setItem("max-checkout:qa@example.test", JSON.stringify(proRetry));
+  lookup = () => Response.json({ active: held, attempt: held, under_review: true });
+  const app = await mount("plan");
+  try {
+    await wait(() => expect(document.body.textContent).toContain("Проверяем заказ с ЮKassa"));
+    expect(button("Продолжить незавершённую оплату")).toBeUndefined();
+    await click("Выбрать Pro");
+    expect(button("Перейти к оплате в ЮKassa")).toBeUndefined();
+    await click("Проверить статус заказа");
+    expect(requests).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem("max-checkout:qa@example.test")!)).toEqual(proRetry);
+  } finally { await app.close(); }
+});
+it("shows the precise return payment independently of a newer active subscription", async () => {
+  mocks.search = "payment=older";
+  payments = [{ ...initialOrder, id: "older", status: "cancelled", confirmation_url: null }];
+  let refreshes = 0;
+  lookup = body => {
+    if (body.refresh) refreshes++;
+    return Response.json({ active: initialOrder, attempt: null });
+  };
+  const app = await mount("plan");
+  try {
+    await wait(() => expect(document.body.textContent).toContain("Оплата отменена"));
+    await wait(() => expect(document.body.textContent).toContain("Ожидает оплаты · Тариф Pro"));
+    await click("Проверить статус");
+    expect(refreshes).toBe(0);
+    expect(requests).toHaveLength(0);
+  } finally { await app.close(); }
+});
+it.each(["subscription_checkout_in_progress", "subscription_auto_renew_unavailable"])("releases a new attempt on explicit pre-creation rejection %s", async code => {
+  post = async () => Response.json({ error: { code, message: "Заказ не создан", details: { subscription_checkout_not_created: true } } }, { status: 409 });
+  const app = await mount("plan");
+  try {
+    await click("Выбрать Pro");
+    await act(async () => document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')!.click());
+    await click("Перейти к оплате в ЮKassa");
+    await wait(() => expect(document.body.textContent).toContain("Заказ не создан"));
+    expect(localStorage.length).toBe(0);
+    expect(requests).toHaveLength(1);
+  } finally { await app.close(); }
 });
 it("reviews monthly server plan with auto-renew explicitly off by default", async () => {
   const app = await mount("plan");

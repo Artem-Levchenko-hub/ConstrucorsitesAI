@@ -16,7 +16,7 @@ export function AccountControlCenter(props: AccountControlCenterProps) {
 }
 
 function AccountControlCenterSession({ email, view = "all" }: AccountControlCenterProps) {
-  const journey = usePaymentJourney(email);
+  const journey = usePaymentJourney(email, view === "plan" || view === "all");
   return <div className="account-content">
     <PaymentCheckout journey={journey} />
     {(view === "profile" || view === "all") && <AccountProfile key={email} email={email} />}

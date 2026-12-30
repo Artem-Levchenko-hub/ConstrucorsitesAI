@@ -205,6 +205,7 @@ class Settings(BaseSettings):
 
     yookassa_shop_id: str | None = Field(default=None)
     yookassa_secret_key: SecretStr | None = Field(default=None)
+    yookassa_recurring_enabled: bool = Field(default=False)
     yookassa_api_url: str = Field(default="https://api.yookassa.ru/v3")
     yookassa_vat_code: int = Field(default=1)
     billing_lifecycle_poll_seconds: int = Field(default=60, ge=10)

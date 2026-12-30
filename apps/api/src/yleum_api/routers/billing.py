@@ -90,6 +90,16 @@ def _public_subscription(
     )
 
 
+def _can_restore_renewal(subscription: Subscription) -> bool:
+    return (
+        get_settings().yookassa_recurring_enabled
+        and subscription.cancel_at_period_end
+        and subscription.payment_method_id is not None
+        and subscription.current_period_end is not None
+        and subscription.current_period_end > datetime.now(UTC)
+    )
+
+
 @router.get("/plans", response_model=list[BillingPlanPublic])
 async def list_plans(session: SessionDep) -> list[BillingPlan]:
     return list(
@@ -149,13 +159,7 @@ async def get_subscription(
 ) -> SubscriptionPublic:
     account = await resolve_billing_account(session, current_user.id)
     subscription, plan = await _active_subscription(session, account.id)
-    can_restore = bool(
-        subscription.cancel_at_period_end
-        and subscription.payment_method_id is not None
-        and subscription.current_period_end is not None
-        and subscription.current_period_end > datetime.now(UTC)
-    )
-    return _public_subscription(subscription, plan, can_restore=can_restore)
+    return _public_subscription(subscription, plan, can_restore=_can_restore_renewal(subscription))
 
 
 @router.patch("/subscription", response_model=SubscriptionPublic)
@@ -190,6 +194,12 @@ async def manage_subscription(
                 status.HTTP_409_CONFLICT,
             )
         settings = get_settings()
+        if not settings.yookassa_recurring_enabled:
+            raise ApiError(
+                "subscription_auto_renew_unavailable",
+                "Автопродление пока недоступно. Оплатите подписку на месяц вручную.",
+                status.HTTP_409_CONFLICT,
+            )
         if payload.consent_version != settings.legal_document_version:
             raise ApiError(
                 "subscription_consent_required",
@@ -223,15 +233,7 @@ async def manage_subscription(
         subscription.canceled_at = None
     await session.commit()
     await session.refresh(subscription)
-    return _public_subscription(
-        subscription,
-        plan,
-        can_restore=bool(
-            subscription.cancel_at_period_end
-            and subscription.payment_method_id is not None
-            and subscription.current_period_end > datetime.now(UTC)
-        ),
-    )
+    return _public_subscription(subscription, plan, can_restore=_can_restore_renewal(subscription))
 
 
 @router.get("/credits")
