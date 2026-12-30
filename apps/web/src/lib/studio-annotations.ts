@@ -90,7 +90,7 @@ export function registerStudioAnnotations(frame: HTMLIFrameElement, origin: stri
   }
 
   function scrollFrame(event: WheelEvent) {
-    if (event.ctrlKey || event.defaultPrevented) return;
+    if (!active || event.ctrlKey || event.defaultPrevented) return;
     const box = frame.getBoundingClientRect();
     if (!box.width || !box.height) return;
     event.preventDefault();
@@ -106,11 +106,13 @@ export function registerStudioAnnotations(frame: HTMLIFrameElement, origin: stri
     if (active === enabled) return;
     active = enabled;
     if (active) {
-      frame.after(layer);
+      if (!layer.isConnected) frame.after(layer);
+      layer.style.pointerEvents = "";
       refresh();
     } else {
-      layer.remove();
-      clearTargets();
+      // Selection may end inside the click that opens the native comment box.
+      // Keep its anchor and geometry until the next selection or unmount.
+      layer.style.pointerEvents = "none";
       frame.contentWindow?.postMessage(STOP, origin);
     }
   }
@@ -125,6 +127,8 @@ export function registerStudioAnnotations(frame: HTMLIFrameElement, origin: stri
   setPicking(api.isActive?.() === true);
   return () => {
     setPicking(false);
+    layer.remove();
+    clearTargets();
     window.removeEventListener("message", receive);
     document.removeEventListener("oaiannotationmodechange", onModeChange);
     layer.removeEventListener("wheel", scrollFrame);

@@ -66,6 +66,35 @@ it("gives the native editor a real, stable DOM element and leaves its click unto
   }
 });
 
+it("keeps the selected anchor attached when the picker exits during a click", async () => {
+  const { pick, reply, stop } = setup(true);
+  reply();
+  const anchor = pick()!;
+  const layer = anchor.parentElement!;
+  try {
+    const editor = document.body.appendChild(document.createElement("textarea"));
+    anchor.addEventListener("click", () => {
+      mode(false);
+      if (anchor.isConnected) editor.focus();
+    });
+    anchor.click();
+    await Promise.resolve();
+    reply([]); // A late snapshot must not detach the comment target.
+    expect(document.activeElement).toBe(editor);
+    expect(anchor.isConnected).toBe(true);
+    expect(anchor.style.width).toBe("70%");
+    expect(layer.style.pointerEvents).toBe("none");
+    mode(true);
+    expect(anchor.isConnected).toBe(false);
+    expect(layer.style.pointerEvents).toBe("");
+    reply();
+    expect(pick()).not.toBeNull();
+  } finally {
+    stop();
+  }
+  expect(layer.isConnected).toBe(false);
+});
+
 it("ignores other windows, malformed targets and snapshots from a previous selection session", () => {
   const { child, pick, reply, stop, latest } = setup(true);
   try {
@@ -88,7 +117,7 @@ it("ignores other windows, malformed targets and snapshots from a previous selec
   }
 });
 
-it("forwards scrolling on scaled content without swallowing zoom and removes the layer on exit", () => {
+it("forwards scrolling only during selection without swallowing zoom", () => {
   const { post, pick, reply, stop } = setup(true);
   try {
     reply();
@@ -101,7 +130,7 @@ it("forwards scrolling on scaled content without swallowing zoom and removes the
       type: "yleum:studio:annotation-scroll", x: 20, y: 25, deltaX: 0, deltaY: 42, mode: 0,
     }, origin);
     mode(false);
-    expect(pick()).toBeNull();
+    expect(wheel()).toBe(true);
     expect(post).toHaveBeenLastCalledWith("yleum:studio:annotation-stop", origin);
   } finally {
     stop();
