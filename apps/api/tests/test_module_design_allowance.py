@@ -229,11 +229,19 @@ async def test_internal_qa_design_edit_requires_configured_account(client, db_se
     get_settings.cache_clear()
     with monkeypatch.context() as config:
         try:
-            config.setenv("MODULE_DESIGN_QA_ACCOUNT_ID", str(uuid4()))
-            assert not (await quota.allowance_view(db_session, owner)).unlimited
+            other = uuid4()
+            account = sub.billing_account_id
+            for scope, allowed in (
+                ("", False),
+                (f"{other},{account}0", False),
+                (str(account), True),
+                (f"{account},{other}", True),
+                (f"{other}, {account}", True),
+            ):
+                config.setenv("MODULE_DESIGN_QA_ACCOUNT_ID", scope)
+                get_settings.cache_clear()
+                assert (await quota.allowance_view(db_session, owner)).unlimited is allowed
 
-            config.setenv("MODULE_DESIGN_QA_ACCOUNT_ID", str(sub.billing_account_id))
-            get_settings.cache_clear()
             response = await client.get("/api/billing/design-allowance")
             assert response.status_code == 200
             assert response.json()["unlimited"] is True

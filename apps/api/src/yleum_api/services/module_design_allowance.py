@@ -51,7 +51,7 @@ async def _period(
     session: AsyncSession, ctx: PlanContext, owner_id: UUID, now: datetime,
 ) -> _Period:
     code = ctx.plan.code if ctx.plan else "none"
-    if ctx.account and str(ctx.account.id) == get_settings().module_design_qa_account_id:
+    if ctx.account and str(ctx.account.id) in get_settings().module_design_qa_account_ids:
         owner = await session.get(User, owner_id)
         if owner is not None and has_qa_unlimited_generations(owner, ctx, now=now):
             return _Period(

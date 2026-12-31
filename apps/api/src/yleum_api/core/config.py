@@ -1004,8 +1004,14 @@ class Settings(BaseSettings):
     # neither the 3-free-gen limit nor the wallet balance may block a
     # generation. Flip UNLIMITED_GENERATIONS=false to restore normal billing.
     unlimited_generations: bool = Field(default=False)
-    # One module design edit for this explicitly selected internal QA billing account.
+    # Keep the existing environment key compatible with single-account deployments.
     module_design_qa_account_id: str = ""
+
+    @property
+    def module_design_qa_account_ids(self) -> frozenset[str]:
+        return frozenset(
+            item.strip() for item in self.module_design_qa_account_id.split(",") if item.strip()
+        )
 
     @property
     def cors_origins_list(self) -> list[str]:
