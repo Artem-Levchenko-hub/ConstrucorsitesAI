@@ -237,6 +237,35 @@ def _sandbox(spec: PublicationSpec) -> dict[str, str]:
     return {"runtimeClassName": spec.runtime_class} if spec.runtime_class else {}
 
 
+def _core_init_defaults() -> dict[str, Any]:
+    return {
+        "resources": _resources("bootstrap", "64Mi", "256Mi", cpu_limit="500m"),
+        "securityContext": {
+            "allowPrivilegeEscalation": False,
+            "readOnlyRootFilesystem": True,
+            "capabilities": {"drop": ["ALL"]},
+        },
+    }
+
+
+def _startup_probe(*targets: tuple[str, int]) -> dict[str, Any]:
+    """Check DNS and service routes inside the sandbox before normal readiness."""
+    return {
+        "exec": {
+            "command": [
+                "python3", "-I", "-S", "-c",
+                "import socket, sys\n"
+                "for host, port in zip(sys.argv[1::2], sys.argv[2::2], strict=True):\n"
+                "    socket.create_connection((host, int(port)), timeout=2).close()",
+                *(str(part) for pair in targets for part in pair),
+            ]
+        },
+        "periodSeconds": 5,
+        "timeoutSeconds": 4,
+        "failureThreshold": 60,
+    }
+
+
 def _service(spec: PublicationSpec, component: str, port: int) -> dict[str, Any]:
     return {
         "apiVersion": "v1",
@@ -421,6 +450,7 @@ def build_objects(spec: PublicationSpec) -> list[dict[str, Any]]:
         "machine_host": "app",
         "routes": routes,
         "public_mode": True,
+        "bounded_workers": True,
         "public_origin": spec.public_origin,
     }
 
@@ -779,6 +809,20 @@ def build_objects(spec: PublicationSpec) -> list[dict[str, Any]]:
                         "securityContext": {"runAsUser": 1000, "runAsGroup": 1000, "fsGroup": 1000},
                         "initContainers": [
                             {
+                                # Database readiness on its own pod does not imply the
+                                # core sandbox can already reach it. Wait without secrets
+                                # before starting the privileged migration process.
+                                **_core_init_defaults(),
+                                "name": "core-db-network",
+                                "image": spec.postgres_image,
+                                "command": [
+                                    "timeout", "120", "sh", "-ec",
+                                    "until pg_isready -q -h core-postgres -p 5432 "
+                                    "-U postgres -t 2; do sleep 2; done",
+                                ],
+                            },
+                            {
+                                **_core_init_defaults(),
                                 "name": "core-database-bootstrap",
                                 "image": spec.core_image,
                                 "command": [
@@ -808,14 +852,6 @@ def build_objects(spec: PublicationSpec) -> list[dict[str, Any]]:
                                         },
                                     },
                                 ],
-                                "resources": _resources(
-                                    "bootstrap", "64Mi", "256Mi", cpu_limit="500m",
-                                ),
-                                "securityContext": {
-                                    "allowPrivilegeEscalation": False,
-                                    "readOnlyRootFilesystem": True,
-                                    "capabilities": {"drop": ["ALL"]},
-                                },
                             }
                         ],
                         "containers": [
@@ -942,6 +978,9 @@ def build_objects(spec: PublicationSpec) -> list[dict[str, Any]]:
     app_mounts.sort(key=lambda mount: (mount["mountPath"].count("/"), mount["mountPath"]))
     app_env = {
         "HOME": "/root",
+        # Short catalog queries can take longer to compile than to execute.
+        # Only new guest connections inherit this default; no database restart.
+        "PGOPTIONS": "-c jit=off",
         "CI": "1",
         "PYTHONUNBUFFERED": "1",
         "NODE_ENV": "production",
@@ -965,6 +1004,8 @@ def build_objects(spec: PublicationSpec) -> list[dict[str, Any]]:
     }
     if manifest.app_config_protocol == 1:
         app_env["YLEUM_APP_CONFIG_PATH"] = APP_CONFIG_PATH
+    # The guest can serve its health page even when it cannot reach its database.
+    db_startup = _startup_probe((app_env["PGHOST"], int(app_env["PGPORT"])))
     readiness = (
         {
             "httpGet": {"path": app_readiness.path, "port": app_readiness.port},
@@ -1023,6 +1064,7 @@ def build_objects(spec: PublicationSpec) -> list[dict[str, Any]]:
                                 ],
                                 "ports": [{"containerPort": app_port, "name": "http"}],
                                 "volumeMounts": app_mounts,
+                                "startupProbe": db_startup,
                                 "readinessProbe": readiness,
                                 "resources": _resources(
                                     "app", _bytes(spec.app_memory_bytes // 2),
@@ -1077,12 +1119,17 @@ def build_objects(spec: PublicationSpec) -> list[dict[str, Any]]:
                                         "readOnly": True,
                                     }
                                 ],
+                                "startupProbe": _startup_probe(
+                                    ("core", CORE_PORT), ("app", app_port),
+                                ),
                                 "readinessProbe": {
                                     "tcpSocket": {"port": BOUNDARY_PORT},
                                     "initialDelaySeconds": 2,
                                     "periodSeconds": 3,
                                 },
-                                "resources": _resources("boundary", "32Mi", "96Mi"),
+                                # Eight workers can buffer 8 MiB uploads and 16 MiB responses
+                                # each, plus chunk assembly, sandbox networking and stacks.
+                                "resources": _resources("boundary", "64Mi", "512Mi"),
                                 "securityContext": {
                                     "allowPrivilegeEscalation": False,
                                     "capabilities": {"drop": ["ALL"]},

@@ -125,17 +125,17 @@ def test_small_app_cpu_reservation_includes_init_peak_without_lowering_caps(
         "project-postgres": ("128Mi", {"memory": "512Mi"}),
         "redis": ("32Mi", {"memory": "128Mi"}),
         "analytics-relay": ("16Mi", {"cpu": "100m", "memory": "64Mi"}),
-        "boundary": ("32Mi", {"memory": "96Mi"}),
+        "boundary": ("64Mi", {"memory": "512Mi"}),
     }
     for name, (memory, limits) in expected_resources.items():
         resources = pods[name]["containers"][0]["resources"]
         assert resources["requests"]["memory"] == memory
         assert resources["limits"] == limits
-    bootstrap = pods["core"]["initContainers"][0]["resources"]
-    assert bootstrap == {
-        "requests": {"cpu": "25m", "memory": "64Mi"},
-        "limits": {"cpu": "500m", "memory": "256Mi"},
-    }
+    for init in pods["core"]["initContainers"]:
+        assert init["resources"] == {
+            "requests": {"cpu": "25m", "memory": "64Mi"},
+            "limits": {"cpu": "500m", "memory": "256Mi"},
+        }
 
 
 def test_owner_capability_is_controller_bound_and_not_a_bot_credential() -> None:
@@ -247,6 +247,7 @@ def test_boundary_gets_docker_config_and_publication_marker() -> None:
         "machine_host": "app",
         "routes": [{"path": "/", "service": "web", "port": 3000}],
         "public_mode": True,
+        "bounded_workers": True,
         "public_origin": "https://kanareika-c31c55.apps.yleum.ru",
     }
     boundary = _container(_by(objects, "Deployment", "boundary"), "boundary")
@@ -279,6 +280,31 @@ def test_core_runs_compiled_command_with_business_config_and_runtime_env() -> No
         "operator": {"legal_name": "ООО Ромашка"}
     }
     assert secret["DATABASE_URL"] == "postgresql://postgres:pg-core@core-postgres:5432/postgres"
+
+
+@pytest.mark.parametrize(
+    ("component", "targets"),
+    [("app", [("project-postgres", 5432)]), ("boundary", [("core", 3000), ("app", 3000)])],
+)
+def test_sandbox_startup_checks_its_own_dependencies_before_readiness(component, targets) -> None:
+    from unittest.mock import call, patch
+
+    spec = _spec(app_env={"PGHOST": "ignored.invalid", "PGPORT": "9999"})
+    objects = kp.build_objects(spec)
+    container = _container(_by(objects, "Deployment", component), component)
+    startup = container["startupProbe"]
+    command = startup["exec"]["command"]
+    assert command[:4] == ["python3", "-I", "-S", "-c"]
+    with patch("sys.argv", ["-c", *command[5:]]), patch("socket.create_connection") as connect:
+        exec(command[4], {})
+        assert connect.call_args_list == [call(target, timeout=2) for target in targets]
+        assert connect.return_value.close.call_count == len(targets)
+        connect.side_effect = OSError("dependency unreachable")
+        with pytest.raises(OSError, match="unreachable"):
+            exec(command[4], {})
+    assert startup["timeoutSeconds"] < startup["periodSeconds"]
+    assert 120 <= startup["periodSeconds"] * startup["failureThreshold"] < 600
+    assert "startupProbe" not in _container(_by(objects, "Deployment", "core"), "core")
 
 
 def test_app_machine_is_seeded_from_warm_artifacts_and_supervised() -> None:
@@ -396,6 +422,17 @@ def test_project_postgres_is_seeded_once_and_owned_by_postgres_uid() -> None:
         "initContainers"
     ]
     assert [item["name"] for item in warm_init] == ["project-postgres-hba"]
+
+
+@pytest.mark.parametrize("override", [None, "-c jit=on"])
+def test_only_guest_connections_default_to_no_jit(override: str | None) -> None:
+    objects = kp.build_objects(_spec(app_env={"PGOPTIONS": override} if override else {}))
+    guest = _container(_by(objects, "Deployment", "app"), "app")
+    assert [e["value"] for e in guest["env"] if e["name"] == "PGOPTIONS"] == [
+        override or "-c jit=off"
+    ]
+    core = _container(_by(objects, "Deployment", "core"), "core")
+    assert not any(e["name"] == "PGOPTIONS" for e in core["env"])
 
 
 def test_network_is_default_deny_with_explicit_paths() -> None:
@@ -989,7 +1026,11 @@ def test_core_bootstrap_failure_preserves_app_boundary_and_ingress(monkeypatch):
     workload = _by(api.applied, "Deployment", "core")
     assert workload["spec"]["strategy"]["rollingUpdate"] == {"maxUnavailable": 0, "maxSurge": 1}
     pod = workload["spec"]["template"]["spec"]
-    init = pod["initContainers"][0]
+    network, init = pod["initContainers"]
+    assert network["image"] == _spec().postgres_image
+    assert not network.get("env") and not network.get("volumeMounts")
+    assert network["securityContext"] == init["securityContext"]
+    assert "pg_isready -q -h core-postgres" in network["command"][-1]
     server = pod["containers"][0]
     assert init["command"] == ["timeout", "70", "node", "scripts/bootstrap-database.mjs"]
     assert server["command"] == ["node", "server.js"]

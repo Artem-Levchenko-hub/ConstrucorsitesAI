@@ -15,6 +15,8 @@ import socket
 import time
 from collections.abc import Iterable
 from html import escape
+from queue import SimpleQueue
+from threading import BoundedSemaphore, Thread
 from typing import Any, cast
 from urllib.parse import quote, unquote, urlsplit
 
@@ -414,6 +416,69 @@ class BoundaryServer(http.server.ThreadingHTTPServer):
     config: dict[str, Any]
 
 
+class PooledBoundaryServer(BoundaryServer):
+    """Fixed daemon workers for the Kubernetes gateway's larger memory budget."""
+
+    request_queue_size = 64
+    max_workers = 8
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self._jobs: SimpleQueue[tuple[socket.socket, Any] | None] = SimpleQueue()
+        self._workers: list[Thread] = []
+        # Keep one handler available to check readiness while all normal
+        # requests are waiting for their upstreams, including during a rollout.
+        self.request_slots = BoundedSemaphore(self.max_workers)
+        self._slots = BoundedSemaphore(self.max_workers + 1)
+        super().__init__(*args, **kwargs)
+        # Fail at startup if workers cannot start, before accepting any requests.
+        try:
+            for _ in range(self.max_workers + 1):
+                worker = Thread(target=self._serve_requests, daemon=True)
+                worker.start()
+                self._workers.append(worker)
+        except BaseException:
+            self.server_close()
+            raise
+
+    def process_request(
+        self, request: socket.socket | tuple[bytes, socket.socket], client_address: Any,
+    ) -> None:
+        assert isinstance(request, socket.socket)  # TCP server
+        request.settimeout(30)
+        # Absorb short bursts without accumulating sockets or queued writes.
+        if self._slots.acquire(timeout=0.05):
+            try:
+                self._jobs.put((request, client_address))
+            except BaseException:
+                self._slots.release()
+                raise
+            return
+        try:
+            request.settimeout(0.1)
+            request.sendall(
+                b"HTTP/1.0 503 Service Unavailable\r\nRetry-After: 1\r\n"
+                b"Cache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+        except OSError:
+            pass
+        finally:
+            self.shutdown_request(request)
+
+    def _serve_requests(self) -> None:
+        while (job := self._jobs.get()) is not None:
+            try:
+                # A fresh handler owns each connection, including socket teardown.
+                self.process_request_thread(*job)
+            finally:
+                self._slots.release()
+
+    def server_close(self) -> None:
+        super().server_close()
+        for _ in self._workers:
+            self._jobs.put(None)
+        self._workers.clear()
+
+
 class BoundaryHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, _format: str, *_args: object) -> None:
         # No signed bootstrap URL, cookie, body, or project credentials in logs.
@@ -454,6 +519,8 @@ class BoundaryHandler(http.server.BaseHTTPRequestHandler):
     ) -> None:
         self.send_response(status)
         self.send_header("Cache-Control", "no-store")
+        if status == 503:
+            self.send_header("Retry-After", "1")
         if content_type is not None:
             self.send_header("Content-Type", content_type)
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -551,6 +618,22 @@ class BoundaryHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _forward(self) -> None:
+        server = self.server
+        probe = (
+            self.command == "GET" and self.path == "/api/omnia/health"
+            and self.headers.get_all("Content-Length") in (None, ["0"])
+            and "Transfer-Encoding" not in self.headers
+        )
+        if probe or not isinstance(server, PooledBoundaryServer):
+            return self._proxy()
+        if not server.request_slots.acquire(blocking=False):
+            return self._reply(503)
+        try:
+            self._proxy()
+        finally:
+            server.request_slots.release()
+
+    def _proxy(self) -> None:
         config = cast(BoundaryServer, self.server).config
         path = canonical_request_path(self.path)
         # BaseHTTPRequestHandler collapses leading // before assigning self.path.
@@ -774,6 +857,9 @@ if __name__ == "__main__":
         time.sleep(0.1)
     with open(config_path, encoding="utf-8") as config_file:
         configuration = cast(dict[str, Any], json.load(config_file))
-    with BoundaryServer(("0.0.0.0", 3000), BoundaryHandler) as server:
+    server_class = (
+        PooledBoundaryServer if configuration.get("bounded_workers") is True else BoundaryServer
+    )
+    with server_class(("0.0.0.0", 3000), BoundaryHandler) as server:
         server.config = configuration
         server.serve_forever()

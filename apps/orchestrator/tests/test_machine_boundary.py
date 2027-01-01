@@ -74,6 +74,97 @@ def test_routing_preserves_managed_namespaces_and_uses_longest_product_prefix():
         assert boundary.route_port(path, routes) is None
 
 
+def test_public_boundary_sheds_excess_work_and_recovers_without_reusing_request_state():
+    import http.client
+    import threading
+
+    boundary = module()
+    busy = threading.Event()
+    resume = threading.Event()
+    handled = []
+
+    class SingleWorker(boundary.PooledBoundaryServer):
+        max_workers = 1
+
+    class WaitOnce(boundary.BoundaryHandler):
+        def _proxy(self):
+            if self.path == "/api/omnia/health":
+                return self._reply(200, b"healthy")
+            handled.append((threading.current_thread(), self.headers.get("Cookie")))
+            if len(handled) == 1:
+                busy.set()
+                assert resume.wait(5)
+            self._bootstrap()
+
+    with SingleWorker(("127.0.0.1", 0), WaitOnce) as server:
+        server.config = {"public_mode": True}
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
+        thread.start()
+
+        def request(cookie=None, path="/"):
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=2)
+            conn.request("GET", path, headers={"Cookie": cookie} if cookie else {})
+            return conn
+
+        first = None
+        try:
+            first = request("fixture=one")
+            assert busy.wait(2)
+            excess = request()
+            try:
+                rejected = excess.getresponse()
+                assert rejected.status == 503 and rejected.getheader("Retry-After") == "1"
+                assert rejected.read() == b""
+            finally:
+                excess.close()
+            health = request(path="/api/omnia/health")
+            try:
+                probe = health.getresponse()
+                assert probe.status == 200 and probe.read() == b"healthy"
+            finally:
+                health.close()
+            resume.set()
+            original = first.getresponse()
+            assert original.status == 200
+            body = original.read()
+            followup = request()
+            try:
+                response = followup.getresponse()
+                assert response.status == 200
+                assert body != response.read()  # a fresh bootstrap nonce
+            finally:
+                followup.close()
+            assert len(handled) == 2
+            assert all(entry[0] in server._workers for entry in handled)
+            assert [entry[1] for entry in handled] == ["fixture=one", None]
+        finally:
+            resume.set()
+            if first is not None:
+                first.close()
+            server.shutdown()
+            thread.join(3)
+
+
+def test_pool_start_failure_closes_the_listener_and_wakes_started_workers(monkeypatch):
+    import threading
+
+    boundary = module()
+    workers = []
+    start = threading.Thread.start
+
+    def limited_start(thread):
+        if workers:
+            raise RuntimeError("worker unavailable")
+        start(thread)
+        workers.append(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", limited_start)
+    with pytest.raises(RuntimeError, match="worker unavailable"):
+        boundary.PooledBoundaryServer(("127.0.0.1", 0), boundary.BoundaryHandler)
+    workers[0].join(2)
+    assert not workers[0].is_alive()
+
+
 def test_actual_http_boundary_rejects_bad_auth_and_strips_product_credentials():
     import http.client
     import http.server
