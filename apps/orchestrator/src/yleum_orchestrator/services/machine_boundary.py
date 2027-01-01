@@ -411,6 +411,30 @@ def response_headers(
     return clean
 
 
+def _read_upstream_body(response: http.client.HTTPResponse) -> bytes | bytearray | None:
+    """Validate the whole body before sending headers, without joining a list of chunks."""
+    limit = 16 * 1024**2
+    # HTTPResponse can report length=0 for a chunked 204/304 while still
+    # reading the chunks. Only a non-chunked length bounds read() itself.
+    if not response.chunked and response.length is not None:
+        if response.length > limit:
+            return None
+        return response.read()
+
+    # Unknown length or chunked. One reusable window also bounds temporary
+    # allocations when many upstream chunks arrive in the same read.
+    window = memoryview(bytearray(64 * 1024))
+    payload = bytearray()
+    while True:
+        remaining = limit - len(payload)
+        count = response.readinto(window[:remaining + 1])
+        if not count:
+            return payload
+        if count > remaining:
+            return None
+        payload.extend(window[:count])
+
+
 class BoundaryServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     config: dict[str, Any]
@@ -807,11 +831,15 @@ class BoundaryHandler(http.server.BaseHTTPRequestHandler):
         health = managed and path == "/api/omnia/health" and self.command == "GET"
         connection = http.client.HTTPConnection(target, port, timeout=8 if health else 120)
         try:
-            body = self.rfile.read(length) if length else None
-            connection.request(self.command, upstream_path, body=body, headers=headers)
+            # HTTPConnection sends the request synchronously. Release the upload
+            # before buffering a potentially large response from the application.
+            connection.request(
+                self.command, upstream_path,
+                body=self.rfile.read(length) if length else None, headers=headers,
+            )
             response = connection.getresponse()
-            data = response.read(16 * 1024**2 + 1)
-            if len(data) > 16 * 1024**2:
+            data = _read_upstream_body(response)
+            if data is None:
                 if health:
                     return self._health_failure("core_oversize")
                 return self._reply(502)

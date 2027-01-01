@@ -289,7 +289,42 @@ def public_boundary():
         thread.join(timeout=3)
 
 
-def test_public_health_marks_only_the_trusted_health_response(public_boundary, monkeypatch):
+@pytest.mark.parametrize(("status", "length"), [
+    (200, 0), (200, 65536), (200, 16 * 1024**2), (200, 16 * 1024**2 + 1),
+    (204, 16 * 1024**2 + 1), (304, 16 * 1024**2 + 1),
+])
+def test_chunked_replies_respect_the_limit_before_sending_headers(status, length):
+    import http.client
+    import io
+
+    block = bytes(range(256)) * 257
+    raw = io.BytesIO()
+    raw.write(b"HTTP/1.1 %d OK\r\nTransfer-Encoding: chunked\r\n\r\n" % status)
+    for offset in range(0, length, len(block)):
+        part = block[:length - offset]
+        raw.write(b"%x\r\n" % len(part) + part + b"\r\n")
+    raw.write(b"0\r\n\r\n")
+    raw.seek(0)
+
+    class Connection:
+        def makefile(self, _mode):
+            return raw
+
+    with http.client.HTTPResponse(Connection()) as response:
+        response.begin()
+        data = module()._read_upstream_body(response)
+        if length > 16 * 1024**2:
+            assert data is None
+        else:
+            assert len(data) == length
+            for offset in range(0, length, len(block)):
+                assert data[offset:offset + len(block)] == block[:length - offset]
+
+
+@pytest.mark.parametrize("oversized", [False, True])
+def test_public_health_marks_only_the_trusted_health_response(
+    public_boundary, monkeypatch, oversized,
+):
     import http.client
 
     request, _ = public_boundary
@@ -303,15 +338,23 @@ def test_public_health_marks_only_the_trusted_health_response(public_boundary, m
 
     class Response:
         status = 200
+        chunked = False
+        payload = b'{"status":"ok","platform":"max-miniapp"}'
+        length = 16 * 1024**2 + 1 if oversized else len(payload)
 
-        def read(self, limit):
-            return b'{"status":"ok","platform":"max-miniapp"}'
+        def read(self):
+            assert not oversized
+            return self.payload
 
         def getheaders(self):
             return [("Content-Type", "application/json")]
 
     monkeypatch.setattr(http.client.HTTPConnection, "request", serve)
     status, body, headers = request("/api/omnia/health")
+    if oversized:
+        assert status == 502 and json.loads(body) == {"code": "core_oversize"}
+        assert "X-Yleum-Publication" not in headers
+        return
     assert status == 200 and json.loads(body)["status"] == "ok"
     assert headers["X-Yleum-Publication"] == "known"
     assert "X-Yleum-Publication" not in request("/")[2]
