@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import { CompanyDetails, DocumentLinks } from "@/components/legal/PublicDocuments";
+
 import { faqMetric } from "@/lib/product-metrics";
 import { YleumMark } from "@/components/brand/YleumMark";
 import type { BillingPlan } from "@/lib/api/account";
@@ -314,6 +316,7 @@ export function YleumLanding({
             <div className="yl-footer-brand">
               <Brand />
               <p>Приложения для бизнеса внутри MAX.</p>
+              <CompanyDetails />
             </div>
             <div>
               <h3>Продукт</h3>
@@ -336,11 +339,7 @@ export function YleumLanding({
             <div>
               <h3>Документы</h3>
               <nav aria-label="Документы">
-                <Link data-product-action="open_terms" href="/legal/terms">Условия</Link>
-                <Link data-product-action="open_offer" href="/legal/offer">Оферта</Link>
-                <Link data-product-action="open_privacy" href="/legal/privacy">Конфиденциальность</Link>
-                <Link data-metrics-ignore href="/legal/cookies#analytics">Настройки аналитики</Link>
-                <Link data-product-action="open_refunds" href="/legal/refunds">Оплата и возвраты</Link>
+                <DocumentLinks landing />
               </nav>
             </div>
           </div>

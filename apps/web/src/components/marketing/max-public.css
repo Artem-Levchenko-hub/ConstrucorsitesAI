@@ -69,8 +69,11 @@
 .max-public-content :is(p, li) { color: var(--color-fg-secondary); }
 .max-public-content a:not(.max-public-button) { color: var(--color-accent-secondary); }
 .max-public-footer { border-top: 1px solid var(--color-border-default); background: #fff; }
-.max-public-footer > div { display: flex; max-width: 1180px; margin: auto; padding: 34px 28px; align-items: center; justify-content: space-between; gap: 24px; color: var(--color-fg-tertiary); font-size: 12px; }
-.max-public-footer nav { display: flex; flex-wrap: wrap; gap: 18px; }
+.max-public-footer > div { display: flex; max-width: 1180px; margin: auto; padding: 34px 28px; align-items: flex-start; justify-content: space-between; gap: 32px; color: var(--color-fg-secondary); font-size: 14px; }
+.max-public-footer > div > div { flex-shrink: 0; max-width: 100%; }
+.max-public-footer nav { display: grid; width: min(100%, 720px); grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 14px 24px; }
+.max-public-footer nav a { width: fit-content; }
+.max-public-footer nav a:hover { color: var(--color-accent); }
 .max-auth-shell { min-height: 100svh; padding: 28px; background: var(--color-bg-base); }
 .max-auth-shell > header { display: flex; max-width: 1120px; margin: auto; align-items: center; justify-content: space-between; }
 .max-auth-layout { display: grid; min-height: calc(100svh - 92px); max-width: 420px; margin: auto; align-content: center; gap: 22px; padding-block: 48px; }

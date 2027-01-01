@@ -1,52 +1,38 @@
-import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
 import type { Metadata } from "next";
 import Link from "next/link";
 
 import { LegalPage, LegalSection } from "@/components/legal/LegalPage";
+import { DocumentLinks } from "@/components/legal/PublicDocuments";
+import { ProductMetricsScreen } from "@/components/marketing/ProductMetrics";
+import { company } from "@/lib/company";
 
 export const metadata: Metadata = {
   title: "Реквизиты исполнителя — Yleum",
-  description:
-    "Реквизиты ООО «Кортэл» — исполнителя сервиса Yleum.",
+  description: `Реквизиты ${company.name} — исполнителя сервиса Yleum.`,
 };
+
+const details = [
+  ["Полное наименование", company.fullName],
+  ["ИНН", company.inn],
+  ["КПП", company.kpp],
+  ["ОГРН", company.ogrn],
+  ["Юридический адрес", company.registeredAddress],
+  ["Почтовый адрес", company.postalAddress],
+] as const;
 
 export default function RequisitesPage() {
   return (
-    <LegalPage title="Реквизиты исполнителя" updated="20 октября 2026">
+    <LegalPage title="Реквизиты исполнителя" updated="1 января 2027">
       <ProductMetricsScreen route="company" />
-      <LegalSection title="Статус">
-        <p>
-          Исполнитель сервиса Yleum — ООО «Кортэл».
-        </p>
-      </LegalSection>
-
-      <LegalSection title="Идентификационные данные">
-        <dl className="overflow-hidden rounded-[12px] border border-border-default bg-surface">
-          <div className="grid gap-1 border-b border-border-default p-5 sm:grid-cols-[180px_1fr] sm:gap-6">
-            <dt className="text-sm text-fg-tertiary">Наименование</dt>
-            <dd className="font-medium text-fg-primary">
-              ООО «Кортэл»
-            </dd>
-          </div>
-          <div className="grid gap-1 border-b border-border-default p-5 sm:grid-cols-[180px_1fr] sm:gap-6">
-            <dt className="text-sm text-fg-tertiary">ИНН</dt>
-            <dd className="font-mono text-lg font-semibold tracking-[.04em] text-fg-primary">
-              7816246925
-            </dd>
-          </div>
-          <div className="grid gap-1 border-b border-border-default p-5 sm:grid-cols-[180px_1fr] sm:gap-6">
-            <dt className="text-sm text-fg-tertiary">ОГРН</dt>
-            <dd className="font-mono text-lg font-semibold tracking-[.04em] text-fg-primary">
-              1157847049788
-            </dd>
-          </div>
-          <div className="grid gap-1 p-5 sm:grid-cols-[180px_1fr] sm:gap-6">
-            <dt className="text-sm text-fg-tertiary">Адрес</dt>
-            <dd className="font-medium text-fg-primary">
-              630099, Новосибирская область, г. Новосибирск, ул. Орджоникидзе,
-              зд. 38, офис 808
-            </dd>
-          </div>
+      <LegalSection title="Исполнитель сервиса Yleum">
+        <p>{company.name}</p>
+        <dl className="mt-4 divide-y divide-border-default rounded-[12px] border border-border-default bg-surface">
+          {details.map(([label, value]) => (
+            <div key={label} className="grid gap-1 p-5 sm:grid-cols-[180px_1fr] sm:gap-6">
+              <dt className="text-sm text-fg-secondary">{label}</dt>
+              <dd className="font-medium text-fg-primary tabular-nums">{value}</dd>
+            </div>
+          ))}
         </dl>
       </LegalSection>
 
@@ -74,22 +60,14 @@ export default function RequisitesPage() {
       </LegalSection>
 
       <LegalSection title="Документы">
-        <div className="flex flex-col items-start gap-2">
-          <Link className="font-medium text-accent-secondary" href="/legal/offer">
-            Публичная оферта
-          </Link>
-          <Link className="font-medium text-accent-secondary" href="/legal/refunds">
-            Оплата и возвраты
-          </Link>
-          <Link className="font-medium text-accent-secondary" href="/legal/privacy">
-            Политика конфиденциальности
-          </Link>
-        </div>
+        <nav aria-label="Документы" className="flex flex-col items-start gap-2 font-medium text-accent-secondary">
+          <DocumentLinks />
+        </nav>
       </LegalSection>
 
       <LegalSection title="Контакты">
         <p>
-          Корпоративный телефон ООО «Кортэл»:{" "}
+          Корпоративный телефон {company.name}:{" "}
           <a className="font-medium text-accent-secondary" href="tel:+78007759990">
             8 800 775-99-90
           </a>

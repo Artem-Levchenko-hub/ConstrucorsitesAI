@@ -317,7 +317,9 @@
 /* ── подвал ──────────────────────────────────────────────────────────────── */
 .yl-footer { padding-block: 64px 40px; background: var(--yl-bg); border-top: 1px solid var(--yl-line); }
 .yl-footer-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); gap: 32px; }
-.yl-footer-brand p { max-width: 290px; margin-top: 16px; font-size: 14px; line-height: 1.6; color: var(--yl-ink-2); }
+.yl-footer-brand { color: var(--yl-ink-2); }
+.yl-footer-brand :is(.yl-brand, strong) { color: var(--yl-ink); }
+.yl-footer-brand p { max-width: 290px; margin-block: 16px 24px; font-size: 14px; line-height: 1.6; color: var(--yl-ink-2); }
 .yl-footer h3 { font-family: var(--font-inter), sans-serif; font-size: 12px; font-weight: 650; letter-spacing: 0.1em; text-transform: uppercase; color: var(--yl-ink-3); }
 .yl-footer nav { display: grid; gap: 11px; margin-top: 18px; font-size: 14px; color: var(--yl-ink-2); }
 .yl-footer nav a:hover { color: var(--yl-ink); }

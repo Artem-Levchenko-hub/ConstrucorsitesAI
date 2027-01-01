@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 
+import { CompanyDetails, DocumentLinks } from "@/components/legal/PublicDocuments";
 import { BrandMark } from "./BrandMark";
 import "@/components/max/max-studio.css";
 import "./max-public.css";
@@ -42,7 +43,17 @@ export function PublicPageShell({
         <div className="max-public-content">{children}</div>
       </main>
       <footer className="max-public-footer">
-        <div><span>© 2026 Yleum</span><nav><Link href="/requisites">Реквизиты</Link><Link href="/legal/offer">Оферта</Link><Link href="/legal/refunds">Оплата и возвраты</Link><Link href="/legal/cookies#analytics">Настройки аналитики</Link><Link href="/legal/privacy">Конфиденциальность</Link><Link href="/security">Безопасность</Link></nav></div>
+        <div>
+          <div className="grid gap-3">
+            <span>© {new Date().getFullYear()} Yleum</span>
+            <CompanyDetails />
+          </div>
+          <nav aria-label="Документы и сведения о компании">
+            <Link href="/requisites">Реквизиты</Link>
+            <DocumentLinks />
+            <Link href="/security">Безопасность</Link>
+          </nav>
+        </div>
       </footer>
     </div>
   );
